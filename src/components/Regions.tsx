@@ -57,7 +57,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl overflow-y-auto px-4 py-8">
+    <div className="mx-auto h-full min-h-0 w-full max-w-5xl overflow-y-auto px-4 py-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-semibold text-white">Le tue regioni</h2>
@@ -314,8 +314,8 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 overflow-y-auto px-4 py-6 lg:flex-row">
-      <div className="min-w-0 flex-1">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-5 overflow-y-auto px-4 py-6 lg:flex-row">
+      <div className="min-w-0 flex-1 lg:max-w-[min(100%,calc(100dvh-10rem))]">
         <div className="mb-3 flex items-center gap-3">
           <button onClick={onBack} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/10">← Regioni</button>
           <h2 className="truncate text-xl font-semibold text-white">{detail?.region.name ?? 'Regione'}</h2>
@@ -363,7 +363,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
         ) : null}
       </div>
 
-      <aside className="w-full shrink-0 lg:w-80">
+      <aside className="w-full shrink-0 lg:w-80 lg:self-start">
         <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-4">
           {selected ? (
             <>

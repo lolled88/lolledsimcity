@@ -1,0 +1,142 @@
+// Test end-to-end delle API e della pagina pubblica (senza browser).
+// Uso: BASE_URL=https://lolledsimcity.vercel.app node --test tests/e2e.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const BASE = (process.env.BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+const uid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+class Client {
+  cookie = '';
+  async req(method, path, body) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (this.cookie) headers.Cookie = this.cookie;
+    const res = await fetch(BASE + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const setCookies = res.headers.getSetCookie?.() ?? [];
+    for (const c of setCookies) {
+      const pair = c.split(';')[0];
+      if (pair.startsWith('sc_session=')) this.cookie = pair.endsWith('=') ? '' : pair;
+    }
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* html */ }
+    return { status: res.status, json, text };
+  }
+  get(path) { return this.req('GET', path); }
+  post(path, body) { return this.req('POST', path, body); }
+  put(path, body) { return this.req('PUT', path, body); }
+  del(path) { return this.req('DELETE', path); }
+}
+
+const baseFlow = { funds: 12345, garbage: 5, business: 0, year: 3001, month: 2, generated: 42,
+  knobs: Array(32).fill(50), knobAnchors: [], rci: [0, 0, 0],
+  lastFlow: { jobsAvail: 0, power: 0, water: 0, rci: [0, 0, 0], pol: 0, lv: 0, tr: 0, pop: 0, jobs: 0 },
+  dialogs: [], stats: null,
+  deals: { power: 1, water: -1, garbage: 0 }, dealsSince: 7, rebuildQueue: [], ages: {}, activeDisaster: null };
+
+test('la pagina pubblica e il login sono serviti', async () => {
+  const c = new Client();
+  const home = await c.get('/');
+  assert.equal(home.status, 200);
+  assert.match(home.text, /Metropoli 3000/);
+  assert.match(home.text, /Caricamento/);
+});
+
+test('le API private richiedono il login', async () => {
+  const c = new Client();
+  const me = await c.get('/api/auth/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.json.user, null);
+  assert.equal(me.json.warning, undefined, 'DATABASE_URL deve essere configurato');
+  assert.equal((await c.get('/api/regions')).status, 401);
+  assert.equal((await c.post('/api/regions', { name: 'X' })).status, 401);
+  assert.equal((await c.get('/api/cities/00000000-0000-4000-8000-000000000000')).status, 401);
+});
+
+test('validazione di registrazione e login', async () => {
+  const c = new Client();
+  const bad = await c.post('/api/auth/register', { name: 'A', email: 'non-valida', password: '123' });
+  assert.equal(bad.status, 400);
+  const okEmail = `e2e-val-${uid}@example.com`;
+  const ok = await c.post('/api/auth/register', { name: 'E2E', email: okEmail, password: 'password123' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.user.email, okEmail);
+  const dup = await new Client().post('/api/auth/register', { name: 'E2E', email: okEmail, password: 'password123' });
+  assert.equal(dup.status, 409);
+  const wrong = await new Client().post('/api/auth/login', { email: okEmail, password: 'sbagliata123' });
+  assert.equal(wrong.status, 401);
+});
+
+test('flusso completo: regione, città, salvataggio, vicini, permessi e logout', async () => {
+  const c = new Client();
+  const email = `e2e-${uid}@example.com`;
+  const reg = await c.post('/api/auth/register', { name: 'Tester E2E', email, password: 'password123' });
+  assert.equal(reg.status, 200);
+  const me = await c.get('/api/auth/me');
+  assert.equal(me.json.user.email, email);
+
+  const region = await c.post('/api/regions', { name: `Regione E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  assert.ok(regionId > 0);
+
+  const list = await c.get('/api/regions');
+  assert.equal(list.status, 200);
+  assert.ok(list.json.regions.some((r) => r.id === regionId && r.cities === 0));
+
+  const c1 = await c.post(`/api/regions/${regionId}/cities`, { name: 'Alfa', sector_x: 7, sector_y: 7 });
+  assert.equal(c1.status, 200);
+  const cityId = c1.json.city.id;
+  const c2 = await c.post(`/api/regions/${regionId}/cities`, { name: 'Beta', sector_x: 8, sector_y: 7 });
+  assert.equal(c2.status, 200);
+  const city2Id = c2.json.city.id;
+  const dup = await c.post(`/api/regions/${regionId}/cities`, { name: 'Doppia', sector_x: 7, sector_y: 7 });
+  assert.equal(dup.status, 409);
+  const oob = await c.post(`/api/regions/${regionId}/cities`, { name: 'Fuori', sector_x: 16, sector_y: 0 });
+  assert.equal(oob.status, 400);
+
+  const detail = await c.get(`/api/regions/${regionId}`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.json.region.id, regionId);
+  assert.equal(detail.json.cities.length, 2);
+
+  const city = await c.get(`/api/cities/${cityId}`);
+  assert.equal(city.status, 200);
+  assert.equal(city.json.data, null);
+  assert.equal(city.json.neighbors.length, 1);
+  assert.equal(city.json.neighbors[0].sector_x, 8);
+  assert.equal(city.json.state.deals.power, 0);
+
+  const data = Buffer.from('salvataggio di prova').toString('base64');
+  const saved = await c.put(`/api/cities/${cityId}`, { data, state: baseFlow });
+  assert.equal(saved.status, 200);
+  assert.ok(saved.json.updated_at);
+
+  const reloaded = await c.get(`/api/cities/${cityId}`);
+  assert.equal(reloaded.json.data, data);
+  assert.equal(reloaded.json.state.funds, 12345);
+  assert.deepEqual(reloaded.json.state.deals, { power: 1, water: -1, garbage: 0 });
+  assert.equal(reloaded.json.state.dealsSince, 7);
+
+  const other = new Client();
+  const otherReg = await other.post('/api/auth/register', { name: 'Altro', email: `e2e-alt-${uid}@example.com`, password: 'password123' });
+  assert.equal(otherReg.status, 200);
+  assert.equal((await other.get(`/api/regions/${regionId}`)).status, 404);
+  assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
+  assert.equal((await other.put(`/api/cities/${cityId}`, { data, state: baseFlow })).status, 404);
+
+  assert.equal((await c.post('/api/auth/logout')).status, 200);
+  assert.equal((await c.get('/api/auth/me')).json.user, null);
+  assert.equal((await c.get(`/api/cities/${cityId}`)).status, 401);
+
+  // cancellazione regione da parte del proprietario
+  const relog = new Client();
+  assert.equal((await relog.post('/api/auth/login', { email, password: 'password123' })).status, 200);
+  assert.equal((await relog.del(`/api/regions/${regionId}`)).status, 200);
+  assert.equal((await relog.get(`/api/regions/${regionId}`)).status, 404);
+  void city2Id;
+});
