@@ -15,9 +15,10 @@ import { tileElevation } from '@/game/terrain';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
+import { dragTiles } from '@/game/roadPaint';
 import {
-  clampCamera, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW,
-  type Camera, type OverlayKind, type OverlayMax,
+  clampCamera, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
+  type Camera, type OverlayKind, type OverlayMax, type TileCoord,
 } from './iso';
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
@@ -301,6 +302,7 @@ const CONTROLS: [string, string][] = [
   ['A / S / D', 'Commercial zone: low / medium / high density'],
   ['Z / X / C', 'Industrial zone: low / medium / high density'],
   ['R', 'Road · L power line · I water pipe'],
+  ['Drag on the map', 'Hold and release: straight line (roads, networks, landscape) or rectangle (zones, demolish)'],
   ['H / F / P', 'Hospital · Fire station · Police station'],
   ['J / K / T / Y', 'Park · School · Train station · Landfill'],
   ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
@@ -355,8 +357,13 @@ function toolDetails(tool: Tool) {
 
 type DragState =
   | { mode: 'pan'; startX: number; startY: number; cam: Camera }
-  | { mode: 'paint'; last: { row: number; col: number }; tool: Tool }
+  | { mode: 'paint'; start: TileCoord; current: TileCoord; tool: Tool }
   | null;
+
+/** Forma del trascinamento: rettangolo per zone e ruspa, linea per strade, reti e paesaggio. */
+function paintShape(tool: Tool): 'line' | 'rect' {
+  return tool in ZONE_TOOLS || tool === 'bulldoze' ? 'rect' : 'line';
+}
 
 function RciBar({ label, value, color }: { label: string; value: number; color: string }) {
   const v = Math.max(-1, Math.min(1, value));
@@ -394,6 +401,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [hoverGroup, setHoverGroup] = useState<string | null>(null);
   const [queryTile, setQueryTile] = useState<{ row: number; col: number } | null>(null);
+  const [preview, setPreview] = useState<{ tool: Tool; a: TileCoord; b: TileCoord } | null>(null);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
   const [speed, setSpeed] = useState<0 | 1 | 2 | 3>(1);
   const [cam, setCam] = useState<Camera>({ cx: 128, cy: 128, zoom: 1 });
@@ -688,14 +696,19 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       }
       overlayMax = { pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1 };
     }
-    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines });
+    let ghost: TileCoord[] | null = null;
+    if (preview) {
+      ghost = dragTiles(paintShape(preview.tool), preview.a.row, preview.a.col, preview.b.row, preview.b.col)
+        .map(([row, col]) => ({ row, col }));
+    }
+    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h }, performance.now() / 1000);
-  }, [city, cam, size, hover, overlay, version, gridLines]);
+  }, [city, cam, size, hover, overlay, version, gridLines, preview]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -764,6 +777,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  // il tile va cercato tenendo conto della quota (i tile in altura sono disegnati più in alto)
+  const tileAt = (px: number, py: number): TileCoord => {
+    const c = camRef.current;
+    const cty = cityRef.current;
+    if (!cty) return screenToTile(c, size.w, size.h, px, py);
+    return screenToTile(c, size.w, size.h, px, py, (r, cc) => tileElevationPx(cty, r, cc, c.zoom));
+  };
+  const inMap = (t: TileCoord) => t.row >= 0 && t.col >= 0 && t.row < MAP_H && t.col < MAP_W;
+
   function onPointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (!cityRef.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -773,8 +795,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       dragRef.current = { mode: 'pan', startX: e.clientX, startY: e.clientY, cam: camRef.current };
       return;
     }
-    const t = screenToTile(camRef.current, size.w, size.h, p.x, p.y);
-    if (t.row < 0 || t.col < 0 || t.row >= MAP_H || t.col >= MAP_W) return;
+    const t = tileAt(p.x, p.y);
+    if (!inMap(t)) return;
     if (tool === 'query' || e.ctrlKey || e.metaKey) {
       const c = cityRef.current;
       if (!c) return;
@@ -786,18 +808,26 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     // cliccando sulla mappa si chiude la sottopalette aperta
     setOpenGroup(null);
     setHoverTool(null);
-    const op: Op | null = e.altKey ? { type: 'bulldoze', row: t.row, col: t.col } : opFor(tool, t.row, t.col);
+    setHoverGroup(null);
+    if (e.altKey) {
+      applyOps([{ type: 'bulldoze', row: t.row, col: t.col }]);
+      return;
+    }
+    if (DRAG_TOOLS.includes(tool)) {
+      // si tiene premuto e si rilascia per disegnare un'area o una linea
+      dragRef.current = { mode: 'paint', start: t, current: t, tool };
+      setPreview({ tool, a: t, b: t });
+      return;
+    }
+    const op = opFor(tool, t.row, t.col);
     if (!op) return;
     applyOps([op]);
-    dragRef.current = DRAG_TOOLS.includes(tool) ? { mode: 'paint', last: t, tool } : null;
   }
 
   function onPointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
     const p = pointerPos(e);
-    const c = camRef.current;
-    const t = screenToTile(c, size.w, size.h, p.x, p.y);
-    const inside = t.row >= 0 && t.col >= 0 && t.row < MAP_H && t.col < MAP_W;
-    const nh = inside ? t : null;
+    const t = tileAt(p.x, p.y);
+    const nh = inMap(t) ? t : null;
     const prev = hoverRef.current;
     if ((nh?.row ?? -1) !== (prev?.row ?? -1) || (nh?.col ?? -1) !== (prev?.col ?? -1)) {
       hoverRef.current = nh;
@@ -816,22 +846,31 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       return;
     }
     if (!nh) return;
-    if (drag.last.row === nh.row && drag.last.col === nh.col) return;
-    const cityNow = cityRef.current;
-    if (!cityNow) return;
-    const line = cityNow.lineTiles(drag.last.row, drag.last.col, nh.row, nh.col);
-    const ops: Op[] = [];
-    for (const [row, col] of line) {
-      const op = opFor(drag.tool, row, col);
-      if (op) ops.push(op);
-    }
-    drag.last = nh;
-    applyOps(ops);
+    if (drag.current.row === nh.row && drag.current.col === nh.col) return;
+    drag.current = nh;
+    setPreview({ tool: drag.tool, a: drag.start, b: nh });
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    const drag = dragRef.current;
     dragRef.current = null;
+    setPreview(null);
+    if (!drag || drag.mode !== 'paint') return;
+    const tiles = dragTiles(paintShape(drag.tool), drag.start.row, drag.start.col, drag.current.row, drag.current.col);
+    const ops: Op[] = [];
+    for (const [row, col] of tiles) {
+      if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) continue;
+      const op = opFor(drag.tool, row, col);
+      if (op) ops.push(op);
+    }
+    applyOps(ops);
+  }
+
+  function onPointerCancel(e: ReactPointerEvent<HTMLCanvasElement>) {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    dragRef.current = null;
+    setPreview(null);
   }
 
   function onWheel(e: ReactWheelEvent<HTMLCanvasElement>) {
@@ -839,20 +878,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     const c = camRef.current;
+    const cityNow = cityRef.current;
     const factor = Math.exp(-e.deltaY * 0.0015);
     const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, c.zoom * factor));
     if (zoom === c.zoom) return;
     const ha0 = (TW / 2) * c.zoom, hb0 = (TH / 2) * c.zoom;
     const u0 = (px - size.w / 2) / ha0;
-    const v0 = (py - size.h / 2) / hb0;
-    const S = c.cx + c.cy + v0; // c + r del punto sotto il cursore
-    const D = c.cx - c.cy + u0; // c - r
+    const under = cityNow ? tileAt(px, py) : null;
+    const elev0 = cityNow && under && inMap(under) ? tileElevationPx(cityNow, under.row, under.col, c.zoom) : 0;
+    const v0 = (py + elev0 - size.h / 2) / hb0;
+    // punto del terreno sotto il cursore: resta fermo mentre si zooma
+    const rowF = c.cy + (v0 - u0) / 2;
+    const colF = c.cx + (u0 + v0) / 2;
     const ha1 = (TW / 2) * zoom, hb1 = (TH / 2) * zoom;
     const u1 = (px - size.w / 2) / ha1;
-    const v1 = (py - size.h / 2) / hb1;
-    const s1 = S - v1;
-    const d1 = D - u1;
-    setCam(clampCamera({ cx: (s1 + d1) / 2, cy: (s1 - d1) / 2, zoom }));
+    const v1 = (py + elev0 * (zoom / c.zoom) - size.h / 2) / hb1;
+    setCam(clampCamera({ cx: colF - (u1 + v1) / 2, cy: rowF - (v1 - u1) / 2, zoom }));
   }
 
   // ------------------------------------------------------------------- viste
@@ -1046,7 +1087,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            onPointerCancel={onPointerCancel}
             onPointerLeave={() => { hoverRef.current = null; setHover(null); }}
             onWheel={onWheel}
             onContextMenu={(e) => e.preventDefault()}

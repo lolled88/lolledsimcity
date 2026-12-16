@@ -4,7 +4,7 @@ import { T, tileElevation } from '../src/game/terrain';
 import { MAP_W } from '../src/game/constants';
 import { decodeCitySave, encodeCitySave } from '../src/game/persist';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
-import { crosswalk, edgeOf, rampFace } from '../src/game/roadPaint';
+import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
 
 /**
  * Test del motore di gioco (senza browser): lanciare con `npm test`.
@@ -203,44 +203,77 @@ async function main() {
     check('più abitazioni = più auto e pedoni', carShare(village, nearAct * 4) > carShare(village, nearAct) && pedShare(village, nearAct * 4) > pedShare(village, nearAct));
   }
 
-  // segnaletica e rampe stradali: geometria coerente
+  // segnaletica, rampe oblique e trascinamento: geometria coerente
   {
     const st = { sx: 200, sy: 120, ha: 32, hb: 16 };
-    for (const k of [1, 2]) {
-      const [a, b] = edgeOf(st, k);
-      const dv = { x: b.x - a.x, y: b.y - a.y };
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const axis = { x: st.sx - mid.x, y: st.sy - mid.y };
-      const stripes = crosswalk(st, k, 4);
-      check(`zebra arco ${k}: 4 strisce dentro la carreggiata`, stripes.length === 4 && stripes.every(([p0, p1]) => {
-        for (const p of [p0, p1]) {
-          const rx = p.x - mid.x, ry = p.y - mid.y;
-          // coordinate nel parallelogramma del braccio: u lungo il bordo, t lungo l'asse
-          const det = dv.x * axis.y - dv.y * axis.x;
-          const u = (rx * axis.y - ry * axis.x) / det;
-          const t = (dv.x * ry - dv.y * rx) / det;
-          if (Math.abs(u) > 0.3 || t < 0 || t > 1) return false;
-        }
-        return true;
-      }));
-      // le strisce sono parallele all'asse della strada e separate tra loro (prima erano sovrapposte)
+    const toAB = (p: { x: number; y: number }) => {
+      const u = (p.x - st.sx) / st.ha;
+      const v = (p.y - (st.sy - st.hb)) / st.hb;
+      return { a: (v - u) / 2, b: (v + u) / 2 };
+    };
+    const armBox = [[0, 0.5, 0.2, 0.8], [0.2, 0.8, 0.5, 1], [0.5, 1, 0.2, 0.8], [0.2, 0.8, 0, 0.5]];
+    for (const k of [0, 1, 2, 3]) {
+      const [amin, amax, bmin, bmax] = armBox[k];
+      const stripes = crosswalk(st, NO_LIFT, k, 4);
+      check(`zebra arco ${k}: 4 strisce dentro la carreggiata`, stripes.length === 4 && stripes.every(([p0, p1]) =>
+        [p0, p1].every((p) => {
+          const { a, b } = toAB(p);
+          return a >= amin - 1e-6 && a <= amax + 1e-6 && b >= bmin - 1e-6 && b <= bmax + 1e-6;
+        })));
       const mids = stripes.map(([p0, p1]) => ({ x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }));
-      const parallel = stripes.every(([p0, p1]) => Math.abs((p1.x - p0.x) * axis.y - (p1.y - p0.y) * axis.x) < 1e-6);
       let minGap = Infinity;
       for (let i = 1; i < mids.length; i++) minGap = Math.min(minGap, Math.hypot(mids[i].x - mids[i - 1].x, mids[i].y - mids[i - 1].y));
-      check(`zebra arco ${k}: strisce parallele e distinte`, parallel && minGap > 3, minGap);
-
-      const drop = 7;
-      const f = rampFace(st, k, drop);
-      const edgeLen = Math.hypot(dv.x, dv.y);
-      const laneLen = Math.hypot(f.lane[1].x - f.lane[0].x, f.lane[1].y - f.lane[0].y);
-      check(`rampa arco ${k}: fondo alla quota del vicino più basso`,
-        Math.abs(f.wall[3].y - (f.wall[0].y + drop)) < 1e-6 && Math.abs(f.wall[2].y - (f.wall[1].y + drop)) < 1e-6,
-        [f.wall[3].y, f.wall[0].y + drop]);
-      check(`rampa arco ${k}: asfalto largo quanto il braccio (60%)`, Math.abs(laneLen / edgeLen - 0.6) < 1e-6, laneLen / edgeLen);
-      check(`rampa arco ${k}: mezzeria al centro della carreggiata`,
-        Math.abs(f.centre[0].x - mid.x) < 1e-6 && Math.abs(f.centre[1].x - mid.x) < 1e-6, [f.centre[0].x, mid.x]);
+      check(`zebra arco ${k}: strisce distinte (non sovrapposte)`, minGap > 3, minGap);
+      const along = stripes.every(([p0, p1]) => {
+        const a0 = toAB(p0), a1 = toAB(p1);
+        // barra lungo l'asse della strada: stessa larghezza w, avanzamento verso il centro
+        const drift = (k === 0 || k === 2) ? Math.abs(a1.b - a0.b) : Math.abs(a1.a - a0.a);
+        const forward = k === 0 ? a1.a > a0.a : k === 2 ? a1.a < a0.a : k === 1 ? a1.b < a0.b : a1.b > a0.b;
+        return drift < 1e-6 && forward;
+      });
+      check(`zebra arco ${k}: strisce parallele alla strada`, along);
     }
+
+    // rampa obliqua: il tile basso sale verso il vicino stradale più alto
+    const lift = cornerLifts(1, [false, false, false, true], [1, 1, 1, 3], 7);
+    check('rampa obliqua: angoli verso il vicino alto sollevati', lift.top === 14 && lift.left === 14 && lift.right === 0 && lift.bottom === 0, lift);
+    const pTop = surfacePoint(st, lift, 0.5, 0);
+    const pTopFlat = surfacePoint(st, NO_LIFT, 0.5, 0);
+    check('rampa obliqua: bordo alto alla quota del vicino', Math.abs((pTopFlat.y - pTop.y) - 14) < 1e-6 && Math.abs(pTop.x - pTopFlat.x) < 1e-6, pTopFlat.y - pTop.y);
+    // continuità tra due tile a quota diversa: il bordo condiviso coincide
+    const hi = { sx: 200, sy: 120, ha: 32, hb: 16 };               // tile alto (2 gradini sopra, già scontati in sy)
+    const lo = { sx: 200 + 32, sy: 120 + 21 + 16 - 7, ha: 32, hb: 16 }; // tile accanto (c+1) due gradini più in basso (quota 1)
+    const liftLo = cornerLifts(1, [false, false, false, true], [1, 1, 1, 3], 7);
+    const pHi = surfacePoint(hi, NO_LIFT, 0.5, 1); // arco Est del tile alto
+    const pLo = surfacePoint(lo, liftLo, 0.5, 0);  // arco Ovest del tile basso, sollevato
+    check('rampa obliqua: i due tile si congiungono sul bordo condiviso',
+      Math.abs(pHi.x - pLo.x) < 1e-6 && Math.abs(pHi.y - pLo.y) < 1e-6, [pHi, pLo]);
+    // muro di sostegno verso un vicino basso non stradale
+    const wf = wallFace(st, 1, 14);
+    check('muro di sostegno: fondo alla quota del vicino più basso',
+      Math.abs(wf[3].y - (wf[0].y + 14)) < 1e-6 && Math.abs(wf[2].y - (wf[1].y + 14)) < 1e-6);
+    // bracci dell'asfalto larghi il 60% dell'arco e lunghi mezzo tile
+    const arms = laneArms([true, false, true, false]);
+    check('rami asfalto: 2 bracci larghi 60% e lunghi mezzo tile',
+      arms.length === 2 && arms.every(({ k, a0, b0, a1, b1 }) => {
+        const across = k % 2 === 0 ? b1 - b0 : a1 - a0;
+        const alongLen = k % 2 === 0 ? a1 - a0 : b1 - b0;
+        return Math.abs(across - 0.6) < 1e-6 && Math.abs(alongLen - 0.5) < 1e-6;
+      }), arms);
+  }
+
+  // trascinamento: linee e rettangoli
+  {
+    const rect = dragTiles('rect', 5, 7, 3, 9);
+    check('trascinamento rettangolo: copre tutta l\'area', rect.length === 9 && rect.some(([r, c]) => r === 3 && c === 7) && rect.some(([r, c]) => r === 5 && c === 9) && rect.some(([r, c]) => r === 4 && c === 8));
+    const hline = dragTiles('line', 4, 2, 4, 9);
+    check('trascinamento linea orizzontale: 8 tile', hline.length === 8 && hline.every(([r]) => r === 4) && hline[0][1] === 2 && hline[7][1] === 9);
+    const vline = dragTiles('line', 9, 4, 2, 4);
+    check('trascinamento linea verticale: 8 tile', vline.length === 8 && vline.every(([, c]) => c === 4) && vline[0][0] === 9 && vline[7][0] === 2);
+    const dline = dragTiles('line', 0, 0, 3, 3);
+    check('trascinamento linea diagonale: da un capo all\'altro', dline.length === 4 && dline[0][0] === 0 && dline[3][0] === 3 && dline[3][1] === 3);
+    const single = dragTiles('line', 6, 6, 6, 6);
+    check('trascinamento di un solo tile', single.length === 1 && single[0][0] === 6 && single[0][1] === 6);
   }
 
   // strumenti paesaggio: alza, abbassa, livella, alberi (con salvataggio del terreno)

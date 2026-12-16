@@ -1,7 +1,10 @@
 import { CODE, isZoneCode, zoneOfCode, type City } from '@/game/city';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T, tileElevation } from '@/game/terrain';
-import { crosswalk, edgeOf, rampFace } from '@/game/roadPaint';
+import {
+  armPoint, cornerLifts, crosswalk, isLifted, laneArms, NO_LIFT,
+  surfacePoint, surfaceRect, wallFace,
+} from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
 import type { GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, HA, HB, type Sprite } from './sprites';
@@ -49,6 +52,8 @@ export interface DrawInput {
   grid: GridSnapshot | null;
   overlayMax: OverlayMax;
   gridLines?: boolean;
+  /** anteprima del trascinamento in corso (linea o rettangolo) */
+  ghost?: TileCoord[] | null;
 }
 
 type RGB = [number, number, number];
@@ -80,15 +85,36 @@ export function clampCamera(c: Camera): Camera {
 }
 
 /** Converte un punto dello schermo (in px CSS del canvas) in tile della mappa. */
-export function screenToTile(cam: Camera, w: number, h: number, px: number, py: number): TileCoord {
+export function screenToTile(
+  cam: Camera, w: number, h: number, px: number, py: number,
+  elevAt?: (row: number, col: number) => number,
+): TileCoord {
   const ha = HA * cam.zoom;
   const hb = HB * cam.zoom;
   const u = (px - w / 2) / ha;
-  const v = (py - h / 2) / hb;
-  return {
-    row: Math.floor(cam.cy + (v - u) / 2),
-    col: Math.floor(cam.cx + (u + v) / 2),
+  const resolve = (elev: number): TileCoord => {
+    const v = (py + elev - h / 2) / hb;
+    return {
+      row: Math.floor(cam.cy + (v - u) / 2),
+      col: Math.floor(cam.cx + (u + v) / 2),
+    };
   };
+  if (!elevAt) return resolve(0);
+  // il tile è disegnato più in alto della sua quota: si cerca il tile che
+  // contiene davvero il puntatore, correggendo via via con la sua quota
+  let tile = resolve(0);
+  const seen = new Set<number>();
+  for (let i = 0; i < 6; i++) {
+    const key = tile.row * 1024 + tile.col;
+    if (seen.has(key)) break;
+    seen.add(key);
+    const inMap = tile.row >= 0 && tile.col >= 0 && tile.row < MAP_H && tile.col < MAP_W;
+    const elev = inMap ? elevAt(tile.row, tile.col) : 0;
+    const next = resolve(elev);
+    if (next.row === tile.row && next.col === tile.col) return next;
+    tile = next;
+  }
+  return tile;
 }
 
 // ------------------------------------------------------------------ palette
@@ -422,175 +448,171 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.stroke();
       }
 
-      // --- urban roads: sidewalks, asphalt, lane markings, crosswalks and bridges
+      // --- urban roads: inclined ramps/bridges, sidewalks, asphalt, markings
       if (code === CODE.road) {
         const conn = [isRoadAt(r - 1, c), isRoadAt(r, c + 1), isRoadAt(r + 1, c), isRoadAt(r, c - 1)];
         const degree = conn.filter(Boolean).length;
         const stamp = { sx, sy, ha, hb };
-        // rampe verso i vicini più bassi: la strada (o il marciapiede) prosegue sul dislivello
-        const drawRamp = (k: number, drop: number, left: boolean) => {
-          const f = rampFace(stamp, k, drop);
-          const [a, b] = edgeOf(stamp, k);
-          const wall = f.wall.map((p) => [p.x, p.y] as P);
-          if (conn[k]) {
-            // rampa stradale: marciapiedi ai lati, asfalto al centro, mezzeria
-            ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
-            quad(ctx, wall);
-            ctx.fill();
-            ctx.fillStyle = left ? pal.asphaltRampL : pal.asphaltRampR;
-            quad(ctx, f.lane.map((p) => [p.x, p.y] as P));
-            ctx.fill();
-            ctx.strokeStyle = pal.curb;
-            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-            for (const [p0, p1] of f.curbs) line(ctx, p0.x, p0.y, p1.x, p1.y);
-            if (degree === 2) {
-              ctx.strokeStyle = 'rgba(244, 226, 150, 0.8)';
-              ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-              ctx.setLineDash([3.5 * zoom, 2.8 * zoom]);
-              line(ctx, f.centre[0].x, f.centre[0].y, f.centre[1].x, f.centre[1].y);
-              ctx.setLineDash([]);
-            }
-          } else {
-            // muro di sostegno del rilevato: marciapiede in cima, conci di pietra sotto
-            ctx.fillStyle = left ? pal.retainL : pal.retainR;
-            quad(ctx, wall);
-            ctx.fill();
-            ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
-            quad(ctx, [[a.x, a.y], [b.x, b.y], [b.x, b.y + drop * 0.34], [a.x, a.y + drop * 0.34]]);
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(60, 54, 46, 0.32)';
-            ctx.lineWidth = Math.max(0.8, 1 * zoom);
-            for (const v of [0.34, 0.67]) line(ctx, a.x, a.y + drop * v, b.x, b.y + drop * v);
-          }
-        };
-        if (dropL > 0.2) drawRamp(2, dropL, true);
-        if (dropR > 0.2) drawRamp(1, dropR, false);
-
         const bridge = t === T.WATER || t === T.RIVER;
+        // rampa/ponte obliquo verso le strade vicine più alte
+        const nSteps: [number, number, number, number] = [
+          elevSteps(city, r - 1, c, step), elevSteps(city, r, c + 1, step),
+          elevSteps(city, r + 1, c, step), elevSteps(city, r, c - 1, step),
+        ];
+        const lift = cornerLifts(step, conn, nSteps, ELEV_STEP * zoom);
+        const lifted = isLifted(lift);
+        const sp = (a: number, b: number) => surfacePoint(stamp, lift, a, b);
+        const sp0 = (a: number, b: number) => surfacePoint(stamp, NO_LIFT, a, b);
+        const poly = (pts: { x: number; y: number }[]) => quad(ctx, pts.map((p) => [p.x, p.y] as P));
+        const rect = (a0: number, b0: number, a1: number, b1: number) => poly(surfaceRect(stamp, lift, a0, b0, a1, b1));
+
+        // muro di sostegno verso i vicini più bassi che non sono strade
+        const wall = (k: number, drop: number, left: boolean) => {
+          const [a, b, b2, a2] = wallFace(stamp, k, drop);
+          ctx.fillStyle = left ? pal.retainL : pal.retainR;
+          poly([a, b, b2, a2]);
+          ctx.fill();
+          ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
+          poly([a, b, { x: b.x, y: b.y + drop * 0.34 }, { x: a.x, y: a.y + drop * 0.34 }]);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(60, 54, 46, 0.32)';
+          ctx.lineWidth = Math.max(0.8, 1 * zoom);
+          for (const v of [0.34, 0.67]) line(ctx, a.x, a.y + drop * v, b.x, b.y + drop * v);
+        };
+        if (!conn[2] && dropL > 0.2) wall(2, dropL, true);
+        if (!conn[1] && dropR > 0.2) wall(1, dropR, false);
+
+        // sponde della rampa/ponte: pareti verticali sotto i bordi sollevati
+        const skirt = (
+          p1: { x: number; y: number }, p2: { x: number; y: number },
+          b1: { x: number; y: number }, b2: { x: number; y: number }, left: boolean,
+        ) => {
+          ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
+          poly([p1, p2, b2, b1]);
+          ctx.fill();
+          ctx.strokeStyle = pal.curb;
+          ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+          line(ctx, p1.x, p1.y, p2.x, p2.y);
+          ctx.strokeStyle = 'rgba(30, 34, 40, 0.32)';
+          ctx.lineWidth = Math.max(0.8, 1 * zoom);
+          line(ctx, b1.x, b1.y, b2.x, b2.y);
+        };
+        if (lifted) {
+          if (lift.right > 0.2 || lift.bottom > 0.2) skirt(sp(0, 1), sp(1, 1), sp0(0, 1), sp0(1, 1), false);
+          if (lift.bottom > 0.2 || lift.left > 0.2) skirt(sp(1, 1), sp(1, 0), sp0(1, 1), sp0(1, 0), true);
+        }
+
         if (bridge) {
-          // bridge deck over water
+          // impalcato del ponte sull'acqua
           ctx.fillStyle = pal.asphalt;
-          diamond(ctx, sx, sy, gha * 0.96, ghb * 0.96);
+          rect(-0.02, -0.02, 1.02, 1.02);
           ctx.fill();
           ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
           ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          diamond(ctx, sx, sy, gha * 0.96, ghb * 0.96);
+          rect(-0.02, -0.02, 1.02, 1.02);
           ctx.stroke();
-          // railings along the edges parallel to the deck
+          // ringhiere lungo i lati paralleli all'impalcato
+          ctx.strokeStyle = 'rgba(226, 232, 238, 0.95)';
+          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
           const alongC = isRoadAt(r, c - 1) || isRoadAt(r, c + 1);
           const alongR = isRoadAt(r - 1, c) || isRoadAt(r + 1, c);
-          const rail = 'rgba(226, 232, 238, 0.95)';
+          const rail = (a0: number, b0: number, a1: number, b1: number) => {
+            const p = sp(a0, b0), q = sp(a1, b1);
+            line(ctx, p.x, p.y, q.x, q.y);
+          };
           if (alongC) {
-            line(ctx, sx, sy - hb * 0.96, sx + ha * 0.96, sy);
-            line(ctx, sx - ha * 0.96, sy, sx, sy + hb * 0.96);
+            rail(0.05, 0.02, 0.05, 0.98);
+            rail(0.95, 0.02, 0.95, 0.98);
           } else if (alongR) {
-            line(ctx, sx, sy - hb * 0.96, sx - ha * 0.96, sy);
-            line(ctx, sx + ha * 0.96, sy, sx, sy + hb * 0.96);
-          }
-          ctx.strokeStyle = rail;
-          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
-          if (alongC) {
-            line(ctx, sx, sy - hb * 0.82, sx + ha * 0.82, sy);
-            line(ctx, sx - ha * 0.82, sy, sx, sy + hb * 0.82);
-          } else if (alongR) {
-            line(ctx, sx, sy - hb * 0.82, sx - ha * 0.82, sy);
-            line(ctx, sx + ha * 0.82, sy, sx, sy + hb * 0.82);
+            rail(0.02, 0.05, 0.98, 0.05);
+            rail(0.02, 0.95, 0.98, 0.95);
           }
         } else {
-          // sidewalk base
+          // marciapiede di base
           ctx.fillStyle = pal.sidewalk;
-          diamond(ctx, sx, sy, gha, ghb);
+          rect(-0.012, -0.012, 1.012, 1.012);
           ctx.fill();
         }
 
-        const edges: [P, P, P][] = [
-          [[sx, sy - hb], [sx + ha, sy], [sx, sy]],
-          [[sx + ha, sy], [sx, sy + hb], [sx, sy]],
-          [[sx, sy + hb], [sx - ha, sy], [sx, sy]],
-          [[sx - ha, sy], [sx, sy - hb], [sx, sy]],
-        ];
-        // curb only along edges without a road continuation
+        // cordolo lungo gli archi senza continuazione stradale
         ctx.strokeStyle = pal.curb;
         ctx.lineWidth = Math.max(1, 1.6 * zoom);
         if (!bridge) {
+          const corners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
           for (let k = 0; k < 4; k++) {
             if (conn[k]) continue;
-            line(ctx, edges[k][0][0], edges[k][0][1], edges[k][1][0], edges[k][1][1]);
+            const c1 = corners[k];
+            const c2 = corners[(k + 1) % 4];
+            const p1 = sp(c1[0], c1[1]);
+            const p2 = sp(c2[0], c2[1]);
+            line(ctx, p1.x, p1.y, p2.x, p2.y);
           }
         }
 
         if (degree === 0) {
           ctx.fillStyle = pal.asphalt;
-          diamond(ctx, sx, sy, ha * 0.42, hb * 0.42);
+          rect(0.29, 0.29, 0.71, 0.71);
           ctx.fill();
         } else {
-          // asphalt arms toward each connected edge
-          for (let k = 0; k < 4; k++) {
-            if (!conn[k]) continue;
-            const [e1, e2, center] = edges[k];
-            const mx = (e1[0] + e2[0]) / 2;
-            const my = (e1[1] + e2[1]) / 2;
-            const dx = e2[0] - e1[0];
-            const dy = e2[1] - e1[1];
-            const o1x = mx - dx * 0.3, o1y = my - dy * 0.3;
-            const o2x = mx + dx * 0.3, o2y = my + dy * 0.3;
-            const vx = center[0] - mx;
-            const vy = center[1] - my;
+          // bracci dell'asfalto verso gli archi collegati
+          for (const arm of laneArms(conn)) {
+            const { k, a0, b0, a1, b1 } = arm;
             ctx.fillStyle = pal.asphalt;
-            ctx.beginPath();
-            ctx.moveTo(o1x, o1y);
-            ctx.lineTo(o2x, o2y);
-            ctx.lineTo(o2x + vx, o2y + vy);
-            ctx.lineTo(o1x + vx, o1y + vy);
-            ctx.closePath();
+            rect(a0, b0, a1, b1);
             ctx.fill();
-            // dark edge along the arm
+            // bordi scuri tra asfalto e marciapiede (solo i lati lunghi)
             ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
             ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
-            ctx.stroke();
-
-            // crosswalk stripes at intersections (3 or 4 ways)
+            const e1 = sp(a0, b0), e2 = sp(a1, b0), e3 = sp(a0, b1), e4 = sp(a1, b1);
+            if (k % 2 === 0) {
+              line(ctx, e1.x, e1.y, e2.x, e2.y);
+              line(ctx, e3.x, e3.y, e4.x, e4.y);
+            } else {
+              line(ctx, e1.x, e1.y, e3.x, e3.y);
+              line(ctx, e2.x, e2.y, e4.x, e4.y);
+            }
+            // strisce pedonali agli incroci (3 o 4 bracci)
             if (degree >= 3) {
               ctx.strokeStyle = 'rgba(240, 240, 236, 0.82)';
               ctx.lineWidth = Math.max(1.1, 2.2 * zoom);
-              for (const [p0, p1] of crosswalk(stamp, k, 4)) line(ctx, p0.x, p0.y, p1.x, p1.y);
+              for (const [p0, p1] of crosswalk(stamp, lift, k, 4)) line(ctx, p0.x, p0.y, p1.x, p1.y);
             }
           }
-          // center diamond and lane markings
+          // incrocio al centro e segnaletica di mezzeria
           ctx.fillStyle = pal.asphalt;
-          diamond(ctx, sx, sy, ha * 0.22, hb * 0.22);
+          rect(0.39, 0.39, 0.61, 0.61);
           ctx.fill();
           ctx.strokeStyle = 'rgba(244, 226, 150, 0.82)';
           ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
           const opposite = (conn[0] && conn[2]) || (conn[1] && conn[3]);
           if (degree === 2 && opposite) {
-            // straight road: center line across the tile
-            const k = conn[0] && conn[2] ? 0 : 1;
-            const a1 = edges[k][0], a2 = edges[k][1];
-            const b1 = edges[k + 2][0], b2 = edges[k + 2][1];
+            // strada dritta: mezzeria da un arco all'altro passando per il centro
+            const alongC = conn[1] && conn[3];
+            const p1 = alongC ? sp(0.5, 0) : sp(0, 0.5);
+            const p2 = alongC ? sp(0.5, 1) : sp(1, 0.5);
             ctx.setLineDash([5 * zoom, 4 * zoom]);
-            line(ctx, (a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2, (b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2);
+            line(ctx, p1.x, p1.y, p2.x, p2.y);
             ctx.setLineDash([]);
           } else if (degree === 2) {
-            // corner: curved dashed center line between the two open edges
+            // angolo: mezzeria curva tra i due archi aperti
             const open: number[] = [];
             for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
-            const ea1 = edges[open[0]][0], ea2 = edges[open[0]][1];
-            const eb1 = edges[open[1]][0], eb2 = edges[open[1]][1];
-            const ax = (ea1[0] + ea2[0]) / 2, ay = (ea1[1] + ea2[1]) / 2;
-            const bx = (eb1[0] + eb2[0]) / 2, by = (eb1[1] + eb2[1]) / 2;
+            const p1 = armPoint(stamp, lift, open[0], 0, 0);
+            const p2 = armPoint(stamp, lift, open[1], 0, 0);
+            const pc = sp(0.5, 0.5);
             ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
             ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            ctx.quadraticCurveTo(sx, sy, bx, by);
+            ctx.moveTo(p1.x, p1.y);
+            ctx.quadraticCurveTo(pc.x, pc.y, p2.x, p2.y);
             ctx.stroke();
             ctx.setLineDash([]);
           } else if (degree === 1) {
-            // dead end: center line from the open edge to the tile center
+            // vicolo cieco: mezzeria dal bordo al centro
             const k = conn.findIndex(Boolean);
-            const [a, b] = edgeOf(stamp, k);
+            const p1 = armPoint(stamp, lift, k, 0, 0);
+            const pc = sp(0.5, 0.5);
             ctx.setLineDash([5 * zoom, 4 * zoom]);
-            line(ctx, (a.x + b.x) / 2, (a.y + b.y) / 2, sx, sy);
+            line(ctx, p1.x, p1.y, pc.x, pc.y);
             ctx.setLineDash([]);
           }
         }
@@ -727,6 +749,21 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       diamond(ctx, sx, sy, ha * 0.97, hb * 0.97);
       ctx.stroke();
       ctx.shadowBlur = 0;
+    }
+  }
+
+  // ------------------------------------------- anteprima del trascinamento
+  if (input.ghost && input.ghost.length > 0) {
+    ctx.fillStyle = 'rgba(255, 227, 106, 0.26)';
+    ctx.strokeStyle = 'rgba(255, 227, 106, 0.92)';
+    ctx.lineWidth = Math.max(1, 1.4 * zoom);
+    for (const g of input.ghost) {
+      if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+      const gsx = w / 2 + ((g.col - cam.cx) - (g.row - cam.cy)) * ha;
+      const gsy = h / 2 + ((g.col - cam.cx) + (g.row - cam.cy)) * hb - tileElevationPx(city, g.row, g.col, zoom);
+      diamond(ctx, gsx, gsy, ha * 0.94, hb * 0.94);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 }
