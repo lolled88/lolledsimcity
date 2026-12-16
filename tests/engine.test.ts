@@ -1,8 +1,8 @@
-import { City, CODE, type Op } from '../src/game/city';
+import { City, CODE, borderDir, dirDelta, type Op } from '../src/game/city';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
-import { T, tileElevation } from '../src/game/terrain';
+import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src/game/terrain';
 import { MAP_H, MAP_W } from '../src/game/constants';
-import { decodeCitySave, encodeCitySave } from '../src/game/persist';
+import { applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
@@ -367,6 +367,30 @@ async function main() {
     check('rotazione vista: blocco 2×2 resta 2×2',
       corners.every(([R, C]) => R >= b0r && R <= b0r + 1 && C >= b0c && C <= b0c + 1) && b1r === b0r + 1 && b1c === b0c + 1,
       [[b0r, b0c], [b1r, b1c], corners]);
+    // origine di un blocco rettangolare 4×2: tutto il rettangolo resta dentro il blocco ruotato
+    let rectOk = true;
+    for (let k = 0; k < 4; k++) {
+      const hh = 2, ww = 4, rr = 10, cc = 20;
+      const [R0, C0] = blockOrigin(k, rr, cc, hh, ww);
+      const maxR = (k % 2 === 0 ? hh : ww) - 1;
+      const maxC = (k % 2 === 0 ? ww : hh) - 1;
+      for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < ww; dx++) {
+        const [R, C] = rotateTile(k, rr + dy, cc + dx);
+        if (R < R0 || R > R0 + maxR || C < C0 || C > C0 + maxC) rectOk = false;
+      }
+    }
+    check('lotti: blocco rettangolare 4×2 resta 4×2 a ogni rotazione', rectOk);
+    // anteprima della vista regione: quota grezza continua e fiumi da bordo a bordo
+    const pv = previewTerrainDetail('regione-test', 4, 5, 8);
+    check('vista regione: anteprima terreno con quota grezza continua',
+      pv.tiles.length === 64 && pv.height.length === 64 &&
+      Array.from(pv.height).every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
+    const rivers = regionRiverPaths('regione-test', 32);
+    check('vista regione: due fiumi regionali da bordo a bordo',
+      rivers.length === 2 && rivers[0].length === 33 && rivers[1].length === 33 &&
+      rivers[0][0].y === 0 && Math.abs(rivers[0][32].y - 1) < 1e-6 &&
+      rivers[1][0].x === 0 && Math.abs(rivers[1][32].x - 1) < 1e-6 &&
+      rivers.flat().every((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1 || p.x === 0 || p.x === 1 || p.y === 0 || p.y === 1));
     // valore del quartiere: parchi e servizi alzano il valore, le zone industriali lo abbassano
     const vc = new City('regione-test', 6, 7);
     vc.funds = 100000;
@@ -443,6 +467,58 @@ async function main() {
       if (Math.abs(terra.terrain.height[i2]) > 1e-6) beachHigh++;
     }
     check('spiagge: sabbia a livello del mare lungo le rive', beach > 50 && beachHigh === 0, [beach, beachHigh]);
+  }
+
+  // ------------------------------------------------- collegamenti ai confini
+  check('collegamenti: direzioni del bordo',
+    borderDir(0, 120) === 'N' && borderDir(255, 120) === 'S' &&
+    borderDir(120, 0) === 'W' && borderDir(120, 255) === 'E' && borderDir(120, 120) === null);
+  check('collegamenti: spostamento del settore vicino',
+    JSON.stringify(dirDelta('N')) === '[0,-1]' && JSON.stringify(dirDelta('E')) === '[1,0]' &&
+    JSON.stringify(dirDelta('S')) === '[0,1]' && JSON.stringify(dirDelta('W')) === '[-1,0]');
+  {
+    const bc = new City('regione-test', 2, 2);
+    let west: { row: number; col: number } | null = null;
+    let east: { row: number; col: number } | null = null;
+    for (let rr = 1; rr < MAP_H - 1 && (!west || !east); rr++) {
+      const tw = bc.terrain.tiles[rr * MAP_W];
+      if (!west && tw !== T.WATER && tw !== T.RIVER) west = { row: rr, col: 0 };
+      const te = bc.terrain.tiles[rr * MAP_W + MAP_W - 1];
+      if (!east && te !== T.WATER && te !== T.RIVER) east = { row: rr, col: MAP_W - 1 };
+    }
+    if (west && east) {
+      const okWest = bc.connect('W', 'road', { id: 'c-west', name: 'West Town', sx: 1, sy: 2 }, [west]);
+      check('collegamenti: il sindaco accetta il collegamento al confine ovest',
+        okWest && bc.connections.length === 1 && bc.connections[0].neighborName === 'West Town');
+      check('collegamenti: rifiutato un tile che non è sul bordo',
+        !bc.connect('W', 'road', { id: 'c-x', name: 'Nowhere', sx: 1, sy: 2 }, [{ row: 128, col: 128 }]));
+      const copy = new City('regione-test', 2, 2);
+      applyState(copy, JSON.parse(JSON.stringify(stateOf(bc))));
+      check('collegamenti: il collegamento resta nel salvataggio',
+        copy.connections.length === 1 && copy.connections[0].neighborName === 'West Town' &&
+        copy.connections[0].tiles[0].row === west.row && copy.connections[0].tiles[0].col === 0);
+      // la città vicina (a est) riceve un pezzo di strada dal confine e il cartello
+      const ne = new City('regione-test', 2, 2);
+      const eastTile = { row: east.row, col: MAP_W - 1 };
+      const gotEast = ne.receiveConnection({
+        dir: 'E', kind: 'road', neighborX: 3, neighborY: 2, neighborId: 'c-east', neighborName: 'East Town', tiles: [eastTile],
+      });
+      const ei = eastTile.row * MAP_W + MAP_W - 1;
+      const e2 = eastTile.row * MAP_W + MAP_W - 2;
+      const ter2 = ne.terrain.tiles[e2];
+      check('collegamenti: la città vicina vede il pezzo di strada con il collegamento',
+        gotEast && ne.types[ei] === CODE.road && ne.connections.length === 1 &&
+        ne.connections[0].incoming === true && ne.connections[0].neighborName === 'East Town',
+        [gotEast, ne.types[ei], ne.connections.length]);
+      check('collegamenti: il pezzo di strada entra dal confine verso l\'interno',
+        ter2 === T.WATER || ter2 === T.RIVER || ne.types[e2] === CODE.road,
+        [ter2, ne.types[e2]]);
+      check('collegamenti: lo stesso collegamento non viene aggiunto due volte',
+        !ne.receiveConnection({ dir: 'E', kind: 'road', neighborX: 3, neighborY: 2, neighborName: 'East Town', tiles: [eastTile] }) &&
+        ne.connections.length === 1);
+    } else {
+      check('collegamenti: trovato un bordo di terra per il test', false);
+    }
   }
 
   if (failures) {

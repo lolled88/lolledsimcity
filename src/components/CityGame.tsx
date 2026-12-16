@@ -5,15 +5,15 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, CODE, CODE_BUILDING, KNOB_NAMES, isZoneCode, zoneOfCode,
-  type CityFlows, type DialogKind, type NeighborFlow, type Op,
+  City, CODE, CODE_BUILDING, KNOB_NAMES, borderDir, dirDelta, isZoneCode, zoneOfCode,
+  type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
 } from '@/game/city';
 import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T, tileElevation } from '@/game/terrain';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
-import type { CityPayload } from '@/lib/apiTypes';
+import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
 import { rotateTile, turnView, unrotateTile } from '@/game/view';
@@ -100,6 +100,8 @@ interface PaletteItem {
   tool: Tool;
   label: string;
   key?: string;
+  /** sezione del menu (Water, Power, Waste, ...) */
+  section?: string;
 }
 type GroupKind = 'view' | 'land' | 'zones' | 'tools' | 'dispatch' | 'action';
 interface PaletteGroup {
@@ -118,6 +120,11 @@ const keysIn = (...cats: BuildingType['category'][]): PaletteItem[] =>
     label: BUILDINGS[k].label,
     key: KEY_HINT[k as Tool],
   }));
+const keysOf = (...keys: Exclude<BuildingKey, ZoneType>[]): PaletteItem[] =>
+  keys.map((k) => ({ tool: k as Tool, label: BUILDINGS[k].label, key: KEY_HINT[k as Tool] }));
+/** Mette l'intestazione di sezione sul primo elemento di un gruppo. */
+const withSection = (section: string, items: PaletteItem[]): PaletteItem[] =>
+  items.map((it, i) => (i === 0 ? { ...it, section } : it));
 
 /** Palette degli strumenti in stile SC3000: colonna a destra, sottopalette a scomparsa. */
 const PALETTE: PaletteGroup[] = [
@@ -125,39 +132,56 @@ const PALETTE: PaletteGroup[] = [
   {
     id: 'land', label: 'Landscape', icon: '⛰️', kind: 'land', columns: 2,
     items: [
-      { tool: 'raise', label: 'Raise land' },
-      { tool: 'lower', label: 'Lower land' },
-      { tool: 'level', label: 'Level land' },
-      { tool: 'tree', label: 'Plant trees' },
+      ...withSection('Terrain', [
+        { tool: 'raise', label: 'Raise land' },
+        { tool: 'lower', label: 'Lower land' },
+        { tool: 'level', label: 'Level land' },
+      ]),
+      ...withSection('Greenery', [{ tool: 'tree', label: 'Plant trees' }]),
     ],
   },
   { id: 'zones', label: 'Zones', icon: '🏘️', kind: 'zones' },
   {
     id: 'transport', label: 'Transport', icon: '🛣️', kind: 'tools', columns: 2,
-    items: [{ tool: 'road', label: 'Road', key: 'R' }, ...keysIn('transport')],
+    items: [
+      ...withSection('Roads', [{ tool: 'road', label: 'Road', key: 'R' }]),
+      ...withSection('Rail & Transit', keysOf('rail', 'subway')),
+      ...withSection('Air & Sea', keysOf('airport', 'seaport')),
+    ],
   },
   {
     id: 'utilities', label: 'Utilities', icon: '⚡', kind: 'tools', columns: 2,
     items: [
-      { tool: 'wire', label: 'Power Line', key: 'L' },
-      { tool: 'pipe', label: 'Water Pipe', key: 'I' },
-      ...keysIn('power', 'water', 'utility'),
+      ...withSection('Water', [{ tool: 'pipe', label: 'Water Pipe', key: 'I' }, ...keysIn('water')]),
+      ...withSection('Power', [{ tool: 'wire', label: 'Power Line', key: 'L' }, ...keysIn('power')]),
+      ...withSection('Waste', keysIn('utility')),
     ],
   },
-  { id: 'civic', label: 'Civic', icon: '🏛️', kind: 'tools', columns: 2, items: keysIn('civic') },
-  { id: 'specials', label: 'Specials', icon: '🏆', kind: 'tools', columns: 2, items: keysIn('gift') },
+  {
+    id: 'civic', label: 'Civic', icon: '🏛️', kind: 'tools', columns: 2,
+    items: [
+      ...withSection('Safety', keysOf('police', 'fire')),
+      ...withSection('Health', keysOf('hospital')),
+      ...withSection('Education', keysOf('school', 'university', 'library')),
+      ...withSection('Parks & Culture', keysOf('park', 'plaza', 'museum', 'theater', 'cathedral', 'stadium', 'tv_tower')),
+    ],
+  },
+  {
+    id: 'specials', label: 'Specials', icon: '🏆', kind: 'tools', columns: 2,
+    items: withSection('Landmarks', keysIn('gift')),
+  },
   { id: 'dispatch', label: 'Dispatch', icon: '🚨', kind: 'dispatch' },
   { id: 'demolish', label: 'Demolish', icon: '🚜', kind: 'action' },
 ];
 
 const GROUP_INFO: Record<string, { title: string; desc: string }> = {
   view: { title: 'View', desc: 'Pan, query tiles, zoom, center the map and toggle the block grid.' },
-  land: { title: 'Landscape', desc: 'Sculpt the terrain: raise, lower or level the land, and plant trees.' },
+  land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Greenery: plant trees.' },
   zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
-  transport: { title: 'Transport', desc: 'Roads, train and subway stations, seaport and airport.' },
-  utilities: { title: 'Utilities', desc: 'Power lines, water pipes, power plants, water towers, landfills and recycling.' },
-  civic: { title: 'Civic', desc: 'Police, fire, health, education, parks, culture and services of the city.' },
-  specials: { title: 'Specials', desc: 'Reward and landmark buildings: City Arch, Ferris Wheel, Crystal Pyramid and the S.C. 3000 Reactor.' },
+  transport: { title: 'Transport', desc: 'Roads, rail and transit (train and subway), air and sea (airport and seaport).' },
+  utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station), Power (line and plants, wind, solar) and Waste (landfill, incinerator, recycling).' },
+  civic: { title: 'Civic', desc: 'Safety, Health, Education and Parks & Culture services of the city.' },
+  specials: { title: 'Specials', desc: 'Landmarks: City Arch, Ferris Wheel, Crystal Pyramid, TV Tower, Cathedral, Museum and the S.C. 3000 Reactor.' },
   dispatch: { title: 'Dispatch', desc: 'Send the fire brigade, police or rescue teams during an emergency.' },
   demolish: { title: 'Demolish', desc: 'Bulldoze zones, roads, networks, buildings and planted trees.' },
 };
@@ -439,7 +463,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     noticeTimer.current = setTimeout(() => setNotice(null), 2600);
   }, []);
 
+  const [pipeView, setPipeView] = useState(false);
   const [tool, setTool] = useState<Tool>('pan');
+  const showPipes = pipeView || tool === 'pipe';
   const [hoverTool, setHoverTool] = useState<Tool | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [hoverGroup, setHoverGroup] = useState<string | null>(null);
@@ -463,10 +489,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [gridLines, setGridLines] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [connectAsk, setConnectAsk] = useState<{
+    dir: ConnectionDir;
+    kind: ConnectionKind;
+    neighbor: { id?: string; name?: string; sx: number; sy: number };
+    tiles: { row: number; col: number }[];
+  } | null>(null);
   const savingRef = useRef(false);
   const dirtyRef = useRef(false);
   const neighborFlowsRef = useRef<CityFlows[]>([]);
   const neighborExportRef = useRef<NeighborFlow[]>([]);
+  const neighborCitiesRef = useRef<CityNeighbor[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const staticRef = useRef<HTMLCanvasElement | null>(null);
   const miniRef = useRef<HTMLCanvasElement | null>(null);
@@ -491,8 +524,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         c.rebuild();
         if (!alive) return;
         const neighbors = data.neighbors ?? [];
+        neighborCitiesRef.current = neighbors;
         neighborFlowsRef.current = neighbors.map((n) => n.lastFlow).filter((f): f is CityFlows => !!f);
         neighborExportRef.current = neighbors.filter((n) => n.lastFlow).map((n) => ({ lastFlow: n.lastFlow as CityFlows }));
+        // collegamenti in arrivo: entra un pezzo di rete dal confine e il cartello
+        if (data.incoming && data.incoming.length > 0) {
+          let got = false;
+          for (const inc of data.incoming) {
+            if (c.receiveConnection(inc)) got = true;
+          }
+          if (got) dirtyRef.current = true;
+        }
         cityRef.current = c;
         setMeta({ name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '' });
         const water = nearestWater(c);
@@ -706,6 +748,57 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (res.message) showNotice(res.message);
   }, [showNotice]);
 
+  /**
+   * Se il tracciato appena disegnato tocca il confine dove c'è una città
+   * vicina, chiede se collegarsi: strada, elettricità o acqua.
+   */
+  const offerConnections = useCallback((tiles: [number, number][], t: Tool) => {
+    if (t !== 'road' && t !== 'wire' && t !== 'pipe') return;
+    const c = cityRef.current;
+    if (!c || !meta) return;
+    const kind = t as ConnectionKind;
+    const code = kind === 'road' ? CODE.road : kind === 'wire' ? CODE.wire : CODE.pipe;
+    const groups = new Map<string, { dir: ConnectionDir; neighbor: CityNeighbor; tiles: { row: number; col: number }[] }>();
+    for (const [row, col] of tiles) {
+      if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) continue;
+      if (c.types[row * MAP_W + col] !== code) continue;
+      const dir = borderDir(row, col);
+      if (!dir) continue;
+      const [dx, dy] = dirDelta(dir);
+      const nx = meta.sx + dx;
+      const ny = meta.sy + dy;
+      const n = neighborCitiesRef.current.find((nb) => nb.sector_x === nx && nb.sector_y === ny);
+      if (!n) continue;
+      if (c.connections.some((cn) => !cn.incoming && cn.dir === dir && cn.kind === kind && cn.neighborX === nx && cn.neighborY === ny)) continue;
+      const key = `${dir}:${kind}:${nx}:${ny}`;
+      const g = groups.get(key) ?? { dir, neighbor: n, tiles: [] };
+      g.tiles.push({ row, col });
+      groups.set(key, g);
+    }
+    const first = Array.from(groups.values())[0];
+    if (!first) return;
+    setConnectAsk({
+      dir: first.dir,
+      kind,
+      neighbor: { id: first.neighbor.id, name: first.neighbor.name, sx: first.neighbor.sector_x, sy: first.neighbor.sector_y },
+      tiles: first.tiles,
+    });
+  }, [meta]);
+
+  const acceptConnection = useCallback(() => {
+    const ask = connectAsk;
+    const c = cityRef.current;
+    setConnectAsk(null);
+    if (!ask || !c) return;
+    if (!c.connect(ask.dir, ask.kind, ask.neighbor, ask.tiles)) return;
+    dirtyRef.current = true;
+    bump();
+    const name = ask.neighbor.name ?? 'the neighboring city';
+    const what = ask.kind === 'road' ? 'road' : ask.kind === 'wire' ? 'power line' : 'water pipe';
+    showNotice(`Connected to ${name}: a sign with the city name goes up at the border and the ${what} now enters ${name}.`);
+    void save();
+  }, [connectAsk, bump, showNotice, save]);
+
   const resolveDialog = useCallback((kind: DialogKind, accept: boolean) => {
     const c = cityRef.current;
     if (!c) return;
@@ -765,14 +858,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (preview) {
       ghost = paintPath(city, preview.tool, preview.a, preview.b).map(([row, col]) => ({ row, col }));
     }
-    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot });
+    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot, showPipes });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
-  }, [city, cam, size, hover, overlay, version, gridLines, preview, rot]);
+  }, [city, cam, size, hover, overlay, version, gridLines, preview, rot, showPipes]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -932,6 +1025,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (op) ops.push(op);
     }
     applyOps(ops);
+    offerConnections(tiles, drag.tool);
   }
 
   function onPointerCancel(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -1170,6 +1264,24 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             🏗️ Rebuilding: {city.rebuildQueue.length} projects
           </div>
         )}
+        {showPipes && (
+          <div className="pointer-events-none absolute left-2 top-2 z-20 flex max-w-[min(70%,34rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-sky-300/30 bg-slate-950/85 px-3 py-1.5 text-[10px] text-sky-100 shadow-lg backdrop-blur">
+            <span className="font-bold uppercase tracking-wide text-sky-200">Underground view</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-4 rounded bg-cyan-300" /> Water pipe</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-cyan-400/40 ring-1 ring-cyan-300" /> Watered zone</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-400/40 ring-1 ring-rose-300" /> Dry zone</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-4 rounded bg-amber-300" /> Power line</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-cyan-200/70 bg-cyan-400/20" /> Coverage radius</span>
+            {pipeView && (
+              <button
+                onClick={() => setPipeView(false)}
+                className="pointer-events-auto ml-1 rounded border border-sky-300/40 bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-bold text-sky-50 transition hover:bg-sky-400/35"
+              >
+                Hide
+              </button>
+            )}
+          </div>
+        )}
         <div ref={wrapRef} className="absolute inset-0">
           <canvas
             ref={canvasRef}
@@ -1297,24 +1409,56 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   <p className="mt-1.5 text-[10px] leading-snug text-[#4a5a84]">Density decides what can grow: low = houses and small shops, medium = apartments and offices, high = towers and big business.</p>
                 </>
               )}
-              {(openPalette.kind === 'tools' || openPalette.kind === 'land') && openPalette.items && (
-                <div className={`grid gap-1 ${openPalette.columns === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                  {openPalette.items.map((it) => (
-                    <button
-                      key={it.tool}
-                      onClick={() => pickTool(it.tool)}
-                      onMouseEnter={() => setHoverTool(it.tool)}
-                      onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
-                      className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
-                        tool === it.tool ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808] shadow-inner'
-                          : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
-                      }`}
-                    >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#9a7a2a]/60 bg-gradient-to-b from-[#f6e788] to-[#c9a52e] text-[11px]">{TOOL_ICON(it.tool)}</span>
-                      <span className="min-w-0 flex-1 truncate text-[10px] font-semibold leading-tight">{it.label}</span>
-                      {it.key && <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">{it.key}</span>}
-                    </button>
-                  ))}
+              {(openPalette.kind === 'tools' || openPalette.kind === 'land') && openPalette.items && (() => {
+                const sections: { name: string; items: PaletteItem[] }[] = [];
+                for (const it of openPalette.items ?? []) {
+                  if (!sections.length || it.section) sections.push({ name: it.section ?? '', items: [] });
+                  sections[sections.length - 1].items.push(it);
+                }
+                return sections.map((sec) => (
+                  <div key={sec.name || 'tools'} className="mb-2 last:mb-0">
+                    {sec.name && (
+                      <div className="mb-1 flex items-center gap-1.5 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">
+                        <span>{sec.name}</span>
+                      </div>
+                    )}
+                    <div className={`grid gap-1 ${openPalette.columns === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      {sec.items.map((it) => (
+                        <button
+                          key={it.tool}
+                          onClick={() => pickTool(it.tool)}
+                          onMouseEnter={() => setHoverTool(it.tool)}
+                          onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
+                          className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                            tool === it.tool ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808] shadow-inner'
+                              : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                          }`}
+                        >
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#9a7a2a]/60 bg-gradient-to-b from-[#f6e788] to-[#c9a52e] text-[11px]">{TOOL_ICON(it.tool)}</span>
+                          <span className="min-w-0 flex-1 truncate text-[10px] font-semibold leading-tight">{it.label}</span>
+                          {it.key && <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">{it.key}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ));
+              })()}
+              {openPalette.id === 'utilities' && (
+                <div className="mt-1 border-t border-[#9fb0e0] pt-2">
+                  <button
+                    onClick={() => setPipeView((v) => !v)}
+                    aria-pressed={pipeView}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[11px] font-semibold transition ${
+                      pipeView ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                        : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                    }`}
+                  >
+                    <span>🕳️ Underground pipe view</span>
+                    <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${pipeView ? 'bg-[#3a2808]/80 text-[#ffe58a]' : 'bg-[#1b2852]/80 text-white'}`}>{showPipes ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <p className="mt-1.5 text-[10px] leading-snug text-[#4a5a84]">
+                    While the water pipe tool is active the underground view turns on by itself: cyan lines and halos are pipes and their coverage, blue tiles are zones reached by water, red tiles are dry zones, yellow lines and halos are the power grid. Big halos show the coverage radius of towers and plants.
+                  </p>
                 </div>
               )}
               {openPalette.kind === 'land' && (
@@ -1587,6 +1731,41 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Collegamento alla città vicina al confine */}
+        {connectAsk && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setConnectAsk(null)}>
+            <div className="w-[min(92%,25rem)] rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] p-4 text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-2 border-b border-[#9fb0e0] pb-2 text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">
+                <span>{connectAsk.kind === 'road' ? '🛣️ Road connection' : connectAsk.kind === 'wire' ? '⚡ Power connection' : '💧 Water connection'}</span>
+                <span className="ml-auto rounded bg-[#1b2852]/80 px-1.5 py-0.5 text-[9px] text-white">
+                  {connectAsk.dir === 'N' ? 'North border' : connectAsk.dir === 'S' ? 'South border' : connectAsk.dir === 'E' ? 'East border' : 'West border'}
+                </span>
+              </div>
+              <h3 className="mt-2 text-base font-bold text-[#142040]">
+                Connect to {connectAsk.neighbor.name ?? 'the neighboring city'}?
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-[#3a4a78]">
+                Your {connectAsk.kind === 'road' ? 'road' : connectAsk.kind === 'wire' ? 'power line' : 'water pipe'} reaches the border of sector ({connectAsk.neighbor.sx}, {connectAsk.neighbor.sy}).
+                If you connect, a sign with the city name goes up here and {connectAsk.neighbor.name ?? 'the neighboring city'} sees the {connectAsk.kind === 'road' ? 'road' : connectAsk.kind === 'wire' ? 'power line' : 'water pipe'} enter its city from this border.
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  onClick={() => setConnectAsk(null)}
+                  className="rounded-lg border border-[#7f95d4] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#1b2852] transition hover:bg-white"
+                >
+                  Not now
+                </button>
+                <button
+                  onClick={acceptConnection}
+                  className="max-w-[60%] truncate rounded-lg border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] px-3 py-1.5 text-xs font-bold text-[#3a2808] shadow transition hover:from-[#ffec9e]"
+                >
+                  Connect to {connectAsk.neighbor.name ?? 'city'}
+                </button>
               </div>
             </div>
           </div>

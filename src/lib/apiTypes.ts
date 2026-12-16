@@ -1,4 +1,4 @@
-import type { CityFlows } from '@/game/city';
+import type { CityConnection, CityFlows } from '@/game/city';
 import type { CityState } from '@/game/persist';
 
 export interface AuthUser {
@@ -35,6 +35,8 @@ export interface RegionDetail {
 }
 
 export interface CityNeighbor {
+  id?: string;
+  name?: string;
   sector_x: number;
   sector_y: number;
   lastFlow: CityFlows | null;
@@ -51,4 +53,6 @@ export interface CityPayload {
   data: string | null;
   state: Partial<CityState>;
   neighbors: CityNeighbor[];
+  /** collegamenti in arrivo dalle città vicine: pezzo di rete e cartello */
+  incoming?: CityConnection[];
 }

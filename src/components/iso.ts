@@ -1,4 +1,5 @@
-import { CODE, isZoneCode, zoneOfCode, type City } from '@/game/city';
+import { CODE, CODE_BUILDING, isZoneCode, zoneOfCode, type City } from '@/game/city';
+import { buildingType } from '@/game/buildingTypes';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T, tileElevation } from '@/game/terrain';
 import {
@@ -57,6 +58,8 @@ export interface DrawInput {
   ghost?: TileCoord[] | null;
   /** rotazione della vista in passi di 90° (0..3) */
   rot?: number;
+  /** vista sotterranea: condutture dell'acqua, linee elettriche e copertura */
+  showPipes?: boolean;
 }
 
 type RGB = [number, number, number];
@@ -191,6 +194,32 @@ function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number,
 
 // -------------------------------------------------------------------- scene
 
+/**
+ * Dimensione del lotto di zona [larghezza (colonne), altezza (righe)]: i lotti
+ * crescono con il livello e con il valore del quartiere, con forme rettangolari
+ * (2×1, 1×2, 3×2, 2×3, 4×2, 2×4, 4×3, 3×4) oltre ai quadrati fino a 4×4.
+ */
+function pickLot(lvl: number, value: number, rnd: number): [number, number] {
+  const pick = (list: [number, number][]): [number, number] =>
+    list[Math.min(list.length - 1, Math.floor(rnd * list.length))];
+  if (lvl >= 4) {
+    return pick(value >= 0.55
+      ? [[4, 4], [4, 3], [3, 4], [4, 2], [2, 4], [3, 3], [4, 4]]
+      : [[3, 3], [4, 2], [2, 4], [3, 2], [2, 3], [2, 2]]);
+  }
+  if (lvl === 3) {
+    return pick(value >= 0.5
+      ? [[3, 3], [3, 2], [2, 3], [4, 2], [2, 4], [3, 1], [1, 3]]
+      : [[2, 2], [3, 2], [2, 3], [3, 1], [1, 3]]);
+  }
+  if (lvl === 2) {
+    return pick(value >= 0.55
+      ? [[2, 2], [3, 2], [2, 3], [2, 1], [1, 2]]
+      : [[1, 1], [2, 1], [1, 2], [2, 2]]);
+  }
+  return rnd < 0.62 ? [1, 1] : rnd < 0.81 ? [2, 1] : [1, 2];
+}
+
 export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const { city, cam, width: w, height: h, grid, overlay } = input;
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;
@@ -261,7 +290,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     key?: string;
     size?: number;
     farm?: boolean;
-    lot?: number;
+    /** superficie del lotto di zona: larghezza (colonne) e altezza (righe) */
+    lotW?: number;
+    lotH?: number;
   }
   const structs: Struct[] = [];
   const claimed = new Set<number>();
@@ -730,29 +761,40 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             claimed.add(i);
             structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl, farm });
           } else {
-            // lotti di superficie diversa: 1×1, 2×2, 3×3 (più grandi nelle zone di pregio)
-            let size = 1;
+            // lotti di superficie variabile: rettangoli e quadrati fino a 4×4,
+            // più grandi dove il quartiere è di pregio
             const value = city.valueAt(r, c);
-            const want = lvl >= 4
-              ? (hash2i(c, r, 79) < 0.5 ? 3 : 2)
-              : lvl === 3
-                ? (value > 0.5 && hash2i(c, r, 79) < 0.6 ? 3 : 2)
-                : lvl === 2 && hash2i(c, r, 79) < 0.4 ? 2 : 1;
-            if (want > 1 && r + want <= MAP_H && c + want <= MAP_W) {
-              let ok = true;
-              for (let dy = 0; dy < want && ok; dy++) for (let dx = 0; dx < want; dx++) {
+            const want = pickLot(lvl, value, hash2i(c, r, 79));
+            const trySize = (ww: number, hh: number) => {
+              if (ww < 1 || hh < 1 || r + hh > MAP_H || c + ww > MAP_W) return false;
+              for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < ww; dx++) {
                 const j = (r + dy) * MAP_W + c + dx;
-                if (claimed.has(j) || types[j] !== code || city.levelOf(j) <= 0) { ok = false; break; }
+                if (claimed.has(j) || types[j] !== code || city.levelOf(j) <= 0) return false;
               }
-              if (ok && want === 3 && hash2i(c, r, 81) > 0.55) ok = false;
-              if (ok && want === 2 && lvl === 2 && hash2i(c, r, 83) > 0.7) ok = false;
-              if (ok) size = want;
+              // i lotti enormi nascono solo nelle zone di pregio
+              if (ww * hh > 6 && value < 0.34) return false;
+              if (ww * hh > 9 && value < 0.5) return false;
+              return true;
+            };
+            let lotW = 1;
+            let lotH = 1;
+            const tries: [number, number][] = [
+              [want[0], want[1]],
+              [Math.min(want[0], 3), Math.min(want[1], 3)],
+              [Math.min(want[0], 2), Math.min(want[1], 2)],
+              [2, 2], [2, 1], [1, 2], [1, 1],
+            ];
+            for (const [ww, hh] of tries) {
+              if (trySize(ww, hh)) { lotW = ww; lotH = hh; break; }
             }
-            if (size > 1) {
-              for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) claimed.add((r + dy) * MAP_W + c + dx);
-              const [R0, C0] = blockOrigin(rot, r, c, size);
+            if (lotW > 1 || lotH > 1) {
+              for (let dy = 0; dy < lotH; dy++) for (let dx = 0; dx < lotW; dx++) claimed.add((r + dy) * MAP_W + c + dx);
+              const [R0, C0] = blockOrigin(rot, r, c, lotH, lotW);
               const [ar, ac] = unrotateTile(rot, R0, C0);
-              structs.push({ r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + (size - 1) * 2, kind: 'zone', zone, lvl, lot: size });
+              structs.push({
+                r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + lotW + lotH - 2,
+                kind: 'zone', zone, lvl, lotW, lotH,
+              });
             } else {
               claimed.add(i);
               structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl });
@@ -789,8 +831,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       const variant = baseV + (hash2i(st.c, st.r, 33) < richP ? 8 : 0);
       if (st.farm) {
         blit(ctx, getFarmSprite(st.lvl ?? 1, Math.floor(hash2i(st.c, st.r, 31) * 4)), sx, sy, zoom);
-      } else if (st.lot && st.lot > 1) {
-        blit(ctx, getLotSprite(st.zone, st.lvl ?? 1, st.lot, variant), sx, sy + (st.lot - 1) * hb, zoom);
+      } else if (st.lotW && st.lotH && (st.lotW > 1 || st.lotH > 1)) {
+        // in vista ruotata di 90° il rettangolo scambia larghezza e altezza
+        const sw = rot % 2 === 0 ? st.lotW : st.lotH;
+        const sh = rot % 2 === 0 ? st.lotH : st.lotW;
+        const lotCx = sx + ((sw - sh) / 2) * ha;
+        const lotCy = sy + ((sw + sh - 2) / 2) * hb;
+        blit(ctx, getLotSprite(st.zone, st.lvl ?? 1, sw, variant, sh), lotCx, lotCy, zoom);
       } else {
         blit(ctx, getZoneSprite(st.zone, st.lvl ?? 1, variant), sx, sy, zoom);
       }
@@ -798,6 +845,174 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       const n = st.size ?? 1;
       blit(ctx, getBuildingSprite(st.key, n), sx, sy + (n - 1) * hb, zoom);
     }
+  }
+
+  // ------------------------------------------------- cartelli dei collegamenti
+  for (const cn of city.connections) {
+    const t = cn.tiles[0];
+    if (!t || t.row < 0 || t.col < 0 || t.row >= MAP_H || t.col >= MAP_W) continue;
+    const name = cn.neighborName ?? (cn.dir === 'N' ? 'North city' : cn.dir === 'S' ? 'South city' : cn.dir === 'E' ? 'East city' : 'West city');
+    const [hR, hC] = rotateTile(rot, t.row, t.col);
+    const sx = w / 2 + ((hC - cam.cx) - (hR - cam.cy)) * ha;
+    const sy = h / 2 + ((hC - cam.cx) + (hR - cam.cy)) * hb - tileElevationPx(city, t.row, t.col, zoom);
+    if (sx < -90 * zoom || sx > w + 90 * zoom || sy < -40 || sy > h + 80 * zoom) continue;
+    drawConnectionSign(ctx, sx, sy, name, cn.kind, zoom, cn.incoming === true);
+  }
+
+  // --------------------------------------- vista sotterranea delle condutture
+  if (input.showPipes) {
+    const layers = city.siteLayers();
+    ctx.fillStyle = 'rgba(5, 9, 18, 0.64)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const screenAt = (R: number, C: number, r: number, c: number) => ({
+      x: w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha,
+      y: h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb - tileElevationPx(city, r, c, zoom),
+    });
+    // copertura: zone con acqua (azzurro) e zone senza acqua (rosso)
+    for (let s = sMin; s <= sMax; s++) {
+      for (let d = dMax; d >= dMin; d--) {
+        if (((s + d) & 1) !== 0) continue;
+        const R = (s - d) >> 1;
+        const C = (s + d) >> 1;
+        if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+        const [r, c] = unrotateTile(rot, R, C);
+        const i = r * MAP_W + c;
+        if (!isZoneCode(types[i])) continue;
+        const p = screenAt(R, C, r, c);
+        if (p.x < -ha * 2 || p.x > w + ha * 2 || p.y < -hb * 2 || p.y > h + hb * 4) continue;
+        const ok = layers.watered[i] === 1;
+        ctx.fillStyle = ok ? 'rgba(64, 190, 255, 0.24)' : 'rgba(255, 96, 96, 0.16)';
+        diamond(ctx, p.x, p.y, ha * 0.94, hb * 0.94);
+        ctx.fill();
+        ctx.strokeStyle = ok ? 'rgba(126, 220, 255, 0.92)' : 'rgba(255, 128, 128, 0.9)';
+        ctx.lineWidth = Math.max(1, 1.5 * zoom);
+        ctx.stroke();
+      }
+    }
+    // condutture: alone di copertura (ellisse isometrica) e tratto tra i tile
+    const pipeLinks: [number, number, number, number][] = [];
+    const wireLinks: [number, number, number, number][] = [];
+    for (let s = sMin; s <= sMax; s++) {
+      for (let d = dMax; d >= dMin; d--) {
+        if (((s + d) & 1) !== 0) continue;
+        const R = (s - d) >> 1;
+        const C = (s + d) >> 1;
+        if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+        const [r, c] = unrotateTile(rot, R, C);
+        const i = r * MAP_W + c;
+        const code = types[i];
+        const key = code >= 7 ? CODE_BUILDING.get(code) : undefined;
+        const isPipe = code === CODE.pipe;
+        const isWire = code === CODE.wire;
+        const isWaterB = key === 'water' || key === 'pump';
+        const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar';
+        if (!isPipe && !isWire && !isWaterB && !isPowerB) continue;
+        const p = screenAt(R, C, r, c);
+        if (p.x < -ha * 8 || p.x > w + ha * 8 || p.y < -hb * 8 || p.y > h + hb * 10) continue;
+        if (isWaterB || isPowerB) {
+          // raggio di copertura reale dell'impianto (in tile), ellisse isometrica
+          const bt = buildingType(key);
+          const rad = Math.max(3, bt.radius);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.scale(1, HB / HA);
+          const rr = rad * ha;
+          const gr = ctx.createRadialGradient(0, 0, Math.max(2, rr * 0.08), 0, 0, rr);
+          if (isWaterB) {
+            gr.addColorStop(0, 'rgba(72, 196, 255, 0.26)');
+            gr.addColorStop(0.7, 'rgba(72, 196, 255, 0.10)');
+            gr.addColorStop(1, 'rgba(72, 196, 255, 0)');
+          } else {
+            gr.addColorStop(0, 'rgba(255, 208, 92, 0.24)');
+            gr.addColorStop(0.7, 'rgba(255, 208, 92, 0.09)');
+            gr.addColorStop(1, 'rgba(255, 208, 92, 0)');
+          }
+          ctx.fillStyle = gr;
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isWaterB ? 'rgba(126, 220, 255, 0.55)' : 'rgba(255, 222, 132, 0.5)';
+          ctx.lineWidth = Math.max(1, 1.4 * zoom);
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (isPipe || isWire) {
+          // alone locale: la conduttura copre i tile adiacenti
+          ctx.fillStyle = isPipe ? 'rgba(72, 190, 255, 0.12)' : 'rgba(255, 208, 92, 0.10)';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // collegamenti ai 4 vicini della stessa rete
+          for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as const) {
+            const RR = R + dR;
+            const CC = C + dC;
+            if (RR < 0 || CC < 0 || RR >= MAP_W || CC >= MAP_W) continue;
+            const [nr, nc] = unrotateTile(rot, RR, CC);
+            const nj = nr * MAP_W + nc;
+            if (types[nj] !== code) continue;
+            const q = screenAt(RR, CC, nr, nc);
+            (isPipe ? pipeLinks : wireLinks).push([p.x, p.y, q.x, q.y]);
+          }
+        }
+      }
+    }
+    const strokeNet = (links: [number, number, number, number][], style: string, width: number) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (const [x0, y0, x1, y1] of links) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
+      ctx.stroke();
+    };
+    strokeNet(pipeLinks, 'rgba(24, 110, 170, 0.9)', Math.max(3, 5 * zoom));
+    strokeNet(pipeLinks, 'rgba(126, 222, 255, 0.98)', Math.max(1.5, 2.4 * zoom));
+    strokeNet(wireLinks, 'rgba(120, 84, 20, 0.9)', Math.max(2, 3.4 * zoom));
+    strokeNet(wireLinks, 'rgba(255, 220, 120, 0.95)', Math.max(1, 1.6 * zoom));
+    // nodi delle condutture
+    for (let s = sMin; s <= sMax; s++) {
+      for (let d = dMax; d >= dMin; d--) {
+        if (((s + d) & 1) !== 0) continue;
+        const R = (s - d) >> 1;
+        const C = (s + d) >> 1;
+        if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+        const [r, c] = unrotateTile(rot, R, C);
+        const i = r * MAP_W + c;
+        const code = types[i];
+        if (code !== CODE.pipe && code !== CODE.wire) continue;
+        const p = screenAt(R, C, r, c);
+        if (p.x < -ha || p.x > w + ha || p.y < -hb || p.y > h + hb * 2) continue;
+        ctx.fillStyle = code === CODE.pipe ? '#8ee0ff' : '#ffe08a';
+        ctx.strokeStyle = code === CODE.pipe ? '#1a6fa8' : '#a06c1a';
+        ctx.lineWidth = Math.max(1, 1.2 * zoom);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(2, 3.2 * zoom), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    // anteprima delle condutture in posa: alone di copertura e tratto
+    if (input.ghost && input.ghost.length > 0) {
+      for (const g of input.ghost) {
+        if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+        const [gR, gC] = rotateTile(rot, g.row, g.col);
+        const p = screenAt(gR, gC, g.row, g.col);
+        ctx.fillStyle = 'rgba(72, 190, 255, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(126, 222, 255, 0.95)';
+        ctx.strokeStyle = '#1a6fa8';
+        ctx.lineWidth = Math.max(1, 1.2 * zoom);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   // ------------------------------------------------------- cursore del tile
@@ -832,6 +1047,63 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       ctx.stroke();
     }
   }
+}
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+/** Cartello al confine con il nome della città collegata (strada, corrente o acqua). */
+function drawConnectionSign(
+  ctx: CanvasRenderingContext2D, x: number, y: number, name: string, kind: string, zoom: number, incoming: boolean,
+) {
+  const k = Math.max(0.55, Math.min(1.5, zoom));
+  const postH = 26 * k;
+  const fs = Math.max(7, 10 * k);
+  ctx.save();
+  ctx.font = `700 ${fs}px system-ui, sans-serif`;
+  const text = name.length > 18 ? `${name.slice(0, 17)}…` : name;
+  const tw = Math.min(130 * k, Math.max(38 * k, ctx.measureText(text).width + 13 * k));
+  const bh = Math.max(13, 16 * k);
+  const bx = x - tw / 2;
+  const by = y - postH - bh;
+  // palo e piastra di base
+  ctx.fillStyle = 'rgba(10, 16, 26, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(x + 2 * k, y + 1, 7 * k, 3 * k, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4a4f58';
+  ctx.fillRect(x - Math.max(1, 1.6 * k), by + bh, Math.max(2, 2.6 * k), postH + bh);
+  // pannello
+  ctx.fillStyle = incoming ? '#e9f2fc' : '#f5e6b8';
+  ctx.strokeStyle = kind === 'road' ? '#2f6496' : kind === 'wire' ? '#a87a1e' : '#1f7aa8';
+  ctx.lineWidth = Math.max(1, 1.7 * k);
+  roundRectPath(ctx, bx, by, tw, bh, 3.2 * k);
+  ctx.fill();
+  ctx.stroke();
+  // bordo interno e icona del tipo di collegamento
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = Math.max(0.6, 0.9 * k);
+  roundRectPath(ctx, bx + 1.6 * k, by + 1.6 * k, tw - 3.2 * k, bh - 3.2 * k, 2.2 * k);
+  ctx.stroke();
+  ctx.fillStyle = kind === 'road' ? '#2f6496' : kind === 'wire' ? '#a87a1e' : '#1f7aa8';
+  ctx.fillRect(bx + 4 * k, by + bh / 2 - 1.2 * k, 2.2 * k, 2.4 * k);
+  ctx.fillStyle = '#1b2a47';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 2.6 * k, by + bh / 2 + 0.5, tw - 12 * k);
+  ctx.restore();
 }
 
 /** Alberello stilizzato per le tile di bosco. */

@@ -109,10 +109,16 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(city.json.data, null);
   assert.equal(city.json.neighbors.length, 1);
   assert.equal(city.json.neighbors[0].sector_x, 8);
+  assert.equal(city.json.neighbors[0].id, city2Id);
+  assert.equal(city.json.neighbors[0].name, 'Beta');
   assert.equal(city.json.state.deals.power, 0);
 
   const data = Buffer.from('salvataggio di prova').toString('base64');
-  const saved = await c.put(`/api/cities/${cityId}`, { data, state: baseFlow });
+  const linkedState = {
+    ...baseFlow,
+    connections: [{ dir: 'E', kind: 'road', neighborX: 8, neighborY: 7, neighborId: city2Id, neighborName: 'Beta', tiles: [{ row: 20, col: 255 }] }],
+  };
+  const saved = await c.put(`/api/cities/${cityId}`, { data, state: linkedState });
   assert.equal(saved.status, 200);
   assert.ok(saved.json.updated_at);
 
@@ -121,6 +127,17 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(reloaded.json.state.funds, 12345);
   assert.deepEqual(reloaded.json.state.deals, { power: 1, water: -1, garbage: 0 });
   assert.equal(reloaded.json.state.dealsSince, 7);
+  assert.equal(reloaded.json.state.connections.length, 1);
+  assert.equal(reloaded.json.incoming.length, 0);
+
+  // la città vicina vede il collegamento in arrivo e il pezzo di rete sul suo bordo
+  const neighborCity = await c.get(`/api/cities/${city2Id}`);
+  assert.equal(neighborCity.status, 200);
+  assert.equal(neighborCity.json.incoming.length, 1);
+  assert.equal(neighborCity.json.incoming[0].dir, 'W');
+  assert.equal(neighborCity.json.incoming[0].kind, 'road');
+  assert.equal(neighborCity.json.incoming[0].neighborName, 'Alpha');
+  assert.deepEqual(neighborCity.json.incoming[0].tiles, [{ row: 20, col: 0 }]);
 
   const other = new Client();
   const otherReg = await other.post('/api/auth/register', { name: 'Altro', email: `e2e-alt-${uid}@example.com`, password: 'password123' });

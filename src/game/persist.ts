@@ -3,6 +3,7 @@ import {
   DEFAULT_KNOBS,
   KNOB_COUNT,
   emptyFlows,
+  type CityConnection,
   type CityFlows,
   type DialogKind,
 } from './city';
@@ -22,6 +23,8 @@ export interface CityState {
   garbage: number;
   business: number;
   deals: { power: -1 | 0 | 1; water: -1 | 0 | 1; garbage: -1 | 0 | 1 };
+  /** collegamenti ai confini con le città vicine (cartelli e pezzi di rete) */
+  connections?: CityConnection[];
   ages: Record<number, number>;
   dealsSince: number;
   rebuildQueue: { o: number; key?: string; zoneCode?: number; days: number }[];
@@ -43,6 +46,7 @@ export function freshCityState(): CityState {
     garbage: 0,
     business: 0,
     deals: { power: 0, water: 0, garbage: 0 },
+    connections: [],
     dealsSince: 0,
     rebuildQueue: [],
     ages: {},
@@ -65,6 +69,7 @@ export function stateOf(city: City): CityState {
     garbage: city.garbage,
     business: city.business,
     deals: { ...city.deals },
+    connections: city.connections.map((c) => ({ ...c, tiles: c.tiles.map((t) => ({ ...t })) })),
     dealsSince: city.dealsSince,
     rebuildQueue: city.rebuildQueue.map((rq) => ({ ...rq })),
     ages: Object.fromEntries(city.ages),
@@ -126,6 +131,31 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
       if (Number.isInteger(o) && typeof v === 'number' && Number.isFinite(v)) city.ages.set(o, v);
     }
     city.rebuild();
+  }
+  city.connections = [];
+  if (Array.isArray(state.connections)) {
+    for (const raw of state.connections) {
+      if (!raw || typeof raw !== 'object') continue;
+      const c = raw as Partial<CityConnection>;
+      if (c.dir !== 'N' && c.dir !== 'E' && c.dir !== 'S' && c.dir !== 'W') continue;
+      if (c.kind !== 'road' && c.kind !== 'wire' && c.kind !== 'pipe') continue;
+      if (!Number.isFinite(c.neighborX) || !Number.isFinite(c.neighborY)) continue;
+      const tiles = (Array.isArray(c.tiles) ? c.tiles : [])
+        .filter((t) => t && Number.isFinite(t.row) && Number.isFinite(t.col) &&
+          t.row >= 0 && t.col >= 0 && t.row < 256 && t.col < 256)
+        .map((t) => ({ row: Math.round(t.row), col: Math.round(t.col) }));
+      if (!tiles.length) continue;
+      city.connections.push({
+        dir: c.dir,
+        kind: c.kind,
+        neighborX: Math.round(c.neighborX as number),
+        neighborY: Math.round(c.neighborY as number),
+        neighborId: typeof c.neighborId === 'string' ? c.neighborId : undefined,
+        neighborName: typeof c.neighborName === 'string' ? c.neighborName : undefined,
+        tiles,
+        incoming: c.incoming === true,
+      });
+    }
   }
   city.dealsSince = finite(state.dealsSince, city.dealsSince);
   if (Array.isArray(state.rebuildQueue)) {

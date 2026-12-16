@@ -3,6 +3,8 @@ import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import type { CityState } from '@/game/persist';
+import type { CityConnection, ConnectionDir } from '@/game/city';
+import { MAP_H, MAP_W } from '@/game/constants';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,14 +41,56 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const row = r.rows[0];
     if (!row || row.user_id !== user.id) return Response.json({ error: 'City not found.' }, { status: 404 });
 
-    const near = await query<{ sector_x: number; sector_y: number; last_flow: unknown }>(
-      `SELECT sector_x, sector_y, state->'lastFlow' AS last_flow
+    const near = await query<{
+      id: string; name: string; sector_x: number; sector_y: number;
+      last_flow: unknown; connections: unknown;
+    }>(
+      `SELECT id, name, sector_x, sector_y, state->'lastFlow' AS last_flow,
+              state->'connections' AS connections
        FROM cities WHERE region_id = $1 AND id <> $2`,
       [row.region_id, row.id],
     );
-    const neighbors: CityNeighbor[] = near.rows
-      .filter((n) => Math.abs(n.sector_x - row.sector_x) + Math.abs(n.sector_y - row.sector_y) === 1)
-      .map((n) => ({ sector_x: n.sector_x, sector_y: n.sector_y, lastFlow: (n.last_flow as CityNeighbor['lastFlow']) ?? null }));
+    const adjacent = near.rows.filter((n) => Math.abs(n.sector_x - row.sector_x) + Math.abs(n.sector_y - row.sector_y) === 1);
+    const neighbors: CityNeighbor[] = adjacent.map((n) => ({
+      id: n.id,
+      name: n.name,
+      sector_x: n.sector_x,
+      sector_y: n.sector_y,
+      lastFlow: (n.last_flow as CityNeighbor['lastFlow']) ?? null,
+    }));
+
+    // collegamenti in arrivo: le città vicine che hanno accettato un collegamento
+    // verso questo settore. Il pezzo di rete entra dal confine e prende il nome.
+    const incoming: CityConnection[] = [];
+    for (const n of adjacent) {
+      const conns = Array.isArray(n.connections) ? (n.connections as Partial<CityConnection>[]) : [];
+      for (const cn of conns) {
+        if (!cn || cn.incoming) continue;
+        if (cn.neighborX !== row.sector_x || cn.neighborY !== row.sector_y) continue;
+        if (cn.kind !== 'road' && cn.kind !== 'wire' && cn.kind !== 'pipe') continue;
+        if (cn.dir !== 'N' && cn.dir !== 'E' && cn.dir !== 'S' && cn.dir !== 'W') continue;
+        // direzione della città vicina vista da qui (opposta a quella del vicino)
+        const dir: ConnectionDir = cn.dir === 'N' ? 'S' : cn.dir === 'S' ? 'N' : cn.dir === 'E' ? 'W' : 'E';
+        const tiles = (Array.isArray(cn.tiles) ? cn.tiles : [])
+          .filter((t) => t && Number.isFinite(t.row) && Number.isFinite(t.col) && t.row >= 0 && t.col >= 0 && t.row < MAP_H && t.col < MAP_W)
+          .map((t) => {
+            if (dir === 'E') return { row: Math.round(t.row), col: MAP_W - 1 };
+            if (dir === 'W') return { row: Math.round(t.row), col: 0 };
+            if (dir === 'N') return { row: 0, col: Math.round(t.col) };
+            return { row: MAP_H - 1, col: Math.round(t.col) };
+          });
+        if (!tiles.length) continue;
+        incoming.push({
+          dir,
+          kind: cn.kind,
+          neighborX: n.sector_x,
+          neighborY: n.sector_y,
+          neighborId: n.id,
+          neighborName: n.name,
+          tiles,
+        });
+      }
+    }
 
     const payload: CityPayload = {
       id: row.id,
@@ -59,6 +103,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       data: row.data ? Buffer.from(row.data).toString('base64') : null,
       state: row.state ?? {},
       neighbors,
+      incoming,
     };
     return Response.json(payload);
   } catch (e) {

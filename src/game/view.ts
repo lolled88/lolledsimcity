@@ -80,10 +80,15 @@ export function pickTile(
   return { row, col };
 }
 
-/** Origine (coordinate ruotate) di un blocco n×n che parte da (r,c) nel mondo. */
-export function blockOrigin(rot: number, r: number, c: number, n: number): [number, number] {
+/**
+ * Origine (coordinate ruotate) di un blocco h×w (h righe, w colonne; per un
+ * quadrato n×n si passa solo n) che parte da (r,c) nel mondo.
+ */
+export function blockOrigin(rot: number, r: number, c: number, h: number, w = h): [number, number] {
   const k = ((rot % 4) + 4) % 4;
-  const dr = k === 1 || k === 2 ? n - 1 : 0;
-  const dc = k === 2 || k === 3 ? n - 1 : 0;
+  // ruotando, righe e colonne si scambiano: l'angolo in alto del blocco
+  // ruotato corrisponde a un angolo diverso del rettangolo nel mondo
+  const dr = k === 1 || k === 2 ? h - 1 : 0;
+  const dc = k === 2 || k === 3 ? w - 1 : 0;
   return rotateTile(k, r + dr, c + dc);
 }

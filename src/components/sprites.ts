@@ -3710,6 +3710,341 @@ function lotI3(g: G, ha: number, hb: number, lvl: number, v: number) {
   }
 }
 
+// --- lotti grandi e rettangolari: moduli riutilizzabili e progetti generici
+
+/** Base del lotto w×h (larghezza in colonne, altezza in righe) come parallelogramma isometrico. */
+function lotPaving(g: G, w: number, h: number, color: RGB, inset = 0.97) {
+  const at = (dr: number, dc: number): P => [(dc - dr) * HA, (dc + dr) * HB];
+  const hw = (w * inset) / 2;
+  const hh = (h * inset) / 2;
+  const pts: P[] = [at(-hh, -hw), at(-hh, hw), at(hh, hw), at(hh, -hw)];
+  g.fillStyle = css(color);
+  quad(g, pts);
+  g.fill();
+  g.strokeStyle = 'rgba(38, 44, 52, 0.3)';
+  g.lineWidth = 1.3;
+  quad(g, pts);
+  g.stroke();
+}
+
+/** Villetta del lotto: box con finestre, porta e tetto a due falde o piano. */
+function lotHouse(g: G, x: number, y: number, size: number, h: number, wall: RGB, roof: RGB, seed: number, gable: boolean) {
+  const bha = HA * size;
+  const bhb = HB * size;
+  g.fillStyle = 'rgba(8, 18, 32, 0.26)';
+  diamond(g, x + h * 0.2, y + h * 0.07, bha * 1.1, bhb * 1.1);
+  g.fill();
+  const top = drawBox(g, x, y, bha, bhb, h, wall, { top: shade(wall, 0.98) });
+  windowGrid(g, x, y, bha, bhb, h, size >= 0.85 ? 3 : 2, h > 20 ? 2 : 1, {
+    dark: [88, 112, 132], lit: [255, 232, 160], litChance: 0.44, seed, padT: 0.14, padV: 0.16,
+  });
+  door(g, x, y, bha, bhb, h, roof, 0.44);
+  if (gable) {
+    gableRoof(g, x, top, bha * 1.05, bhb * 1.05, Math.max(6, size * 6), roof, seed % 2 === 0);
+  } else {
+    g.fillStyle = css(shade(roof, 1.02));
+    diamond(g, x, top, bha * 1.02, bhb * 1.02);
+    g.fill();
+  }
+}
+
+/** Palazzina o ufficio del lotto: box con vetrate o finestre, cornice e antenna. */
+function lotBlock(g: G, x: number, y: number, size: number, h: number, body: RGB, roof: RGB, opts: {
+  glass?: [RGB, RGB]; floors: number; cols: number; seed: number; mast?: boolean;
+}) {
+  const bha = HA * size;
+  const bhb = HB * size;
+  g.fillStyle = 'rgba(8, 18, 32, 0.28)';
+  diamond(g, x + h * 0.24, y + h * 0.09, bha * 1.08, bhb * 1.08);
+  g.fill();
+  const top = drawBox(g, x, y, bha, bhb, h, body, { top: roof });
+  if (opts.glass) {
+    glassWall(g, x, y, bha, bhb, h, opts.glass[0], opts.glass[1], opts.floors, opts.cols, opts.seed);
+  } else {
+    windowGrid(g, x, y, bha, bhb, h, opts.cols, opts.floors, {
+      dark: [82, 108, 132], lit: [255, 232, 160], litChance: 0.46, seed: opts.seed, padT: 0.12, padV: 0.13,
+    });
+  }
+  drawBox(g, x, top, bha * 1.03, bhb * 1.03, 2.4, shade(body, 1.07), { top: roof });
+  if (opts.mast) {
+    g.strokeStyle = '#c9d2da'; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(x, top - 2.4); g.lineTo(x, top - 22); g.stroke();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(x, top - 22, 1.7, 0, Math.PI * 2); g.fill();
+  }
+}
+
+/** Negozio del lotto: vetrina, fascia colorata, insegna e piccolo tetto. */
+function lotShop(g: G, x: number, y: number, size: number, h: number, body: RGB, roof: RGB, accent: RGB, seed: number) {
+  const bha = HA * size;
+  const bhb = HB * size;
+  g.fillStyle = 'rgba(8, 18, 32, 0.26)';
+  diamond(g, x + h * 0.22, y + h * 0.09, bha * 1.08, bhb * 1.08);
+  g.fill();
+  const top = drawBox(g, x, y, bha, bhb, h, body, { top: roof });
+  glassWall(g, x, y, bha, bhb, h * 0.7, [206, 232, 244], [64, 112, 144], 1, Math.max(3, Math.round(size * 4)), seed);
+  for (const side of [0, 1] as const) {
+    g.fillStyle = css(side === 0 ? accent : shade(accent, 0.78));
+    quad(g, [
+      facePoint(side, x, y, bha, bhb, h, 0.05, 0.02), facePoint(side, x, y, bha, bhb, h, 0.95, 0.02),
+      facePoint(side, x, y, bha, bhb, h, 0.95, 0.2), facePoint(side, x, y, bha, bhb, h, 0.05, 0.2),
+    ]);
+    g.fill();
+  }
+  drawBox(g, x, top, bha * 1.02, bhb * 1.02, 2.2, shade(body, 1.06), { top: roof });
+  const sw = Math.min(30, bha * 1.1);
+  g.fillStyle = '#f7efd8';
+  g.fillRect(x - sw / 2, top - 9, sw, 5);
+  g.fillStyle = css(shade(accent, 0.5));
+  g.fillRect(x - sw * 0.36, top - 7.6, sw * 0.72, 2.2);
+}
+
+/** Capannone del lotto: portone di carico, finestre alte e tetto a falde. */
+function lotWarehouse(g: G, x: number, y: number, size: number, h: number, body: RGB, roof: RGB, seed: number) {
+  const bha = HA * size;
+  const bhb = HB * size;
+  g.fillStyle = 'rgba(8, 18, 32, 0.26)';
+  diamond(g, x + h * 0.22, y + h * 0.08, bha * 1.08, bhb * 1.08);
+  g.fill();
+  const top = drawBox(g, x, y, bha, bhb, h, body, { top: shade(roof, 1.04) });
+  windowGrid(g, x, y, bha, bhb, h, 3, 1, { dark: [72, 92, 106], lit: [255, 224, 150], litChance: 0.35, seed, padT: 0.1, padV: 0.22 });
+  g.fillStyle = 'rgba(56, 62, 70, 0.88)';
+  quad(g, [
+    facePoint(1, x, y, bha, bhb, h, 0.28, 0.5), facePoint(1, x, y, bha, bhb, h, 0.72, 0.5),
+    facePoint(1, x, y, bha, bhb, h, 0.72, 1), facePoint(1, x, y, bha, bhb, h, 0.28, 1),
+  ]);
+  g.fill();
+  g.strokeStyle = 'rgba(226, 220, 204, 0.5)';
+  g.lineWidth = 0.8;
+  for (let k = 1; k < 3; k++) {
+    const v = 0.5 + k * 0.16;
+    linef(g, facePoint(1, x, y, bha, bhb, h, 0.3, v), facePoint(1, x, y, bha, bhb, h, 0.7, v));
+  }
+  gableRoof(g, x, top, bha * 1.04, bhb * 1.04, Math.max(6, size * 4), roof, seed % 2 === 0);
+}
+
+/**
+ * Lotto di zona grande o rettangolare (w×h tile): villette, complessi residenziali
+ * o torri su podio, file di negozi o uffici, capannoni o fabbriche. I lotti
+ * quadrati 2×2 e 3×3 mantengono i progetti dedicati di lotR2/lotR3/ecc.
+ */
+function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: number) {
+  const style = v % 8;
+  const rich = v >= 8;
+  const wall = ZONE_WALLS[zone][(style + (rich ? 3 : 0)) % 8];
+  const roof = ZONE_ROOFS[zone][(style + 3 + (rich ? 2 : 0)) % 8];
+  const at = (dr: number, dc: number): P => [(dc - dr) * HA, (dc + dr) * HB];
+  const accents: RGB[] = [[214, 74, 62], [58, 124, 190], [58, 152, 104], [214, 142, 52], [128, 84, 162], [206, 96, 138], [52, 158, 164], [182, 116, 58]];
+  const gTops: RGB[] = [[150, 196, 226], [130, 200, 194], [160, 200, 146], [196, 182, 142]];
+  const gBots: RGB[] = [[70, 114, 152], [50, 118, 122], [72, 116, 70], [112, 94, 62]];
+  const baseCol: RGB = zone === 'r'
+    ? (rich ? [128, 184, 104] : [146, 192, 106])
+    : zone === 'c' ? [216, 208, 194] : [172, 158, 134];
+  lotPaving(g, w, h, baseCol, 0.97);
+  const longW = w >= h;
+  const across = longW ? h : w;
+  const along = longW ? w : h;
+  /** Posizioni delle torri sul podio: 1 al centro, 2 in diagonale, 3 a triangolo. */
+  const towerOffsets = (nT: number, spread: number): [number, number][] =>
+    nT === 1 ? [[0, 0]]
+      : nT === 2 ? [[-spread, -spread], [spread, spread]]
+        : [[-spread, -spread], [spread, -spread], [0, spread]];
+  /** Giardini ai due capi del lato lungo, per riempire i lotti rettangolari. */
+  const edgeGarden = (r: number) => {
+    const ex = Math.max(0.2, (along - across) / 2);
+    for (const sgn of [-1, 1]) {
+      const dc = longW ? sgn * (across / 2 + ex * 0.45) : 0;
+      const dr = longW ? 0 : sgn * (across / 2 + ex * 0.45);
+      const [x, y] = at(dr, dc);
+      fillDiamond(g, x, y, HA * r, HB * r, 'rgba(96, 156, 88, 0.9)');
+      tree(g, x, y, 8, v + (sgn > 0 ? 1 : 0));
+      if (sgn > 0) pool(g, x + HA * r * 0.5, y + HB * r * 0.35, HA * r * 0.36, HB * r * 0.22);
+    }
+  };
+  if (zone === 'r') {
+    if (lvl <= 2) {
+      // villette con giardino, piscina e siepi
+      const n = Math.max(1, Math.min(8, Math.round((w * h) / 1.5)));
+      const gx = Math.max(1, Math.min(Math.round(w), Math.round(Math.sqrt((n * w) / h))));
+      const gy = Math.max(1, Math.min(Math.round(h), Math.ceil(n / gx)));
+      const cell = Math.min(w / gx, h / gy);
+      const size = Math.min(1, Math.max(0.52, cell * 0.62));
+      for (let iy = 0; iy < gy; iy++) {
+        for (let ix = 0; ix < gx; ix++) {
+          if (iy * gx + ix >= n) break;
+          const dr = ((iy + 0.5) / gy - 0.5) * h;
+          const dc = ((ix + 0.5) / gx - 0.5) * w;
+          const [x, y] = at(dr, dc);
+          const bh = 13 + lvl * 4 + (rich ? 2 : 0) + ((iy + ix + style) % 3) * 2;
+          const wv = mixc(wall, [255, 250, 240], ((iy * 2 + ix) % 3) * 0.08);
+          lotHouse(g, x, y, size, bh, wv, mixc(roof, ZONE_ROOFS.r[(style + ix + iy) % 8], 0.5), v + iy * 7 + ix * 3, (ix + iy + style) % 2 === 0);
+          if (cell >= 1.25) {
+            tree(g, x + HA * size * 0.72, y - HB * size * 0.3, 7 + ((ix + iy) % 3), v + ix + iy);
+            if ((ix + iy + style) % 3 === 0) pool(g, x - HA * size * 0.78, y + HB * size * 0.28, HA * 0.24, HB * 0.14);
+          }
+        }
+      }
+      if (w * h >= 6 && Math.abs(w - h) >= 1) edgeGarden(0.42);
+    } else if (lvl === 3) {
+      // condomini a schiera o palazzi con cortile alberato
+      const n = Math.max(1, Math.min(4, Math.round((w * h) / 3.4)));
+      for (let k = 0; k < n; k++) {
+        const tp = (k + 0.5) / n - 0.5;
+        const dc = longW ? tp * w * 0.7 : (k % 2 ? 0.2 : -0.2) * w;
+        const dr = longW ? (k % 2 ? 0.18 : -0.18) * h : tp * h * 0.7;
+        const [x, y] = at(dr, dc);
+        const size = Math.min(1.35, Math.max(0.72, Math.min(w, h) * 0.38));
+        const bh = 34 + (style % 3) * 4 + (rich ? 6 : 0) + (k % 2) * 3;
+        const wv = mixc(wall, [255, 250, 240], k % 2 ? 0.12 : 0);
+        lotBlock(g, x, y, size, bh, wv, roof, { floors: Math.max(3, Math.round(bh / 9)), cols: size > 1 ? 4 : 3, seed: v + k * 9 });
+        balconies(g, x, y, HA * size, HB * size, bh, [0.28, 0.6], 'rgba(248, 244, 236, 0.92)');
+      }
+      const [cx, cy] = at(longW ? 0 : 0.08, longW ? 0.08 : 0);
+      const cs = Math.max(0.32, Math.min(1, Math.min(w, h) * 0.26));
+      fillDiamond(g, cx, cy, HA * cs, HB * cs, 'rgba(96, 156, 88, 0.92)');
+      tree(g, cx, cy, 9, v);
+      if (w * h >= 12) pool(g, cx + HA * cs * 0.7, cy + HB * cs * 0.4, HA * 0.26, HB * 0.16);
+    } else {
+      // torri su podio con piscina e giardini
+      const pod = Math.max(1.2, Math.min(w, h) * 0.72);
+      const podTop = drawBox(g, 0, 0, HA * pod, HB * pod, 14, mixc(wall, [196, 188, 174], 0.35));
+      windowGrid(g, 0, 0, HA * pod, HB * pod, 14, Math.max(4, Math.round(pod * 3)), 2, { dark: [80, 100, 120], lit: [255, 236, 170], litChance: 0.5, seed: v + 9, padT: 0.08, padV: 0.16 });
+      const nT = w * h >= 12 ? 3 : w * h >= 6 ? 2 : 1;
+      const ts = Math.max(0.55, pod * (nT === 1 ? 0.5 : 0.34));
+      const spread = pod * 0.29;
+      const tops = towerOffsets(nT, spread);
+      for (let k = 0; k < nT; k++) {
+        const [tx, ty] = at(tops[k][0], tops[k][1]);
+        const bh = (56 + k * 5 + (rich ? 10 : 0)) * Math.max(0.7, Math.min(1.15, ts / 0.8));
+        const base = podTop + ty;
+        g.fillStyle = 'rgba(8, 18, 32, 0.24)';
+        diamond(g, tx + bh * 0.2, base + bh * 0.07, HA * ts * 1.05, HB * ts * 1.05);
+        g.fill();
+        drawBox(g, tx, base, HA * ts, HB * ts, bh, wall, { top: roof });
+        glassWall(g, tx, base, HA * ts, HB * ts, bh, gTops[style % 4], gBots[style % 4], Math.max(4, Math.round(bh / 10)), Math.max(3, Math.round(ts * 5)), v + 20 + k * 5);
+        drawBox(g, tx, base - bh, HA * ts * 1.04, HB * ts * 1.04, 3, shade(wall, 1.1), { top: roof });
+        g.strokeStyle = '#c9d2da'; g.lineWidth = 1.3;
+        g.beginPath(); g.moveTo(tx, base - bh - 3); g.lineTo(tx, base - bh - 19); g.stroke();
+        g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(tx, base - bh - 19, 1.7, 0, Math.PI * 2); g.fill();
+      }
+      if (Math.abs(w - h) >= 0.9) edgeGarden(0.42);
+      else if (w * h >= 12) {
+        const [qx, qy] = at(h * 0.34, -w * 0.32);
+        fillDiamond(g, qx, qy, HA * 0.42, HB * 0.42, 'rgba(96, 156, 88, 0.9)');
+        pool(g, qx, qy, HA * 0.24, HB * 0.14);
+        tree(g, qx + HA * 0.5, qy - HB * 0.2, 8, v);
+      }
+    }
+  } else if (zone === 'c') {
+    if (lvl <= 2) {
+      // fila di negozi con parcheggio e insegne
+      const n = Math.max(1, Math.min(6, Math.round((w * h) / 1.6)));
+      for (let k = 0; k < n; k++) {
+        const tp = (k + 0.5) / n - 0.5;
+        const dc = longW ? tp * w * 0.8 : (k % 2 ? 0.2 : -0.2) * w;
+        const dr = longW ? (n > 2 ? (k % 2 ? 0.16 : -0.16) * h : 0) : tp * h * 0.8;
+        const [x, y] = at(dr, dc);
+        const size = Math.min(1.05, Math.max(0.56, Math.min(longW ? h * 0.72 : w * 0.72, 1.05)));
+        const bh = 16 + lvl * 4 + (rich ? 4 : 0) + (k % 3) * 2;
+        lotShop(g, x, y, size, bh, mixc(wall, [255, 252, 246], (k % 3) * 0.08), roof, accents[(style + k) % 8], v + k * 5);
+      }
+      if (w * h >= 4) {
+        const [px, py] = at(longW ? h * 0.3 : -h * 0.3, longW ? -w * 0.32 : w * 0.28);
+        parkingLot(g, px, py, HA * Math.min(0.9, w * 0.3), HB * Math.min(0.9, w * 0.3), 5, v + 3);
+      }
+      if (Math.abs(w - h) >= 1) edgeGarden(0.38);
+    } else if (lvl === 3) {
+      // uffici medi con piazza e fontana
+      const n = Math.max(1, Math.min(3, Math.round((w * h) / 4.2)));
+      for (let k = 0; k < n; k++) {
+        const tp = (k + 0.5) / n - 0.5;
+        const dc = longW ? tp * w * 0.56 : (k % 2 ? 0.2 : -0.2) * w;
+        const dr = longW ? (k % 2 ? 0.2 : -0.2) * h : tp * h * 0.56;
+        const [x, y] = at(dr, dc);
+        const size = Math.min(1.45, Math.max(0.82, Math.min(w, h) * 0.4));
+        const bh = 36 + (style % 3) * 6 + (rich ? 8 : 0) + k * 4;
+        lotBlock(g, x, y, size, bh, k % 2 ? shade(wall, 0.96) : wall, roof, {
+          glass: k % 2 === 0 ? [gTops[style % 4], gBots[style % 4]] : undefined,
+          floors: Math.max(4, Math.round(bh / 9)), cols: Math.max(3, Math.round(size * 4)), seed: v + k * 8,
+        });
+      }
+      const [px, py] = at(longW ? h * 0.32 : -h * 0.32, longW ? -w * 0.32 : w * 0.32);
+      fillDiamond(g, px, py, HA * 0.36, HB * 0.36, 'rgba(214, 206, 190, 0.95)');
+      pool(g, px, py, HA * 0.24, HB * 0.14);
+      tree(g, px - HA * 0.45, py + HB * 0.28, 8, v);
+    } else {
+      // torri di uffici su podio con piazza
+      const pod = Math.max(1.2, Math.min(w, h) * 0.7);
+      const podTop = drawBox(g, 0, 0, HA * pod, HB * pod, 16, mixc(wall, [176, 186, 194], 0.45));
+      glassWall(g, 0, 0, HA * pod, HB * pod, 16, [150, 196, 224], [70, 116, 150], 4, Math.max(4, Math.round(pod * 4)), v + 1);
+      const nT = w * h >= 12 ? 3 : w * h >= 6 ? 2 : 1;
+      const ts = Math.max(0.55, pod * (nT === 1 ? 0.5 : 0.34));
+      const spread = pod * 0.29;
+      const tops = towerOffsets(nT, spread);
+      for (let k = 0; k < nT; k++) {
+        const [tx, ty] = at(tops[k][0], tops[k][1]);
+        const bh = (66 + k * 6 + (rich ? 12 : 0)) * Math.max(0.7, Math.min(1.15, ts / 0.8));
+        const base = podTop + ty;
+        g.fillStyle = 'rgba(8, 18, 32, 0.24)';
+        diamond(g, tx + bh * 0.2, base + bh * 0.07, HA * ts * 1.05, HB * ts * 1.05);
+        g.fill();
+        drawBox(g, tx, base, HA * ts, HB * ts, bh, wall, { top: roof });
+        glassWall(g, tx, base, HA * ts, HB * ts, bh, gTops[style % 4], gBots[style % 4], Math.max(5, Math.round(bh / 10)), Math.max(3, Math.round(ts * 5)), v + 30 + k * 7);
+        drawBox(g, tx, base - bh, HA * ts * 1.04, HB * ts * 1.04, 3, shade(wall, 1.08), { top: roof });
+        g.strokeStyle = '#c9d2da'; g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(tx, base - bh - 3); g.lineTo(tx, base - bh - 18); g.stroke();
+        g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(tx, base - bh - 18, 1.6, 0, Math.PI * 2); g.fill();
+      }
+      const [qx, qy] = at(longW ? h * 0.34 : -h * 0.34, longW ? -w * 0.32 : w * 0.32);
+      fillDiamond(g, qx, qy, HA * 0.34, HB * 0.34, 'rgba(214, 206, 190, 0.95)');
+      pool(g, qx, qy, HA * 0.22, HB * 0.13);
+      if (Math.abs(w - h) >= 1) edgeGarden(0.38);
+    }
+  } else {
+    // industriale: capannoni, serbatoi, container e ciminiere
+    if (lvl <= 2) {
+      const n = Math.max(1, Math.min(4, Math.round((w * h) / 2.6)));
+      for (let k = 0; k < n; k++) {
+        const tp = (k + 0.5) / n - 0.5;
+        const dc = longW ? tp * w * 0.76 : (k % 2 ? 0.2 : -0.2) * w;
+        const dr = longW ? (k % 2 ? 0.2 : -0.2) * h : tp * h * 0.76;
+        const [x, y] = at(dr, dc);
+        const size = Math.min(1.2, Math.max(0.64, Math.min(w, h) * 0.42));
+        const bh = 12 + lvl * 3 + (rich ? 3 : 0) + (k % 2) * 3;
+        lotWarehouse(g, x, y, size, bh, mixc(wall, [200, 190, 170], (k % 2) * 0.14), ZONE_ROOFS.i[(style + k) % 8], v + k * 5);
+        if (size >= 0.9 && k === 0) containers(g, x + HA * 1.15, y + HB * 0.25, HA * 0.26, HB * 0.26, v + k, 1, 2);
+      }
+      if (w * h >= 4) {
+        const [tx, ty] = at(longW ? -h * 0.3 : h * 0.3, longW ? w * 0.32 : -w * 0.3);
+        cylinder(g, tx, ty, HA * 0.26, 13, [176, 172, 164], { cap: [206, 202, 194], bands: true });
+      }
+      const [trx, try_] = at(longW ? h * 0.3 : -h * 0.3, longW ? -w * 0.28 : w * 0.28);
+      smallTruck(g, trx, try_, v);
+    } else {
+      const n = Math.max(1, Math.min(3, Math.round((w * h) / 4.2)));
+      for (let k = 0; k < n; k++) {
+        const tp = (k + 0.5) / n - 0.5;
+        const dc = longW ? tp * w * 0.54 : (k % 2 ? 0.22 : -0.22) * w;
+        const dr = longW ? (k % 2 ? 0.22 : -0.22) * h : tp * h * 0.54;
+        const [x, y] = at(dr, dc);
+        const size = Math.min(1.45, Math.max(0.8, Math.min(w, h) * 0.42));
+        const bh = 24 + (style % 2) * 4 + (rich ? 4 : 0) + (k % 2) * 4;
+        const top = drawBox(g, x, y, HA * size, HB * size, bh, wall, { top: shade(roof, 1.05) });
+        windowGrid(g, x, y, HA * size, HB * size, bh, Math.max(3, Math.round(size * 4)), Math.max(2, Math.round(bh / 8)), { dark: [72, 92, 106], lit: [255, 224, 150], litChance: 0.4, seed: v + k * 7, padT: 0.12, padV: 0.14 });
+        gableRoof(g, x, top, HA * size * 1.04, HB * size * 1.04, Math.max(6, size * 5), ZONE_ROOFS.i[(style + k) % 8], k % 2 === 0);
+        if (k === 0) {
+          const chx = x + HA * size * 0.72;
+          cylinder(g, chx, y, HA * 0.2, 32 + (style % 3) * 6, [148, 126, 108], { cap: [92, 80, 70], bands: true });
+          smoke(g, chx, y - 34 - (style % 3) * 6, 5.5);
+        }
+      }
+      if (w * h >= 4) {
+        const [cx2, cy2] = at(longW ? -h * 0.32 : h * 0.32, longW ? w * 0.3 : -w * 0.3);
+        containers(g, cx2, cy2, HA * 0.4, HB * 0.4, v + 3, 2, 3);
+      }
+    }
+  }
+}
+
 const R2 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotR2(g, ha, hb, lvl, v);
 const R3 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotR3(g, ha, hb, lvl, v);
 const C2 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotC2(g, ha, hb, lvl, v);
@@ -3722,25 +4057,36 @@ const LOT_PROJECTS: Record<ZoneType, Record<number, (g: G, ha: number, hb: numbe
   i: { 2: I2, 3: I3 },
 };
 
-/** Altezza dello sprite del lotto in base a zona, livello e superficie. */
-function lotRise(zone: ZoneType, lvl: number, size: number): number {
+/** Altezza dello sprite del lotto in base a zona, livello e superficie w×h. */
+function lotRise(zone: ZoneType, lvl: number, w: number, h = w): number {
   const base = zone === 'r' ? [0, 20, 34, 54, 96] : zone === 'c' ? [0, 30, 60, 92, 134] : [0, 32, 60, 84, 88];
   const r = base[Math.max(0, Math.min(4, lvl))] ?? 60;
-  return r + (size - 1) * 26;
+  return r + (Math.max(w, h) - 1) * 26 + (Math.min(w, h) - 1) * 8;
 }
 
-/** Lotto di zona con superficie 1×1, 2×2 o 3×3: progetti dedicati, non solo ingranditi. */
-export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number): Sprite {
+/**
+ * Lotto di zona w×h (larghezza in colonne, altezza in righe): i quadrati 2×2 e
+ * 3×3 usano i progetti dedicati, gli altri (grandi 4×4, 4×3, 3×4, 4×2, 2×4, 3×2,
+ * 2×3, 2×1, 1×2, ...) il progetto generico su misura.
+ */
+export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number, rows = tiles): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
-  const size = tiles >= 3 ? 3 : tiles === 2 ? 2 : 1;
+  const w = Math.max(1, Math.min(4, Math.round(tiles)));
+  const h = Math.max(1, Math.min(4, Math.round(rows)));
   const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
-  if (size === 1) return getZoneSprite(zone, lvl, vr);
-  const key = `lot:${zone}:${lvl}:${size}:${vr}`;
+  if (w === 1 && h === 1) return getZoneSprite(zone, lvl, vr);
+  const square = w === h && (w === 2 || w === 3);
+  const key = `lot:${zone}:${lvl}:${w}x${h}:${vr}`;
   let sp = lotCache.get(key);
   if (!sp) {
-    const ha = size * HA, hb = size * HB;
-    const painter = LOT_PROJECTS[zone][size] ?? LOT_PROJECTS[zone][2];
-    sp = makeSprite(ha, hb, lotRise(zone, lvl, size), (g, a, b) => painter(g, a, b, lvl, vr), 30, 24, 24, 44);
+    const ha = ((w + h) / 2) * HA;
+    const hb = ((w + h) / 2) * HB;
+    if (square) {
+      const painter = LOT_PROJECTS[zone][w] ?? LOT_PROJECTS[zone][2];
+      sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g, a, b) => painter(g, a, b, lvl, vr), 30, 24, 24, 44);
+    } else {
+      sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g) => lotGeneric(g, w, h, zone, lvl, vr), 30, 24, 24, 44);
+    }
     lotCache.set(key, sp);
   }
   return sp;

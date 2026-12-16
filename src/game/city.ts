@@ -102,6 +102,40 @@ export interface NeighborFlow {
 
 export type VarKey = 'levA' | 'levB' | 'levR' | 'levC';
 
+/** Collegamento al confine (strada, elettricità o acqua) verso una città vicina. */
+export type ConnectionKind = 'road' | 'wire' | 'pipe';
+export type ConnectionDir = 'N' | 'E' | 'S' | 'W';
+export interface CityConnection {
+  /** direzione della città vicina vista da questa città */
+  dir: ConnectionDir;
+  kind: ConnectionKind;
+  neighborX: number;
+  neighborY: number;
+  neighborId?: string;
+  neighborName?: string;
+  /** tile di confine di questa città toccati dal collegamento */
+  tiles: { row: number; col: number }[];
+  /** true se il collegamento arriva dalla città vicina (e il pezzo di rete è qui) */
+  incoming?: boolean;
+}
+
+/** Direzione del vicino per un tile sul bordo della città (null se è interno). */
+export function borderDir(row: number, col: number): ConnectionDir | null {
+  if (row <= 0) return 'N';
+  if (row >= MAP_H - 1) return 'S';
+  if (col <= 0) return 'W';
+  if (col >= MAP_W - 1) return 'E';
+  return null;
+}
+
+/** Spostamento del settore vicino [dx colonne, dy righe] per una direzione. */
+export function dirDelta(dir: ConnectionDir): [number, number] {
+  if (dir === 'N') return [0, -1];
+  if (dir === 'S') return [0, 1];
+  if (dir === 'W') return [-1, 0];
+  return [1, 0];
+}
+
 /** Operazione di gioco. Edifici: { type: 'coal' | 'tower' | 'park' | ... } */
 /** Strumenti di paesaggio: alza, abbassa, livella il terreno e pianta alberi. */
 export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree';
@@ -164,6 +198,8 @@ export class City {
   garbage = 0;
   business = 0;
   deals: { power: -1 | 0 | 1; water: -1 | 0 | 1; garbage: -1 | 0 | 1 } = { power: 0, water: 0, garbage: 0 };
+  /** collegamenti accettati con le città vicine (cartelli ai confini) */
+  connections: CityConnection[] = [];
   dealsSince = 0;
   rebuildQueue: { o: number; key?: Exclude<BuildingKey, ZoneType>; zoneCode?: number; days: number }[] = [];
   ages = new Map<number, number>();
@@ -195,6 +231,72 @@ export class City {
     this.terrain = terrain ?? generateTerrain(seed, sx, sy);
     this.stats = this.blankStats();
     this.rebuild();
+  }
+
+  /**
+   * Registra il collegamento accettato verso la città del settore vicino: i
+   * tile di confine diventano il cartello con il nome della città collegata.
+   */
+  connect(
+    dir: ConnectionDir, kind: ConnectionKind,
+    neighbor: { id?: string; name?: string; sx: number; sy: number },
+    tiles: { row: number; col: number }[],
+  ): boolean {
+    const clean = tiles.filter((t) =>
+      t.row >= 0 && t.col >= 0 && t.row < MAP_H && t.col < MAP_W && borderDir(t.row, t.col) === dir);
+    if (!clean.length) return false;
+    const existing = this.connections.find((c) =>
+      !c.incoming && c.dir === dir && c.kind === kind &&
+      c.neighborX === neighbor.sx && c.neighborY === neighbor.sy);
+    if (existing) {
+      for (const t of clean) {
+        if (!existing.tiles.some((e) => e.row === t.row && e.col === t.col)) existing.tiles.push(t);
+      }
+      existing.neighborId = neighbor.id ?? existing.neighborId;
+      existing.neighborName = neighbor.name ?? existing.neighborName;
+    } else {
+      this.connections.push({
+        dir, kind, neighborX: neighbor.sx, neighborY: neighbor.sy,
+        neighborId: neighbor.id, neighborName: neighbor.name, tiles: clean,
+      });
+    }
+    return true;
+  }
+
+  /**
+   * Collegamento in arrivo dalla città vicina: qui compare un pezzo di strada
+   * (o di rete) che entra dal confine e il cartello con il nome della vicina.
+   * Nella città vicina il collegamento è già stato accettato dal sindaco.
+   */
+  receiveConnection(conn: Omit<CityConnection, 'incoming'>): boolean {
+    if (this.connections.some((c) => c.incoming && c.dir === conn.dir && c.kind === conn.kind)) return false;
+    const clean = conn.tiles.filter((t) => t.row >= 0 && t.col >= 0 && t.row < MAP_H && t.col < MAP_W);
+    if (!clean.length) return false;
+    const code = conn.kind === 'road' ? CODE.road : conn.kind === 'wire' ? CODE.wire : CODE.pipe;
+    const inward: [number, number] = conn.dir === 'N' ? [1, 0] : conn.dir === 'S' ? [-1, 0] : conn.dir === 'W' ? [0, 1] : [0, -1];
+    for (const t of clean) {
+      let r = t.row;
+      let c = t.col;
+      for (let step = 0; step < 4; step++) {
+        if (r < 0 || c < 0 || r >= MAP_H || c >= MAP_W) break;
+        const i = r * MAP_W + c;
+        const ter = this.terrain.tiles[i];
+        if (ter === T.WATER || ter === T.RIVER) break;
+        const cur = this.types[i];
+        if (cur === 0) {
+          this.removeEmpty(i);
+          this.types[i] = code;
+          this.clearTrees(i);
+        } else if (cur !== code) {
+          break;
+        }
+        r += inward[0];
+        c += inward[1];
+      }
+    }
+    this.connections.push({ ...conn, tiles: clean, incoming: true });
+    this.rebuild();
+    return true;
   }
 
   // -------------------------------------------------------------- accessors
@@ -844,7 +946,8 @@ export class City {
   //  Round economici e demografici
   // =====================================================================
   /** Strati di servizio: energia e acqua arrivate ai tile. */
-  private siteLayers() {
+  /** Reti servite (energia, acqua, strade): usata dalla simulazione e dalla vista sotterranea. */
+  siteLayers() {
     const buildings = [...this.buildings.values()];
     const powerNodes: number[] = [];
     for (const b of buildings) if (b.bt.power > 0 || b.key === 'tower') powerNodes.push(b.o);
