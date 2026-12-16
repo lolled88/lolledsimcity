@@ -1,0 +1,94 @@
+export type ZoneType = 'r' | 'c' | 'i';
+export type BuildingKey =
+  | ZoneType
+  | 'coal'
+  | 'gas'
+  | 'fusion'
+  | 'tower'
+  | 'water'
+  | 'pump'
+  | 'police'
+  | 'fire'
+  | 'hospital'
+  | 'school'
+  | 'university'
+  | 'park'
+  | 'landfill'
+  | 'seaport'
+  | 'airport'
+  | 'rail'
+  | 'subway'
+  | 'arco'
+  | 'fusion_plant'
+  | 'stadium'
+  | 'cathedral'
+  | 'museum'
+  | 'theater'
+  | 'library'
+  | 'wind'
+  | 'solar'
+  | 'incinerator'
+  | 'tv_tower'
+  | 'plaza'
+  | 'nuclear'
+  | 'oil'
+  | 'recycling'
+  | 'ferris'
+  | 'pyramid';
+
+export interface RegionMeta {
+  id: number;
+  name: string;
+  seed: string;
+  code: string;
+}
+
+export interface CityRow {
+  id: string;
+  region_id: number;
+  name: string;
+  sector_x: number;
+  sector_y: number;
+  data: Uint8Array;
+  stats: CityStats | null;
+  updated_at: string;
+}
+
+export interface CityStats {
+  population: number;
+  rci: [number, number, number];
+  funds: number;
+  date: { year: number; month: number };
+  power: { supplied: number; demand: number; cap: number };
+  water: { supplied: number; demand: number; cap: number };
+  employed: number;
+  jobs: number;
+  traffic: number;
+  pollution: number;
+  landValue: number;
+  approval: number;
+  powered: number;
+  watered: number;
+  buildings: number;
+  income: number;
+  expenses: number;
+  history: number[];
+  grid: GridSnapshot | null;
+  season: string;
+  crime: number;
+  education: number;
+  garbage: number;
+}
+
+export interface BuildingMeta {
+  key: string;
+  label: string;
+}
+
+export interface GridSnapshot {
+  solar: number[];
+  rci: number[];
+  pol: number[];
+  lv: number[];
+  tr: number[];
+}

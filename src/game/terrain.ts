@@ -1,0 +1,132 @@
+import { MAP_W, MAP_H, TILE } from './constants';
+import { fbm, valueNoise2D } from './rng';
+
+// Tipi di tile del terreno (8 bit, deflazione con RLE)
+export const T = {
+  GRASS: 0,
+  FOREST: 1,
+  ROCK: 2,
+  SAND: 3,
+  WATER: 4,
+  RIVER: 5,
+  RAIL: 6,
+  HIGHWAY: 7,
+  SUBWAY: 8,
+  SNOW: 9,
+} as const;
+
+export type TerrainKind = (typeof T)[keyof typeof T];
+
+export interface Terrain {
+  tiles: Uint8Array;
+  /** Elevazione normalizzata 0..1 (solo per rendering) */
+  height: Float32Array;
+}
+
+// Il fiume attraversa l'intera regione da nord a sud: il suo centro è in
+// coordinate MONDO, quindi passa da un settore all'altro senza scalini.
+const RIVER_WORLD_X = 8 * MAP_W;
+
+function seedNumber(seed: string) {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+function riverCenterX(seedNum: number, wy: number) {
+  const phase = (seedNum % 6283) / 1000;
+  return RIVER_WORLD_X +
+    Math.sin(wy * 0.012 + phase) * 190 +
+    (fbm(wy / 110, 9.1, seedNum, 3) - 0.5) * 160;
+}
+
+function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; height: number } {
+  // rilievo "coarse" per grandi laghi e altopiani; dettaglio fine e colline
+  const coarse = fbm(wx / 160, wy / 160, seedNum, 4);
+  const fine = fbm(wx / 52, wy / 52, seedNum + 11, 3);
+  const hills = valueNoise2D(wx / 10, wy / 10, seedNum + 31);
+  const height = Math.max(0, Math.min(1, coarse * 0.34 + fine * 0.28 + hills * 0.38));
+  let tile: number;
+  if (coarse < 0.34) tile = T.WATER;
+  else if (coarse > 0.65) tile = height > 0.72 ? T.SNOW : T.ROCK;
+  else if (coarse > 0.5 && valueNoise2D(wx / 9, wy / 9, seedNum + 7) > 0.56) tile = T.FOREST;
+  else tile = T.GRASS;
+
+  const dx = Math.abs(wx - riverCenterX(seedNum, wy));
+  if (dx <= 1.6) tile = T.RIVER;
+  else if (dx <= 3.8 && tile !== T.RIVER) tile = T.SAND;
+  return { tile, height };
+}
+
+/** Tipo di tile del mondo in (wx, wy), senza infrastrutture regionali. */
+export function terrainKindAt(seed: string, wx: number, wy: number): number {
+  return baseTileAt(seedNumber(seed), wx, wy).tile;
+}
+
+/**
+ * Genera il terreno di un settore in modo deterministico da (seed, sx, sy).
+ * Ogni settore è una continuazione naturale dell'altro (rumore continuo a
+ * livello regionale, fiume che attraversa i confini, autostrade e ferrovie
+ * che proseguono nei settori vicini), quindi la regione appare come un unico
+ * grande mondo.
+ */
+export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
+  const seedNum = seedNumber(seed);
+  const tiles = new Uint8Array(TILE);
+  const height = new Float32Array(TILE);
+  const ox = sx * MAP_W;
+  const oy = sy * MAP_H;
+  const hRow = sy % 2 === 1;
+  const hCol = sx % 2 === 1;
+  const railRow = sy % 4 === 0;
+  const railCol = sx % 4 === 0;
+
+  for (let y = 0; y < MAP_H; y++) {
+    const wy = oy + y;
+    for (let x = 0; x < MAP_W; x++) {
+      const wx = ox + x;
+      const i = y * MAP_W + x;
+      const { tile, height: e } = baseTileAt(seedNum, wx, wy);
+      height[i] = e;
+      let t = tile;
+      // autostrade regionali: una orizzontale sulle righe dispari di settori e
+      // una verticale sulle colonne dispari, così si collegano tra i settori.
+      if (hRow && y >= (MAP_H >> 1) - 1 && y <= (MAP_H >> 1) + 1) t = T.HIGHWAY;
+      if (hCol && x >= (MAP_W >> 1) - 1 && x <= (MAP_W >> 1) + 1) t = T.HIGHWAY;
+      // ferrovia interregionale: corsia singola sulle bande multiple di 4
+      if (railRow && y === (MAP_H >> 2)) t = T.RAIL;
+      if (railCol && x === Math.floor((MAP_W * 3) / 4)) t = T.RAIL;
+      tiles[i] = t;
+    }
+  }
+  return { tiles, height };
+}
+
+/** Anteprima n×n del terreno di un settore (usata dalla vista regione). */
+export function previewTerrain(seed: string, sx: number, sy: number, n = 16): Uint8Array {
+  const seedNum = seedNumber(seed);
+  const out = new Uint8Array(n * n);
+  const ox = sx * MAP_W;
+  const oy = sy * MAP_H;
+  const step = MAP_W / n;
+  for (let y = 0; y < n; y++) {
+    const wy = oy + Math.floor((y + 0.5) * step);
+    for (let x = 0; x < n; x++) {
+      const wx = ox + Math.floor((x + 0.5) * step);
+      out[y * n + x] = baseTileAt(seedNum, wx, wy).tile;
+    }
+  }
+  return out;
+}
+
+/** Altezza "prospettica" per il rendering isometrico (rilievo). */
+export function tileElevation(height: number, t: number): number {
+  if (t === T.WATER || t === T.RIVER) return 0;
+  if (t === T.ROCK || t === T.SNOW) return 0.65 + height;
+  if (t === T.FOREST) return 0.35 + height;
+  return height * 0.6;
+}
+
+export function isWater(t: number): boolean {
+  return t === T.WATER || t === T.RIVER;
+}

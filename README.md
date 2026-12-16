@@ -1,36 +1,99 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Metropoli 3000
 
-## Getting Started
+City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessun asset, nome o dato del gioco originale: tutto è originale). Pensato per risolvere i due limiti delle mappe classiche: **mappe troppo piccole** e **città non collegate tra loro**.
 
-First, run the development server:
+- Ogni città è un settore **256×256 tile** (≈ 2×2 km) generato in modo deterministico dal seed.
+- Una regione è una griglia **16×16 settori** (fino a **256 città**), con terreno continuo: laghi, altopiani e un **fiume che attraversa i confini** dei settori; autostrade e ferrovie regionali proseguono da un settore all'altro.
+- I settori confinanti si scambiano flussi (energia, acqua, inquinamento, traffico, domanda RCI) ad ogni salvataggio.
+- Simulazione giorno per giorno (RCI, servizi, bilancio, advisor, regali, disastri), 32 regolamenti/tasse, vista dati sovrapposta, pannello bilancio.
+- Accesso solo per **utenti registrati** (email + password); ogni utente vede e modifica solo le proprie regioni.
+
+## Come si gioca
+
+1. Registrati o accedi dalla pagina iniziale.
+2. Crea una regione (nome libero) e entra: vedrai la mappa 16×16 dei settori con l'anteprima del terreno.
+3. Clicca un settore libero e **fonda una città**; oppure apri una città esistente.
+4. Nella città: barra a sinistra per zone (R/C/I), strade, cavi, tubi, edifici e demolitore; pannello a destra con i dati della città; rotella per lo zoom, trascina con la mano (o barra spaziatrice / tasto destro) per spostarti; `Bilancio` per tasse e regolamenti; `Salva` (e autosalvataggio ogni 15 s) per salvare su Postgres.
+
+La crescita della città parte da sola nel tempo: servono energia, acqua e accesso stradale; R/C/I crescono in base a domanda, tasse e servizi.
+
+## Architettura
+
+- **Motore** (`src/game/`): TypeScript puro, deterministico, senza dipendenze dal browser.
+  - `terrain.ts`: terreno regionale continuo (rumore + fiume in coordinate mondo), anteprime per la vista regione.
+  - `city.ts`: stato città (tipi, livelli RCI, edifici, reti, bilancio, advisor) e simulazione giornaliera; `simulate(imported, exported)` riceve i flussi dei vicini.
+  - `codec.ts`: salvataggio `SC3W` v2 — RLE dei tile, 4 array di livelli completi, knob opzionali — compresso con DEFLATE.
+  - `persist.ts`: stato JSON della città (`CityState`) + encode/decode del blob.
+- **API Next.js** (`src/app/api/`): route handlers Node (`pg`, `node:crypto`).
+  - `auth`: `register`, `login`, `logout`, `me` (password con `scrypt`, sessione con token casuale hashata in DB, cookie `sc_session` httpOnly, 30 giorni).
+  - `regions`: elenco/creazione/eliminazione; `regions/[id]` dettaglio con città e flussi; `regions/[id]/cities` fondazione città.
+  - `cities/[id]`: GET della città (blob base64 + stato + flussi dei 4 vicini), PUT del salvataggio.
+  - Tutte le route verificano la sessione e la proprietà della regione; senza login rispondono `401`.
+- **Database** (`src/lib/db.ts`): Postgres (Neon/Supabase, piano gratuito). Lo schema (`users`, `sessions`, `regions`, `cities`) viene creato automaticamente al primo uso con `CREATE TABLE IF NOT EXISTS`: nessuna migrazione manuale.
+  - `cities.data bytea`: mappa RLE+DEFLATE (il terreno non si salva: è rigenerato dal seed e dal settore).
+  - `cities.state jsonb`: fondi, data, giorno, knob, RCI, dialoghi, statistiche, `lastFlow`.
+- **Interfaccia** (`src/components/`): `AppShell` → `AuthForm` / `Workspace` → `RegionsList`, `RegionView` (canvas regione) e `CityGame` (canvas isometrico + HUD + strumenti). Il renderer è in `iso.ts` (canvas 2D, 2:1, profondità ordinata, rilievo, stagioni, overlay).
+
+La simulazione è **lazy**: il settore attivo viene simulato nel browser e salvato; i vicini avanzano quando qualcuno li apre e condividono l'ultimo `lastFlow` salvato. Questo evita di dover tenere un processo sempre acceso (non compatibile con le funzioni serverless di Vercel) e sfrutta il determinismo del motore.
+
+## Sviluppo locale
 
 ```bash
+npm install
+# in .env.local: DATABASE_URL=postgresql://... (Postgres gratuito Neon, vedi sotto)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Senza `DATABASE_URL` l'app si avvia comunque ma login/registrazione rispondono `503` con un avviso. Lo schema viene creato alla prima richiesta utile. Per il DB gratuito: crea un progetto su Neon (neon.com) o installa l'integrazione Neon dal Marketplace Vercel e incolla la stringa di connessione in `DATABASE_URL` (`.env.local` è ignorato da Git).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Test del motore (senza browser):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm test
+```
 
-## Learn More
+## Deploy su Vercel con database gratuito (Neon)
 
-To learn more about Next.js, take a look at the following resources:
+1. Accedi alla CLI e collega la cartella:
+   ```bash
+   vercel login
+   vercel link
+   ```
+2. Crea il Postgres gratuito dal Marketplace Vercel e collegalo al progetto — dal dashboard: **Storage → Create → Neon (Free)** e connect al progetto, oppure da CLI:
+   ```bash
+   vercel integration add neon
+   ```
+   L'integrazione imposta da sola `DATABASE_URL` nelle variabili d'ambiente del progetto.
+3. (opzionale) Scarica le variabili in locale: `vercel env pull .env.local`
+4. Deploy:
+   ```bash
+   vercel --prod
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Lo schema viene creato al primo accesso all'app; non servono migrazioni. Le variabili `DATABASE_URL` non vanno committate.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Comandi (scorciatoie in stile SimCity 3000)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Tasto | Azione |
+|---|---|
+| `1`–`5` | Livelli di zoom |
+| `Q` / `W` / `E` | Zona residenziale bassa / media / alta |
+| `A` / `S` / `D` | Zona commerciale bassa / media / alta |
+| `Z` / `X` / `C` | Zona industriale bassa / media / alta |
+| `R` | Strada · `L` cavo elettrico · `I` tubo acqua |
+| `B` o `V` | Demolisci (anche `Alt` + clic su una tile) |
+| `H` / `P` / `F` | Ospedale / Polizia / Pompieri |
+| `J` / `K` / `M` | Parco / Scuola / Museo |
+| `G` | Griglia dei blocchi on/off |
+| `O` | Bilancio e regolamenti |
+| `M` | Ciclo viste dati (normale, reti, valore, inquinamento, traffico, RCI) |
+| `?` o `/` | Pausa · `>` e `<` velocità |
+| frecce | Sposta la vista |
+| `Ctrl+S` | Salva |
+| `Esc` | Chiude pannelli / torna alla mano |
+
+## Riferimenti su SimCity 3000
+
+Confronto fatto su Wikipedia (SimCity 3000), StrategyWiki (SimCity 3000, Controls, Concepts) e SimCity Wiki (Fandom). Il manuale ufficiale PDF e la guida Prima non sono scaricabili direttamente da qui; i dati di gioco sono stati verificati su Wikipedia/Fandom e sui controlli di StrategyWiki.

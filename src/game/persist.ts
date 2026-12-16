@@ -1,0 +1,208 @@
+import {
+  City,
+  DEFAULT_KNOBS,
+  KNOB_COUNT,
+  emptyFlows,
+  type CityFlows,
+  type DialogKind,
+} from './city';
+import { decodeCity, deflate, encodeCity, inflate } from './codec';
+import type { BuildingKey, CityStats, ZoneType } from './types';
+
+// ---------------------------------------------------------------------------
+// Stato di una città salvato in JSON (colonna `state jsonb`) + mappa compressa
+// in `data bytea`. Il terreno non si salva: è rigenerato dal seed + settore.
+// ---------------------------------------------------------------------------
+
+export interface CityState {
+  funds: number;
+  garbage: number;
+  business: number;
+  deals: { power: -1 | 0 | 1; water: -1 | 0 | 1; garbage: -1 | 0 | 1 };
+  ages: Record<number, number>;
+  dealsSince: number;
+  rebuildQueue: { o: number; key?: string; zoneCode?: number; days: number }[];
+  activeDisaster: { kind: DialogKind; r: number; c: number; days: number } | null;
+  year: number;
+  month: number;
+  generated: number;
+  knobs: number[];
+  knobAnchors: { row: number; col: number }[];
+  rci: [number, number, number];
+  lastFlow: CityFlows;
+  dialogs: DialogKind[];
+  stats: CityStats | null;
+}
+
+export function freshCityState(): CityState {
+  return {
+    funds: 30000,
+    garbage: 0,
+    business: 0,
+    deals: { power: 0, water: 0, garbage: 0 },
+    dealsSince: 0,
+    rebuildQueue: [],
+    ages: {},
+    activeDisaster: null,
+    year: 3000,
+    month: 0,
+    generated: 0,
+    knobs: DEFAULT_KNOBS.slice(),
+    knobAnchors: [],
+    rci: [10, 0, 0],
+    lastFlow: emptyFlows(),
+    dialogs: [],
+    stats: null,
+  };
+}
+
+export function stateOf(city: City): CityState {
+  return {
+    funds: Math.round(city.funds * 100) / 100,
+    garbage: city.garbage,
+    business: city.business,
+    deals: { ...city.deals },
+    dealsSince: city.dealsSince,
+    rebuildQueue: city.rebuildQueue.map((rq) => ({ ...rq })),
+    ages: Object.fromEntries(city.ages),
+    activeDisaster: city.activeDisaster ? { ...city.activeDisaster } : null,
+    year: city.year,
+    month: city.month,
+    generated: city.generated,
+    knobs: city.knobs.slice(),
+    knobAnchors: city.knobAnchors.slice(),
+    rci: [city.rci[0], city.rci[1], city.rci[2]],
+    lastFlow: { ...city.lastFlow, rci: [city.lastFlow.rci[0], city.lastFlow.rci[1], city.lastFlow.rci[2]] },
+    dialogs: city.dialogs.slice(),
+    stats: { ...city.stats, grid: null, history: city.stats.history.slice(-48) },
+  };
+}
+
+const DIALOG_KINDS: DialogKind[] = [
+  'gift_arco', 'gift_fusion', 'gift_cash', 'disaster_fire', 'disaster_tornado',
+  'disaster_earthquake', 'disaster_ufo', 'disaster_meltdown', 'disaster_riot', 'advice', 'news', 'offer', 'casino', 'prison', 'petition', 'garbage', 'deal_renegotiate',
+];
+
+function finite(v: unknown, fallback: number) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+function flowOf(raw: unknown): CityFlows {
+  const base = emptyFlows();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Partial<CityFlows>;
+  const rci = Array.isArray(r.rci) && r.rci.length === 3 ? r.rci.map((v) => finite(v, 0)) : [0, 0, 0];
+  return {
+    jobsAvail: finite(r.jobsAvail, 0),
+    power: finite(r.power, 0),
+    water: finite(r.water, 0),
+    rci: [rci[0], rci[1], rci[2]] as [number, number, number],
+    pol: finite(r.pol, 0),
+    lv: finite(r.lv, 0),
+    tr: finite(r.tr, 0),
+    pop: finite(r.pop, 0),
+    jobs: finite(r.jobs, 0),
+  };
+}
+
+/** Applica lo stato JSON a una città appena caricata (o nuova). */
+export function applyState(city: City, state: Partial<CityState> | null | undefined) {
+  if (!state || typeof state !== 'object') return;
+  city.funds = finite(state.funds, city.funds);
+  city.garbage = Math.max(0, Math.min(100, finite(state.garbage, city.garbage)));
+  city.business = Math.max(0, Math.round(finite(state.business, city.business)));
+  if (state.deals && typeof state.deals === 'object') {
+    const d = state.deals;
+    const dd = (v: unknown): -1 | 0 | 1 => (v === -1 || v === 1 ? v : 0);
+    city.deals = { power: dd(d.power), water: dd(d.water), garbage: dd(d.garbage) };
+  }
+  if (state.ages && typeof state.ages === 'object') {
+    city.ages = new Map<number, number>();
+    for (const [k, v] of Object.entries(state.ages)) {
+      const o = Number(k);
+      if (Number.isInteger(o) && typeof v === 'number' && Number.isFinite(v)) city.ages.set(o, v);
+    }
+    city.rebuild();
+  }
+  city.dealsSince = finite(state.dealsSince, city.dealsSince);
+  if (Array.isArray(state.rebuildQueue)) {
+    city.rebuildQueue = state.rebuildQueue
+      .filter((rq) => rq && Number.isInteger(rq.o) && typeof rq.days === 'number' && Number.isFinite(rq.days))
+      .map((rq) => ({
+        o: rq.o,
+        key: typeof rq.key === 'string' ? (rq.key as Exclude<BuildingKey, ZoneType>) : undefined,
+        zoneCode: typeof rq.zoneCode === 'number' ? rq.zoneCode : undefined,
+        days: Math.max(0, Math.round(rq.days)),
+      }));
+  }
+  if (state.activeDisaster && typeof state.activeDisaster === 'object') {
+    const ad = state.activeDisaster;
+    if (DIALOG_KINDS.includes(ad.kind) && Number.isFinite(ad.r) && Number.isFinite(ad.c) && Number.isFinite(ad.days)) {
+      city.activeDisaster = { kind: ad.kind, r: Math.round(ad.r), c: Math.round(ad.c), days: Math.max(0, Math.round(ad.days)) };
+    }
+  }
+  city.year = Math.round(finite(state.year, city.year));
+  city.month = Math.max(0, Math.min(11, Math.round(finite(state.month, city.month))));
+  city.generated = Math.max(0, Math.round(finite(state.generated, city.generated)));
+  if (Array.isArray(state.knobs) && state.knobs.length === KNOB_COUNT) {
+    city.knobs = state.knobs.map((v) => Math.max(0, Math.min(100, finite(v, 50))));
+  }
+  if (Array.isArray(state.knobAnchors)) {
+    city.knobAnchors = state.knobAnchors
+      .filter((k) => k && typeof k.row === 'number' && typeof k.col === 'number')
+      .map((k) => ({ row: k.row, col: k.col }));
+  }
+  if (Array.isArray(state.rci) && state.rci.length === 3) {
+    city.rci = [finite(state.rci[0], 0), finite(state.rci[1], 0), finite(state.rci[2], 0)];
+  }
+  city.lastFlow = flowOf(state.lastFlow);
+  if (Array.isArray(state.dialogs)) {
+    city.dialogs = state.dialogs.filter((d): d is DialogKind => DIALOG_KINDS.includes(d as DialogKind));
+  }
+  if (state.stats && typeof state.stats === 'object') {
+    const saved = state.stats;
+    city.stats = {
+      ...city.stats,
+      ...saved,
+      grid: null,
+      history: Array.isArray(saved.history) ? saved.history.filter((v) => typeof v === 'number' && Number.isFinite(v)).slice(-48) : [],
+      date: { year: city.year, month: city.month },
+      funds: city.funds,
+      rci: city.rci,
+      power: { ...city.stats.power, ...(saved.power ?? {}) },
+      water: { ...city.stats.water, ...(saved.water ?? {}) },
+    };
+  }
+}
+
+// --- base64 (browser + node) ------------------------------------------------
+export function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const CHUNK = 0x2000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK) as unknown as number[]);
+  }
+  return btoa(bin);
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Serializza la città per il database (mappa deflate + livelli). */
+export async function encodeCitySave(city: City): Promise<Uint8Array> {
+  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC);
+  return deflate(raw);
+}
+
+/** Ricostruisce la città dal blob compresso scaricato dal database. */
+export async function decodeCitySave(seed: string, sx: number, sy: number, bytes: Uint8Array): Promise<City> {
+  const dec = decodeCity(await inflate(bytes));
+  const city = new City(seed, sx, sy, dec);
+  city.types = dec.types;
+  city.rebuild();
+  return city;
+}
