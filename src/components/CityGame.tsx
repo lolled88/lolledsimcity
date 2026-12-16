@@ -16,6 +16,7 @@ import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/type
 import type { CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
+import { rotateTile, turnView, unrotateTile } from '@/game/view';
 import {
   clampCamera, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
   type Camera, type OverlayKind, type OverlayMax, type TileCoord,
@@ -312,6 +313,7 @@ const CONTROLS: [string, string][] = [
   ['1–5 · + / −', 'Zoom levels'],
   ['? / ÷ · < / >', 'Pause · game speed'],
   ['Arrows · Space', 'Pan view · center on cursor'],
+  ['Shift + ← / →', 'Rotate the view by 90°'],
   ['Query tool · Ctrl + click', 'Inspect terrain, zone, building and networks of a tile'],
   ['F2 · Ctrl+S', 'Save city'],
   ['Esc', 'Close palettes and panels / back to hand'],
@@ -402,6 +404,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [hoverGroup, setHoverGroup] = useState<string | null>(null);
   const [queryTile, setQueryTile] = useState<{ row: number; col: number } | null>(null);
   const [preview, setPreview] = useState<{ tool: Tool; a: TileCoord; b: TileCoord } | null>(null);
+  const [rot, setRot] = useState(0);
+  const rotRef = useRef(rot);
+  useEffect(() => { rotRef.current = rot; }, [rot]);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
   const [speed, setSpeed] = useState<0 | 1 | 2 | 3>(1);
   const [cam, setCam] = useState<Camera>({ cx: 128, cy: 128, zoom: 1 });
@@ -517,6 +522,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     return () => clearInterval(id);
   }, [city, speed]);
 
+  // ------------------------------------------------- rotazione della vista di 90°
+  const rotateView = (dir: 1 | -1) => {
+    const next = turnView(rot, dir);
+    const [wr, wc] = unrotateTile(rot, Math.round(cam.cy), Math.round(cam.cx));
+    const [R2, C2] = rotateTile(next, wr, wc);
+    setCam((cv) => clampCamera({ ...cv, cx: C2, cy: R2 }));
+    setRot(next);
+  };
+
   // --------------------------------------------------------------- salvataggio
   const save = useCallback(async (): Promise<boolean> => {
     const c = cityRef.current;
@@ -572,6 +586,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (e.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
+        e.preventDefault();
+        const next = turnView(rot, key === 'arrowleft' ? -1 : 1);
+        const cv = camRef.current;
+        const [wr, wc] = unrotateTile(rot, Math.round(cv.cy), Math.round(cv.cx));
+        const [R2, C2] = rotateTile(next, wr, wc);
+        setCam((c) => clampCamera({ ...c, cx: C2, cy: R2 }));
+        setRot(next);
+        return;
+      }
       if (key === ' ' || e.code === 'Space') {
         const h = hoverRef.current;
         if (h) setCam((c) => clampCamera({ ...c, cx: h.col, cy: h.row }));
@@ -627,7 +651,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [city, save]);
+  }, [city, save, rot]);
 
 
   const applyOps = useCallback((ops: Op[]) => {
@@ -701,14 +725,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       ghost = dragTiles(paintShape(preview.tool), preview.a.row, preview.a.col, preview.b.row, preview.b.col)
         .map(([row, col]) => ({ row, col }));
     }
-    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost });
+    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawAnimations(ctx, { city, cam, width: size.w, height: size.h }, performance.now() / 1000);
-  }, [city, cam, size, hover, overlay, version, gridLines, preview]);
+    drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
+  }, [city, cam, size, hover, overlay, version, gridLines, preview, rot]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -730,7 +754,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(sc, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawAnimations(ctx, { city: c, cam: camRef.current, width: sz.w, height: sz.h }, ts / 1000);
+      drawAnimations(ctx, { city: c, cam: camRef.current, width: sz.w, height: sz.h, rot: rotRef.current }, ts / 1000);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -747,7 +771,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.fillStyle = '#0a1422';
     ctx.fillRect(0, 0, cv.width, cv.height);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const i = (y * 4) * MAP_W + x * 4;
+      const [wr, wc] = unrotateTile(rot, y * 4, x * 4);
+      const i = wr * MAP_W + wc;
       const t = city.terrain.tiles[i];
       if (t === 4 || t === 5) ctx.fillStyle = '#2f6ea8';
       else if (t === 2 || t === 9) ctx.fillStyle = '#8a9098';
@@ -769,7 +794,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.lineWidth = 1.5;
     const r0 = Math.max(0, cam.cy - 24), c0 = Math.max(0, cam.cx - 24);
     ctx.strokeRect((c0 / 256) * cv.width, (r0 / 256) * cv.height, (48 / 256) * cv.width, (48 / 256) * cv.height);
-  }, [city, version, cam]);
+  }, [city, version, cam, rot]);
 
   // ----------------------------------------------------------- interazione
   const pointerPos = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -782,7 +807,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const c = camRef.current;
     const cty = cityRef.current;
     if (!cty) return screenToTile(c, size.w, size.h, px, py);
-    return screenToTile(c, size.w, size.h, px, py, (r, cc) => tileElevationPx(cty, r, cc, c.zoom));
+    return screenToTile(c, size.w, size.h, px, py, (r, cc) => tileElevationPx(cty, r, cc, c.zoom), rot);
   };
   const inMap = (t: TileCoord) => t.row >= 0 && t.col >= 0 && t.row < MAP_H && t.col < MAP_W;
 
@@ -975,20 +1000,42 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           aria-label="Minimap: click to move the view"
           className="h-20 w-28 cursor-pointer rounded-md border border-[#4a64a8]/70"
         />
-        <div className="mt-1 flex justify-center gap-1">
-          {([['−', -1], ['◎', 0], ['+', 1]] as const).map(([label, d]) => (
-            <button
-              key={label}
-              onClick={() => setCam((c) => {
-                if (d === 0) return clampCamera({ ...c, cx: 128, cy: 128 });
-                const z = Math.max(0.65, Math.min(2.2, c.zoom + d * 0.25));
-                return clampCamera({ ...c, zoom: z });
-              })}
-              className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
-            >
-              {label}
-            </button>
-          ))}
+        <div className="mt-1 flex justify-center gap-0.5">
+          <button
+            onClick={() => setCam((c) => clampCamera({ ...c, zoom: Math.max(0.65, c.zoom - 0.25) }))}
+            aria-label="Zoom out"
+            className="flex h-5 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
+          >
+            −
+          </button>
+          <button
+            onClick={() => rotateView(-1)}
+            aria-label="Rotate view left"
+            className="flex h-5 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
+          >
+            ⟲
+          </button>
+          <button
+            onClick={() => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 }))}
+            aria-label="Center map"
+            className="flex h-5 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
+          >
+            ◎
+          </button>
+          <button
+            onClick={() => rotateView(1)}
+            aria-label="Rotate view right"
+            className="flex h-5 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
+          >
+            ⟳
+          </button>
+          <button
+            onClick={() => setCam((c) => clampCamera({ ...c, zoom: Math.min(2.2, c.zoom + 0.25) }))}
+            aria-label="Zoom in"
+            className="flex h-5 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
+          >
+            +
+          </button>
         </div>
       </div>
       {speed === 0 && (
@@ -1144,6 +1191,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     { icon: '➖', label: 'Zoom out', hint: '−', active: false, run: () => zoomBy(-1) },
                     { icon: '◎', label: 'Center map', hint: 'Space', active: false, run: () => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 })) },
                     { icon: '▦', label: 'Block grid', hint: 'G', active: gridLines, run: () => setGridLines((v) => !v) },
+                    { icon: '⟲', label: 'Rotate left', hint: 'Shift+←', active: false, run: () => rotateView(-1) },
+                    { icon: '⟳', label: 'Rotate right', hint: 'Shift+→', active: false, run: () => rotateView(1) },
                   ]).map((it) => (
                     <button
                       key={it.label}

@@ -6,6 +6,7 @@ import {
   surfacePoint, surfaceRect, wallFace,
 } from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
+import { blockOrigin, pickTile, rotateTile, unrotateTile } from '@/game/view';
 import type { GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, HA, HB, type Sprite } from './sprites';
 
@@ -54,6 +55,8 @@ export interface DrawInput {
   gridLines?: boolean;
   /** anteprima del trascinamento in corso (linea o rettangolo) */
   ghost?: TileCoord[] | null;
+  /** rotazione della vista in passi di 90° (0..3) */
+  rot?: number;
 }
 
 type RGB = [number, number, number];
@@ -84,37 +87,13 @@ export function clampCamera(c: Camera): Camera {
   };
 }
 
-/** Converte un punto dello schermo (in px CSS del canvas) in tile della mappa. */
+/** Converte un punto dello schermo (in px CSS del canvas) in tile della mappa (con quota e rotazione). */
 export function screenToTile(
   cam: Camera, w: number, h: number, px: number, py: number,
   elevAt?: (row: number, col: number) => number,
+  rot = 0,
 ): TileCoord {
-  const ha = HA * cam.zoom;
-  const hb = HB * cam.zoom;
-  const u = (px - w / 2) / ha;
-  const resolve = (elev: number): TileCoord => {
-    const v = (py + elev - h / 2) / hb;
-    return {
-      row: Math.floor(cam.cy + (v - u) / 2),
-      col: Math.floor(cam.cx + (u + v) / 2),
-    };
-  };
-  if (!elevAt) return resolve(0);
-  // il tile è disegnato più in alto della sua quota: si cerca il tile che
-  // contiene davvero il puntatore, correggendo via via con la sua quota
-  let tile = resolve(0);
-  const seen = new Set<number>();
-  for (let i = 0; i < 6; i++) {
-    const key = tile.row * 1024 + tile.col;
-    if (seen.has(key)) break;
-    seen.add(key);
-    const inMap = tile.row >= 0 && tile.col >= 0 && tile.row < MAP_H && tile.col < MAP_W;
-    const elev = inMap ? elevAt(tile.row, tile.col) : 0;
-    const next = resolve(elev);
-    if (next.row === tile.row && next.col === tile.col) return next;
-    tile = next;
-  }
-  return tile;
+  return pickTile(cam, w, h, HA * cam.zoom, HB * cam.zoom, rot, px, py, elevAt);
 }
 
 // ------------------------------------------------------------------ palette
@@ -130,9 +109,16 @@ function terrainPalette(season: [number, number, number]) {
     rockRamp: ramp([150, 146, 138]),
     snowRamp: ramp([230, 238, 246]),
     sandRamp: ramp([224, 206, 160]),
-    waterShallow: [css([54, 116, 170]), css([62, 128, 182]), css([70, 138, 194]), css([50, 108, 162])],
-    water: [css([36, 82, 138]), css([42, 91, 150]), css([48, 100, 162]), css([32, 76, 130])],
-    river: [css([62, 128, 186]), css([54, 118, 176]), css([70, 138, 196]), css([50, 112, 170])],
+    /** acqua liscia: colore continuo tra profondo e chiaro, più chiaro vicino alla riva */
+    waterStyle: (r: number, c: number, nearLand: boolean, river: boolean): string => {
+      const t = 0.5 + 0.28 * Math.sin(r * 0.37 + c * 0.13) + 0.22 * Math.sin(c * 0.29 - r * 0.11 + 1.7);
+      const deep: RGB = river ? [44, 104, 162] : [24, 66, 116];
+      const mid: RGB = river ? [66, 134, 190] : [38, 92, 148];
+      const shal: RGB = river ? [94, 162, 210] : [60, 124, 174];
+      let col = mix(deep, mid, Math.max(0, Math.min(1, t)));
+      if (nearLand) col = mix(col, shal, 0.6);
+      return css(col);
+    },
     asphalt: css([74, 78, 84]),
     asphaltRampL: css(scale([74, 78, 84], 0.92)),
     asphaltRampR: css(scale([74, 78, 84], 0.78)),
@@ -202,6 +188,7 @@ function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number,
 
 export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const { city, cam, width: w, height: h, grid, overlay } = input;
+  const rot = (((input.rot ?? 0) % 4) + 4) % 4;
   const zoom = cam.zoom;
   const ha = HA * zoom;
   const hb = HB * zoom;
@@ -230,12 +217,33 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const maxRci = input.overlayMax.rci || 1;
   const ovAlpha = (v: number) => 0.08 + Math.min(0.62, Math.round(Math.max(0, Math.min(1, v)) * 7) * 0.088);
 
-  const isRoadAt = (r: number, c: number) => r >= 0 && c >= 0 && r < MAP_H && c < MAP_W && types[r * MAP_W + c] === CODE.road;
-  const terrainAt = (r: number, c: number) => (r >= 0 && c >= 0 && r < MAP_H && c < MAP_W ? tiles[r * MAP_W + c] : T.GRASS);
+  // accessori in coordinate ruotate (schermo): il tile del mondo si ottiene con unrotateTile
+  const worldAt = (R: number, C: number): number => {
+    if (R < 0 || C < 0 || R >= MAP_W || C >= MAP_W) return -1;
+    const [wr, wc] = unrotateTile(rot, R, C);
+    return wr * MAP_W + wc;
+  };
+  const isRoadR = (R: number, C: number) => {
+    const j = worldAt(R, C);
+    return j >= 0 && types[j] === CODE.road;
+  };
+  const terrainR = (R: number, C: number) => {
+    const j = worldAt(R, C);
+    return j >= 0 ? tiles[j] : T.GRASS;
+  };
+  const stepR = (R: number, C: number, fallback: number) => {
+    const j = worldAt(R, C);
+    return j >= 0 ? Math.round(tileElevation(city.terrain.height[j], tiles[j]) * ELEV_LEVELS) : fallback;
+  };
 
   interface Struct {
     r: number;
     c: number;
+    /** posizione ruotata (schermo) e tile del mondo per la quota */
+    R: number;
+    C: number;
+    ar: number;
+    ac: number;
     depth: number;
     kind: 'zone' | 'building' | 'wire';
     zone?: ZoneType;
@@ -252,28 +260,29 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       const t = tiles[i];
       const step = elevSteps(city, r, c);
-      const sx = w / 2 + ((c - cam.cx) - (r - cam.cy)) * ha;
-      const sy = h / 2 + ((c - cam.cx) + (r - cam.cy)) * hb - step * ELEV_STEP * zoom;
+      const sx = w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha;
+      const sy = h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb - step * ELEV_STEP * zoom;
       const variant = Math.min(3, Math.floor(hash2i(c, r, 5) * 4));
       const hk = Math.max(0, Math.min(11, Math.round(city.terrain.height[i] * 11)));
       const gha = ha + 0.6;
       const ghb = hb + 0.4;
       const code = types[i];
       const isW = t === T.WATER || t === T.RIVER;
-      const isLandNeighbor = (rr: number, cc: number) => {
-        const nt = terrainAt(rr, cc);
+      const isLandNeighbor = (RR: number, CC: number) => {
+        const nt = terrainR(RR, CC);
         return nt !== T.WATER && nt !== T.RIVER;
       };
 
       // --- facciate verticali (terrazze) verso i vicini più bassi in primo piano
-      const frontR = elevSteps(city, r + 1, c, step);
-      const frontC = elevSteps(city, r, c + 1, step);
+      const frontR = stepR(R + 1, C, step);
+      const frontC = stepR(R, C + 1, step);
       const dropL = Math.max(0, step - frontR) * ELEV_STEP * zoom;
       const dropR = Math.max(0, step - frontC) * ELEV_STEP * zoom;
       if (!isW && code !== CODE.road && (dropL > 0.2 || dropR > 0.2)) {
@@ -335,25 +344,37 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
 
       // --- terreno base
       if (isW) {
-        const landNear = t === T.WATER && (isLandNeighbor(r - 1, c) || isLandNeighbor(r, c - 1) || isLandNeighbor(r + 1, c) || isLandNeighbor(r, c + 1));
-        ctx.fillStyle = landNear ? pal.waterShallow[variant] : (t === T.WATER ? pal.water : pal.river)[variant];
+        const edge0 = isLandNeighbor(R - 1, C);
+        const edge3 = isLandNeighbor(R, C - 1);
+        const edge2 = isLandNeighbor(R + 1, C);
+        const edge1 = isLandNeighbor(R, C + 1);
+        const landNear = t === T.WATER && (edge0 || edge3 || edge2 || edge1);
+        ctx.fillStyle = pal.waterStyle(r, c, landNear, t === T.RIVER);
         diamond(ctx, sx, sy, gha, ghb);
         ctx.fill();
-        ctx.fillStyle = 'rgba(226, 244, 255, 0.10)';
-        quad(ctx, [[sx - ha * 0.1, sy - hb * 0.15], [sx + ha * 0.15, sy - hb * 0.28], [sx + ha * 0.45, sy - hb * 0.1], [sx + ha * 0.1, sy + hb * 0.04]]);
+        // riflesso morbido e onde lunghe (posizione legata al tile: continua tra i tile)
+        const ph = r * 0.9 + c * 0.35;
+        const shimmer = 0.05 + 0.05 * Math.sin(ph * 1.7);
+        ctx.fillStyle = `rgba(226, 244, 255, ${Math.max(0, shimmer).toFixed(3)})`;
+        quad(ctx, [[sx - ha * 0.55, sy - hb * 0.05], [sx + ha * 0.05, sy - hb * 0.42], [sx + ha * 0.55, sy - hb * 0.05], [sx - ha * 0.05, sy + hb * 0.32]]);
         ctx.fill();
-        if (variant % 2 === 0) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-          ctx.lineWidth = Math.max(1, 1.2 * zoom);
-          line(ctx, sx - ha * 0.45, sy + hb * 0.1, sx - ha * 0.05, sy - hb * 0.12);
-          line(ctx, sx + ha * 0.05, sy + hb * 0.3, sx + ha * 0.4, sy + hb * 0.08);
+        if (hash2i(c, r, 5) > 0.55) {
+          ctx.strokeStyle = 'rgba(214, 238, 255, 0.18)';
+          ctx.lineWidth = Math.max(1, 1.3 * zoom);
+          const wx = (hash2i(c, r, 7) - 0.5) * ha * 0.5;
+          const wy = (hash2i(c, r, 9) - 0.5) * hb * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(sx + wx - ha * 0.3, sy + wy);
+          ctx.quadraticCurveTo(sx + wx, sy + wy - hb * 0.22, sx + wx + ha * 0.3, sy + wy);
+          ctx.stroke();
         }
-        ctx.strokeStyle = 'rgba(226, 244, 255, 0.55)';
+        // battigia: bordo chiaro lungo le rive
+        ctx.strokeStyle = 'rgba(226, 244, 255, 0.6)';
         ctx.lineWidth = Math.max(1.2, 2.2 * zoom);
-        if (isLandNeighbor(r - 1, c)) line(ctx, sx, sy - hb, sx + ha, sy);
-        if (isLandNeighbor(r, c - 1)) line(ctx, sx - ha, sy, sx, sy - hb);
-        if (isLandNeighbor(r + 1, c)) line(ctx, sx - ha, sy, sx, sy + hb);
-        if (isLandNeighbor(r, c + 1)) line(ctx, sx, sy + hb, sx + ha, sy);
+        if (edge0) line(ctx, sx, sy - hb, sx + ha, sy);
+        if (edge3) line(ctx, sx - ha, sy, sx, sy - hb);
+        if (edge2) line(ctx, sx - ha, sy, sx, sy + hb);
+        if (edge1) line(ctx, sx, sy + hb, sx + ha, sy);
       } else {
         if (t === T.SNOW) ctx.fillStyle = pal.snowRamp[hk];
         else if (t === T.ROCK) ctx.fillStyle = pal.rockRamp[hk];
@@ -397,8 +418,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.arc(sx + (hash2i(c, r, 41) - 0.5) * ha, sy + (hash2i(c, r, 43) - 0.5) * hb, Math.max(1, 1.4 * zoom), 0, Math.PI * 2);
           ctx.fill();
         } else if (t === T.HIGHWAY) {
-          const horiz = terrainAt(r, c - 1) === T.HIGHWAY || terrainAt(r, c + 1) === T.HIGHWAY;
-          const vert = terrainAt(r - 1, c) === T.HIGHWAY || terrainAt(r + 1, c) === T.HIGHWAY;
+          const horiz = terrainR(R, C - 1) === T.HIGHWAY || terrainR(R, C + 1) === T.HIGHWAY;
+          const vert = terrainR(R - 1, C) === T.HIGHWAY || terrainR(R + 1, C) === T.HIGHWAY;
           ctx.strokeStyle = 'rgba(244, 208, 96, 0.85)';
           ctx.lineWidth = Math.max(1.4, 2.2 * zoom);
           ctx.setLineDash([6 * zoom, 6 * zoom]);
@@ -406,8 +427,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           if (vert) line(ctx, sx + ha * 0.5, sy - hb * 0.5, sx - ha * 0.5, sy + hb * 0.5);
           ctx.setLineDash([]);
         } else if (t === T.RAIL) {
-          const horiz = terrainAt(r, c - 1) === T.RAIL || terrainAt(r, c + 1) === T.RAIL;
-          const vert = terrainAt(r - 1, c) === T.RAIL || terrainAt(r + 1, c) === T.RAIL;
+          const horiz = terrainR(R, C - 1) === T.RAIL || terrainR(R, C + 1) === T.RAIL;
+          const vert = terrainR(R - 1, C) === T.RAIL || terrainR(R + 1, C) === T.RAIL;
           ctx.strokeStyle = 'rgba(58, 44, 30, 0.75)';
           ctx.lineWidth = Math.max(1.2, 2 * zoom);
           const track = (x0: number, y0: number, x1: number, y1: number) => {
@@ -450,14 +471,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
 
       // --- urban roads: inclined ramps/bridges, sidewalks, asphalt, markings
       if (code === CODE.road) {
-        const conn = [isRoadAt(r - 1, c), isRoadAt(r, c + 1), isRoadAt(r + 1, c), isRoadAt(r, c - 1)];
+        const conn = [isRoadR(R - 1, C), isRoadR(R, C + 1), isRoadR(R + 1, C), isRoadR(R, C - 1)];
         const degree = conn.filter(Boolean).length;
         const stamp = { sx, sy, ha, hb };
         const bridge = t === T.WATER || t === T.RIVER;
         // rampa/ponte obliquo verso le strade vicine più alte
         const nSteps: [number, number, number, number] = [
-          elevSteps(city, r - 1, c, step), elevSteps(city, r, c + 1, step),
-          elevSteps(city, r + 1, c, step), elevSteps(city, r, c - 1, step),
+          stepR(R - 1, C, step), stepR(R, C + 1, step),
+          stepR(R + 1, C, step), stepR(R, C - 1, step),
         ];
         const lift = cornerLifts(step, conn, nSteps, ELEV_STEP * zoom);
         const lifted = isLifted(lift);
@@ -514,8 +535,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           // ringhiere lungo i lati paralleli all'impalcato
           ctx.strokeStyle = 'rgba(226, 232, 238, 0.95)';
           ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
-          const alongC = isRoadAt(r, c - 1) || isRoadAt(r, c + 1);
-          const alongR = isRoadAt(r - 1, c) || isRoadAt(r + 1, c);
+          const alongC = isRoadR(R, C - 1) || isRoadR(R, C + 1);
+          const alongR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
           const rail = (a0: number, b0: number, a1: number, b1: number) => {
             const p = sp(a0, b0), q = sp(a1, b1);
             line(ctx, p.x, p.y, q.x, q.y);
@@ -640,13 +661,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (code === CODE.pipe) {
           ctx.strokeStyle = 'rgba(86, 190, 255, 0.95)';
           ctx.lineWidth = Math.max(2, 4 * zoom);
-          for (const [rr, cc] of [[r - 1, c], [r, c + 1], [r + 1, c], [r, c - 1]] as const) {
-            if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
-            if (types[rr * MAP_W + cc] === CODE.pipe) {
-              const nx = w / 2 + ((cc - cam.cx) - (rr - cam.cy)) * ha;
-              const ny = h / 2 + ((cc - cam.cx) + (rr - cam.cy)) * hb - elevSteps(city, rr, cc) * ELEV_STEP * zoom;
-              line(ctx, sx, sy, nx, ny);
-            }
+          for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as const) {
+            const RR = R + dR, CC = C + dC;
+            const j = worldAt(RR, CC);
+            if (j < 0 || types[j] !== CODE.pipe) continue;
+            const [wr, wc] = unrotateTile(rot, RR, CC);
+            const nx = w / 2 + ((CC - cam.cx) - (RR - cam.cy)) * ha;
+            const ny = h / 2 + ((CC - cam.cx) + (RR - cam.cy)) * hb - tileElevationPx(city, wr, wc, zoom);
+            line(ctx, sx, sy, nx, ny);
           }
           ctx.fillStyle = 'rgba(160, 224, 255, 0.95)';
           ctx.beginPath();
@@ -673,7 +695,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           const farm = zone === 'i' && lvl <= 2 && hash2i(c, r, 77) < 0.6 && city.stats.landValue < 45 && city.stats.pollution < 35;
           if (farm) {
             claimed.add(i);
-            structs.push({ r, c, depth: s, kind: 'zone', zone, lvl, farm });
+            structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl, farm });
           } else {
             // lotti di superficie diversa: 1×1, 2×2, 3×3
             let size = 1;
@@ -690,44 +712,47 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             }
             if (size > 1) {
               for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) claimed.add((r + dy) * MAP_W + c + dx);
-              structs.push({ r, c, depth: s + (size - 1) * 2, kind: 'zone', zone, lvl, lot: size });
+              const [R0, C0] = blockOrigin(rot, r, c, size);
+              const [ar, ac] = unrotateTile(rot, R0, C0);
+              structs.push({ r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + (size - 1) * 2, kind: 'zone', zone, lvl, lot: size });
             } else {
               claimed.add(i);
-              structs.push({ r, c, depth: s, kind: 'zone', zone, lvl });
+              structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl });
             }
           }
         }
       } else if (code === CODE.wire) {
-        structs.push({ r, c, depth: s, kind: 'wire' });
+        structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'wire' });
       } else if (code >= 7) {
         const bld = city.buildings.get(i);
         if (bld) {
           const size = bld.bt.size;
-          structs.push({ r, c, depth: s + (size - 1) * 2, kind: 'building', key: bld.key, size });
+          const [R0, C0] = blockOrigin(rot, r, c, size);
+          const [ar, ac] = unrotateTile(rot, R0, C0);
+          structs.push({ r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + (size - 1) * 2, kind: 'building', key: bld.key, size });
         }
       }
     }
   }
 
   // ====================================================== passaggio strutture
-  structs.sort((p, q) => p.depth - q.depth || p.r - q.r);
+  structs.sort((p, q) => p.depth - q.depth || p.R - q.R || p.C - q.C);
   for (const st of structs) {
-    const sx = w / 2 + ((st.c - cam.cx) - (st.r - cam.cy)) * ha;
-    const sy = h / 2 + ((st.c - cam.cx) + (st.r - cam.cy)) * hb - tileElevationPx(city, st.r, st.c, zoom);
+    const sx = w / 2 + ((st.C - cam.cx) - (st.R - cam.cy)) * ha;
+    const sy = h / 2 + ((st.C - cam.cx) + (st.R - cam.cy)) * hb - tileElevationPx(city, st.ar, st.ac, zoom);
     if (st.kind === 'wire') {
       blit(ctx, getBuildingSprite('wire', 1), sx, sy, zoom);
     } else if (st.kind === 'zone' && st.zone) {
-      const landV = city.stats.landValue;
+      // edifici diversi in base al valore del quartiere: case modeste dove il valore è
+      // basso, palazzi curati e moderni dove il valore è alto (via via più ricchi)
+      const value = city.valueAt(st.r, st.c);
+      const baseV = Math.floor(hash2i(st.c, st.r, 31) * 4);
+      const variant = value > 0.62 ? baseV + 4 : value < 0.34 ? baseV : baseV + (hash2i(st.c, st.r, 33) < 0.5 ? 0 : 4);
       if (st.farm) {
         blit(ctx, getFarmSprite(st.lvl ?? 1, Math.floor(hash2i(st.c, st.r, 31) * 4)), sx, sy, zoom);
       } else if (st.lot && st.lot > 1) {
-        // quartieri per fascia di ricchezza: varianti basse per quartieri poveri, alte per quelli ricchi
-        const baseV = Math.floor(hash2i(st.c, st.r, 31) * 4);
-        const variant = landV > 60 ? baseV + 4 : landV < 35 ? baseV : baseV + (hash2i(st.c, st.r, 33) < 0.5 ? 0 : 4);
         blit(ctx, getLotSprite(st.zone, st.lvl ?? 1, st.lot, variant), sx, sy + (st.lot - 1) * hb, zoom);
       } else {
-        const baseV = Math.floor(hash2i(st.c, st.r, 31) * 4);
-        const variant = landV > 60 ? baseV + 4 : landV < 35 ? baseV : baseV + (hash2i(st.c, st.r, 33) < 0.5 ? 0 : 4);
         blit(ctx, getZoneSprite(st.zone, st.lvl ?? 1, variant), sx, sy, zoom);
       }
     } else if (st.kind === 'building' && st.key) {
@@ -740,8 +765,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   if (input.hover) {
     const { row, col } = input.hover;
     if (row >= 0 && col >= 0 && row < MAP_H && col < MAP_W) {
-      const sx = w / 2 + ((col - cam.cx) - (row - cam.cy)) * ha;
-      const sy = h / 2 + ((col - cam.cx) + (row - cam.cy)) * hb - tileElevationPx(city, row, col, zoom);
+      const [hR, hC] = rotateTile(rot, row, col);
+      const sx = w / 2 + ((hC - cam.cx) - (hR - cam.cy)) * ha;
+      const sy = h / 2 + ((hC - cam.cx) + (hR - cam.cy)) * hb - tileElevationPx(city, row, col, zoom);
       ctx.strokeStyle = '#ffe36a';
       ctx.lineWidth = Math.max(2, 2.6 * zoom);
       ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
@@ -759,8 +785,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     ctx.lineWidth = Math.max(1, 1.4 * zoom);
     for (const g of input.ghost) {
       if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
-      const gsx = w / 2 + ((g.col - cam.cx) - (g.row - cam.cy)) * ha;
-      const gsy = h / 2 + ((g.col - cam.cx) + (g.row - cam.cy)) * hb - tileElevationPx(city, g.row, g.col, zoom);
+      const [gR, gC] = rotateTile(rot, g.row, g.col);
+      const gsx = w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha;
+      const gsy = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, g.row, g.col, zoom);
       diamond(ctx, gsx, gsy, ha * 0.94, hb * 0.94);
       ctx.fill();
       ctx.stroke();

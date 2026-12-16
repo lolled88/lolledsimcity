@@ -5,6 +5,7 @@ import { MAP_W } from '../src/game/constants';
 import { decodeCitySave, encodeCitySave } from '../src/game/persist';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
+import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
 
 /**
  * Test del motore di gioco (senza browser): lanciare con `npm test`.
@@ -326,6 +327,55 @@ async function main() {
     const saved = await encodeCitySave(lc);
     const reloaded = await decodeCitySave('regione-test', 4, 5, saved);
     check('persist: terreno salvato nel DB e ricaricato', reloaded.terrain.tiles[i + 1] === T.TREES && Math.abs(reloaded.terrain.height[i] - lc.terrain.height[i]) < 1 / 254);
+  }
+
+  // vista ruotata di 90°: rotazione, picking e valore del quartiere
+  {
+    const [r1, c1] = rotateTile(1, 10, 20);
+    check('rotazione vista: 90° in senso orario', r1 === 20 && c1 === 255 - 10, [r1, c1]);
+    let ok = true;
+    for (let k = 0; k < 4; k++) for (const [r, c] of [[0, 0], [7, 200], [255, 255], [123, 45]]) {
+      const [R, Cc] = rotateTile(k, r, c);
+      const [br, bc] = unrotateTile(k, R, Cc);
+      if (br !== r || bc !== c) ok = false;
+    }
+    check('rotazione vista: rotazione e inversa si annullano', ok);
+    const twice = rotateTile(1, ...rotateTile(1, 40, 90));
+    const back = rotateTile(1, ...rotateTile(1, ...rotateTile(1, ...rotateTile(1, 40, 90))));
+    check('rotazione vista: quattro rotazioni tornano al punto di partenza', back[0] === 40 && back[1] === 90 && !(twice[0] === 40 && twice[1] === 90), [back, twice]);
+    // picking: il tile del mondo sotto il puntatore segue la rotazione
+    const cam = { cx: 128, cy: 128, zoom: 1 };
+    const ha = 32, hb = 16, w = 800, h = 600;
+    let pickOk = true;
+    for (const k of [0, 1, 2, 3]) {
+      for (const [r, c] of [[120, 130], [60, 200], [200, 40]]) {
+        const [R, Cc] = rotateTile(k, r, c);
+        const sx = w / 2 + ((Cc - cam.cx) - (R - cam.cy)) * ha;
+        const sy = h / 2 + ((Cc - cam.cx) + (R - cam.cy)) * hb - 7; // tile a quota 1 (7 px)
+        const p = pickTile(cam, w, h, ha, hb, k, sx, sy - 3, () => 7);
+        if (p.row !== r || p.col !== c) pickOk = false;
+      }
+    }
+    check('rotazione vista: il puntatore sceglie il tile giusto a ogni rotazione', pickOk);
+    // blocco 2×2 ruotato: l'origine ruotata resta un blocco 2×2
+    const [b0r, b0c] = blockOrigin(1, 10, 20, 2);
+    const corners = [[10, 20], [10, 21], [11, 20], [11, 21]].map(([r, c]) => rotateTile(1, r, c));
+    const [b1r, b1c] = rotateTile(1, 10, 21);
+    check('rotazione vista: blocco 2×2 resta 2×2',
+      corners.every(([R, C]) => R >= b0r && R <= b0r + 1 && C >= b0c && C <= b0c + 1) && b1r === b0r + 1 && b1c === b0c + 1,
+      [[b0r, b0c], [b1r, b1c], corners]);
+    // valore del quartiere: parchi e servizi alzano il valore, le zone industriali lo abbassano
+    const vc = new City('regione-test', 6, 7);
+    vc.funds = 100000;
+    const V = findBuildable(vc, 44, 44);
+    vc.simulate([], []);
+    const plain = vc.valueAt(V.r + 5, V.c + 5);
+    const parkR = Math.floor((V.r + 5) / 2) * 2, parkC = Math.floor((V.c + 5) / 2) * 2;
+    const builtPark = vc.apply([{ type: 'park', row: parkR, col: parkC }]);
+    vc.simulate([], []);
+    const withPark = vc.valueAt(parkR, parkC);
+    const far = vc.valueAt(parkR + 34, parkC + 34);
+    check('valore quartiere: un parco alza il valore vicino ma non lontano', builtPark.changed && withPark > plain && far < withPark - 0.08, [plain, withPark, far]);
   }
 
   if (failures) {

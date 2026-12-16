@@ -177,6 +177,8 @@ export class City {
 
   zoneTiles: number[] = [];
   emptyLand: number[] = [];
+  /** Valore del quartiere per blocchi 8×8 tile (0..1): parchi, servizi, edifici di pregio e inquinamento. */
+  localValue: Float32Array = new Float32Array(32 * 32).fill(0.3);
   lastFlow: CityFlows = emptyFlows();
   lastIncome = 0;
   lastExpenses = 0;
@@ -221,6 +223,47 @@ export class City {
   buildingType(key: Exclude<BuildingKey, ZoneType>) {
     return buildingType(key);
   }
+  /** Valore dell'area (0..1) attorno a un tile: decide quali edifici crescono nel quartiere. */
+  valueAt(row: number, col: number): number {
+    if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) return 0.3;
+    return this.localValue[(row >> 3) * 32 + (col >> 3)];
+  }
+
+  /** Ricalcola il valore del quartiere: parchi, servizi e monumenti alzano, fabbriche e centrali abbassano. */
+  private updateLocalValue() {
+    const G = 32;
+    const v = new Float32Array(G * G).fill(0.3);
+    const add = (br: number, bc: number, rad: number, w: number) => {
+      const r0 = Math.max(0, br - rad), r1 = Math.min(G - 1, br + rad);
+      const c0 = Math.max(0, bc - rad), c1 = Math.min(G - 1, bc + rad);
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        const d = Math.hypot(r - br, c - bc);
+        if (d <= rad) v[r * G + c] += w * (1 - d / (rad + 1));
+      }
+    };
+    for (const b of this.buildings.values()) {
+      const br = Math.floor(Math.floor(b.o / MAP_W) / 8);
+      const bc = Math.floor((b.o % MAP_W) / 8);
+      const rad = Math.max(1, Math.ceil((b.bt.radius || 12) / 8));
+      if (b.key === 'park' || b.key === 'plaza') add(br, bc, rad, 0.24);
+      else if (b.bt.landmark) add(br, bc, rad + 1, 0.32);
+      else if (b.bt.pollution > 0.25) add(br, bc, rad, -0.32 * b.bt.pollution);
+      else if (b.bt.category === 'civic') add(br, bc, rad, 0.07);
+      else if (b.bt.category === 'power' || b.bt.category === 'utility') add(br, bc, rad, -0.05);
+    }
+    for (const i of this.zoneTiles) {
+      const lvl = this.levelOf(i);
+      if (lvl <= 0) continue;
+      const g = (Math.floor(i / MAP_W) >> 3) * G + ((i % MAP_W) >> 3);
+      v[g] += (this.zoneOf(i) === 'i' ? -0.014 : 0.022) * lvl;
+    }
+    const global = this.stats.landValue ? this.stats.landValue / 100 : 0.3;
+    for (let i = 0; i < v.length; i++) {
+      const x = v[i] * 0.72 + global * 0.38;
+      v[i] = x < 0 ? 0 : x > 1 ? 1 : x;
+    }
+    this.localValue = v;
+  }
   get population() {
     return this.stats.population;
   }
@@ -263,6 +306,7 @@ export class City {
       }
     }
     this.stats.buildings = this.zoneTiles.length + this.buildings.size;
+    this.updateLocalValue();
   }
 
   private counts = new Map<number, number>();
@@ -1041,6 +1085,7 @@ export class City {
     }
     if (this.generated > 30 && this.generated % 300 === 0 && !this.dialogs.includes('offer')) this.dialogs.push('offer');
     if (this.knobs[0] > 78 && this.generated % 150 === 0 && pop > 0) this.dialogs.push('advice');
+    this.updateLocalValue();
     this.lastFlow = { jobsAvail: Math.max(0, jobs - Math.min(labor, jobs)), power: powerCap - powerDemand, water: waterCap - waterDemand, rci: this.rci, pol: pollution, lv: landValue, tr: traffic, pop, jobs };
     return s;
   }

@@ -5,6 +5,7 @@ import { hash2i } from '@/game/rng';
 import { HA, HB } from './sprites';
 import { tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
+import { blockOrigin, unrotateTile } from '@/game/view';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -16,6 +17,8 @@ export interface AnimInput {
   cam: Camera;
   width: number;
   height: number;
+  /** rotazione della vista in passi di 90° (0..3) */
+  rot?: number;
 }
 
 type P = [number, number];
@@ -45,6 +48,7 @@ function fract(v: number) {
 
 export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, time: number) {
   const { city, cam, width: w, height: h } = input;
+  const rot = (((input.rot ?? 0) % 4) + 4) % 4;
   const zoom = cam.zoom;
   const ha = HA * zoom;
   const hb = HB * zoom;
@@ -60,48 +64,63 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const dMin = Math.floor(d0 - uMax);
   const dMax = Math.ceil(d0 + uMax);
 
-  const project = (r: number, c: number): P => [
-    w / 2 + ((c - cam.cx) - (r - cam.cy)) * ha,
-    h / 2 + ((c - cam.cx) + (r - cam.cy)) * hb - tileElevationPx(city, r, c, zoom),
+  // proiezione di un tile in coordinate ruotate (R,C), con la quota del tile del mondo (wr,wc)
+  const projRC = (R: number, C: number, wr?: number, wc?: number): P => [
+    w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha,
+    h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb - (wr !== undefined && wc !== undefined ? tileElevationPx(city, wr, wc, zoom) : 0),
   ];
-
+  // ancora di un edificio n×n: angolo ruotato del blocco (lo sprite resta orientato come il tile)
+  const anchor = (r: number, c: number, n: number): P => {
+    const [R0, C0] = blockOrigin(rot, r, c, n);
+    const [ar, ac] = unrotateTile(rot, R0, C0);
+    return projRC(R0, C0, ar, ac);
+  };
+  const worldR = (R: number, C: number): number => {
+    if (R < 0 || C < 0 || R >= MAP_W || C >= MAP_W) return -1;
+    const [wr, wc] = unrotateTile(rot, R, C);
+    return wr * MAP_W + wc;
+  };
   const inView = (r: number, c: number) => r >= -2 && c >= -2 && r < MAP_H + 2 && c < MAP_W + 2;
-  const terrainAt = (r: number, c: number) => (r >= 0 && c >= 0 && r < MAP_H && c < MAP_W ? tiles[r * MAP_W + c] : T.GRASS);
-  const isWaterAt = (r: number, c: number) => {
-    const t = terrainAt(r, c);
-    return t === T.WATER || t === T.RIVER;
+  const isWaterR = (R: number, C: number) => {
+    const j = worldR(R, C);
+    if (j < 0) return true;
+    const tt = tiles[j];
+    return tt === T.WATER || tt === T.RIVER;
   };
 
   // ============================================================== acqua
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
       const t = tiles[r * MAP_W + c];
       if (t !== T.WATER && t !== T.RIVER) continue;
-      const [sx, sy] = project(r, c);
+      const [sx, sy] = projRC(R, C, r, c);
+      // onde morbide e lunghe solo su alcuni tile
       const phase = hash2i(c, r, 301) * 6.283;
-      const wave = Math.sin(time * 0.9 + phase + (r + c) * 0.17);
-      if (wave > 0.25) {
-        ctx.strokeStyle = `rgba(214, 240, 255, ${(0.04 + 0.1 * (wave - 0.25)).toFixed(3)})`;
-        ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-        const ox = Math.sin(time * 0.6 + phase) * ha * 0.16 + (hash2i(c, r, 303) - 0.5) * ha * 0.7;
-        const oy = (hash2i(c, r, 307) - 0.5) * hb * 0.6;
+      const wave = Math.sin(time * 0.75 + phase + (R + C) * 0.11);
+      if (hash2i(c, r, 305) > 0.7 && wave > 0.1) {
+        ctx.strokeStyle = `rgba(214, 240, 255, ${(0.04 + 0.08 * (wave - 0.1)).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.9, 1.4 * zoom);
+        const ox = Math.sin(time * 0.5 + phase) * ha * 0.16 + (hash2i(c, r, 303) - 0.5) * ha * 0.5;
+        const oy = (hash2i(c, r, 307) - 0.5) * hb * 0.5;
+        const len = (0.42 + 0.28 * hash2i(c, r, 309)) * ha;
         ctx.beginPath();
-        ctx.moveTo(sx + ox - ha * 0.22, sy + oy);
-        ctx.quadraticCurveTo(sx + ox, sy + oy + hb * 0.16, sx + ox + ha * 0.24, sy + oy);
+        ctx.moveTo(sx + ox - len, sy + oy);
+        ctx.quadraticCurveTo(sx + ox, sy + oy - hb * 0.28, sx + ox + len, sy + oy);
         ctx.stroke();
       }
       // battigia pulsante
-      const foamA = 0.16 + 0.18 * (0.5 + 0.5 * Math.sin(time * 1.7 + phase));
+      const foamA = 0.14 + 0.2 * (0.5 + 0.5 * Math.sin(time * 1.6 + phase));
       ctx.strokeStyle = `rgba(236, 248, 255, ${foamA.toFixed(3)})`;
       ctx.lineWidth = Math.max(1.2, 2.1 * zoom);
-      if (!isWaterAt(r - 1, c)) { ctx.beginPath(); ctx.moveTo(sx, sy - hb); ctx.lineTo(sx + ha, sy); ctx.stroke(); }
-      if (!isWaterAt(r, c - 1)) { ctx.beginPath(); ctx.moveTo(sx - ha, sy); ctx.lineTo(sx, sy - hb); ctx.stroke(); }
-      if (!isWaterAt(r + 1, c)) { ctx.beginPath(); ctx.moveTo(sx - ha, sy); ctx.lineTo(sx, sy + hb); ctx.stroke(); }
-      if (!isWaterAt(r, c + 1)) { ctx.beginPath(); ctx.moveTo(sx, sy + hb); ctx.lineTo(sx + ha, sy); ctx.stroke(); }
+      if (!isWaterR(R - 1, C)) { ctx.beginPath(); ctx.moveTo(sx, sy - hb); ctx.lineTo(sx + ha, sy); ctx.stroke(); }
+      if (!isWaterR(R, C - 1)) { ctx.beginPath(); ctx.moveTo(sx - ha, sy); ctx.lineTo(sx, sy - hb); ctx.stroke(); }
+      if (!isWaterR(R + 1, C)) { ctx.beginPath(); ctx.moveTo(sx - ha, sy); ctx.lineTo(sx, sy + hb); ctx.stroke(); }
+      if (!isWaterR(R, C + 1)) { ctx.beginPath(); ctx.moveTo(sx, sy + hb); ctx.lineTo(sx + ha, sy); ctx.stroke(); }
     }
   }
 
@@ -119,23 +138,24 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     return a;
   };
   const elevOf = (r: number, c: number) => tileElevationPx(city, r, c, zoom);
-  const groundPos = (r: number, c: number): P => [
-    w / 2 + ((c - cam.cx) - (r - cam.cy)) * ha,
-    h / 2 + ((c - cam.cx) + (r - cam.cy)) * hb,
-  ];
-  // punto lungo la strada tra due tile: piano sul primo tile, verticale sulla
-  // rampa se c'è dislivello, poi piano sul tile vicino (come il render statico)
-  const roadPoint = (r: number, c: number, nr: number, nc: number, along: number) => {
-    const [ax, ay] = groundPos(r, c);
-    const [bx, by] = groundPos(nr, nc);
-    const ea = elevOf(r, c);
-    const eb = elevOf(nr, nc);
+  // punto lungo la strada tra due tile ruotati: piano sul primo tile, verticale
+  // sulla rampa se c'è dislivello, poi piano sul tile vicino
+  const roadPoint = (
+    R: number, C: number, wr: number, wc: number,
+    Rn: number, Cn: number, wnr: number, wnc: number, along: number,
+  ) => {
+    const eA = elevOf(wr, wc);
+    const eB = elevOf(wnr, wnc);
+    const ax = w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha;
+    const ay = h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb;
+    const bx = w / 2 + ((Cn - cam.cx) - (Rn - cam.cy)) * ha;
+    const by = h / 2 + ((Cn - cam.cx) + (Rn - cam.cy)) * hb;
     const mx = (ax + bx) / 2;
     const my = (ay + by) / 2;
-    const pts: P[] = [[ax, ay - ea], [mx, my - ea], [mx, my - eb], [bx, by - eb]];
+    const pts: P[] = [[ax, ay - eA], [mx, my - eA], [mx, my - eB], [bx, by - eB]];
     const segs = [
       Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]),
-      Math.abs(ea - eb),
+      Math.abs(eA - eB),
       Math.hypot(pts[3][0] - pts[2][0], pts[3][1] - pts[2][1]),
     ];
     const total = segs[0] + segs[1] + segs[2] || 1;
@@ -151,15 +171,17 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (types[i] !== CODE.road) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
-        const nr = r + dir[0];
-        const nc = c + dir[1];
-        if (nr >= MAP_H || nc >= MAP_W) continue;
+        const Rn = R + dir[0];
+        const Cn = C + dir[1];
+        if (Rn >= MAP_W || Cn >= MAP_W) continue;
+        const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (types[nr * MAP_W + nc] !== CODE.road) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = carShare(city, act);
@@ -173,9 +195,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const t0 = fract(time * speed + hash2i(c, r, 227 + k));
           const forward = hash2i(c, r, 229 + k) < 0.5;
           const along = forward ? t0 : 1 - t0;
-          const pt = roadPoint(r, c, nr, nc, along);
-          // corsia di destra rispetto al senso di marcia: direzione laterale
-          // della strada in coordinate griglia ((-ha, +hb) o (-ha, -hb))
+          const pt = roadPoint(R, C, r, c, Rn, Cn, nr, nc, along);
+          // corsia di destra rispetto al senso di marcia (in coordinate ruotate)
           const lane = ha * 0.15 * (forward ? 1 : -1);
           const latY = (dir[0] === 0 ? hb : -hb) * 0.15 * (forward ? 1 : -1);
           const x = pt.x - lane;
@@ -191,15 +212,17 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (types[i] !== CODE.road) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
-        const nr = r + dir[0];
-        const nc = c + dir[1];
-        if (nr >= MAP_H || nc >= MAP_W) continue;
+        const Rn = R + dir[0];
+        const Cn = C + dir[1];
+        if (Rn >= MAP_W || Cn >= MAP_W) continue;
+        const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (types[nr * MAP_W + nc] !== CODE.road) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = pedShare(city, act);
@@ -210,8 +233,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const t0 = fract(time * (0.05 + seed * 0.04) + hash2i(c, r, 277 + dir[0]));
         const along = seed < 0.5 ? t0 : 1 - t0;
         const side = seed < 0.5 ? -1 : 1;
-        const pt = roadPoint(r, c, nr, nc, along);
-        // marciapiede: fascia esterna della carreggiata (direzione laterale della strada)
+        const pt = roadPoint(R, C, r, c, Rn, Cn, nr, nc, along);
         const off = side * 0.4;
         const x = pt.x - ha * off;
         const y = pt.y + (dir[0] === 0 ? hb : -hb) * off;
@@ -229,20 +251,22 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (tiles[i] !== T.RAIL) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
-        const nr = r + dir[0];
-        const nc = c + dir[1];
-        if (nr >= MAP_H || nc >= MAP_W) continue;
+        const Rn = R + dir[0];
+        const Cn = C + dir[1];
+        if (Rn >= MAP_W || Cn >= MAP_W) continue;
+        const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (tiles[nr * MAP_W + nc] !== T.RAIL) continue;
         const roll = hash2i(c, r, 281 + dir[0] * 5 + dir[1] * 11);
         if (roll > 0.32) continue;
-        const [ax, ay] = project(r, c);
-        const [bx, by] = project(nr, nc);
+        const [ax, ay] = projRC(R, C, r, c);
+        const [bx, by] = projRC(Rn, Cn, nr, nc);
         const dx = bx - ax;
         const dy = by - ay;
         const angle = Math.atan2(dy, dx);
@@ -263,35 +287,57 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (const b of city.buildings.values()) {
     if (b.key === 'seaport') ports.push([Math.floor(b.o / MAP_W), b.o % MAP_W]);
   }
-  if (ports.length >= 0) {
-    for (let s = sMin; s <= sMax; s++) {
-      for (let d = dMax; d >= dMin; d--) {
-        if (((s + d) & 1) !== 0) continue;
-        const r = (s - d) >> 1;
-        const c = (s + d) >> 1;
-        if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
-        const t = tiles[r * MAP_W + c];
-        if (t !== T.WATER && t !== T.RIVER) continue;
-        for (const dir of [[0, 1], [1, 0]] as P[]) {
-          const nr = r + dir[0];
-          const nc = c + dir[1];
-          if (nr >= MAP_H || nc >= MAP_W) continue;
-          const nt = tiles[nr * MAP_W + nc];
-          if (nt !== T.WATER && nt !== T.RIVER) continue;
-          const roll = hash2i(c, r, 291 + dir[0] * 5 + dir[1] * 11);
-          if (roll > (ports.length > 0 ? 0.08 : 0.03)) continue;
-          let near = ports.length === 0;
-          for (const [pr, pc] of ports) if (Math.hypot(pr - r, pc - c) < 28) { near = true; break; }
-          if (!near) continue;
-          const [ax, ay] = project(r, c);
-          const [bx, by] = project(nr, nc);
-          const dx = bx - ax;
-          const dy = by - ay;
-          const seed = hash2i(c + 3, r + 7, 293 + dir[0] * 5 + dir[1] * 11);
-          const t0 = fract(time * (0.03 + seed * 0.02) + hash2i(c, r, 297 + dir[0]));
-          const along = seed < 0.5 ? t0 : 1 - t0;
-          drawBoat(ctx, ax + dx * along, ay + dy * along, Math.atan2(dy, dx), zoom, seed);
+  const nearPort = (r: number, c: number) => {
+    for (const [pr, pc] of ports) if (Math.abs(pr - r) <= 24 && Math.abs(pc - c) <= 24) return true;
+    return false;
+  };
+  const nearCoast = (r: number, c: number, dist: number) => {
+    for (let dy = -dist; dy <= dist; dy++) for (let dx = -dist; dx <= dist; dx++) {
+      if (!dx && !dy) continue;
+      const rr = r + dy, cc = c + dx;
+      if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+      const tt = tiles[rr * MAP_W + cc];
+      if (tt !== T.WATER && tt !== T.RIVER) return true;
+    }
+    return false;
+  };
+  const ROUTE = 5;
+  for (let s = sMin; s <= sMax; s++) {
+    for (let d = dMax; d >= dMin; d--) {
+      if (((s + d) & 1) !== 0) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
+      const t = tiles[r * MAP_W + c];
+      if (t !== T.WATER && t !== T.RIVER) continue;
+      const port = nearPort(r, c);
+      const coast = !port && nearCoast(r, c, 3);
+      if (!port && !coast) continue; // niente barche in mezzo al mare aperto
+      for (const dir of [[0, 1], [1, 0]] as P[]) {
+        // rotta dritta di ROUTE tile tutta sull'acqua
+        let ok = true;
+        for (let k = 1; k <= ROUTE && ok; k++) {
+          const j = worldR(R + dir[0] * k, C + dir[1] * k);
+          if (j < 0) ok = false;
+          else if (tiles[j] !== T.WATER && tiles[j] !== T.RIVER) ok = false;
         }
+        if (!ok) continue;
+        const roll = hash2i(c, r, 291 + dir[0] * 5 + dir[1] * 11);
+        if (port) { if (roll > 0.34) continue; }
+        else if (roll > 0.07) continue;
+        const seed = hash2i(c + 3, r + 7, 293 + dir[0] * 5 + dir[1] * 11);
+        const speed = 0.018 + seed * 0.014;
+        const ph = fract(time * speed + hash2i(c, r, 297 + dir[0]));
+        const [ax, ay] = projRC(R, C);
+        const [bx, by] = projRC(R + dir[0] * ROUTE, C + dir[1] * ROUTE);
+        const x = ax + (bx - ax) * ph;
+        const y = ay + (by - ay) * ph;
+        const fade = Math.min(1, Math.min(ph, 1 - ph) * 7);
+        if (fade <= 0.02) continue;
+        ctx.globalAlpha = Math.min(1, fade);
+        drawBoat(ctx, x, y, Math.atan2(by - ay, bx - ax), zoom, seed, port && seed > 0.35);
+        ctx.globalAlpha = 1;
       }
     }
   }
@@ -300,14 +346,15 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (zoneOfCode(types[i]) !== 'i') continue;
       const lvl = city.levelOf(i);
       if (lvl < 2) continue;
-      const [sx, sy] = project(r, c);
+      const [sx, sy] = projRC(R, C, r, c);
       smokeStack(ctx, sx + 0.43 * ha, sy - 52 * zoom, zoom, time, hash2i(c, r, 261));
       if (lvl >= 3) {
         smokeStack(ctx, sx - 0.62 * ha, sy - 36 * zoom, zoom, time, hash2i(c, r, 263));
@@ -321,8 +368,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
-    const [sx, sy] = project(r, c);
     const n = b.bt.size;
+    const [sx, sy] = anchor(r, c, n);
     const cyBase = sy + (n - 1) * hb;
     const fxList = SMOKE_SOURCES[b.key];
     if (b.key === 'fusion_plant') {
@@ -340,8 +387,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
-    const [sx, sy] = project(r, c);
     const n = b.bt.size;
+    const [sx, sy] = anchor(r, c, n);
     const cyBase = sy + (n - 1) * hb;
     const ox = b.key === 'plaza' ? 0 : ha * 0.24;
     const oy = b.key === 'plaza' ? 2 * zoom : -hb * 0.16;
@@ -368,8 +415,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     else if (key === 'tower') pos = [0, -50];
     else if (key === 'fusion') pos = [0, -50];
     if (!pos) continue;
-    const [sx, sy] = project(r, c);
-    const cyBase = sy + (b.bt.size - 1) * hb;
+    const n = b.bt.size;
+    const [sx, sy] = anchor(r, c, n);
+    const cyBase = sy + (n - 1) * hb;
     const on = Math.sin(time * 2.4 + r * 0.7 + c * 0.3) > 0.35;
     if (!on) continue;
     const col = BEACON_COLORS[key] ?? '255, 70, 60';
@@ -388,16 +436,18 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
-      const r = (s - d) >> 1;
-      const c = (s + d) >> 1;
-      if (r < 0 || r >= MAP_H || c < 0 || c >= MAP_W) continue;
-      const zone = zoneOfCode(types[r * MAP_W + c]);
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      const [r, c] = unrotateTile(rot, R, C);
+      const i = r * MAP_W + c;
+      const zone = zoneOfCode(types[i]);
       if (zone !== 'r' && zone !== 'c') continue;
-      const lvl = city.levelOf(r * MAP_W + c);
+      const lvl = city.levelOf(i);
       if (zone === 'r' ? lvl < 4 : lvl < 3) continue;
       const on = Math.sin(time * 2.4 + r * 0.7 + c * 0.4) > 0.35;
       if (!on) continue;
-      const [sx, sy] = project(r, c);
+      const [sx, sy] = projRC(R, C, r, c);
       const by = sy + (zone === 'r' ? -86 : -93) * zoom;
       ctx.fillStyle = 'rgba(255, 70, 60, 0.28)';
       ctx.beginPath(); ctx.arc(sx, by, 7 * zoom, 0, Math.PI * 2); ctx.fill();
@@ -412,8 +462,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
-    const [sx, sy] = project(r, c);
     const n = b.bt.size;
+    const [sx, sy] = anchor(r, c, n);
     const cx = sx;
     const cy = sy + (n - 1) * hb - 34 * zoom;
     const ang = time * 0.55;
@@ -585,41 +635,92 @@ function drawTrainCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle
   ctx.restore();
 }
 
-function drawBoat(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, seed: number) {
-  const len = Math.max(4, 16 * zoom);
-  const wid = Math.max(2, 5 * zoom);
+function drawBoat(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, seed: number, ship: boolean) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
-  // scia
-  ctx.strokeStyle = 'rgba(236, 246, 255, 0.35)';
-  ctx.lineWidth = Math.max(1, 1.4 * zoom);
-  ctx.beginPath();
-  ctx.moveTo(-len * 0.5, -wid * 0.3); ctx.lineTo(-len * 0.95, -wid * 0.6);
-  ctx.moveTo(-len * 0.5, wid * 0.3); ctx.lineTo(-len * 0.95, wid * 0.6);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(6, 20, 34, 0.28)';
-  ctx.beginPath(); ctx.ellipse(0, 1.4 * zoom, len * 0.55, wid * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-  // scafo
-  ctx.fillStyle = seed > 0.5 ? '#f0f2f4' : '#3f6b8a';
-  ctx.beginPath();
-  ctx.moveTo(len * 0.5, 0);
-  ctx.lineTo(len * 0.2, -wid * 0.5);
-  ctx.lineTo(-len * 0.45, -wid * 0.5);
-  ctx.lineTo(-len * 0.5, 0);
-  ctx.lineTo(-len * 0.45, wid * 0.5);
-  ctx.lineTo(len * 0.2, wid * 0.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = seed > 0.5 ? '#b8443a' : '#e8e4dc';
-  ctx.fillRect(-len * 0.42, -wid * 0.45, len * 0.86, Math.max(1.2, 1.4 * zoom));
-  // cabina
-  ctx.fillStyle = '#e8eaec';
-  ctx.beginPath(); ctx.roundRect(-len * 0.24, -wid * 0.42, len * 0.28, wid * 0.84, Math.max(0.6, 0.8 * zoom)); ctx.fill();
-  ctx.fillStyle = 'rgba(90, 140, 176, 0.85)';
-  ctx.beginPath(); ctx.roundRect(-len * 0.2, -wid * 0.3, len * 0.16, wid * 0.5, Math.max(0.4, 0.5 * zoom)); ctx.fill();
-  // fumaiolo
-  ctx.fillStyle = seed > 0.5 ? '#3a3f46' : '#3a3f46';
-  ctx.fillRect(-len * 0.16, -wid * 0.42 - 5 * zoom, Math.max(1, 2 * zoom), 5 * zoom);
+  if (ship) {
+    // nave mercantile: scafo, container, ponte di comando e fumaiolo
+    const len = Math.max(10, 30 * zoom);
+    const wid = Math.max(3.5, 9 * zoom);
+    ctx.strokeStyle = 'rgba(236, 246, 255, 0.42)';
+    ctx.lineWidth = Math.max(1, 1.5 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.5, -wid * 0.32); ctx.lineTo(-len * 1.06, -wid * 0.74);
+    ctx.moveTo(-len * 0.5, wid * 0.32); ctx.lineTo(-len * 1.06, wid * 0.74);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(6, 20, 34, 0.3)';
+    ctx.beginPath(); ctx.ellipse(0, 2 * zoom, len * 0.55, wid * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = seed > 0.5 ? '#8a3a2e' : '#2f4a66';
+    ctx.beginPath();
+    ctx.moveTo(len * 0.5, 0);
+    ctx.lineTo(len * 0.32, -wid * 0.5);
+    ctx.lineTo(-len * 0.46, -wid * 0.5);
+    ctx.lineTo(-len * 0.5, 0);
+    ctx.lineTo(-len * 0.46, wid * 0.5);
+    ctx.lineTo(len * 0.32, wid * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20, 20, 24, 0.5)';
+    ctx.lineWidth = Math.max(0.7, 0.8 * zoom);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(236, 238, 240, 0.85)';
+    ctx.fillRect(-len * 0.44, -wid * 0.5, len * 0.84, Math.max(1, 1.2 * zoom));
+    const cols = ['#c8503c', '#e2a83c', '#3f7ab0', '#4f9a64', '#d8d8d0'];
+    for (let k = 0; k < 4; k++) {
+      ctx.fillStyle = cols[(k + Math.floor(seed * 7)) % cols.length];
+      ctx.fillRect(-len * 0.3 + k * len * 0.13, -wid * 0.32, len * 0.11, wid * 0.5);
+    }
+    ctx.fillStyle = '#eef0f2';
+    ctx.beginPath(); ctx.roundRect(-len * 0.46, -wid * 0.42, len * 0.16, wid * 0.84, Math.max(0.6, 1 * zoom)); ctx.fill();
+    ctx.fillStyle = 'rgba(90, 140, 176, 0.85)';
+    ctx.fillRect(-len * 0.43, -wid * 0.28, len * 0.1, wid * 0.3);
+    ctx.fillStyle = '#d8483a';
+    ctx.fillRect(-len * 0.4, -wid * 0.5 - 3 * zoom, Math.max(1.2, 2.4 * zoom), 3.4 * zoom);
+  } else {
+    // barca a vela: scafo, albero e vele
+    const len = Math.max(6, 15 * zoom);
+    const wid = Math.max(2.2, 4.6 * zoom);
+    ctx.strokeStyle = 'rgba(236, 246, 255, 0.38)';
+    ctx.lineWidth = Math.max(0.8, 1.2 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.45, -wid * 0.3); ctx.lineTo(-len * 0.95, -wid * 0.6);
+    ctx.moveTo(-len * 0.45, wid * 0.3); ctx.lineTo(-len * 0.95, wid * 0.6);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(6, 20, 34, 0.26)';
+    ctx.beginPath(); ctx.ellipse(0, 1.4 * zoom, len * 0.5, wid * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = seed > 0.5 ? '#f2f4f6' : '#3f6f96';
+    ctx.beginPath();
+    ctx.moveTo(len * 0.5, 0);
+    ctx.lineTo(len * 0.25, -wid * 0.5);
+    ctx.lineTo(-len * 0.42, -wid * 0.42);
+    ctx.lineTo(-len * 0.45, 0);
+    ctx.lineTo(-len * 0.42, wid * 0.42);
+    ctx.lineTo(len * 0.25, wid * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = seed > 0.5 ? '#c0483c' : '#e8e4dc';
+    ctx.fillRect(-len * 0.42, -wid * 0.4, len * 0.8, Math.max(1, 1.1 * zoom));
+    ctx.strokeStyle = '#7a5a3a';
+    ctx.lineWidth = Math.max(0.8, 1 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(len * 0.05, -wid * 0.2);
+    ctx.lineTo(len * 0.05, -len * 0.55);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(248, 246, 236, 0.95)';
+    ctx.beginPath();
+    ctx.moveTo(len * 0.07, -len * 0.52);
+    ctx.lineTo(len * 0.42, -wid * 0.35);
+    ctx.lineTo(len * 0.07, -wid * 0.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(232, 228, 214, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(len * 0.03, -len * 0.46);
+    ctx.lineTo(-len * 0.22, -wid * 0.3);
+    ctx.lineTo(len * 0.03, -wid * 0.2);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 }
