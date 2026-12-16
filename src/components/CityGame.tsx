@@ -292,21 +292,6 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
 }
 
-function toolDot(tool: Tool): string {
-  if (tool === 'pan') return '#94a3b8';
-  if (tool === 'bulldoze') return '#ef4444';
-  if (tool === 'road') return '#64748b';
-  if (tool === 'wire') return '#d6a85a';
-  if (tool === 'pipe') return '#38bdf8';
-  if (tool in ZONE_TOOLS) {
-    const z = ZONE_TOOLS[tool as ZoneTool];
-    const base = z.zone === 'r' ? [74, 222, 128] : z.zone === 'c' ? [56, 189, 248] : [250, 204, 21];
-    const f = z.density === 0 ? 0.72 : z.density === 1 ? 0.88 : 1.08;
-    return `rgb(${Math.min(255, Math.round(base[0] * f))},${Math.min(255, Math.round(base[1] * f))},${Math.min(255, Math.round(base[2] * f))})`;
-  }
-  return buildingType(tool as Exclude<BuildingKey, ZoneType>).color;
-}
-
 function toolDetails(tool: Tool) {
   if (tool === 'pan') return { title: 'Mano', desc: 'Trascina per spostarti nella mappa, rotella per lo zoom.', lines: [] as string[] };
   if (tool === 'bulldoze') return { title: 'Demolisci', desc: 'Rimuove zone, strade, reti ed edifici.', lines: ['Costo: 1-25 §'] };
@@ -344,8 +329,8 @@ function RciBar({ label, value, color }: { label: string; value: number; color: 
           ? <div className={`absolute bottom-1/2 left-0 w-full ${color}`} style={{ height: `${v * 50}%` }} />
           : <div className="absolute left-0 top-1/2 w-full bg-rose-400" style={{ height: `${-v * 50}%` }} />}
       </div>
-      <span className="text-[10px] text-slate-400">{label}</span>
-      <span className="text-[10px] tabular-nums text-slate-300">{Math.round(v * 100)}</span>
+      <span className="text-[10px] text-[#44547c]">{label}</span>
+      <span className="text-[10px] tabular-nums text-[#2c3a60]">{Math.round(v * 100)}</span>
     </div>
   );
 }
@@ -834,7 +819,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   }
   if (!city) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-[#080d17] text-sm text-slate-400">
+      <div className="flex flex-1 items-center justify-center bg-[#080d17] text-sm text-[#44547c]">
         <div className="animate-pulse">Caricamento della città…</div>
       </div>
     );
@@ -849,37 +834,54 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
-      <canvas
-        ref={miniRef}
-        width={128}
-        height={96}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          const x = ((e.clientX - r.left) / r.width) * 256;
-          const y = ((e.clientY - r.top) / r.height) * 256;
-          setCam((c) => clampCamera({ ...c, cx: x, cy: y }));
-        }}
-        title="Minimappa: clic per spostare la vista"
-        className="absolute bottom-14 right-1 z-30 h-20 w-28 cursor-pointer rounded border border-[#9ec4e2]/50 shadow-[0_4px_12px_rgba(0,0,0,0.55)]"
-      />
+      <div className="absolute bottom-14 right-1 z-30 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)]">
+        <canvas
+          ref={miniRef}
+          width={128}
+          height={96}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const x = ((e.clientX - r.left) / r.width) * 256;
+            const y = ((e.clientY - r.top) / r.height) * 256;
+            setCam((c) => clampCamera({ ...c, cx: x, cy: y }));
+          }}
+          title="Minimappa: clic per spostare la vista"
+          className="h-20 w-28 cursor-pointer rounded-md border border-[#4a64a8]/70"
+        />
+        <div className="mt-1 flex justify-center gap-1">
+          {([['−', -1], ['◎', 0], ['+', 1]] as const).map(([label, d]) => (
+            <button
+              key={label}
+              onClick={() => setCam((c) => {
+                if (d === 0) return clampCamera({ ...c, cx: 128, cy: 128 });
+                const z = Math.max(0.65, Math.min(2.2, c.zoom + d * 0.25));
+                return clampCamera({ ...c, zoom: z });
+              })}
+              className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       {speed === 0 && (
-        <div className="pointer-events-none absolute bottom-11 left-1/2 z-30 -translate-x-1/2 rounded-t bg-gradient-to-b from-[#1c3f63] to-[#163a5c] px-4 py-0.5 text-[10px] font-semibold text-[#ffe08a] shadow">
+        <div className="pointer-events-none absolute bottom-11 left-1/2 z-30 -translate-x-1/2 rounded-t border border-b-0 border-[#3a4880] bg-gradient-to-b from-[#10163a] to-[#1a2450] px-4 py-0.5 text-[10px] font-bold text-[#f6dc86] shadow">
           Simulation Paused
         </div>
       )}
-      <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-11 shrink-0 items-center gap-x-3 border-t-2 border-[#0c2033] bg-gradient-to-b from-[#2b5f8f] via-[#204b74] to-[#173a5c] px-3 shadow-[0_-3px_8px_rgba(0,0,0,0.45)]">
+      <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-12 shrink-0 items-center gap-x-2.5 border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-base drop-shadow">🏙️</span>
-          <span className="truncate text-sm font-semibold tracking-tight text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]">{meta?.name ?? 'Città'}</span>
-          <span className="hidden rounded border border-[#9ec4e2]/30 bg-[#0f2a42]/60 px-1.5 py-0.5 text-[11px] text-[#bcdaf2] md:inline">
+          <span className="truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'Città'}</span>
+          <span className="hidden rounded border border-[#5f78b8]/40 bg-white/40 px-1.5 py-0.5 text-[11px] text-[#253a6a] md:inline">
             settore ({meta?.sx},{meta?.sy}) · {meta?.region}
           </span>
         </div>
         <div className="flex items-center gap-2 text-sm tabular-nums">
-          <span className="rounded border border-[#9ec4e2]/25 bg-[#0f2a42]/60 px-2 py-1 text-xs text-[#d6e9fa]">{MONTHS[city.month]} {city.year}</span>
-          <span className={`rounded border border-[#f0c85a]/30 bg-[#0f2a42]/60 px-2 py-1 text-xs font-semibold ${fundsColor === 'text-rose-300' ? 'text-rose-300' : 'text-[#ffe08a]'}`}>§ {Math.round(city.funds).toLocaleString('it-IT')}</span>
-          <span className="hidden text-[11px] text-emerald-300 sm:inline">+{s.income}</span>
-          <span className="hidden text-[11px] text-rose-300 sm:inline">−{s.expenses}</span>
+          <span className="rounded border border-[#4a64a8]/45 bg-white/45 px-2 py-0.5 text-xs font-semibold text-[#18264f]">{MONTHS[city.month]} {city.year}</span>
+          <span className={`rounded border border-[#b8862a]/50 bg-[#fff4c8]/70 px-2 py-0.5 text-xs font-extrabold ${fundsColor === 'text-rose-300' ? 'text-rose-700' : 'text-[#6a4a10]'}`}>§ {Math.round(city.funds).toLocaleString('it-IT')}</span>
+          <span className="hidden text-[11px] font-semibold text-emerald-800 sm:inline">+{s.income}</span>
+          <span className="hidden text-[11px] font-semibold text-rose-800 sm:inline">−{s.expenses}</span>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
           <div className="flex overflow-hidden rounded-lg border border-white/10">
@@ -888,7 +890,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 key={sp}
                 onClick={() => setSpeed(sp)}
                 title={sp === 0 ? 'Pausa' : `Velocità ${sp}`}
-                className={`px-2 py-1 text-xs transition ${speed === sp ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/40 text-[#d6e9fa] hover:bg-[#4a86bc]/60'}`}
+                className={`px-2 py-1 text-xs transition ${speed === sp ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/40 text-[#d6e9fa] hover:from-[#a9bbf4]'}`}
               >
                 {sp === 0 ? '❚❚' : '▶'.repeat(sp)}
               </button>
@@ -899,7 +901,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             className={`rounded border px-2.5 py-1 text-xs transition ${
               saveState === 'error' ? 'border-rose-300/50 bg-rose-500/25 text-rose-100'
                 : saveState === 'saved' ? 'border-[#9ad9a2]/40 bg-[#2f7a4c]/40 text-[#d9f5df]'
-                : 'border-[#9ec4e2]/35 bg-[#3b74a6]/40 text-[#e4f1fc] hover:bg-[#4a86bc]/60'
+                : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'
             }`}
           >
             {saveState === 'saving' ? 'Salvo…' : saveState === 'saved' ? 'Salvato ✓' : saveState === 'error' ? 'Riprova a salvare' : 'Salva'}
@@ -907,26 +909,26 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <button
             onClick={() => setHelpOpen(true)}
             title="Comandi (stile SimCity 3000)"
-            className="rounded border border-[#9ec4e2]/35 bg-[#3b74a6]/40 px-2.5 py-1 text-xs text-[#e4f1fc] transition hover:bg-[#4a86bc]/60"
+            className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
           >
             Comandi
           </button>
           <button
             onClick={() => setAdvisorsOpen((v) => !v)}
-            className={`rounded border px-2.5 py-1 text-xs transition ${advisorsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#9ec4e2]/35 bg-[#3b74a6]/40 text-[#e4f1fc] hover:bg-[#4a86bc]/60'}`}
+            className={`rounded border px-2.5 py-1 text-xs transition ${advisorsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
             Advisor
           </button>
           <button
             onClick={() => setBudgetOpen((v) => !v)}
-            className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#9ec4e2]/35 bg-[#3b74a6]/40 text-[#e4f1fc] hover:bg-[#4a86bc]/60'}`}
+            className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
             Bilancio
           </button>
-          <button onClick={() => void leave()} className="rounded border border-[#9ec4e2]/35 bg-[#3b74a6]/40 px-2.5 py-1 text-xs text-[#e4f1fc] transition hover:bg-[#4a86bc]/60">
+          <button onClick={() => void leave()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
             ← Regione
           </button>
-          <button onClick={() => void leaveAndLogout()} className="rounded border border-[#9ec4e2]/35 bg-[#3b74a6]/40 px-2.5 py-1 text-xs text-[#e4f1fc] transition hover:bg-[#4a86bc]/60">
+          <button onClick={() => void leaveAndLogout()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
             Esci
           </button>
         </div>
@@ -973,22 +975,25 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Barra strumenti */}
-        <div className="absolute bottom-12 right-1 top-1 z-20 flex w-16 flex-col gap-1 overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[#8fb2ff]/40 bg-[#5a6ec9]/55 p-1 text-xs shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
-            {TOOL_GROUPS.map((g) => (
+        <div className="absolute bottom-[7rem] right-0 top-0 z-30 flex w-[4.5rem] flex-col gap-1 overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-l-2xl border-2 border-r-0 border-[#5f78b8] bg-gradient-to-b from-[#dfe6ff]/95 via-[#b3c2f2]/95 to-[#879fdc]/95 p-1 text-xs shadow-[-4px_0_12px_rgba(20,30,70,0.4)]">
+            {TOOL_GROUPS.map((g, gi) => (
               <div key={g.label} className="mb-2 last:mb-0">
-                <div className="mb-0.5 truncate px-0.5 text-center text-[8px] font-semibold uppercase tracking-wide text-[#dfe8ff]">{g.label.slice(0, 8)}</div>
+                <div className="mb-0.5 truncate px-0.5 text-center text-[8px] font-semibold uppercase tracking-wide text-[#1b2852]">{g.label.slice(0, 8)}</div>
                 <div className="space-y-0.5">
                   {g.items.map((it) => (
                     <button
                       key={it.tool}
                       onClick={() => setTool(it.tool)}
                       title={KEY_HINT[it.tool] ? it.label + ' (' + KEY_HINT[it.tool] + ')' : it.label}
-                      className={`relative flex w-full items-center justify-center rounded-md p-0.5 transition ${
-                        tool === it.tool ? 'bg-[#f3c75b] font-semibold text-[#1c3046] shadow-inner' : 'text-[#d6e9fa] hover:bg-[#3b74a6]/45'
+                      className={`relative flex w-full items-center justify-center rounded-full border-2 p-0.5 transition ${
+                        tool === it.tool ? 'border-[#ffe88a] ring-2 ring-[#ffe88a] shadow-[0_0_8px_rgba(255,232,138,0.8)]' : 'border-[#33478a] shadow-[inset_0_2px_0_rgba(255,255,255,0.55),0_2px_2px_rgba(0,0,0,0.35)]'
                       }`}
                     >
-                      <span className="flex h-9 w-full items-center justify-center rounded-md text-lg shadow-inner" style={{ backgroundColor: toolDot(it.tool) + 'cc' }}>
+                      <span
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-lg shadow-inner"
+                        style={{ background: `linear-gradient(180deg, ${['#f6e788','#f3c75b'][gi % 2]}, ${['#c9a52e','#b88c22'][gi % 2]})` }}
+                      >
                         {TOOL_ICON(it.tool)}
                       </span>
                       {KEY_HINT[it.tool] && <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-black/45 px-0.5 text-[8px] text-white">{KEY_HINT[it.tool]}</span>}
@@ -1010,7 +1015,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Pannello dati / bilancio */}
-        <div className="absolute right-[4.5rem] top-2 z-10 w-60">
+        <div className="absolute right-[5.25rem] top-2 z-20 w-60">
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/95 text-xs text-[#dcecf9] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
@@ -1020,11 +1025,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div className="rounded-lg bg-emerald-500/10 px-2 py-1.5">
-                    <div className="text-slate-400">Entrate</div>
+                    <div className="text-[#44547c]">Entrate</div>
                     <div className="font-semibold text-emerald-300">+{s.income} §</div>
                   </div>
                   <div className="rounded-lg bg-rose-500/10 px-2 py-1.5">
-                    <div className="text-slate-400">Spese</div>
+                    <div className="text-[#44547c]">Spese</div>
                     <div className="font-semibold text-rose-300">−{s.expenses} §</div>
                   </div>
                 </div>
@@ -1058,8 +1063,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 {KNOB_NAMES.map(([label], i) => (
                   <label key={label} className="block">
                     <div className="mb-0.5 flex items-center justify-between">
-                      <span className="text-slate-300">{label}</span>
-                      <span className="tabular-nums text-slate-400">{Math.round(city.knobs[i] ?? 50)}%</span>
+                      <span className="text-[#2c3a60]">{label}</span>
+                      <span className="tabular-nums text-[#44547c]">{Math.round(city.knobs[i] ?? 50)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1080,13 +1085,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/92 p-3 text-xs text-[#dcecf9] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
+            <div className="rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#e9eeff]/95 to-[#c3cff6]/95 p-3 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-semibold text-[#ffe08a]">Dati città</span>
+                <span className="font-semibold text-[#5b3f1c]">Dati città</span>
                 <select
                   value={overlay}
                   onChange={(e) => setOverlay(e.target.value as OverlayKind)}
-                  className="rounded border border-[#7fb2d8]/35 bg-[#0d2035] px-1.5 py-0.5 text-[11px] text-[#e2f0fb] outline-none"
+                  className="rounded border border-[#5f78b8]/45 bg-white/60 px-1.5 py-0.5 text-[11px] text-[#18264f] outline-none"
                 >
                   <option value="none">Mappa normale</option>
                   <option value="pol">Inquinamento</option>
@@ -1099,16 +1104,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
               <div className="grid grid-cols-3 gap-1.5 text-center">
                 <div className="rounded-lg bg-white/5 px-1 py-1.5">
-                  <div className="text-[10px] text-slate-500">Popolazione</div>
-                  <div className="font-semibold tabular-nums text-white">{Math.round(s.population).toLocaleString('it-IT')}</div>
+                  <div className="text-[10px] text-[#5a6890]">Popolazione</div>
+                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.population).toLocaleString('it-IT')}</div>
                 </div>
                 <div className="rounded-lg bg-white/5 px-1 py-1.5">
-                  <div className="text-[10px] text-slate-500">Lavori</div>
-                  <div className="font-semibold tabular-nums text-white">{Math.round(s.jobs).toLocaleString('it-IT')}</div>
+                  <div className="text-[10px] text-[#5a6890]">Lavori</div>
+                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.jobs).toLocaleString('it-IT')}</div>
                 </div>
                 <div className="rounded-lg bg-white/5 px-1 py-1.5">
-                  <div className="text-[10px] text-slate-500">Occupati</div>
-                  <div className="font-semibold tabular-nums text-white">{Math.round(s.employed).toLocaleString('it-IT')}</div>
+                  <div className="text-[10px] text-[#5a6890]">Occupati</div>
+                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.employed).toLocaleString('it-IT')}</div>
                 </div>
               </div>
 
@@ -1119,17 +1124,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
 
               <dl className="mt-2 space-y-1 text-[11px]">
-                <div className="flex justify-between"><dt className="text-slate-500">Approvazione</dt><dd className="tabular-nums text-slate-200">{s.approval}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Energia</dt><dd className="tabular-nums text-slate-200">{s.power.supplied}/{s.power.demand} · {s.powered}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Acqua</dt><dd className="tabular-nums text-slate-200">{s.water.supplied}/{s.water.demand} · {s.watered}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Traffico</dt><dd className="tabular-nums text-slate-200">{s.traffic}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Inquinamento</dt><dd className="tabular-nums text-slate-200">{s.pollution}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Valore terreno</dt><dd className="tabular-nums text-slate-200">{s.landValue}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Crimine</dt><dd className="tabular-nums text-slate-200">{s.crime}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Istruzione</dt><dd className="tabular-nums text-slate-200">{s.education}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Rifiuti</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'text-rose-300' : 'text-slate-200'}`}>{s.garbage}%</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Stagione</dt><dd className="text-slate-200">{s.season}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Edifici e zone</dt><dd className="tabular-nums text-slate-200">{s.buildings}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Approvazione</dt><dd className="tabular-nums text-[#1a274a]">{s.approval}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Energia</dt><dd className="tabular-nums text-[#1a274a]">{s.power.supplied}/{s.power.demand} · {s.powered}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Acqua</dt><dd className="tabular-nums text-[#1a274a]">{s.water.supplied}/{s.water.demand} · {s.watered}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Traffico</dt><dd className="tabular-nums text-[#1a274a]">{s.traffic}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Inquinamento</dt><dd className="tabular-nums text-[#1a274a]">{s.pollution}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Valore terreno</dt><dd className="tabular-nums text-[#1a274a]">{s.landValue}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Crimine</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Istruzione</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Rifiuti</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'text-rose-300' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Stagione</dt><dd className="text-[#1a274a]">{s.season}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Edifici e zone</dt><dd className="tabular-nums text-[#1a274a]">{s.buildings}</dd></div>
               </dl>
             </div>
           )}
@@ -1137,7 +1142,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Coordinate del cursore */}
         {hover && (
-          <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-slate-300">
+          <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-[#2c3a60]">
             tile ({hover.row}, {hover.col})
           </div>
         )}
