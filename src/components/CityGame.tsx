@@ -305,6 +305,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   }, []);
 
   const [tool, setTool] = useState<Tool>('pan');
+  const [hoverTool, setHoverTool] = useState<Tool | null>(null);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
   const [speed, setSpeed] = useState<0 | 1 | 2 | 3>(1);
   const [cam, setCam] = useState<Camera>({ cx: 128, cy: 128, zoom: 1 });
@@ -781,14 +782,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   const s = city.stats;
   const news = cityNews(s, city);
-  const details = toolDetails(tool);
+  const details = toolDetails(hoverTool ?? tool);
   const dialog = city.dialogs[0];
   const info = dialog ? DIALOG_TEXT[dialog] : null;
   const fundsColor = city.funds < 0 ? 'text-rose-300' : 'text-emerald-300';
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
-      <div className="absolute bottom-14 right-1 z-30 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)]">
+      <div className="absolute bottom-14 right-1 z-40 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)]">
         <canvas
           ref={miniRef}
           width={128}
@@ -799,7 +800,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             const y = ((e.clientY - r.top) / r.height) * 256;
             setCam((c) => clampCamera({ ...c, cx: x, cy: y }));
           }}
-          title="Minimappa: clic per spostare la vista"
+          aria-label="Minimap: click to move the view"
           className="h-20 w-28 cursor-pointer rounded-md border border-[#4a64a8]/70"
         />
         <div className="mt-1 flex justify-center gap-1">
@@ -823,7 +824,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           Simulation Paused
         </div>
       )}
-      <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-12 shrink-0 items-center gap-x-2.5 border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)]">
+      <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-12 shrink-0 items-center gap-x-2.5 overflow-x-auto border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-base drop-shadow">🏙️</span>
           <span className="truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'City'}</span>
@@ -929,7 +930,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Barra strumenti */}
-        <div className="absolute bottom-[7rem] right-0 top-0 z-30 flex w-[4.5rem] flex-col gap-1 overflow-hidden">
+        <div className="absolute bottom-[10.75rem] right-0 top-0 z-30 flex w-[4.5rem] flex-col gap-1 overflow-hidden">
           <div className="min-h-0 flex-1 overflow-y-auto rounded-l-2xl border-2 border-r-0 border-[#5f78b8] bg-gradient-to-b from-[#dfe6ff]/95 via-[#b3c2f2]/95 to-[#879fdc]/95 p-1 text-xs shadow-[-4px_0_12px_rgba(20,30,70,0.4)]">
             {TOOL_GROUPS.map((g, gi) => (
               <div key={g.label} className="mb-2 last:mb-0">
@@ -939,7 +940,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     <button
                       key={it.tool}
                       onClick={() => setTool(it.tool)}
-                      title={KEY_HINT[it.tool] ? it.label + ' (' + KEY_HINT[it.tool] + ')' : it.label}
+                      aria-label={it.label}
+                      onMouseEnter={() => setHoverTool(it.tool)}
+                      onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
                       className={`relative flex w-full items-center justify-center rounded-full border-2 p-0.5 transition ${
                         tool === it.tool ? 'border-[#ffe88a] ring-2 ring-[#ffe88a] shadow-[0_0_8px_rgba(255,232,138,0.8)]' : 'border-[#33478a] shadow-[inset_0_2px_0_rgba(255,255,255,0.55),0_2px_2px_rgba(0,0,0,0.35)]'
                       }`}
@@ -957,7 +960,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
             ))}
           </div>
-          <div className="pointer-events-none absolute bottom-12 left-2 z-20 w-48 rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/88 p-2 text-[10px] text-[#cfe4f6] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
+          <div className="pointer-events-none absolute bottom-12 left-2 z-40 w-52 rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/92 p-2 text-[10px] text-[#cfe4f6] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
             <div className="font-semibold text-[#ffe08a]">{details.title}</div>
             <p className="mt-0.5 leading-snug text-[#b6d2e8]">{details.desc}</p>
             {details.lines.length > 0 && (
@@ -1113,7 +1116,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Avviso temporaneo */}
         {notice && (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg border border-amber-300/30 bg-slate-900/95 px-4 py-2 text-sm text-amber-100 shadow-2xl">
+          <div className="pointer-events-none absolute left-1/2 top-3 z-50 -translate-x-1/2 rounded-lg border border-amber-300/30 bg-slate-900/95 px-4 py-2 text-sm text-amber-100 shadow-2xl">
             {notice}
           </div>
         )}
