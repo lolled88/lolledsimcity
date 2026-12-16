@@ -25,7 +25,8 @@ export interface Terrain {
 
 // Il fiume attraversa l'intera regione da nord a sud: il suo centro è in
 // coordinate MONDO, quindi passa da un settore all'altro senza scalini.
-const RIVER_WORLD_X = 8 * MAP_W;
+const RIVER_WORLD_X = 8.5 * MAP_W;
+const RIVER_WORLD_Y = 8.5 * MAP_H;
 
 function seedNumber(seed: string) {
   let h = 0;
@@ -40,21 +41,29 @@ function riverCenterX(seedNum: number, wy: number) {
     (fbm(wy / 110, 9.1, seedNum, 3) - 0.5) * 160;
 }
 
+function riverCenterY(seedNum: number, wx: number) {
+  const phase = ((seedNum >> 3) % 6283) / 1000;
+  return RIVER_WORLD_Y +
+    Math.sin(wx * 0.011 + phase) * 170 +
+    (fbm(wx / 110, 7.3, seedNum + 5, 3) - 0.5) * 160;
+}
+
 function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; height: number } {
   // rilievo "coarse" per grandi laghi e altopiani; dettaglio fine e colline
   const coarse = fbm(wx / 160, wy / 160, seedNum, 4);
   const fine = fbm(wx / 52, wy / 52, seedNum + 11, 3);
-  const hills = valueNoise2D(wx / 10, wy / 10, seedNum + 31);
-  const height = Math.max(0, Math.min(1, coarse * 0.34 + fine * 0.28 + hills * 0.38));
+  const hills = valueNoise2D(wx / 14, wy / 14, seedNum + 31);
+  const height = Math.max(0, Math.min(1, coarse * 0.44 + fine * 0.32 + hills * 0.24));
   let tile: number;
-  if (coarse < 0.34) tile = T.WATER;
+  if (coarse < 0.36) tile = T.WATER;
   else if (coarse > 0.65) tile = height > 0.72 ? T.SNOW : T.ROCK;
   else if (coarse > 0.5 && valueNoise2D(wx / 9, wy / 9, seedNum + 7) > 0.56) tile = T.FOREST;
   else tile = T.GRASS;
 
   const dx = Math.abs(wx - riverCenterX(seedNum, wy));
-  if (dx <= 1.6) tile = T.RIVER;
-  else if (dx <= 3.8 && tile !== T.RIVER) tile = T.SAND;
+  const dy = Math.abs(wy - riverCenterY(seedNum, wx));
+  if (dx <= 1.6 || dy <= 1.6) tile = T.RIVER;
+  else if ((dx <= 3.8 || dy <= 3.8) && tile !== T.RIVER) tile = T.SAND;
   return { tile, height };
 }
 

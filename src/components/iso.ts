@@ -15,8 +15,8 @@ export const TW = HA * 2;
 export const TH = HB * 2;
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 2.2;
-const ELEV_STEP = 9;
-const ELEV_LEVELS = 16;
+const ELEV_STEP = 7;
+const ELEV_LEVELS = 10;
 
 export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'net';
 
@@ -103,6 +103,7 @@ function terrainPalette(season: [number, number, number]) {
     rockRamp: ramp([150, 146, 138]),
     snowRamp: ramp([230, 238, 246]),
     sandRamp: ramp([224, 206, 160]),
+    waterShallow: [css([54, 116, 170]), css([62, 128, 182]), css([70, 138, 194]), css([50, 108, 162])],
     water: [css([36, 82, 138]), css([42, 91, 150]), css([48, 100, 162]), css([32, 76, 130])],
     river: [css([62, 128, 186]), css([54, 118, 176]), css([70, 138, 196]), css([50, 112, 170])],
     asphalt: css([74, 78, 84]),
@@ -288,7 +289,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
 
       // --- terreno base
       if (isW) {
-        ctx.fillStyle = (t === T.WATER ? pal.water : pal.river)[variant];
+        const landNear = t === T.WATER && (isLandNeighbor(r - 1, c) || isLandNeighbor(r, c - 1) || isLandNeighbor(r + 1, c) || isLandNeighbor(r, c + 1));
+        ctx.fillStyle = landNear ? pal.waterShallow[variant] : (t === T.WATER ? pal.water : pal.river)[variant];
         diamond(ctx, sx, sy, gha, ghb);
         ctx.fill();
         if (variant % 2 === 0) {

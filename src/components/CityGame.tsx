@@ -35,6 +35,12 @@ const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
 const MONTHS = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, 'road', 'wire', 'pipe', 'bulldoze'];
 
+const KEY_HINT: Partial<Record<Tool, string>> = {
+  rL: 'Q', rM: 'W', rH: 'E', cL: 'A', cM: 'S', cH: 'D', iL: 'Z', iM: 'X', iH: 'C',
+  road: 'R', wire: 'L', pipe: 'I', bulldoze: 'B', hospital: 'H', fire: 'F', police: 'P',
+  park: 'J', school: 'K', rail: 'T', landfill: 'Y',
+};
+
 const TOOL_GROUPS: { label: string; items: { tool: Tool; label: string }[] }[] = [
   { label: 'Vista', items: [{ tool: 'pan', label: 'Mano (sposta)' }] },
   {
@@ -184,6 +190,56 @@ function cityNews(s: CityStats, city: City) {
   return { headline: f[0], body: f[1], advisor: seed % 2 ? 'Pianificazione' : 'Finanze' };
 }
 
+const TERRAIN_NAMES: Record<number, string> = {
+  0: 'prato', 1: 'bosco', 2: 'roccia', 3: 'spiaggia', 4: 'lago', 5: 'fiume', 6: 'ferrovia', 7: 'autostrada', 8: 'metro', 9: 'neve',
+};
+
+function nearestWater(city: City): { row: number; col: number } | null {
+  let best: { row: number; col: number } | null = null;
+  let bd = Infinity;
+  for (let i = 0; i < city.terrain.tiles.length; i++) {
+    const t = city.terrain.tiles[i];
+    if (t !== 4 && t !== 5) continue;
+    const row = Math.floor(i / MAP_W), col = i % MAP_W;
+    const d = Math.hypot(row - 128, col - 128);
+    if (d < bd) { bd = d; best = { row, col }; }
+  }
+  return best;
+}
+
+function describeTile(city: City, row: number, col: number): string {
+  const i = row * MAP_W + col;
+  const t = city.terrain.tiles[i];
+  const c = city.types[i];
+  const parts = [`tile (${row}, ${col})`, TERRAIN_NAMES[t] ?? 'terreno'];
+  if (c >= 1 && c <= 3) parts.push('zona R');
+  else if (c === 2) parts.push('zona C');
+  else if (c === 4) parts.push('strada');
+  else if (c === 5) parts.push('cavo elettrico');
+  else if (c === 6) parts.push('tubo acqua');
+  else if (c >= 7 && c < 40) parts.push('edificio');
+  return parts.join(' · ');
+}
+
+const CONTROLS: [string, string][] = [
+  ['Q / W / E', 'Zona residenziale bassa / media / alta'],
+  ['A / S / D', 'Zona commerciale bassa / media / alta'],
+  ['Z / X / C', 'Zona industriale bassa / media / alta'],
+  ['R', 'Strada · L cavo elettrico · I tubo acqua'],
+  ['H / F / P', 'Ospedale · Pompieri · Polizia'],
+  ['J / K / T / Y', 'Parco · Scuola · Stazione ferroviaria · Discarica'],
+  ['B / V · Alt+clic', 'Demolisci / libera zone · demolisci tile'],
+  ['G', 'Griglia dei blocchi'],
+  ['O', 'Bilancio e regolamenti'],
+  ['M', 'Dati città (normale, reti, valore, inquinamento, traffico, RCI)'],
+  ['1–5 · + / −', 'Livelli di zoom'],
+  ['? / ÷ · < / >', 'Pausa · velocità di gioco'],
+  ['Frecce · Spazio', 'Sposta la vista · centra sul cursore'],
+  ['Ctrl + clic', 'Interroga il tile'],
+  ['F2 · Ctrl+S', 'Salva la città'],
+  ['Esc', 'Chiude i pannelli / torna alla mano'],
+];
+
 function opFor(tool: Tool, row: number, col: number): Op | null {
   if (tool === 'pan') return null;
   if (tool in ZONE_TOOLS) {
@@ -281,6 +337,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const savingRef = useRef(false);
   const dirtyRef = useRef(false);
@@ -313,7 +370,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         neighborExportRef.current = neighbors.filter((n) => n.lastFlow).map((n) => ({ lastFlow: n.lastFlow as CityFlows }));
         cityRef.current = c;
         setMeta({ name: data.name ?? 'Città', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '' });
-        setCam({ cx: 128, cy: 128, zoom: 1 });
+        const water = nearestWater(c);
+        setCam({ cx: water ? (water.col + 128) / 2 : 128, cy: water ? (water.row + 128) / 2 : 128, zoom: 1 });
         setCity(c);
         bump();
       } catch (e) {
@@ -428,13 +486,29 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const onKey = (e: KeyboardEvent) => {
       const a = document.activeElement;
       if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') || e.key === 'F2') {
         e.preventDefault();
         void save();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (key === ' ' || e.code === 'Space') {
+        const h = hoverRef.current;
+        if (h) setCam((c) => clampCamera({ ...c, cx: h.col, cy: h.row }));
+        return;
+      }
+      if (key === '+' || key === '=' || key === '-' || key === '_') {
+        const steps = [0.65, 0.85, 1.1, 1.55, 2.2];
+        setCam((c) => {
+          let idx = 0;
+          let bd = Infinity;
+          steps.forEach((z, i) => { const d = Math.abs(z - c.zoom); if (d < bd) { bd = d; idx = i; } });
+          const ni = Math.max(0, Math.min(steps.length - 1, idx + (key === '+' || key === '=' ? 1 : -1)));
+          return clampCamera({ ...c, zoom: steps[ni] });
+        });
+        return;
+      }
       const zoomLevels = [0.65, 0.85, 1.1, 1.55, 2.2];
       if (key >= '1' && key <= '5') {
         const z = zoomLevels[Number(key) - 1];
@@ -444,7 +518,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const tools: Record<string, Tool> = {
         q: 'rL', w: 'rM', e: 'rH', a: 'cL', s: 'cM', d: 'cH', z: 'iL', x: 'iM', c: 'iH',
         r: 'road', l: 'wire', i: 'pipe', b: 'bulldoze', v: 'bulldoze',
-        h: 'hospital', p: 'police', f: 'fire', j: 'park', k: 'school', m: 'museum',
+        h: 'hospital', p: 'police', f: 'fire', j: 'park', k: 'school',
+        t: 'rail', y: 'landfill', u: 'park',
       };
       if (key in tools) { setTool(tools[key]); return; }
       if (key === 'g') { setGridLines((v) => !v); return; }
@@ -461,6 +536,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         });
         return;
       }
+      if (e.code === 'Space') return;
       const pan: Record<string, [number, number]> = { arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] };
       if (key in pan) {
         e.preventDefault();
@@ -591,6 +667,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     }
     const t = screenToTile(camRef.current, size.w, size.h, p.x, p.y);
     if (t.row < 0 || t.col < 0 || t.row >= MAP_H || t.col >= MAP_W) return;
+    if (e.ctrlKey || e.metaKey) {
+      const c = cityRef.current;
+      if (c) showNotice(describeTile(c, t.row, t.col));
+      return;
+    }
     const op: Op | null = e.altKey ? { type: 'bulldoze', row: t.row, col: t.col } : opFor(tool, t.row, t.col);
     if (!op) return;
     applyOps([op]);
@@ -728,6 +809,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             {saveState === 'saving' ? 'Salvo…' : saveState === 'saved' ? 'Salvato ✓' : saveState === 'error' ? 'Riprova a salvare' : 'Salva'}
           </button>
           <button
+            onClick={() => setHelpOpen(true)}
+            title="Comandi (stile SimCity 3000)"
+            className="rounded border border-[#9ec4e2]/35 bg-[#3b74a6]/40 px-2.5 py-1 text-xs text-[#e4f1fc] transition hover:bg-[#4a86bc]/60"
+          >
+            Comandi
+          </button>
+          <button
             onClick={() => setAdvisorsOpen((v) => !v)}
             className={`rounded border px-2.5 py-1 text-xs transition ${advisorsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#9ec4e2]/35 bg-[#3b74a6]/40 text-[#e4f1fc] hover:bg-[#4a86bc]/60'}`}
           >
@@ -805,7 +893,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       }`}
                     >
                       <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: toolDot(it.tool) }} />
-                      <span className="truncate">{it.label}</span>
+                      <span className="flex-1 truncate">{it.label}</span>
+                      {KEY_HINT[it.tool] && <kbd className="shrink-0 rounded bg-black/35 px-1 text-[9px] text-[#bcdaf2]">{KEY_HINT[it.tool]}</kbd>}
                     </button>
                   ))}
                 </div>
@@ -970,6 +1059,28 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         {notice && (
           <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg border border-amber-300/30 bg-slate-900/95 px-4 py-2 text-sm text-amber-100 shadow-2xl">
             {notice}
+          </div>
+        )}
+
+        {/* Comandi stile SimCity 3000 */}
+        {helpOpen && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setHelpOpen(false)}>
+            <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
+                <span className="text-sm font-semibold text-white">Comandi di gioco</span>
+                <button onClick={() => setHelpOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <dl className="space-y-1.5 text-xs">
+                  {CONTROLS.map(([keys, desc]) => (
+                    <div key={keys} className="flex items-start gap-3 rounded-lg border border-[#c8b58a] bg-[#fbf4e2] px-2.5 py-1.5">
+                      <dt className="w-32 shrink-0 font-mono font-semibold text-[#5b3f1c]">{keys}</dt>
+                      <dd className="text-[#4a3a26]">{desc}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </div>
           </div>
         )}
 
