@@ -136,7 +136,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(neighborCity.json.incoming.length, 1);
   assert.equal(neighborCity.json.incoming[0].dir, 'W');
   assert.equal(neighborCity.json.incoming[0].kind, 'road');
-  assert.equal(neighborCity.json.incoming[0].neighborName, 'Alpha');
+  assert.equal(neighborCity.json.incoming[0].neighborName, 'Alfa');
   assert.deepEqual(neighborCity.json.incoming[0].tiles, [{ row: 20, col: 0 }]);
 
   const other = new Client();
