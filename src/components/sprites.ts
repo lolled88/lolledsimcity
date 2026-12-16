@@ -84,12 +84,43 @@ function drawBox(
   g.fillStyle = gr;
   quad(g, [[cx + ha, cyBase], [cx + ha, cyTop], [cx, cyTop + hb], [cx, cyBase + hb]]);
   g.fill();
+  // material bands and masonry joints on both walls
+  if (h >= 8) {
+    for (let k = 1; k <= 3; k++) {
+      const v = k / 4;
+      const a = facePoint(0, cx, cyBase, ha, hb, h, 0, v);
+      const b = facePoint(0, cx, cyBase, ha, hb, h, 1, v);
+      g.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      g.lineWidth = 0.8;
+      linef(g, a, b);
+      const c2 = facePoint(1, cx, cyBase, ha, hb, h, 0, v);
+      const d2 = facePoint(1, cx, cyBase, ha, hb, h, 1, v);
+      g.strokeStyle = 'rgba(20, 24, 30, 0.14)';
+      linef(g, c2, d2);
+    }
+  }
+  // cornice shadow under the roof and ambient occlusion at ground
+  g.strokeStyle = 'rgba(18, 14, 12, 0.32)';
+  g.lineWidth = Math.max(1, 1.8);
+  linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, 0.025), facePoint(0, cx, cyBase, ha, hb, h, 1, 0.025));
+  linef(g, facePoint(1, cx, cyBase, ha, hb, h, 0, 0.025), facePoint(1, cx, cyBase, ha, hb, h, 1, 0.025));
+  g.strokeStyle = 'rgba(12, 10, 8, 0.22)';
+  g.lineWidth = Math.max(1, 1.4);
+  linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, 1), facePoint(0, cx, cyBase, ha, hb, h, 1, 1));
+  linef(g, facePoint(1, cx, cyBase, ha, hb, h, 0, 1), facePoint(1, cx, cyBase, ha, hb, h, 1, 1));
   if (opts.top !== null) {
     g.fillStyle = css(opts.top ?? shade(body, 1.24));
     diamond(g, cx, cyTop, ha, hb);
     g.fill();
   }
   return cyTop;
+}
+
+function linef(g: G, a: P, b: P) {
+  g.beginPath();
+  g.moveTo(a[0], a[1]);
+  g.lineTo(b[0], b[1]);
+  g.stroke();
 }
 
 function shadowDiamond(g: G, dx: number, dy: number, ha: number, hb: number) {
@@ -119,9 +150,42 @@ function windowGrid(
         const p3 = facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc + wv / 2);
         const p4 = facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2);
         const lit = hash2i(c + seed * 7 + side * 31, r * 13 + seed * 3, 73) < (opts.litChance ?? 0.32);
+        // frame
+        const ft = wt * 0.16, fv = wv * 0.16;
+        quad(g, [
+          facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc - wv / 2 - fv),
+          facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc - wv / 2 - fv),
+          facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc + wv / 2 + fv),
+          facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc + wv / 2 + fv),
+        ]);
+        g.fillStyle = side === 0 ? 'rgba(236, 228, 212, 0.55)' : 'rgba(96, 84, 72, 0.55)';
+        g.fill();
         g.fillStyle = css(lit && opts.lit ? opts.lit : opts.dark);
         quad(g, [p1, p2, p3, p4]);
         g.fill();
+        // sill and top shadow
+        g.strokeStyle = 'rgba(255, 250, 238, 0.35)';
+        g.lineWidth = 0.7;
+        linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc + wv / 2 + fv + 0.4), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc + wv / 2 + fv + 0.4));
+        g.strokeStyle = 'rgba(20, 16, 14, 0.35)';
+        linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2));
+      }
+    }
+    // floor ledges and vertical pilasters
+    if (rows > 1) {
+      g.strokeStyle = side === 0 ? 'rgba(255, 250, 240, 0.16)' : 'rgba(20, 16, 14, 0.22)';
+      g.lineWidth = 0.9;
+      for (let r = 0; r <= rows; r++) {
+        const v = padV + r * dv;
+        linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
+      }
+    }
+    if (cols > 1) {
+      g.strokeStyle = side === 0 ? 'rgba(255, 255, 255, 0.10)' : 'rgba(10, 8, 8, 0.16)';
+      g.lineWidth = 0.7;
+      for (let c = 0; c <= cols; c++) {
+        const tt = padT + c * dt;
+        linef(g, facePoint(side, cx, cyBase, ha, hb, h, tt, 0), facePoint(side, cx, cyBase, ha, hb, h, tt, 1));
       }
     }
   }
@@ -145,6 +209,22 @@ function glassWall(
     g.fillStyle = gr;
     quad(g, [p0, p1, p2, p3]);
     g.fill();
+    // sky reflection streaks
+    g.fillStyle = side === 0 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(230, 244, 255, 0.07)';
+    quad(g, [
+      facePoint(side, cx, cyBase, ha, hb, h, 0.08, 0.05), facePoint(side, cx, cyBase, ha, hb, h, 0.34, 0.05),
+      facePoint(side, cx, cyBase, ha, hb, h, 0.56, 0.46), facePoint(side, cx, cyBase, ha, hb, h, 0.3, 0.46),
+    ]);
+    g.fill();
+    g.fillStyle = 'rgba(20, 40, 60, 0.14)';
+    quad(g, [
+      facePoint(side, cx, cyBase, ha, hb, h, 0.0, 0.48), facePoint(side, cx, cyBase, ha, hb, h, 1.0, 0.48),
+      facePoint(side, cx, cyBase, ha, hb, h, 1.0, 0.82), facePoint(side, cx, cyBase, ha, hb, h, 0.0, 0.82),
+    ]);
+    g.fill();
+    g.strokeStyle = 'rgba(12, 16, 20, 0.32)';
+    g.lineWidth = Math.max(1, 1.5);
+    linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, 0.02), facePoint(side, cx, cyBase, ha, hb, h, 1, 0.02));
     g.strokeStyle = side === 0 ? 'rgba(18, 34, 52, 0.32)' : 'rgba(10, 22, 38, 0.45)';
     g.lineWidth = 0.9;
     for (let f = 1; f < floors; f++) {

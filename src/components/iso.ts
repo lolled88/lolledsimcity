@@ -151,6 +151,13 @@ function blit(ctx: CanvasRenderingContext2D, sp: Sprite, x: number, y: number, z
   ctx.drawImage(sp.canvas, x - sp.ox * zoom, y - sp.oy * zoom, dw, dh);
 }
 
+function quad(ctx: CanvasRenderingContext2D, pts: P[]) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+}
+
 function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
   ctx.beginPath();
   ctx.moveTo(x0, y0);
@@ -262,6 +269,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             line(ctx, sx - ha, sy + dropL * 0.35, sx, sy + hb + dropL * 0.35);
             line(ctx, sx - ha, sy + dropL * 0.68, sx, sy + hb + dropL * 0.68);
           }
+          ctx.strokeStyle = 'rgba(24, 20, 16, 0.22)';
+          ctx.lineWidth = Math.max(0.8, 1 * zoom);
+          for (const k of [0.36, 0.68]) line(ctx, sx - ha, sy + dropL * k, sx, sy + hb + dropL * k);
           ctx.strokeStyle = clsL <= 1 ? 'rgba(136, 186, 108, 0.95)' : clsL === 2 ? 'rgba(116, 166, 92, 0.9)' : 'rgba(96, 88, 72, 0.8)';
           ctx.lineWidth = Math.max(1, 1.7 * zoom);
           line(ctx, sx - ha, sy, sx, sy + hb);
@@ -281,6 +291,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             line(ctx, sx + ha, sy + dropR * 0.35, sx, sy + hb + dropR * 0.35);
             line(ctx, sx + ha, sy + dropR * 0.68, sx, sy + hb + dropR * 0.68);
           }
+          ctx.strokeStyle = 'rgba(16, 12, 10, 0.26)';
+          ctx.lineWidth = Math.max(0.8, 1 * zoom);
+          for (const k of [0.36, 0.68]) line(ctx, sx + ha, sy + dropR * k, sx, sy + hb + dropR * k);
           ctx.strokeStyle = clsR <= 1 ? 'rgba(118, 168, 94, 0.95)' : clsR === 2 ? 'rgba(98, 148, 78, 0.9)' : 'rgba(78, 70, 56, 0.8)';
           ctx.lineWidth = Math.max(1, 1.7 * zoom);
           line(ctx, sx + ha, sy, sx, sy + hb);
@@ -292,6 +305,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const landNear = t === T.WATER && (isLandNeighbor(r - 1, c) || isLandNeighbor(r, c - 1) || isLandNeighbor(r + 1, c) || isLandNeighbor(r, c + 1));
         ctx.fillStyle = landNear ? pal.waterShallow[variant] : (t === T.WATER ? pal.water : pal.river)[variant];
         diamond(ctx, sx, sy, gha, ghb);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(226, 244, 255, 0.10)';
+        quad(ctx, [[sx - ha * 0.1, sy - hb * 0.15], [sx + ha * 0.15, sy - hb * 0.28], [sx + ha * 0.45, sy - hb * 0.1], [sx + ha * 0.1, sy + hb * 0.04]]);
         ctx.fill();
         if (variant % 2 === 0) {
           ctx.strokeStyle = 'rgba(255,255,255,0.16)';
@@ -323,6 +339,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             const ox = (hash2i(c, r, 29) - 0.5) * ha * 0.8;
             const oy = (hash2i(c, r, 37) - 0.5) * hb * 0.8;
             line(ctx, sx + ox, sy + oy, sx + ox + 1.6 * zoom, sy + oy - 2.6 * zoom);
+          }
+          if (hash2i(c, r, 47) > 0.9) {
+            const ox = (hash2i(c, r, 49) - 0.5) * ha * 0.7;
+            const oy = (hash2i(c, r, 53) - 0.5) * hb * 0.7;
+            ctx.fillStyle = hash2i(c, r, 59) > 0.55 ? 'rgba(244, 240, 210, 0.75)' : 'rgba(240, 214, 120, 0.7)';
+            ctx.beginPath();
+            ctx.arc(sx + ox, sy + oy, Math.max(0.8, 1.1 * zoom), 0, Math.PI * 2);
+            ctx.fill();
           }
         } else if (t === T.ROCK) {
           ctx.strokeStyle = 'rgba(78, 74, 68, 0.35)';
