@@ -35,6 +35,48 @@ const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
 const MONTHS = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, 'road', 'wire', 'pipe', 'bulldoze'];
 
+const TOOL_ICON = (tool: Tool): string => {
+  if (tool === 'pan') return '🖐️';
+  if (tool === 'rL') return '🏠';
+  if (tool === 'rM') return '🏘️';
+  if (tool === 'rH') return '🏙️';
+  if (tool === 'cL') return '🏪';
+  if (tool === 'cM') return '🏬';
+  if (tool === 'cH') return '🏢';
+  if (tool === 'iL') return '🏭';
+  if (tool === 'iM') return '🏭';
+  if (tool === 'iH') return '🏭';
+  if (tool === 'road') return '🛣️';
+  if (tool === 'wire') return '⚡';
+  if (tool === 'pipe') return '💧';
+  if (tool === 'bulldoze') return '🚜';
+  if (tool === 'coal') return '⚫';
+  if (tool === 'oil') return '🛢️';
+  if (tool === 'gas') return '🔥';
+  if (tool === 'nuclear') return '☢️';
+  if (tool === 'fusion' || tool === 'fusion_plant') return '⚛️';
+  if (tool === 'wind') return '🌀';
+  if (tool === 'solar') return '☀️';
+  if (tool === 'water' || tool === 'pump') return '💧';
+  if (tool === 'police') return '🚓';
+  if (tool === 'fire') return '🚒';
+  if (tool === 'hospital') return '🏥';
+  if (tool === 'school') return '🎓';
+  if (tool === 'university') return '🏛️';
+  if (tool === 'library') return '📚';
+  if (tool === 'museum') return '🖼️';
+  if (tool === 'theater') return '🎭';
+  if (tool === 'stadium' || tool === 'ferris') return '🎡';
+  if (tool === 'park' || tool === 'plaza') return '🌳';
+  if (tool === 'airport') return '✈️';
+  if (tool === 'seaport') return '🚢';
+  if (tool === 'rail' || tool === 'subway') return '🚉';
+  if (tool === 'landfill' || tool === 'recycling') return '♻️';
+  if (tool === 'arco' || tool === 'pyramid') return '🏆';
+  if (tool === 'tv_tower' || tool === 'tower') return '📡';
+  return '🏗️';
+};
+
 const KEY_HINT: Partial<Record<Tool, string>> = {
   rL: 'Q', rM: 'W', rH: 'E', cL: 'A', cM: 'S', cH: 'D', iL: 'Z', iM: 'X', iH: 'C',
   road: 'R', wire: 'L', pipe: 'I', bulldoze: 'B', hospital: 'H', fire: 'F', police: 'P',
@@ -345,6 +387,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const neighborExportRef = useRef<NeighborFlow[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const staticRef = useRef<HTMLCanvasElement | null>(null);
+  const miniRef = useRef<HTMLCanvasElement | null>(null);
   const sizeRef = useRef(size);
   useEffect(() => { sizeRef.current = size; }, [size]);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -650,6 +693,41 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     return () => cancelAnimationFrame(raf);
   }, [city]);
 
+  // ------------------------------------------------------------- minimappa
+  useEffect(() => {
+    const cv = miniRef.current;
+    if (!cv || !city) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const S = 64;
+    const cell = cv.width / S;
+    ctx.fillStyle = '#0a1422';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * 4) * MAP_W + x * 4;
+      const t = city.terrain.tiles[i];
+      if (t === 4 || t === 5) ctx.fillStyle = '#2f6ea8';
+      else if (t === 2 || t === 9) ctx.fillStyle = '#8a9098';
+      else if (t === 3) ctx.fillStyle = '#bfae84';
+      else if (t === 1) ctx.fillStyle = '#3f6b48';
+      else ctx.fillStyle = '#6fa060';
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+      const c = city.types[i];
+      if (c === 4) ctx.fillStyle = '#4a4f58';
+      else if (c === 5) ctx.fillStyle = '#d8b050';
+      else if (c === 6) ctx.fillStyle = '#56b6e8';
+      else if (c >= 1 && c <= 3) ctx.fillStyle = c === 1 ? '#8ee07a' : c === 2 ? '#6ac8f0' : '#f0c84a';
+      else if (c >= 7) ctx.fillStyle = '#c8d0d8';
+      else continue;
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+    // finestra della camera
+    ctx.strokeStyle = '#ffe36a';
+    ctx.lineWidth = 1.5;
+    const r0 = Math.max(0, cam.cy - 24), c0 = Math.max(0, cam.cx - 24);
+    ctx.strokeRect((c0 / 256) * cv.width, (r0 / 256) * cv.height, (48 / 256) * cv.width, (48 / 256) * cv.height);
+  }, [city, version, cam]);
+
   // ----------------------------------------------------------- interazione
   const pointerPos = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -771,7 +849,25 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
-      <header className="relative z-20 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b-2 border-[#0c2033] bg-gradient-to-b from-[#2b5f8f] via-[#204b74] to-[#173a5c] px-3 py-2 shadow-[0_3px_8px_rgba(0,0,0,0.45)]">
+      <canvas
+        ref={miniRef}
+        width={128}
+        height={96}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const x = ((e.clientX - r.left) / r.width) * 256;
+          const y = ((e.clientY - r.top) / r.height) * 256;
+          setCam((c) => clampCamera({ ...c, cx: x, cy: y }));
+        }}
+        title="Minimappa: clic per spostare la vista"
+        className="absolute bottom-14 right-1 z-30 h-20 w-28 cursor-pointer rounded border border-[#9ec4e2]/50 shadow-[0_4px_12px_rgba(0,0,0,0.55)]"
+      />
+      {speed === 0 && (
+        <div className="pointer-events-none absolute bottom-11 left-1/2 z-30 -translate-x-1/2 rounded-t bg-gradient-to-b from-[#1c3f63] to-[#163a5c] px-4 py-0.5 text-[10px] font-semibold text-[#ffe08a] shadow">
+          Simulation Paused
+        </div>
+      )}
+      <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-11 shrink-0 items-center gap-x-3 border-t-2 border-[#0c2033] bg-gradient-to-b from-[#2b5f8f] via-[#204b74] to-[#173a5c] px-3 shadow-[0_-3px_8px_rgba(0,0,0,0.45)]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-base drop-shadow">🏙️</span>
           <span className="truncate text-sm font-semibold tracking-tight text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]">{meta?.name ?? 'Città'}</span>
@@ -834,11 +930,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             Esci
           </button>
         </div>
-      </header>
+      </footer>
 
       <div className="relative min-h-0 flex-1">
         {city.activeDisaster && (
-          <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded border border-rose-300/50 bg-rose-950/90 px-3 py-1.5 text-[11px] font-semibold text-rose-100 shadow-xl">
+          <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded border border-rose-300/50 bg-rose-950/90 px-3 py-1 text-[10px] font-semibold text-rose-100 shadow-xl">
             <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} gg</span>
             {([['fire', 'Pompieri 800§'], ['police', 'Polizia 600§'], ['repair', 'Soccorso 900§']] as const).map(([k, lbl]) => (
               <button
@@ -858,7 +954,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </div>
         )}
         {city.rebuildQueue.length > 0 && (
-          <div className="pointer-events-none absolute bottom-14 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/80 px-2 py-1 text-[10px] text-emerald-200">
+          <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/80 px-2 py-1 text-[10px] text-emerald-200">
             🏗️ Ricostruzione in corso: {city.rebuildQueue.length} interventi
           </div>
         )}
@@ -877,31 +973,32 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Barra strumenti */}
-        <div className="absolute bottom-3 left-3 top-3 z-10 flex w-52 flex-col gap-2 overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/92 p-2 text-xs shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
+        <div className="absolute bottom-12 right-1 top-1 z-20 flex w-16 flex-col gap-1 overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[#8fb2ff]/40 bg-[#5a6ec9]/55 p-1 text-xs shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
             {TOOL_GROUPS.map((g) => (
               <div key={g.label} className="mb-2 last:mb-0">
-                <div className="mb-1 px-1 text-[10px] uppercase tracking-wide text-slate-500">{g.label}</div>
+                <div className="mb-0.5 truncate px-0.5 text-center text-[8px] font-semibold uppercase tracking-wide text-[#dfe8ff]">{g.label.slice(0, 8)}</div>
                 <div className="space-y-0.5">
                   {g.items.map((it) => (
                     <button
                       key={it.tool}
                       onClick={() => setTool(it.tool)}
-                      title={it.label}
-                      className={`flex w-full items-center gap-2 rounded px-1.5 py-1 text-left transition ${
+                      title={KEY_HINT[it.tool] ? it.label + ' (' + KEY_HINT[it.tool] + ')' : it.label}
+                      className={`relative flex w-full items-center justify-center rounded-md p-0.5 transition ${
                         tool === it.tool ? 'bg-[#f3c75b] font-semibold text-[#1c3046] shadow-inner' : 'text-[#d6e9fa] hover:bg-[#3b74a6]/45'
                       }`}
                     >
-                      <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: toolDot(it.tool) }} />
-                      <span className="flex-1 truncate">{it.label}</span>
-                      {KEY_HINT[it.tool] && <kbd className="shrink-0 rounded bg-black/35 px-1 text-[9px] text-[#bcdaf2]">{KEY_HINT[it.tool]}</kbd>}
+                      <span className="flex h-9 w-full items-center justify-center rounded-md text-lg shadow-inner" style={{ backgroundColor: toolDot(it.tool) + 'cc' }}>
+                        {TOOL_ICON(it.tool)}
+                      </span>
+                      {KEY_HINT[it.tool] && <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-black/45 px-0.5 text-[8px] text-white">{KEY_HINT[it.tool]}</span>}
                     </button>
                   ))}
                 </div>
               </div>
             ))}
           </div>
-          <div className="shrink-0 rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/92 p-2.5 text-[11px] text-[#cfe4f6] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
+          <div className="pointer-events-none absolute bottom-12 left-2 z-20 w-48 rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/88 p-2 text-[10px] text-[#cfe4f6] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
             <div className="font-semibold text-[#ffe08a]">{details.title}</div>
             <p className="mt-0.5 leading-snug text-[#b6d2e8]">{details.desc}</p>
             {details.lines.length > 0 && (
@@ -913,7 +1010,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Pannello dati / bilancio */}
-        <div className="absolute right-3 top-3 z-10 w-64">
+        <div className="absolute right-[4.5rem] top-2 z-10 w-60">
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/95 text-xs text-[#dcecf9] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
@@ -1040,13 +1137,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Coordinate del cursore */}
         {hover && (
-          <div className="pointer-events-none absolute bottom-12 left-1/2 z-10 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-slate-300">
+          <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-slate-300">
             tile ({hover.row}, {hover.col})
           </div>
         )}
 
         {/* Ticker */}
-        <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 flex w-full max-w-lg -translate-x-1/2 justify-center px-3">
+        <div className="pointer-events-none absolute bottom-12 left-1/2 z-20 flex w-full max-w-lg -translate-x-1/2 justify-center px-3">
           <button
             onClick={() => setNewsOpen(true)}
             className="pointer-events-auto max-w-full truncate rounded border border-[#7fb2d8]/35 bg-gradient-to-b from-[#1f4a72] to-[#163654] px-4 py-1.5 text-[11px] text-[#e2f0fb] shadow-[0_3px_10px_rgba(0,0,0,0.5)] backdrop-blur transition hover:from-[#2a5a84]"
