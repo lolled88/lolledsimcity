@@ -4,6 +4,7 @@ import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
 import { HA, HB } from './sprites';
 import { tileElevationPx, type Camera } from './iso';
+import { carShare, localActivity, pedShare } from '@/game/traffic';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -105,7 +106,48 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== auto
-  const density = 0.22 + Math.min(0.5, city.stats.traffic / 200);
+  // auto e pedoni solo dove ci sono case o edifici: l'attività del quartiere
+  // (residenti + posti di lavoro entro 3 tile) decide quante persone e auto
+  const actCache = new Map<number, number>();
+  const activityOf = (r: number, c: number): number => {
+    const key = r * MAP_W + c;
+    let a = actCache.get(key);
+    if (a === undefined) {
+      a = localActivity(city, r, c);
+      actCache.set(key, a);
+    }
+    return a;
+  };
+  const elevOf = (r: number, c: number) => tileElevationPx(city, r, c, zoom);
+  const groundPos = (r: number, c: number): P => [
+    w / 2 + ((c - cam.cx) - (r - cam.cy)) * ha,
+    h / 2 + ((c - cam.cx) + (r - cam.cy)) * hb,
+  ];
+  // punto lungo la strada tra due tile: piano sul primo tile, verticale sulla
+  // rampa se c'è dislivello, poi piano sul tile vicino (come il render statico)
+  const roadPoint = (r: number, c: number, nr: number, nc: number, along: number) => {
+    const [ax, ay] = groundPos(r, c);
+    const [bx, by] = groundPos(nr, nc);
+    const ea = elevOf(r, c);
+    const eb = elevOf(nr, nc);
+    const mx = (ax + bx) / 2;
+    const my = (ay + by) / 2;
+    const pts: P[] = [[ax, ay - ea], [mx, my - ea], [mx, my - eb], [bx, by - eb]];
+    const segs = [
+      Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]),
+      Math.abs(ea - eb),
+      Math.hypot(pts[3][0] - pts[2][0], pts[3][1] - pts[2][1]),
+    ];
+    const total = segs[0] + segs[1] + segs[2] || 1;
+    let dist = Math.max(0, Math.min(1, along)) * total;
+    let k = 0;
+    while (k < 2 && dist > segs[k]) { dist -= segs[k]; k++; }
+    const u = segs[k] > 0 ? Math.min(1, dist / segs[k]) : 0;
+    const [x0, y0] = pts[k];
+    const [x1, y1] = pts[k + 1];
+    return { x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u, gx: bx - ax, gy: by - ay };
+  };
+
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
@@ -119,24 +161,26 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const nc = c + dir[1];
         if (nr >= MAP_H || nc >= MAP_W) continue;
         if (types[nr * MAP_W + nc] !== CODE.road) continue;
+        const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
+        const share = carShare(city, act);
+        if (share <= 0) continue;
         const roll = hash2i(c, r, 211 + dir[0] * 7 + dir[1] * 13);
-        if (roll > density * 0.85) continue;
-        const [ax, ay] = project(r, c);
-        const [bx, by] = project(nr, nc);
-        const dx = bx - ax;
-        const dy = by - ay;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const count = roll < density * 0.22 ? 2 : 1;
+        if (roll > share) continue;
+        const count = roll < share * 0.24 ? 2 : 1;
         for (let k = 0; k < count; k++) {
           const seed = hash2i(c + k * 31, r + k * 17, 223 + dir[0] * 5 + dir[1] * 9);
           const speed = 0.16 + seed * 0.12;
           const t0 = fract(time * speed + hash2i(c, r, 227 + k));
-          const along = hash2i(c, r, 229 + k) < 0.5 ? t0 : 1 - t0;
-          const x = ax + dx * along + nx * (1.8 * zoom) * (along < 0.5 ? 1 : -1);
-          const y = ay + dy * along + ny * (1.8 * zoom);
-          const angle = Math.atan2(dy, dx);
+          const forward = hash2i(c, r, 229 + k) < 0.5;
+          const along = forward ? t0 : 1 - t0;
+          const pt = roadPoint(r, c, nr, nc, along);
+          // corsia di destra rispetto al senso di marcia: direzione laterale
+          // della strada in coordinate griglia ((-ha, +hb) o (-ha, -hb))
+          const lane = ha * 0.15 * (forward ? 1 : -1);
+          const latY = (dir[0] === 0 ? hb : -hb) * 0.15 * (forward ? 1 : -1);
+          const x = pt.x - lane;
+          const y = pt.y + latY;
+          const angle = Math.atan2(pt.gy, pt.gx) + (forward ? 0 : Math.PI);
           drawCar(ctx, x, y, angle, zoom, Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length));
         }
       }
@@ -157,21 +201,20 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const nc = c + dir[1];
         if (nr >= MAP_H || nc >= MAP_W) continue;
         if (types[nr * MAP_W + nc] !== CODE.road) continue;
+        const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
+        const share = pedShare(city, act);
+        if (share <= 0) continue;
         const roll = hash2i(c, r, 271 + dir[0] * 3 + dir[1] * 5);
-        if (roll > 0.55) continue;
-        const [ax, ay] = project(r, c);
-        const [bx, by] = project(nr, nc);
-        const dx = bx - ax;
-        const dy = by - ay;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
+        if (roll > share) continue;
         const seed = hash2i(c + 11, r + 7, 273 + dir[0] * 3 + dir[1] * 5);
         const t0 = fract(time * (0.05 + seed * 0.04) + hash2i(c, r, 277 + dir[0]));
         const along = seed < 0.5 ? t0 : 1 - t0;
         const side = seed < 0.5 ? -1 : 1;
-        const x = ax + dx * along + nx * 3.4 * zoom * side;
-        const y = ay + dy * along + ny * 3.4 * zoom * side;
+        const pt = roadPoint(r, c, nr, nc, along);
+        // marciapiede: fascia esterna della carreggiata (direzione laterale della strada)
+        const off = side * 0.4;
+        const x = pt.x - ha * off;
+        const y = pt.y + (dir[0] === 0 ? hb : -hb) * off;
         ctx.fillStyle = 'rgba(8, 16, 28, 0.35)';
         ctx.beginPath(); ctx.ellipse(x + 1.2 * zoom, y + 0.8 * zoom, 1.7 * zoom, 0.8 * zoom, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = seed > 0.5 ? '#3f5f8a' : '#7a4a3c';

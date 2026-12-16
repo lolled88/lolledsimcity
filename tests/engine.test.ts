@@ -1,7 +1,9 @@
-import { City, type Op } from '../src/game/city';
+import { City, CODE, type Op } from '../src/game/city';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import { T } from '../src/game/terrain';
 import { MAP_W } from '../src/game/constants';
+import { carShare, localActivity, pedShare } from '../src/game/traffic';
+import { crosswalk, edgeOf, rampFace } from '../src/game/roadPaint';
 
 /**
  * Test del motore di gioco (senza browser): lanciare con `npm test`.
@@ -162,6 +164,83 @@ async function main() {
     if (oddEast.terrain.tiles[(128 + d) * MAP_W] !== T.HIGHWAY) highwayOk = false;
   }
   check('autostrada regionale continua tra i settori', highwayOk);
+
+  // traffico e pedoni solo dove ci sono case o edifici
+  let devAct = 0;
+  for (let i = 0; i < city.types.length && devAct === 0; i++) {
+    if (city.types[i] === CODE.road) devAct = localActivity(city, Math.floor(i / MAP_W), i % MAP_W);
+  }
+  const devCar = carShare(city, devAct);
+  const devPed = pedShare(city, devAct);
+  console.log(`attività strade città sviluppata: ${devAct.toFixed(1)} → auto ${(devCar * 100).toFixed(0)}%, pedoni ${(devPed * 100).toFixed(0)}%`);
+  check('città sviluppata: auto e pedoni sulle strade abitate', devAct > 0 && devCar > 0.02 && devPed > 0.05, [devAct, devCar, devPed]);
+  check('città sviluppata: più attività = più auto e pedoni', carShare(city, devAct * 2) >= devCar && pedShare(city, devAct * 2) >= devPed);
+
+  {
+    const village = new City('regione-test', 3, 2);
+    village.funds = 100000;
+    const V = findBuildable(village, 10, 26);
+    const roadRow = V.r + 5;
+    const roadOps: Op[] = [];
+    for (let c = V.c; c < V.c + 24; c++) roadOps.push({ type: 'road', row: roadRow, col: c });
+    village.apply(roadOps);
+    const h1 = localActivity(village, roadRow, V.c + 4);
+    const h2 = localActivity(village, roadRow, V.c + 20);
+    check('strada senza edifici: nessuna attività', h1 === 0 && h2 === 0, [h1, h2]);
+    check('strada senza edifici: nessun pedone né auto', carShare(village, h1) === 0 && pedShare(village, h1) === 0);
+    const homes: Op[] = [];
+    for (let c = V.c + 2; c < V.c + 8; c++) homes.push({ type: 'zone', zone: 'r', row: roadRow - 1, col: c });
+    village.apply(homes);
+    const emptyAct = localActivity(village, roadRow, V.c + 4);
+    check('zone ancora vuote (livello 0): nessuna attività', emptyAct === 0, emptyAct);
+    for (const i of [...village.zoneTiles]) village.promote(i, 1);
+    const nearAct = localActivity(village, roadRow, V.c + 4);
+    const farAct = localActivity(village, roadRow, V.c + 20);
+    check('case abitate: attività vicino alle case, zero lontano', nearAct > 0 && farAct === 0, [nearAct, farAct]);
+    check('lontano dalle case: nessun pedone né auto', carShare(village, farAct) === 0 && pedShare(village, farAct) === 0);
+    check('vicino alle case: compaiono auto e pedoni', carShare(village, nearAct) > 0 && pedShare(village, nearAct) > 0, [carShare(village, nearAct), pedShare(village, nearAct)]);
+    check('più abitazioni = più auto e pedoni', carShare(village, nearAct * 4) > carShare(village, nearAct) && pedShare(village, nearAct * 4) > pedShare(village, nearAct));
+  }
+
+  // segnaletica e rampe stradali: geometria coerente
+  {
+    const st = { sx: 200, sy: 120, ha: 32, hb: 16 };
+    for (const k of [1, 2]) {
+      const [a, b] = edgeOf(st, k);
+      const dv = { x: b.x - a.x, y: b.y - a.y };
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const axis = { x: st.sx - mid.x, y: st.sy - mid.y };
+      const stripes = crosswalk(st, k, 4);
+      check(`zebra arco ${k}: 4 strisce dentro la carreggiata`, stripes.length === 4 && stripes.every(([p0, p1]) => {
+        for (const p of [p0, p1]) {
+          const rx = p.x - mid.x, ry = p.y - mid.y;
+          // coordinate nel parallelogramma del braccio: u lungo il bordo, t lungo l'asse
+          const det = dv.x * axis.y - dv.y * axis.x;
+          const u = (rx * axis.y - ry * axis.x) / det;
+          const t = (dv.x * ry - dv.y * rx) / det;
+          if (Math.abs(u) > 0.3 || t < 0 || t > 1) return false;
+        }
+        return true;
+      }));
+      // le strisce sono parallele all'asse della strada e separate tra loro (prima erano sovrapposte)
+      const mids = stripes.map(([p0, p1]) => ({ x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }));
+      const parallel = stripes.every(([p0, p1]) => Math.abs((p1.x - p0.x) * axis.y - (p1.y - p0.y) * axis.x) < 1e-6);
+      let minGap = Infinity;
+      for (let i = 1; i < mids.length; i++) minGap = Math.min(minGap, Math.hypot(mids[i].x - mids[i - 1].x, mids[i].y - mids[i - 1].y));
+      check(`zebra arco ${k}: strisce parallele e distinte`, parallel && minGap > 3, minGap);
+
+      const drop = 7;
+      const f = rampFace(st, k, drop);
+      const edgeLen = Math.hypot(dv.x, dv.y);
+      const laneLen = Math.hypot(f.lane[1].x - f.lane[0].x, f.lane[1].y - f.lane[0].y);
+      check(`rampa arco ${k}: fondo alla quota del vicino più basso`,
+        Math.abs(f.wall[3].y - (f.wall[0].y + drop)) < 1e-6 && Math.abs(f.wall[2].y - (f.wall[1].y + drop)) < 1e-6,
+        [f.wall[3].y, f.wall[0].y + drop]);
+      check(`rampa arco ${k}: asfalto largo quanto il braccio (60%)`, Math.abs(laneLen / edgeLen - 0.6) < 1e-6, laneLen / edgeLen);
+      check(`rampa arco ${k}: mezzeria al centro della carreggiata`,
+        Math.abs(f.centre[0].x - mid.x) < 1e-6 && Math.abs(f.centre[1].x - mid.x) < 1e-6, [f.centre[0].x, mid.x]);
+    }
+  }
 
   if (failures) {
     console.log(`\n${failures} test falliti`);
