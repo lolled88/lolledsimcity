@@ -1,7 +1,7 @@
 import { City, CODE, type Op } from '../src/game/city';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import { T, tileElevation } from '../src/game/terrain';
-import { MAP_W } from '../src/game/constants';
+import { MAP_H, MAP_W } from '../src/game/constants';
 import { decodeCitySave, encodeCitySave } from '../src/game/persist';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
@@ -272,7 +272,10 @@ async function main() {
     const vline = dragTiles('line', 9, 4, 2, 4);
     check('trascinamento linea verticale: 8 tile', vline.length === 8 && vline.every(([, c]) => c === 4) && vline[0][0] === 9 && vline[7][0] === 2);
     const dline = dragTiles('line', 0, 0, 3, 3);
-    check('trascinamento linea diagonale: da un capo all\'altro', dline.length === 4 && dline[0][0] === 0 && dline[3][0] === 3 && dline[3][1] === 3);
+    const linked = dline.every(([r, c], k) => k === 0 || Math.abs(r - dline[k - 1][0]) + Math.abs(c - dline[k - 1][1]) === 1);
+    check('trascinamento linea diagonale: tile collegati da un capo all\'altro',
+      dline[0][0] === 0 && dline[0][1] === 0 && dline[dline.length - 1][0] === 3 && dline[dline.length - 1][1] === 3 && linked && dline.length >= 6,
+      [dline.length, dline]);
     const single = dragTiles('line', 6, 6, 6, 6);
     check('trascinamento di un solo tile', single.length === 1 && single[0][0] === 6 && single[0][1] === 6);
   }
@@ -376,6 +379,70 @@ async function main() {
     const withPark = vc.valueAt(parkR, parkC);
     const far = vc.valueAt(parkR + 34, parkC + 34);
     check('valore quartiere: un parco alza il valore vicino ma non lontano', builtPark.changed && withPark > plain && far < withPark - 0.08, [plain, withPark, far]);
+  }
+
+  // ponti: solo dritti e con la terraferma ai due capi; spiagge lungo le rive
+  {
+    const bc = new City('regione-test', 9, 10);
+    bc.funds = 100000;
+    const B = findBuildable(bc, 16, 24);
+    const r = B.r + 8, c = B.c + 3;
+    // canale d'acqua largo 2 tile e lungo 4
+    for (let cc = c + 4; cc <= c + 7; cc++) for (const rr2 of [r, r + 1]) {
+      const j = rr2 * MAP_W + cc;
+      bc.terrain.tiles[j] = T.WATER;
+      bc.terrain.height[j] = 0;
+    }
+    const lone = bc.apply([{ type: 'road', row: r, col: c + 5 }]);
+    check('ponti: niente strada isolata sull\'acqua', bc.types[r * MAP_W + c + 5] !== CODE.road && lone.message !== undefined, lone);
+    const bridgeOps: Op[] = [];
+    for (let cc = c; cc <= c + 11; cc++) bridgeOps.push({ type: 'road', row: r, col: cc });
+    const built = bc.apply(bridgeOps);
+    const waterRoads = [c + 4, c + 5, c + 6, c + 7].every((cc) => bc.types[r * MAP_W + cc] === CODE.road);
+    check('ponti: ponte dritto costruito da riva a riva', built.changed && waterRoads, built);
+    // il ponte non gira: un ramo perpendicolare sull'acqua viene rifiutato
+    const turn = bc.apply([
+      { type: 'road', row: r - 1, col: c + 5 },
+      { type: 'road', row: r + 1, col: c + 5 },
+      { type: 'road', row: r + 2, col: c + 5 },
+    ]);
+    check('ponti: niente curve sull\'acqua', bc.types[(r + 1) * MAP_W + c + 5] !== CODE.road && turn.message !== undefined, turn);
+    // l'impalcato sta alla quota della riva più alta
+    const deck = bc.roadStep(r, c + 5);
+    const banks = [bc.roadStep(r, c + 3), bc.roadStep(r, c + 8)];
+    check('ponti: impalcato alla quota della riva più alta',
+      deck === Math.max(banks[0], banks[1]) && deck >= 1 && bc.roadStep(r, c + 4) === deck && bc.roadStep(r, c + 7) === deck,
+      [deck, banks]);
+    // un ponte che finisce a metà acqua viene rifiutato
+    const tc = new City('regione-test', 9, 10);
+    tc.funds = 100000;
+    const B2 = findBuildable(tc, 16, 24);
+    const r2 = B2.r + 8, c2 = B2.c + 3;
+    for (let cc = c2 + 4; cc <= c2 + 7; cc++) for (const rr2 of [r2, r2 + 1]) {
+      const j = rr2 * MAP_W + cc;
+      tc.terrain.tiles[j] = T.WATER;
+      tc.terrain.height[j] = 0;
+    }
+    const halfOps: Op[] = [];
+    for (let cc = c2; cc <= c2 + 5; cc++) halfOps.push({ type: 'road', row: r2, col: cc });
+    const half = tc.apply(halfOps);
+    check('ponti: rifiutato se manca la riva opposta', tc.types[r2 * MAP_W + c2 + 4] !== CODE.road && half.message !== undefined, half);
+
+    // spiagge: sabbia a livello del mare lungo le rive di laghi e fiumi
+    const terra = new City('regione-test', 0, 0);
+    let beach = 0, beachHigh = 0;
+    for (let y = 1; y < MAP_H - 1; y++) for (let x = 1; x < MAP_W - 1; x++) {
+      const i2 = y * MAP_W + x;
+      if (terra.terrain.tiles[i2] !== T.SAND) continue;
+      const nearW = [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dy, dx]) => {
+        const t2 = terra.terrain.tiles[(y + dy) * MAP_W + x + dx];
+        return t2 === T.WATER || t2 === T.RIVER;
+      });
+      if (!nearW) continue;
+      beach++;
+      if (Math.abs(terra.terrain.height[i2]) > 1e-6) beachHigh++;
+    }
+    check('spiagge: sabbia a livello del mare lungo le rive', beach > 50 && beachHigh === 0, [beach, beachHigh]);
   }
 
   if (failures) {

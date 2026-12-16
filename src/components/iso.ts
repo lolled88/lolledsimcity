@@ -152,6 +152,11 @@ export function tileElevationPx(city: City, r: number, c: number, zoom: number):
   return elevSteps(city, r, c) * ELEV_STEP * zoom;
 }
 
+/** Quota visiva del piano stradale (per i ponti è l'impalcato alla quota della riva). */
+export function roadElevationPx(city: City, r: number, c: number, zoom: number): number {
+  return city.roadStep(r, c) * ELEV_STEP * zoom;
+}
+
 // --------------------------------------------------------------- primitive
 
 function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, ha: number, hb: number) {
@@ -233,7 +238,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   };
   const stepR = (R: number, C: number, fallback: number) => {
     const j = worldAt(R, C);
-    return j >= 0 ? Math.round(tileElevation(city.terrain.height[j], tiles[j]) * ELEV_LEVELS) : fallback;
+    if (j < 0) return fallback;
+    const tt = tiles[j];
+    if (tt === T.WATER || tt === T.RIVER) {
+      return types[j] === CODE.road ? city.roadStep(Math.floor(j / MAP_W), j % MAP_W) : 0;
+    }
+    return Math.round(tileElevation(city.terrain.height[j], tt) * ELEV_LEVELS);
   };
 
   interface Struct {
@@ -378,7 +388,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       } else {
         if (t === T.SNOW) ctx.fillStyle = pal.snowRamp[hk];
         else if (t === T.ROCK) ctx.fillStyle = pal.rockRamp[hk];
-        else if (t === T.SAND) ctx.fillStyle = pal.sandRamp[hk];
+        else if (t === T.SAND) ctx.fillStyle = pal.sandRamp[5 + (variant & 1)];
         else if (t === T.FOREST || t === T.TREES) ctx.fillStyle = pal.forestRamp[hk];
         else if (t === T.HIGHWAY) ctx.fillStyle = pal.asphalt;
         else if (t === T.RAIL) ctx.fillStyle = pal.railBallast;
@@ -473,14 +483,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       if (code === CODE.road) {
         const conn = [isRoadR(R - 1, C), isRoadR(R, C + 1), isRoadR(R + 1, C), isRoadR(R, C - 1)];
         const degree = conn.filter(Boolean).length;
-        const stamp = { sx, sy, ha, hb };
         const bridge = t === T.WATER || t === T.RIVER;
+        // quota del piano stradale: per i ponti è l'impalcato alla quota della riva più alta
+        const surfaceStep = bridge ? city.roadStep(r, c) : step;
+        const stamp = { sx, sy: sy - (surfaceStep - step) * ELEV_STEP * zoom, ha, hb };
         // rampa/ponte obliquo verso le strade vicine più alte
         const nSteps: [number, number, number, number] = [
-          stepR(R - 1, C, step), stepR(R, C + 1, step),
-          stepR(R + 1, C, step), stepR(R, C - 1, step),
+          stepR(R - 1, C, surfaceStep), stepR(R, C + 1, surfaceStep),
+          stepR(R + 1, C, surfaceStep), stepR(R, C - 1, surfaceStep),
         ];
-        const lift = cornerLifts(step, conn, nSteps, ELEV_STEP * zoom);
+        const lift = cornerLifts(surfaceStep, conn, nSteps, ELEV_STEP * zoom);
         const lifted = isLifted(lift);
         const sp = (a: number, b: number) => surfacePoint(stamp, lift, a, b);
         const sp0 = (a: number, b: number) => surfacePoint(stamp, NO_LIFT, a, b);
@@ -524,36 +536,57 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         }
 
         if (bridge) {
-          // impalcato del ponte sull'acqua
-          ctx.fillStyle = pal.asphalt;
-          rect(-0.02, -0.02, 1.02, 1.02);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
-          ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          rect(-0.02, -0.02, 1.02, 1.02);
-          ctx.stroke();
-          // ringhiere lungo i lati paralleli all'impalcato
-          ctx.strokeStyle = 'rgba(226, 232, 238, 0.95)';
-          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
+          const drop = (surfaceStep - step) * ELEV_STEP * zoom; // impalcato sopra l'acqua
           const alongC = isRoadR(R, C - 1) || isRoadR(R, C + 1);
           const alongR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
+          // piloni sotto l'impalcato (uno ogni due tile)
+          if (drop > 0.5 && ((R + C) & 1) === 0) {
+            const pillars = alongC
+              ? [[0.08, 0.5], [0.92, 0.5]]
+              : alongR ? [[0.5, 0.08], [0.5, 0.92]] : [];
+            for (const [pa, pb] of pillars) {
+              const top = sp(pa, pb);
+              const pw = Math.max(1.1, ha * 0.09);
+              ctx.fillStyle = 'rgba(8, 22, 40, 0.3)';
+              ctx.beginPath();
+              ctx.ellipse(top.x + 2 * zoom, top.y + drop, pw * 1.7, pw * 0.8, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = pal.sidewalkWallR;
+              quad(ctx, [[top.x - pw, top.y + 1], [top.x - pw * 0.1, top.y + 1], [top.x - pw * 0.1, top.y + drop], [top.x - pw, top.y + drop]]);
+              ctx.fill();
+              ctx.fillStyle = pal.sidewalkWallL;
+              quad(ctx, [[top.x - pw * 0.1, top.y + 1], [top.x + pw, top.y + 1], [top.x + pw, top.y + drop], [top.x - pw * 0.1, top.y + drop]]);
+              ctx.fill();
+            }
+          }
+          // fascia laterale dell'impalcato lungo il lato visibile
+          const th = Math.max(2.2, 3.2 * zoom);
+          const side = alongR ? [sp(0, 1), sp(1, 1)] : [sp(1, 1), sp(1, 0)];
+          ctx.fillStyle = alongR ? pal.sidewalkWallR : pal.sidewalkWallL;
+          poly([side[0], side[1], { x: side[1].x, y: side[1].y + th }, { x: side[0].x, y: side[0].y + th }]);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(30, 34, 40, 0.45)';
+          ctx.lineWidth = Math.max(0.8, 1 * zoom);
+          line(ctx, side[0].x, side[0].y + th, side[1].x, side[1].y + th);
+          // ringhiere lungo i due lati dell'impalcato
+          ctx.strokeStyle = 'rgba(236, 240, 244, 0.95)';
+          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
           const rail = (a0: number, b0: number, a1: number, b1: number) => {
             const p = sp(a0, b0), q = sp(a1, b1);
             line(ctx, p.x, p.y, q.x, q.y);
           };
           if (alongC) {
-            rail(0.05, 0.02, 0.05, 0.98);
-            rail(0.95, 0.02, 0.95, 0.98);
+            rail(0.08, 0.03, 0.08, 0.97);
+            rail(0.92, 0.03, 0.92, 0.97);
           } else if (alongR) {
-            rail(0.02, 0.05, 0.98, 0.05);
-            rail(0.02, 0.95, 0.98, 0.95);
+            rail(0.03, 0.08, 0.97, 0.08);
+            rail(0.03, 0.92, 0.97, 0.92);
           }
-        } else {
-          // marciapiede di base
-          ctx.fillStyle = pal.sidewalk;
-          rect(-0.012, -0.012, 1.012, 1.012);
-          ctx.fill();
         }
+        // marciapiede / impalcato di base
+        ctx.fillStyle = pal.sidewalk;
+        rect(-0.012, -0.012, 1.012, 1.012);
+        ctx.fill();
 
         // cordolo lungo gli archi senza continuazione stradale
         ctx.strokeStyle = pal.curb;

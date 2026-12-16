@@ -11,7 +11,7 @@ import {
 import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
-import { tileElevation } from '@/game/terrain';
+import { T, tileElevation } from '@/game/terrain';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
@@ -303,7 +303,8 @@ const CONTROLS: [string, string][] = [
   ['A / S / D', 'Commercial zone: low / medium / high density'],
   ['Z / X / C', 'Industrial zone: low / medium / high density'],
   ['R', 'Road · L power line · I water pipe'],
-  ['Drag on the map', 'Hold and release: straight line (roads, networks, landscape) or rectangle (zones, demolish)'],
+  ['Drag on the map', 'Hold and release: line (roads, networks, landscape) or rectangle (zones, demolish)'],
+  ['Bridges', 'Drag a road across water: straight bridge deck on pillars, land at both ends'],
   ['H / F / P', 'Hospital · Fire station · Police station'],
   ['J / K / T / Y', 'Park · School · Train station · Landfill'],
   ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
@@ -334,7 +335,7 @@ function toolDetails(tool: Tool) {
   if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
   if (tool === 'query') return { title: 'Query', desc: 'Click a tile to inspect its terrain, zone, building and networks.', lines: [] as string[] };
   if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks, buildings and planted trees.', lines: ['Cost: 1-25 §'] };
-  if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Roads can cross water as bridges.', lines: ['Cost: 10 § per tile · 25 § bridge'] };
+  if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Drag across water: a bridge is built straight, joining land on both sides.', lines: ['Cost: 10 § per tile · 25 § bridge'] };
   if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'raise') return { title: 'Raise land', desc: 'Lifts the terrain by one contour step (burgers, terraces and hills).', lines: ['Cost: 6 § per tile'] };
@@ -365,6 +366,46 @@ type DragState =
 /** Forma del trascinamento: rettangolo per zone e ruspa, linea per strade, reti e paesaggio. */
 function paintShape(tool: Tool): 'line' | 'rect' {
   return tool in ZONE_TOOLS || tool === 'bulldoze' ? 'rect' : 'line';
+}
+
+/**
+ * Tile del trascinamento. Per la strada che tocca l'acqua il ponte deve essere
+ * dritto: si aggancia all'asse dominante del trascinamento e si allunga fino
+ * alla riva, così il ponte unisce la terraferma da entrambi i lati.
+ */
+function paintPath(city: City, tool: Tool, a: TileCoord, b: TileCoord): [number, number][] {
+  const shape = paintShape(tool);
+  const raw = dragTiles(shape, a.row, a.col, b.row, b.col);
+  if (shape !== 'line' || tool !== 'road') return raw;
+  const isWater = (r: number, c: number) => {
+    if (r < 0 || c < 0 || r >= MAP_H || c >= MAP_W) return false;
+    const t = city.terrain.tiles[r * MAP_W + c];
+    return t === T.WATER || t === T.RIVER;
+  };
+  if (!raw.some(([r, c]) => isWater(r, c))) return raw;
+  const walk = (r: number, c: number, dr: number, dc: number) => {
+    let rr = r, cc = c, k = 0;
+    while (k < 24 && isWater(rr, cc)) {
+      rr += dr; cc += dc; k++;
+      if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) break;
+    }
+    return { r: Math.max(0, Math.min(MAP_H - 1, rr)), c: Math.max(0, Math.min(MAP_W - 1, cc)) };
+  };
+  const dr = b.row - a.row, dc = b.col - a.col;
+  if (Math.abs(dc) >= Math.abs(dr)) {
+    const dir = dc >= 0 ? 1 : -1;
+    let c0 = a.col;
+    let c1 = b.col;
+    if (isWater(a.row, c0)) c0 = walk(a.row, c0, 0, -dir).c;
+    if (isWater(a.row, c1) || (dir > 0 ? c1 <= c0 : c1 >= c0)) c1 = walk(a.row, c1, 0, dir).c;
+    return dragTiles('line', a.row, c0, a.row, c1);
+  }
+  const dir = dr >= 0 ? 1 : -1;
+  let r0 = a.row;
+  let r1 = b.row;
+  if (isWater(r0, a.col)) r0 = walk(r0, a.col, -dir, 0).r;
+  if (isWater(r1, a.col) || (dir > 0 ? r1 <= r0 : r1 >= r0)) r1 = walk(r1, a.col, dir, 0).r;
+  return dragTiles('line', r0, a.col, r1, a.col);
 }
 
 function RciBar({ label, value, color }: { label: string; value: number; color: string }) {
@@ -722,8 +763,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     }
     let ghost: TileCoord[] | null = null;
     if (preview) {
-      ghost = dragTiles(paintShape(preview.tool), preview.a.row, preview.a.col, preview.b.row, preview.b.col)
-        .map(([row, col]) => ({ row, col }));
+      ghost = paintPath(city, preview.tool, preview.a, preview.b).map(([row, col]) => ({ row, col }));
     }
     drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot });
     const ctx = canvas.getContext('2d');
@@ -882,7 +922,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     dragRef.current = null;
     setPreview(null);
     if (!drag || drag.mode !== 'paint') return;
-    const tiles = dragTiles(paintShape(drag.tool), drag.start.row, drag.start.col, drag.current.row, drag.current.col);
+    const c = cityRef.current;
+    if (!c) return;
+    const tiles = paintPath(c, drag.tool, drag.start, drag.current);
     const ops: Op[] = [];
     for (const [row, col] of tiles) {
       if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) continue;

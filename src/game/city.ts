@@ -306,6 +306,7 @@ export class City {
       }
     }
     this.stats.buildings = this.zoneTiles.length + this.buildings.size;
+    this.deckCache.clear();
     this.updateLocalValue();
   }
 
@@ -379,13 +380,20 @@ export class City {
     let cost = 0;
     let message: string | undefined;
     const seen = new Set<string>();
+    // strade del lotto (esistenti + in arrivo): per capire se un ponte è dritto e ha terra ai due capi
+    let roadSet: Set<number> | undefined;
+    if (ops.some((op) => op.type === 'road')) {
+      roadSet = new Set<number>();
+      for (let i = 0; i < TILE; i++) if (this.types[i] === CODE.road) roadSet.add(i);
+      for (const op of ops) if (op.type === 'road' && this.inBounds(op.row, op.col)) roadSet.add(this.idx(op.row, op.col));
+    }
     for (const op of ops) {
       if (op.type === 'zone' || op.type === 'road' || op.type === 'wire' || op.type === 'pipe' || op.type === 'bulldoze'
         || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree') {
         const k = `${op.type}:${op.row}:${op.col}`;
         if (seen.has(k)) continue;
         seen.add(k);
-        const r = this.applySingle(op);
+        const r = this.applySingle(op, roadSet);
         if (r.changed) { changed = true; cost += r.cost; }
         message = r.message ?? message;
       } else {
@@ -399,6 +407,7 @@ export class City {
     }
     if (changed) {
       this.invalidateBuildings();
+      this.deckCache.clear();
     }
     if (cost > 0) this.funds -= cost;
     return { changed, cost, message };
@@ -512,7 +521,7 @@ export class City {
     if (dirtyAdjust) this.stats.approval = Math.max(0, Math.min(100, this.stats.approval));
   }
 
-  private applySingle(op: Op): { changed: boolean; cost: number; message?: string } {
+  private applySingle(op: Op, roadSet?: Set<number>): { changed: boolean; cost: number; message?: string } {
     const key = opKeyOf(op);
     if (key) {
       const bt = buildingType(key);
@@ -589,6 +598,10 @@ export class City {
       const water = !this.isLand(row, col);
       if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build roads on rock' };
       if (cur === CODE.road) return { changed: false, cost: 0 };
+      // ponti: solo dritti e con la terraferma (strada) ai due capi
+      if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
+        return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
+      }
       if (cur === 0) this.removeEmpty(i);
       else this.dropZone(i);
       this.types[i] = CODE.road;
@@ -631,6 +644,103 @@ export class City {
   private bedrock(i: number) {
     const t = this.terrain.tiles[i];
     return t !== T.WATER && t !== T.RIVER && t !== T.ROCK;
+  }
+
+  /**
+   * Un ponte è valido solo se la strada sull'acqua è dritta, prosegue fino alla
+   * terraferma da entrambi i capi e non gira (niente curve sull'acqua).
+   */
+  private bridgeOk(i: number, road: Set<number>): boolean {
+    const row = Math.floor(i / MAP_W), col = i % MAP_W;
+    const isWater = (j: number) => {
+      const tt = this.terrain.tiles[j];
+      return tt === T.WATER || tt === T.RIVER;
+    };
+    const waterRoad = (r: number, c: number) => {
+      if (!this.inBounds(r, c)) return false;
+      const j = r * MAP_W + c;
+      return road.has(j) && isWater(j);
+    };
+    const landRoad = (r: number, c: number) => {
+      if (!this.inBounds(r, c)) return false;
+      const j = r * MAP_W + c;
+      return road.has(j) && !isWater(j);
+    };
+    // tutto il ponte collegato deve stare su una sola riga o su una sola colonna
+    const stack: [number, number][] = [[row, col]];
+    const seen = new Set<number>([i]);
+    let sameRow = true, sameCol = true, count = 0;
+    while (stack.length && count < 64) {
+      const [r, c] = stack.pop()!;
+      count++;
+      if (r !== row) sameRow = false;
+      if (c !== col) sameCol = false;
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const rr = r + dr, cc = c + dc;
+        if (!waterRoad(rr, cc)) continue;
+        const j = rr * MAP_W + cc;
+        if (seen.has(j)) continue;
+        seen.add(j);
+        stack.push([rr, cc]);
+      }
+    }
+    if (count >= 64 || (!sameRow && !sameCol)) return false;
+    // ai due capi della linea ci deve essere terraferma con strada (entro 24 tile)
+    const dr = sameRow ? 0 : 1;
+    const dc = sameCol ? 0 : 1;
+    for (const sgn of [1, -1]) {
+      let r = row + dr * sgn, c = col + dc * sgn, k = 0;
+      while (k < 24 && waterRoad(r, c)) { r += dr * sgn; c += dc * sgn; k++; }
+      if (!landRoad(r, c)) return false;
+    }
+    return true;
+  }
+
+  private deckCache = new Map<number, number>();
+
+  /**
+   * Quota visiva del piano stradale di un tile (in gradini 0..10): per i ponti
+   * sull'acqua è l'impalcato alla quota della riva più alta.
+   */
+  roadStep(row: number, col: number): number {
+    if (!this.inBounds(row, col)) return 0;
+    const i = row * MAP_W + col;
+    const tt = this.terrain.tiles[i];
+    if (tt !== T.WATER && tt !== T.RIVER) return Math.round(tileElevation(this.terrain.height[i], tt) * 10);
+    if (this.types[i] !== CODE.road) return 0;
+    const hit = this.deckCache.get(i);
+    if (hit !== undefined) return hit;
+    const waterRoad = (r: number, c: number) => {
+      if (!this.inBounds(r, c)) return false;
+      const j = r * MAP_W + c;
+      const t2 = this.terrain.tiles[j];
+      return this.types[j] === CODE.road && (t2 === T.WATER || t2 === T.RIVER);
+    };
+    const bankStep = (r: number, c: number) => {
+      if (!this.inBounds(r, c)) return 0;
+      const j = r * MAP_W + c;
+      const t2 = this.terrain.tiles[j];
+      if (this.types[j] !== CODE.road || t2 === T.WATER || t2 === T.RIVER) return 0;
+      return Math.round(tileElevation(this.terrain.height[j], t2) * 10);
+    };
+    const span = (dr: number, dc: number) => {
+      let best = 0;
+      for (const sgn of [1, -1]) {
+        let r = row + dr * sgn, c = col + dc * sgn, k = 0;
+        while (k < 24 && waterRoad(r, c)) { r += dr * sgn; c += dc * sgn; k++; }
+        best = Math.max(best, bankStep(r, c));
+      }
+      return best;
+    };
+    let deck = 0;
+    if (waterRoad(row, col - 1) || waterRoad(row, col + 1)) deck = Math.max(deck, span(0, 1));
+    if (waterRoad(row - 1, col) || waterRoad(row + 1, col)) deck = Math.max(deck, span(1, 0));
+    if (deck === 0) {
+      deck = Math.max(bankStep(row, col - 1), bankStep(row, col + 1), bankStep(row - 1, col), bankStep(row + 1, col));
+    }
+    deck = Math.max(1, deck);
+    this.deckCache.set(i, deck);
+    return deck;
   }
 
   /** Toglie gli alberi piantati quando arriva una strada, una zona o un edificio. */
@@ -690,6 +800,7 @@ export class City {
       return { changed: false, cost: 0, message: mode === 'lower' ? 'The land is already at sea level' : 'The land is already at the top' };
     }
     height[i] = nh;
+    this.deckCache.clear();
     return { changed: true, cost: mode === 'level' ? 7 : 6 };
   }
 

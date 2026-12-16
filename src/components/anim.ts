@@ -3,7 +3,7 @@ import { MAP_W, MAP_H } from '@/game/constants';
 import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
 import { HA, HB } from './sprites';
-import { tileElevationPx, type Camera } from './iso';
+import { roadElevationPx, tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile } from '@/game/view';
 
@@ -137,7 +137,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     }
     return a;
   };
-  const elevOf = (r: number, c: number) => tileElevationPx(city, r, c, zoom);
+  // quota del piano stradale (per i ponti è l'impalcato alla quota della riva)
+  const elevOf = (r: number, c: number) => roadElevationPx(city, r, c, zoom);
   // punto lungo la strada tra due tile ruotati: piano sul primo tile, verticale
   // sulla rampa se c'è dislivello, poi piano sul tile vicino
   const roadPoint = (

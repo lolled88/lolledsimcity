@@ -161,6 +161,7 @@ export function dragTiles(shape: 'line' | 'rect', r0: number, c0: number, r1: nu
     }
     return out;
   }
+  // linea orthogonale connessa (a gradini): mai tile isolati in diagonale
   const dr = Math.abs(r1 - r0);
   const dc = Math.abs(c1 - c0);
   const sr = r0 < r1 ? 1 : -1;
@@ -172,8 +173,14 @@ export function dragTiles(shape: 'line' | 'rect', r0: number, c0: number, r1: nu
     out.push([r, c]);
     if (r === r1 && c === c1) break;
     const e2 = 2 * err;
-    if (e2 > -dr) { err -= dr; c += sc; }
-    if (e2 < dc) { err += dc; r += sr; }
+    const stepC = e2 > -dr;
+    const stepR = e2 < dc;
+    if (stepC) { err -= dr; c += sc; }
+    if (stepR) {
+      if (stepC) out.push([r, c]);
+      err += dc;
+      r += sr;
+    }
   }
   return out;
 }
