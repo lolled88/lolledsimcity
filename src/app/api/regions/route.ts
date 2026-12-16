@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { randomBytes } from 'node:crypto';
 import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
@@ -5,6 +6,7 @@ import type { RegionSummary } from '@/lib/apiTypes';
 
 
 export async function GET() {
+  await connection();
   if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
   try {
     const user = await getCurrentUser();

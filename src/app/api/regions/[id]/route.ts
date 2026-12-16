@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import type { RegionCitySummary, RegionDetail } from '@/lib/apiTypes';
@@ -14,6 +15,7 @@ interface CityRow {
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  await connection();
   if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
   try {
     const user = await getCurrentUser();
