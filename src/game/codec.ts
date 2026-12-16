@@ -2,12 +2,13 @@
 // Formato di salvataggio (sempre DEFLATE, per stare comodamente in una colonna
 // `bytea` di Postgres anche a mappa piena). Il formato è "knobs" + RLE:
 //   4 byte  magic "SC3W"
-//   1 byte  versione (2)
-//   1 byte  flags (bit0 = deflate, bit1 = knob positions incluse)
+//   1 byte  versione (3; il decoder accetta anche la 2)
+//   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato)
 //   varint  length(mappa)
 //   4 * 65536 byte  levA levB levR levC (contatore di livello per tile, 0..3)
 //   mappa   = coppie (varint runs, byte valore) di tile
 //   se bit1: 32 knob * (u16 row, u16 col)
+//   se bit2: RLE dei tipi di terreno + RLE delle altezze (0..255)
 // A valle: zlib (node) o DecompressionStream (browser).
 // ---------------------------------------------------------------------------
 
@@ -15,7 +16,14 @@ import { TILE } from './constants';
 import { KNOB_COUNT } from './city';
 
 const MAGIC = 0x53433357; // SC3W
-const VERSION = 2;
+const VERSION = 3;
+const VERSION_MIN = 2;
+const F_TERRAIN = 4;
+
+export interface SavedTerrain {
+  tiles: Uint8Array;
+  height: Float32Array;
+}
 
 const TYPE_CODES: Record<string, number> = { r: 1, c: 2, i: 3, road: 4, wire: 5, pipe: 6 };
 const CODE_TYPES: Record<number, string> = { 1: 'r', 2: 'c', 3: 'i', 4: 'road', 5: 'wire', 6: 'pipe' };
@@ -25,9 +33,9 @@ export interface SavedKnob {
   col: number;
 }
 
-export function encodeCity(types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array, knobs?: SavedKnob[]): Uint8Array {
-  // dimensione massima: header + 4 livelli + RLE peggiore (2 byte per tile) + knob
-  const buf = new Uint8Array(16 + TILE * 6 + KNOB_COUNT * 4);
+export function encodeCity(types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array, knobs?: SavedKnob[], terrain?: SavedTerrain): Uint8Array {
+  // dimensione massima: header + 4 livelli + RLE peggiore (2 byte per tile) * 3 + knob
+  const buf = new Uint8Array(32 + TILE * 11 + KNOB_COUNT * 4);
   let p = 0;
   const u8 = (v: number) => { buf[p++] = v & 0xff; };
   const u16 = (v: number) => { buf[p++] = (v >> 8) & 0xff; buf[p++] = v & 0xff; };
@@ -35,32 +43,40 @@ export function encodeCity(types: Uint8Array, levA: Uint8Array, levB: Uint8Array
     while (v >= 0x80) { buf[p++] = (v & 0x7f) | 0x80; v >>>= 7; }
     buf[p++] = v;
   };
+  const rle = (vals: ArrayLike<number>, get: (i: number) => number) => {
+    let i = 0;
+    while (i < vals.length) {
+      const v = get(i);
+      let run = 1;
+      while (i + run < vals.length && get(i + run) === v && run < 0x7fffffff) run++;
+      varint(run);
+      u8(v);
+      i += run;
+    }
+  };
   buf[p++] = (MAGIC >>> 24) & 0xff;
   buf[p++] = (MAGIC >>> 16) & 0xff;
   buf[p++] = (MAGIC >>> 8) & 0xff;
   buf[p++] = MAGIC & 0xff;
   const includeKnobs = !!knobs && knobs.length > 0;
+  const includeTerrain = !!terrain;
   buf[p++] = VERSION;
-  buf[p++] = includeKnobs ? 2 : 0;
+  buf[p++] = (includeKnobs ? 2 : 0) | (includeTerrain ? F_TERRAIN : 0);
   varint(TILE);
   for (const lev of [levA, levB, levR, levC]) {
     for (let i = 0; i < TILE; i++) buf[p++] = lev[i] & 0xff;
   }
-  let i = 0;
-  while (i < TILE) {
-    const v = types[i];
-    let run = 1;
-    while (i + run < TILE && types[i + run] === v && run < 0x7fffffff) run++;
-    varint(run);
-    u8(v);
-    i += run;
-  }
+  rle(types, (i) => types[i]);
   if (includeKnobs) {
     for (let k = 0; k < KNOB_COUNT; k++) {
       const kk = knobs![k] ?? { row: 0, col: 0 };
       u16(kk.row);
       u16(kk.col);
     }
+  }
+  if (terrain) {
+    rle(terrain.tiles, (i) => terrain.tiles[i]);
+    rle(terrain.height, (i) => Math.max(0, Math.min(255, Math.round(terrain.height[i] * 255))));
   }
   return buf.slice(0, p);
 }
@@ -72,6 +88,7 @@ export interface DecodedCity {
   levR: Uint8Array;
   levC: Uint8Array;
   knobs: SavedKnob[];
+  terrain?: SavedTerrain;
 }
 
 export function decodeCity(buf: Uint8Array): DecodedCity {
@@ -94,7 +111,7 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
   const magic = (u8() << 24) | (u8() << 16) | (u8() << 8) | u8();
   if (magic >>> 0 !== MAGIC) throw new Error('Formato salvataggio non valido');
   const version = u8();
-  if (version !== VERSION) throw new Error('Versione salvataggio non supportata: ' + version);
+  if (version !== VERSION && version !== VERSION_MIN) throw new Error('Versione salvataggio non supportata: ' + version);
   const flags = u8();
   const len = readVarint();
   if (len !== TILE) throw new Error('Dimensione mappa non compatibile');
@@ -103,16 +120,19 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
     for (let i = 0; i < TILE; i++) lev[i] = u8();
   }
   const [levA, levB, levR, levC] = levels;
+  const readRle = (out: { [i: number]: number }) => {
+    let i = 0;
+    while (i < TILE) {
+      const run = readVarint();
+      const v = u8();
+      if (run === 0) throw new Error('Salvataggio corrotto');
+      const end = Math.min(TILE, i + run);
+      for (let k = i; k < end; k++) out[k] = v;
+      i = end;
+    }
+  };
   const types = new Uint8Array(TILE);
-  let i = 0;
-  while (i < TILE) {
-    const run = readVarint();
-    const v = u8();
-    if (run === 0) throw new Error('Salvataggio corrotto');
-    const end = Math.min(TILE, i + run);
-    types.fill(v, i, end);
-    i = end;
-  }
+  readRle(types);
   const knobs: SavedKnob[] = [];
   if (flags & 2) {
     for (let k = 0; k < KNOB_COUNT; k++) {
@@ -121,7 +141,17 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
       knobs.push({ row, col });
     }
   }
-  return { types, levA, levB, levR, levC, knobs };
+  let terrain: SavedTerrain | undefined;
+  if (version >= 3 && (flags & F_TERRAIN)) {
+    const tiles = new Uint8Array(TILE);
+    readRle(tiles);
+    const hq = new Uint8Array(TILE);
+    readRle(hq);
+    const height = new Float32Array(TILE);
+    for (let i = 0; i < TILE; i++) height[i] = hq[i] / 255;
+    terrain = { tiles, height };
+  }
+  return { types, levA, levB, levR, levC, knobs, terrain };
 }
 
 export function typeToCode(t: string): number {

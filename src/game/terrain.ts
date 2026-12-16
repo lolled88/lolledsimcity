@@ -13,6 +13,8 @@ export const T = {
   HIGHWAY: 7,
   SUBWAY: 8,
   SNOW: 9,
+  /** alberi piantati dal sindaco (stessa quota dell'erba) */
+  TREES: 10,
 } as const;
 
 export type TerrainKind = (typeof T)[keyof typeof T];

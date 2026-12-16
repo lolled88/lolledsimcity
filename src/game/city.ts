@@ -1,5 +1,5 @@
 import { MAP_W, MAP_H, TILE, POWER_CAPACITY, WATER_CAPACITY_KCU, LEVELS, INDUSTRIAL_LEVELS, METERS_PER_TILE } from './constants';
-import { T, generateTerrain, isWater, type Terrain } from './terrain';
+import { T, generateTerrain, isWater, tileElevation, type Terrain } from './terrain';
 import { buildingType, type BuildingType } from './buildingTypes';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { makeRng } from './rng';
@@ -35,7 +35,10 @@ export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
 );
 
 // Parole chiave riservate dei tool (non sono mai nomi di edificio)
-export const NON_OP_KEYWORDS: Record<string, true> = { zone: true, road: true, wire: true, pipe: true, bulldoze: true };
+export const NON_OP_KEYWORDS: Record<string, true> = {
+  zone: true, road: true, wire: true, pipe: true, bulldoze: true,
+  raise: true, lower: true, level: true, tree: true,
+};
 
 /** Scompatthezza un nome di categoria usato come op */
 export function opKeyOf(op: Op): Exclude<BuildingKey, ZoneType> | null {
@@ -100,9 +103,13 @@ export interface NeighborFlow {
 export type VarKey = 'levA' | 'levB' | 'levR' | 'levC';
 
 /** Operazione di gioco. Edifici: { type: 'coal' | 'tower' | 'park' | ... } */
+/** Strumenti di paesaggio: alza, abbassa, livella il terreno e pianta alberi. */
+export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree';
+
 export type Op = (
   | { type: 'zone'; zone: ZoneType; density?: 0 | 1 | 2 }
   | { type: 'road' | 'wire' | 'pipe' | 'bulldoze' }
+  | { type: TerrainOp }
   | { type: 'build'; key: Exclude<BuildingKey, ZoneType> }
   | { type: Exclude<BuildingKey, ZoneType>; key?: undefined }
 ) & { row: number; col: number };
@@ -174,7 +181,7 @@ export class City {
   lastIncome = 0;
   lastExpenses = 0;
 
-  constructor(seed: string, sx: number, sy: number, levels?: Partial<ZoneLevels>) {
+  constructor(seed: string, sx: number, sy: number, levels?: Partial<ZoneLevels>, terrain?: Terrain) {
     this.seed = seed;
     this.sx = sx;
     this.sy = sy;
@@ -183,7 +190,7 @@ export class City {
     this.levB = levels?.levB ?? new Uint8Array(TILE);
     this.levR = levels?.levR ?? new Uint8Array(TILE);
     this.levC = levels?.levC ?? new Uint8Array(TILE);
-    this.terrain = generateTerrain(seed, sx, sy);
+    this.terrain = terrain ?? generateTerrain(seed, sx, sy);
     this.stats = this.blankStats();
     this.rebuild();
   }
@@ -329,7 +336,8 @@ export class City {
     let message: string | undefined;
     const seen = new Set<string>();
     for (const op of ops) {
-      if (op.type === 'zone' || op.type === 'road' || op.type === 'wire' || op.type === 'pipe' || op.type === 'bulldoze') {
+      if (op.type === 'zone' || op.type === 'road' || op.type === 'wire' || op.type === 'pipe' || op.type === 'bulldoze'
+        || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree') {
         const k = `${op.type}:${op.row}:${op.col}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -503,6 +511,7 @@ export class City {
         }
         this.types[i] = code;
         this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
+        this.clearTrees(i);
       }
       this.buildings.set(o, { o, key, bt });
       if (!this.ages.has(o)) this.ages.set(o, this.generated);
@@ -513,6 +522,9 @@ export class City {
     const { row, col } = op;
     if (!this.inBounds(row, col)) return { changed: false, cost: 0 };
     const i = this.idx(row, col);
+    if (op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree') {
+      return this.editTerrain(op.type, i);
+    }
     const cur = this.types[i];
     if (cur >= 7 && !isZoneCode(cur)) {
       if (op.type === 'bulldoze') return this.bulldoze(i);
@@ -523,6 +535,7 @@ export class City {
       if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
+      this.clearTrees(i);
       this.zoneTiles.push(i);
       this.stats.buildings++;
       return { changed: true, cost: 10 };
@@ -535,6 +548,7 @@ export class City {
       if (cur === 0) this.removeEmpty(i);
       else this.dropZone(i);
       this.types[i] = CODE.road;
+      this.clearTrees(i);
       return { changed: true, cost: water ? 25 : 10 };
     }
     if (op.type === 'wire') {
@@ -542,6 +556,7 @@ export class City {
       if (cur === 0) this.removeEmpty(i);
       else this.dropZone(i);
       this.types[i] = CODE.wire;
+      this.clearTrees(i);
       return { changed: true, cost: 5 };
     }
     if (op.type === 'pipe') {
@@ -549,9 +564,17 @@ export class City {
       if (cur === 0) this.removeEmpty(i);
       else this.dropZone(i);
       this.types[i] = CODE.pipe;
+      this.clearTrees(i);
       return { changed: true, cost: 5 };
     }
-    if (cur === 0) return { changed: false, cost: 0, message: 'Nothing to demolish here' };
+    if (cur === 0) {
+      // alberi piantati dal sindaco: si abbattono con la ruspa
+      if (this.terrain.tiles[i] === T.TREES) {
+        this.terrain.tiles[i] = T.GRASS;
+        return { changed: true, cost: 4 };
+      }
+      return { changed: false, cost: 0, message: 'Nothing to demolish here' };
+    }
     if (isZoneCode(cur)) {
       this.removeZone(i);
       return { changed: true, cost: 1 };
@@ -565,6 +588,67 @@ export class City {
     const t = this.terrain.tiles[i];
     return t !== T.WATER && t !== T.RIVER && t !== T.ROCK;
   }
+
+  /** Toglie gli alberi piantati quando arriva una strada, una zona o un edificio. */
+  private clearTrees(i: number) {
+    if (this.terrain.tiles[i] === T.TREES) this.terrain.tiles[i] = T.GRASS;
+  }
+
+  /**
+   * Paesaggio: alza/abbassa di un gradino di quota (come i terrazzamenti),
+   * livella alla media dei vicini e pianta alberi sull'erba libera.
+   */
+  private editTerrain(mode: TerrainOp, i: number): { changed: boolean; cost: number; message?: string } {
+    const tiles = this.terrain.tiles;
+    const height = this.terrain.height;
+    const t = tiles[i];
+    if (mode === 'tree') {
+      if (t === T.TREES) return { changed: false, cost: 0, message: 'Trees are already planted here' };
+      if (t !== T.GRASS) return { changed: false, cost: 0, message: 'Trees can only be planted on grass' };
+      if (this.types[i] !== 0) return { changed: false, cost: 0, message: 'The tile is occupied' };
+      tiles[i] = T.TREES;
+      return { changed: true, cost: 12 };
+    }
+    if (t === T.WATER || t === T.RIVER) return { changed: false, cost: 0, message: 'Cannot reshape water' };
+    if (t === T.ROCK || t === T.SNOW) return { changed: false, cost: 0, message: 'Rock cannot be reshaped' };
+    // quota visibile del tile (gradino 0..10) e sua inversione in altezza 0..1
+    const stepOf = (h: number) => Math.round(tileElevation(h, t) * 10);
+    const heightFor = (step: number) => {
+      const base = t === T.FOREST ? 0.35 : 0;
+      const k = t === T.FOREST ? 1 : 0.6;
+      return clamp((step / 10 - base) / k, 0, 1);
+    };
+    const step = stepOf(height[i]);
+    let target = step;
+    if (mode === 'level') {
+      const row = Math.floor(i / MAP_W), col = i % MAP_W;
+      let sum = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const rr = row + dy, cc = col + dx;
+        if (!this.inBounds(rr, cc)) continue;
+        const j = rr * MAP_W + cc;
+        if (tiles[j] === T.WATER || tiles[j] === T.RIVER) continue;
+        sum += height[j];
+        n++;
+      }
+      if (!n) return { changed: false, cost: 0 };
+      const avg = sum / n;
+      target = stepOf(t === T.FOREST ? Math.max(0, avg) : avg);
+      if (target === step) return { changed: false, cost: 0, message: 'The land here is already level' };
+    } else {
+      target = mode === 'raise' ? step + 1 : step - 1;
+      if (target < 0) return { changed: false, cost: 0, message: 'The land is already at sea level' };
+      if (target > 10) return { changed: false, cost: 0, message: 'The land is already at the top' };
+    }
+    const nh = heightFor(target);
+    if (stepOf(nh) !== target) {
+      return { changed: false, cost: 0, message: mode === 'lower' ? 'The land is already at sea level' : 'The land is already at the top' };
+    }
+    height[i] = nh;
+    return { changed: true, cost: mode === 'level' ? 7 : 6 };
+  }
+
   private removeZone(i: number) {
     this.dropZone(i);
     this.types[i] = 0;

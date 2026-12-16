@@ -332,7 +332,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (t === T.SNOW) ctx.fillStyle = pal.snowRamp[hk];
         else if (t === T.ROCK) ctx.fillStyle = pal.rockRamp[hk];
         else if (t === T.SAND) ctx.fillStyle = pal.sandRamp[hk];
-        else if (t === T.FOREST) ctx.fillStyle = pal.forestRamp[hk];
+        else if (t === T.FOREST || t === T.TREES) ctx.fillStyle = pal.forestRamp[hk];
         else if (t === T.HIGHWAY) ctx.fillStyle = pal.asphalt;
         else if (t === T.RAIL) ctx.fillStyle = pal.railBallast;
         else ctx.fillStyle = pal.grassRamp[hk];
@@ -399,12 +399,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.lineWidth = Math.max(0.8, 1 * zoom);
           if (horiz) track(sx - ha * 0.5, sy - hb * 0.5, sx + ha * 0.55, sy + hb * 0.55);
           if (vert) track(sx + ha * 0.5, sy - hb * 0.5, sx - ha * 0.55, sy + hb * 0.55);
-        } else if (t === T.FOREST) {
+        } else if (t === T.FOREST || t === T.TREES) {
           const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.7;
           const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.5;
           drawSpeciesTree(ctx, tx, ty, 7.5 * zoom, hash2i(c, r, 57), zoom);
-          drawSpeciesTree(ctx, tx + ha * 0.34, ty + hb * 0.16, 5.6 * zoom, hash2i(c, r, 59), zoom);
-          if (hash2i(c, r, 69) > 0.5) {
+          if (t === T.FOREST || hash2i(c, r, 59) > 0.35) {
+            drawSpeciesTree(ctx, tx + ha * 0.34, ty + hb * 0.16, 5.6 * zoom, hash2i(c, r, 59), zoom);
+          }
+          if (t === T.FOREST && hash2i(c, r, 69) > 0.5) {
             drawSpeciesTree(ctx, tx - ha * 0.36, ty + hb * 0.28, 5 * zoom, hash2i(c, r, 71), zoom);
           }
         } else if (t === T.GRASS && hash2i(c, r, 73) > 0.975) {

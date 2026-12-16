@@ -124,7 +124,7 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
           </form>
 
           <p className="mt-4 text-center text-xs text-slate-500">
-            L&apos;accesso è riservato a utenti registrati. Le tue regioni sono private.
+            Sign in is reserved for registered users. Your regions are private.
           </p>
         </div>
       </div>

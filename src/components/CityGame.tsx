@@ -1,13 +1,17 @@
 'use client';
 
 import {
-  useCallback, useEffect, useRef, useState,
+  Fragment, useCallback, useEffect, useRef, useState,
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
-import { City, KNOB_NAMES, type CityFlows, type DialogKind, type NeighborFlow, type Op } from '@/game/city';
-import { BUILDINGS, ZONE_TYPES, buildingType } from '@/game/buildingTypes';
+import {
+  City, CODE, CODE_BUILDING, KNOB_NAMES, isZoneCode, zoneOfCode,
+  type CityFlows, type DialogKind, type NeighborFlow, type Op,
+} from '@/game/city';
+import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
+import { tileElevation } from '@/game/terrain';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
@@ -17,26 +21,33 @@ import {
 } from './iso';
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
-type Tool = 'pan' | 'bulldoze' | 'road' | 'wire' | 'pipe' | ZoneTool | Exclude<BuildingKey, ZoneType>;
+type TerrainTool = 'raise' | 'lower' | 'level' | 'tree';
+type Tool = 'pan' | 'query' | 'bulldoze' | 'road' | 'wire' | 'pipe' | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
 
 const ZONE_TOOLS: Record<ZoneTool, { zone: ZoneType; density: 0 | 1 | 2; label: string }> = {
-  rL: { zone: 'r', density: 0, label: 'Residenziale bassa' },
-  rM: { zone: 'r', density: 1, label: 'Residenziale media' },
-  rH: { zone: 'r', density: 2, label: 'Residenziale alta' },
-  cL: { zone: 'c', density: 0, label: 'Commerciale bassa' },
-  cM: { zone: 'c', density: 1, label: 'Commerciale media' },
-  cH: { zone: 'c', density: 2, label: 'Commerciale alta' },
-  iL: { zone: 'i', density: 0, label: 'Industriale bassa' },
-  iM: { zone: 'i', density: 1, label: 'Industriale media' },
-  iH: { zone: 'i', density: 2, label: 'Industriale alta' },
+  rL: { zone: 'r', density: 0, label: 'Residential, low density' },
+  rM: { zone: 'r', density: 1, label: 'Residential, medium density' },
+  rH: { zone: 'r', density: 2, label: 'Residential, high density' },
+  cL: { zone: 'c', density: 0, label: 'Commercial, low density' },
+  cM: { zone: 'c', density: 1, label: 'Commercial, medium density' },
+  cH: { zone: 'c', density: 2, label: 'Commercial, high density' },
+  iL: { zone: 'i', density: 0, label: 'Industrial, low density' },
+  iM: { zone: 'i', density: 1, label: 'Industrial, medium density' },
+  iH: { zone: 'i', density: 2, label: 'Industrial, high density' },
 };
 const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
 
-const MONTHS = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
-const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, 'road', 'wire', 'pipe', 'bulldoze'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
+const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, 'road', 'wire', 'pipe', 'bulldoze', 'raise', 'lower', 'level', 'tree'];
 
 const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'pan') return '🖐️';
+  if (tool === 'query') return '🔍';
+  if (tool === 'raise') return '🏔️';
+  if (tool === 'lower') return '🕳️';
+  if (tool === 'level') return '📐';
+  if (tool === 'tree') return '🌲';
   if (tool === 'rL') return '🏠';
   if (tool === 'rM') return '🏘️';
   if (tool === 'rH') return '🏙️';
@@ -83,29 +94,86 @@ const KEY_HINT: Partial<Record<Tool, string>> = {
   park: 'J', school: 'K', rail: 'T', landfill: 'Y',
 };
 
-const TOOL_GROUPS: { label: string; items: { tool: Tool; label: string }[] }[] = [
-  { label: 'View', items: [{ tool: 'pan', label: 'Hand (pan)' }] },
+interface PaletteItem {
+  tool: Tool;
+  label: string;
+  key?: string;
+}
+type GroupKind = 'view' | 'land' | 'zones' | 'tools' | 'dispatch' | 'action';
+interface PaletteGroup {
+  id: string;
+  label: string;
+  icon: string;
+  kind: GroupKind;
+  columns?: number;
+  items?: PaletteItem[];
+}
+
+const BUILDING_KEYS = Object.keys(BUILDINGS) as Exclude<BuildingKey, ZoneType>[];
+const keysIn = (...cats: BuildingType['category'][]): PaletteItem[] =>
+  BUILDING_KEYS.filter((k) => cats.includes(BUILDINGS[k].category)).map((k) => ({
+    tool: k as Tool,
+    label: BUILDINGS[k].label,
+    key: KEY_HINT[k as Tool],
+  }));
+
+/** Palette degli strumenti in stile SC3000: colonna a destra, sottopalette a scomparsa. */
+const PALETTE: PaletteGroup[] = [
+  { id: 'view', label: 'View', icon: '🖐️', kind: 'view' },
   {
-    label: 'Zones',
-    items: ZONE_TOOL_KEYS.map((k) => ({ tool: k as Tool, label: ZONE_TOOLS[k].label })),
-  },
-  {
-    label: 'Networks',
+    id: 'land', label: 'Landscape', icon: '⛰️', kind: 'land', columns: 2,
     items: [
-      { tool: 'road', label: 'Road' },
-      { tool: 'wire', label: 'Power Line' },
-      { tool: 'pipe', label: 'Water Pipe' },
-      { tool: 'bulldoze', label: 'Demolish' },
+      { tool: 'raise', label: 'Raise land' },
+      { tool: 'lower', label: 'Lower land' },
+      { tool: 'level', label: 'Level land' },
+      { tool: 'tree', label: 'Plant trees' },
     ],
   },
+  { id: 'zones', label: 'Zones', icon: '🏘️', kind: 'zones' },
   {
-    label: 'Buildings',
-    items: (Object.keys(BUILDINGS) as Exclude<BuildingKey, ZoneType>[]).map((k) => ({
-      tool: k as Tool,
-      label: BUILDINGS[k].label,
-    })),
+    id: 'transport', label: 'Transport', icon: '🛣️', kind: 'tools', columns: 2,
+    items: [{ tool: 'road', label: 'Road', key: 'R' }, ...keysIn('transport')],
   },
+  {
+    id: 'utilities', label: 'Utilities', icon: '⚡', kind: 'tools', columns: 2,
+    items: [
+      { tool: 'wire', label: 'Power Line', key: 'L' },
+      { tool: 'pipe', label: 'Water Pipe', key: 'I' },
+      ...keysIn('power', 'water', 'utility'),
+    ],
+  },
+  { id: 'civic', label: 'Civic', icon: '🏛️', kind: 'tools', columns: 2, items: keysIn('civic') },
+  { id: 'specials', label: 'Specials', icon: '🏆', kind: 'tools', columns: 2, items: keysIn('gift') },
+  { id: 'dispatch', label: 'Dispatch', icon: '🚨', kind: 'dispatch' },
+  { id: 'demolish', label: 'Demolish', icon: '🚜', kind: 'action' },
 ];
+
+const GROUP_INFO: Record<string, { title: string; desc: string }> = {
+  view: { title: 'View', desc: 'Pan, query tiles, zoom, center the map and toggle the block grid.' },
+  land: { title: 'Landscape', desc: 'Sculpt the terrain: raise, lower or level the land, and plant trees.' },
+  zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
+  transport: { title: 'Transport', desc: 'Roads, train and subway stations, seaport and airport.' },
+  utilities: { title: 'Utilities', desc: 'Power lines, water pipes, power plants, water towers, landfills and recycling.' },
+  civic: { title: 'Civic', desc: 'Police, fire, health, education, parks, culture and services of the city.' },
+  specials: { title: 'Specials', desc: 'Reward and landmark buildings: City Arch, Ferris Wheel, Crystal Pyramid and the S.C. 3000 Reactor.' },
+  dispatch: { title: 'Dispatch', desc: 'Send the fire brigade, police or rescue teams during an emergency.' },
+  demolish: { title: 'Demolish', desc: 'Bulldoze zones, roads, networks, buildings and planted trees.' },
+};
+
+/** Gruppo della palette a cui appartiene uno strumento. */
+function paletteOf(tool: Tool): string {
+  if (tool === 'pan' || tool === 'query') return 'view';
+  if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree') return 'land';
+  if (tool in ZONE_TOOLS) return 'zones';
+  if (tool === 'bulldoze') return 'demolish';
+  if (tool === 'road') return 'transport';
+  if (tool === 'wire' || tool === 'pipe') return 'utilities';
+  const cat = BUILDINGS[tool as Exclude<BuildingKey, ZoneType>]?.category;
+  if (cat === 'power' || cat === 'water' || cat === 'utility') return 'utilities';
+  if (cat === 'transport') return 'transport';
+  if (cat === 'gift') return 'specials';
+  return 'civic';
+}
 
 const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: string; reject?: string }> = {
   gift_arco: { title: 'A gift from the Foundation', body: 'The Foundation wants to donate the City Arch: a monument that will bring a big image boost. Do you accept?', accept: 'Accept the Arch', reject: 'Refuse' },
@@ -187,7 +255,7 @@ function cityNews(s: CityStats, city: City) {
 }
 
 const TERRAIN_NAMES: Record<number, string> = {
-  0: 'grass', 1: 'forest', 2: 'rock', 3: 'beach', 4: 'lake', 5: 'river', 6: 'railway', 7: 'highway', 8: 'subway', 9: 'snow',
+  0: 'grass', 1: 'forest', 2: 'rock', 3: 'beach', 4: 'lake', 5: 'river', 6: 'railway', 7: 'highway', 8: 'subway', 9: 'snow', 10: 'trees',
 };
 
 function nearestWater(city: City): { row: number; col: number } | null {
@@ -203,21 +271,32 @@ function nearestWater(city: City): { row: number; col: number } | null {
   return best;
 }
 
-function describeTile(city: City, row: number, col: number): string {
+function describeTile(city: City, row: number, col: number): { title: string; lines: string[] } {
   const i = row * MAP_W + col;
   const t = city.terrain.tiles[i];
   const c = city.types[i];
-  const parts = [`tile (${row}, ${col})`, TERRAIN_NAMES[t] ?? 'terrain'];
-  if (c >= 1 && c <= 3) parts.push('zone R');
-  else if (c === 2) parts.push('zone C');
-  else if (c === 4) parts.push('road');
-  else if (c === 5) parts.push('power line');
-  else if (c === 6) parts.push('water pipe');
-  else if (c >= 7 && c < 40) parts.push('building');
-  return parts.join(' · ');
+  const lines = [
+    `Terrain: ${TERRAIN_NAMES[t] ?? 'terrain'}`,
+    `Elevation: step ${Math.round(tileElevation(city.terrain.height[i], t) * 10)} of 10`,
+  ];
+  if (isZoneCode(c)) {
+    const z = zoneOfCode(c);
+    lines.push(`Zone: ${z === 'r' ? 'Residential' : z === 'c' ? 'Commercial' : 'Industrial'}`);
+    lines.push(`Development level: ${city.levelOf(i)}`);
+  } else if (c === CODE.road) lines.push('Road');
+  else if (c === CODE.wire) lines.push('Power line');
+  else if (c === CODE.pipe) lines.push('Water pipe');
+  else if (c >= 7) {
+    const key = CODE_BUILDING.get(c);
+    if (key) lines.push(`Building: ${buildingType(key).label}`);
+  }
+  return { title: `Tile (${row}, ${col})`, lines };
 }
 
 const CONTROLS: [string, string][] = [
+  ['Right toolbar', 'Tool palettes: View, Landscape, Zones, Transport, Utilities, Civic, Specials, Dispatch'],
+  ['Landscape', 'Raise / lower / level the terrain · plant trees (Demolish clears them)'],
+  ['Zones', 'Residential, Commercial, Industrial: low / medium / high density'],
   ['Q / W / E', 'Residential zone: low / medium / high density'],
   ['A / S / D', 'Commercial zone: low / medium / high density'],
   ['Z / X / C', 'Industrial zone: low / medium / high density'],
@@ -231,27 +310,33 @@ const CONTROLS: [string, string][] = [
   ['1–5 · + / −', 'Zoom levels'],
   ['? / ÷ · < / >', 'Pause · game speed'],
   ['Arrows · Space', 'Pan view · center on cursor'],
-  ['Ctrl + click', 'Query tile'],
+  ['Query tool · Ctrl + click', 'Inspect terrain, zone, building and networks of a tile'],
   ['F2 · Ctrl+S', 'Save city'],
-  ['Esc', 'Close panels / back to hand'],
+  ['Esc', 'Close palettes and panels / back to hand'],
 ];
 
 function opFor(tool: Tool, row: number, col: number): Op | null {
-  if (tool === 'pan') return null;
+  if (tool === 'pan' || tool === 'query') return null;
   if (tool in ZONE_TOOLS) {
     const z = ZONE_TOOLS[tool as ZoneTool];
     return { type: 'zone', zone: z.zone, density: z.density, row, col };
   }
-  if (tool === 'road' || tool === 'wire' || tool === 'pipe' || tool === 'bulldoze') return { type: tool, row, col };
+  if (tool === 'road' || tool === 'wire' || tool === 'pipe' || tool === 'bulldoze'
+    || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree') return { type: tool, row, col };
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
 }
 
 function toolDetails(tool: Tool) {
   if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
-  if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks and buildings.', lines: ['Cost: 1-25 §'] };
+  if (tool === 'query') return { title: 'Query', desc: 'Click a tile to inspect its terrain, zone, building and networks.', lines: [] as string[] };
+  if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks, buildings and planted trees.', lines: ['Cost: 1-25 §'] };
   if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Roads can cross water as bridges.', lines: ['Cost: 10 § per tile · 25 § bridge'] };
   if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings.', lines: ['Cost: 5 § per tile'] };
+  if (tool === 'raise') return { title: 'Raise land', desc: 'Lifts the terrain by one contour step (burgers, terraces and hills).', lines: ['Cost: 6 § per tile'] };
+  if (tool === 'lower') return { title: 'Lower land', desc: 'Digs the terrain down by one contour step.', lines: ['Cost: 6 § per tile'] };
+  if (tool === 'level') return { title: 'Level land', desc: 'Flattens the tile to the average height of its neighbours.', lines: ['Cost: 7 § per tile'] };
+  if (tool === 'tree') return { title: 'Plant trees', desc: 'Plants a grove on empty grass tiles. The bulldozer clears it.', lines: ['Cost: 12 § per tile'] };
   if (tool in ZONE_TOOLS) {
     const zt = ZONE_TOOLS[tool as ZoneTool];
     const z = ZONE_TYPES[zt.zone];
@@ -259,12 +344,12 @@ function toolDetails(tool: Tool) {
     return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile · 25 § bridge'] };
   }
   const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
-  const lines = [`Costo: ${bt.cost.toLocaleString('it-IT')} §`];
-  if (bt.upkeep) lines.push(`Manutenzione: ${bt.upkeep} §/mese`);
+  const lines = [`Cost: ${bt.cost.toLocaleString('en-US')} §`];
+  if (bt.upkeep) lines.push(`Upkeep: ${bt.upkeep} §/month`);
   if (bt.power) lines.push(`Power: ${bt.power > 0 ? '+' : ''}${bt.power}`);
   if (bt.water) lines.push(`Water: ${bt.water > 0 ? '+' : ''}${bt.water}`);
-  if (bt.jobs) lines.push(`Posti di lavoro: ${bt.jobs}`);
-  if (bt.radius) lines.push(`Raggio: ${bt.radius} tile`);
+  if (bt.jobs) lines.push(`Jobs: ${bt.jobs}`);
+  if (bt.radius) lines.push(`Radius: ${bt.radius} tiles`);
   return { title: bt.label, desc: bt.desc, lines };
 }
 
@@ -306,6 +391,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   const [tool, setTool] = useState<Tool>('pan');
   const [hoverTool, setHoverTool] = useState<Tool | null>(null);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [hoverGroup, setHoverGroup] = useState<string | null>(null);
+  const [queryTile, setQueryTile] = useState<{ row: number; col: number } | null>(null);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
   const [speed, setSpeed] = useState<0 | 1 | 2 | 3>(1);
   const [cam, setCam] = useState<Camera>({ cx: 128, cy: 128, zoom: 1 });
@@ -341,7 +429,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       try {
         const res = await fetch(`/api/cities/${cityId}`);
         const data = (await res.json().catch(() => ({}))) as Partial<CityPayload> & { error?: string };
-        if (!res.ok || !data.id || !data.seed) throw new Error(data.error ?? 'City non trovata.');
+        if (!res.ok || !data.id || !data.seed) throw new Error(data.error ?? 'City not found.');
         const c = data.data
           ? await decodeCitySave(data.seed, data.sector_x ?? 0, data.sector_y ?? 0, base64ToBytes(data.data))
           : new City(data.seed, data.sector_x ?? 0, data.sector_y ?? 0);
@@ -358,7 +446,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         setCity(c);
         bump();
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : 'Errore nel caricamento della città.');
+        if (alive) setError(e instanceof Error ? e.message : 'Could not load the city.');
       }
     })();
     return () => { alive = false; };
@@ -482,19 +570,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         return;
       }
       if (key === '+' || key === '=' || key === '-' || key === '_') {
-        const steps = [0.65, 0.85, 1.1, 1.55, 2.2];
         setCam((c) => {
           let idx = 0;
           let bd = Infinity;
-          steps.forEach((z, i) => { const d = Math.abs(z - c.zoom); if (d < bd) { bd = d; idx = i; } });
-          const ni = Math.max(0, Math.min(steps.length - 1, idx + (key === '+' || key === '=' ? 1 : -1)));
-          return clampCamera({ ...c, zoom: steps[ni] });
+          ZOOM_STEPS.forEach((z, i) => { const d = Math.abs(z - c.zoom); if (d < bd) { bd = d; idx = i; } });
+          const ni = Math.max(0, Math.min(ZOOM_STEPS.length - 1, idx + (key === '+' || key === '=' ? 1 : -1)));
+          return clampCamera({ ...c, zoom: ZOOM_STEPS[ni] });
         });
         return;
       }
-      const zoomLevels = [0.65, 0.85, 1.1, 1.55, 2.2];
       if (key >= '1' && key <= '5') {
-        const z = zoomLevels[Number(key) - 1];
+        const z = ZOOM_STEPS[Number(key) - 1];
         setCam((c) => clampCamera({ ...c, zoom: z }));
         return;
       }
@@ -502,12 +588,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         q: 'rL', w: 'rM', e: 'rH', a: 'cL', s: 'cM', d: 'cH', z: 'iL', x: 'iM', c: 'iH',
         r: 'road', l: 'wire', i: 'pipe', b: 'bulldoze', v: 'bulldoze',
         h: 'hospital', p: 'police', f: 'fire', j: 'park', k: 'school',
-        t: 'rail', y: 'landfill', u: 'park',
+        t: 'rail', y: 'landfill', u: 'park', n: 'tree', '[': 'lower', ']': 'raise', '\\': 'level',
       };
       if (key in tools) { setTool(tools[key]); return; }
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
-      if (key === 'escape') { setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setTool('pan'); return; }
+      if (key === 'escape') {
+        setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setHelpOpen(false);
+        setOpenGroup(null); setHoverTool(null); setTool('pan');
+        return;
+      }
       if (key === '?' || key === '/') { setSpeed((sp) => (sp === 0 ? 1 : 0)); return; }
       if (key === '>' || key === '.') { setSpeed((sp) => (sp < 3 ? ((sp + 1) as 1 | 2 | 3) : 3)); return; }
       if (key === '<' || key === ',') { setSpeed((sp) => (sp > 1 ? ((sp - 1) as 1 | 2 | 3) : 1)); return; }
@@ -685,11 +775,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     }
     const t = screenToTile(camRef.current, size.w, size.h, p.x, p.y);
     if (t.row < 0 || t.col < 0 || t.row >= MAP_H || t.col >= MAP_W) return;
-    if (e.ctrlKey || e.metaKey) {
+    if (tool === 'query' || e.ctrlKey || e.metaKey) {
       const c = cityRef.current;
-      if (c) showNotice(describeTile(c, t.row, t.col));
+      if (!c) return;
+      const q = describeTile(c, t.row, t.col);
+      if (tool === 'query') setQueryTile({ row: t.row, col: t.col });
+      else showNotice(`${q.title}: ${q.lines.join(' · ')}`);
       return;
     }
+    // cliccando sulla mappa si chiude la sottopalette aperta
+    setOpenGroup(null);
+    setHoverTool(null);
     const op: Op | null = e.altKey ? { type: 'bulldoze', row: t.row, col: t.col } : opFor(tool, t.row, t.col);
     if (!op) return;
     applyOps([op]);
@@ -766,7 +862,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         <div className="max-w-sm rounded-2xl border border-white/10 bg-slate-900/80 p-6 text-center">
           <p className="text-sm text-rose-200">{error}</p>
           <button onClick={onExit} className="mt-4 rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-400">
-            ← Torna alla regione
+            ← Back to region
           </button>
         </div>
       </div>
@@ -775,21 +871,56 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   if (!city) {
     return (
       <div className="flex flex-1 items-center justify-center bg-[#080d17] text-sm text-[#44547c]">
-        <div className="animate-pulse">Caricamento della città…</div>
+        <div className="animate-pulse">Loading city…</div>
       </div>
     );
   }
 
   const s = city.stats;
   const news = cityNews(s, city);
-  const details = toolDetails(hoverTool ?? tool);
+  const details = hoverTool
+    ? toolDetails(hoverTool)
+    : hoverGroup && GROUP_INFO[hoverGroup]
+      ? { ...GROUP_INFO[hoverGroup], lines: [] as string[] }
+      : toolDetails(tool);
   const dialog = city.dialogs[0];
   const info = dialog ? DIALOG_TEXT[dialog] : null;
   const fundsColor = city.funds < 0 ? 'text-rose-300' : 'text-emerald-300';
+  const activeGroup = paletteOf(tool);
+  const openPalette = openGroup ? PALETTE.find((g) => g.id === openGroup) ?? null : null;
+  const query = queryTile ? describeTile(city, queryTile.row, queryTile.col) : null;
+
+  const zoomBy = (dir: number) => setCam((c) => {
+    let idx = 0;
+    let bd = Infinity;
+    ZOOM_STEPS.forEach((z, i) => { const d = Math.abs(z - c.zoom); if (d < bd) { bd = d; idx = i; } });
+    return clampCamera({ ...c, zoom: ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, idx + dir))] });
+  });
+  const pickTool = (t: Tool) => {
+    setTool(t);
+    if (t !== 'query') setQueryTile(null);
+  };
+  const dispatchTeam = (kind: 'fire' | 'police' | 'repair') => {
+    const c = cityRef.current;
+    if (!c) return;
+    const ok = c.dispatch(kind);
+    showNotice(ok ? `${kind === 'fire' ? 'Fire brigade' : kind === 'police' ? 'Police' : 'Rescue teams'} dispatched` : 'Not available or not enough funds');
+    if (ok) { dirtyRef.current = true; setVersion((v) => v + 1); }
+  };
+  const clickPalette = (g: PaletteGroup) => {
+    if (g.kind === 'action') {
+      pickTool('bulldoze');
+      setOpenGroup(null);
+      setHoverTool(null);
+      setHoverGroup(null);
+      return;
+    }
+    setOpenGroup((o) => (o === g.id ? null : g.id));
+  };
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
-      <div className="absolute bottom-14 right-1 z-40 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)]">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
+      <div className="absolute bottom-14 right-1 z-30 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)]">
         <canvas
           ref={miniRef}
           width={128}
@@ -829,12 +960,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <span className="text-base drop-shadow">🏙️</span>
           <span className="truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'City'}</span>
           <span className="hidden rounded border border-[#5f78b8]/40 bg-white/40 px-1.5 py-0.5 text-[11px] text-[#253a6a] md:inline">
-            settore ({meta?.sx},{meta?.sy}) · {meta?.region}
+            sector ({meta?.sx},{meta?.sy}) · {meta?.region}
           </span>
         </div>
         <div className="flex items-center gap-2 text-sm tabular-nums">
           <span className="rounded border border-[#4a64a8]/45 bg-white/45 px-2 py-0.5 text-xs font-semibold text-[#18264f]">{MONTHS[city.month]} {city.year}</span>
-          <span className={`rounded border border-[#b8862a]/50 bg-[#fff4c8]/70 px-2 py-0.5 text-xs font-extrabold ${fundsColor === 'text-rose-300' ? 'text-rose-700' : 'text-[#6a4a10]'}`}>§ {Math.round(city.funds).toLocaleString('it-IT')}</span>
+          <span className={`rounded border border-[#b8862a]/50 bg-[#fff4c8]/70 px-2 py-0.5 text-xs font-extrabold ${fundsColor === 'text-rose-300' ? 'text-rose-700' : 'text-[#6a4a10]'}`}>§ {Math.round(city.funds).toLocaleString('en-US')}</span>
           <span className="hidden text-[11px] font-semibold text-emerald-800 sm:inline">+{s.income}</span>
           <span className="hidden text-[11px] font-semibold text-rose-800 sm:inline">−{s.expenses}</span>
         </div>
@@ -844,7 +975,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               <button
                 key={sp}
                 onClick={() => setSpeed(sp)}
-                title={sp === 0 ? 'Pausa' : `Velocità ${sp}`}
+                title={sp === 0 ? 'Pause' : `Speed ${sp}`}
                 className={`px-2 py-1 text-xs transition ${speed === sp ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/40 text-[#d6e9fa] hover:from-[#a9bbf4]'}`}
               >
                 {sp === 0 ? '❚❚' : '▶'.repeat(sp)}
@@ -863,28 +994,28 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </button>
           <button
             onClick={() => setHelpOpen(true)}
-            title="Comandi (stile SimCity 3000)"
+            title="Game controls (SimCity 3000 style)"
             className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
           >
-            Comandi
+            Controls
           </button>
           <button
             onClick={() => setAdvisorsOpen((v) => !v)}
             className={`rounded border px-2.5 py-1 text-xs transition ${advisorsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
-            Advisor
+            Advisors
           </button>
           <button
             onClick={() => setBudgetOpen((v) => !v)}
             className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
-            Bilancio
+            Budget
           </button>
           <button onClick={() => void leave()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
             ← Region
           </button>
           <button onClick={() => void leaveAndLogout()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
-            Esci
+            Exit
           </button>
         </div>
       </footer>
@@ -892,17 +1023,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       <div className="relative min-h-0 flex-1">
         {city.activeDisaster && (
           <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded border border-rose-300/50 bg-rose-950/90 px-3 py-1 text-[10px] font-semibold text-rose-100 shadow-xl">
-            <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} gg</span>
+            <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} days</span>
             {([['fire', 'Fire 800§'], ['police', 'Police 600§'], ['repair', 'Rescue 900§']] as const).map(([k, lbl]) => (
               <button
                 key={k}
-                onClick={() => {
-                  const c = cityRef.current;
-                  if (!c) return;
-                  const ok = c.dispatch(k);
-                  showNotice(ok ? `${lbl.split(' ')[0]} inviati` : 'Intervento non disponibile o fondi insufficienti');
-                  if (ok) { dirtyRef.current = true; setVersion((v) => v + 1); }
-                }}
+                onClick={() => dispatchTeam(k)}
                 className="rounded border border-rose-200/30 bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-50 hover:bg-rose-400/35"
               >
                 {lbl}
@@ -929,50 +1054,197 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           />
         </div>
 
-        {/* Barra strumenti */}
-        <div className="absolute bottom-[10.75rem] right-0 top-0 z-30 flex w-[4.5rem] flex-col gap-1 overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-l-2xl border-2 border-r-0 border-[#5f78b8] bg-gradient-to-b from-[#dfe6ff]/95 via-[#b3c2f2]/95 to-[#879fdc]/95 p-1 text-xs shadow-[-4px_0_12px_rgba(20,30,70,0.4)]">
-            {TOOL_GROUPS.map((g, gi) => (
-              <div key={g.label} className="mb-2 last:mb-0">
-                <div className="mb-0.5 truncate px-0.5 text-center text-[8px] font-semibold uppercase tracking-wide text-[#1b2852]">{g.label.slice(0, 8)}</div>
-                <div className="space-y-0.5">
-                  {g.items.map((it) => (
-                    <button
-                      key={it.tool}
-                      onClick={() => setTool(it.tool)}
-                      aria-label={it.label}
-                      onMouseEnter={() => setHoverTool(it.tool)}
-                      onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
-                      className={`relative flex w-full items-center justify-center rounded-full border-2 p-0.5 transition ${
-                        tool === it.tool ? 'border-[#ffe88a] ring-2 ring-[#ffe88a] shadow-[0_0_8px_rgba(255,232,138,0.8)]' : 'border-[#33478a] shadow-[inset_0_2px_0_rgba(255,255,255,0.55),0_2px_2px_rgba(0,0,0,0.35)]'
-                      }`}
-                    >
-                      <span
-                        className="flex h-10 w-10 items-center justify-center rounded-full text-lg shadow-inner"
-                        style={{ background: `linear-gradient(180deg, ${['#f6e788','#f3c75b'][gi % 2]}, ${['#c9a52e','#b88c22'][gi % 2]})` }}
-                      >
-                        {TOOL_ICON(it.tool)}
-                      </span>
-                      {KEY_HINT[it.tool] && <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-black/45 px-0.5 text-[8px] text-white">{KEY_HINT[it.tool]}</span>}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="pointer-events-none absolute bottom-12 left-2 z-40 w-56 rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#f5f8ff]/96 to-[#d3dcfa]/96 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
-            <div className="border-b border-[#9fb0e0] pb-1 text-xs font-bold text-[#1b2852]">{details.title}</div>
-            <p className="mt-1 leading-snug text-[#3a4a78]">{details.desc}</p>
-            {details.lines.length > 0 && (
-              <div className="mt-1 space-y-0.5 font-semibold text-[#23305a]">
-                {details.lines.map((l) => <div key={l}>{l}</div>)}
-              </div>
-            )}
+        {/* Barra strumenti in stile SC3000: colonna di categorie + sottopalette */}
+        <div className="absolute bottom-[10.75rem] right-0 top-2 z-30 flex w-[4.5rem] flex-col">
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden rounded-l-2xl border-2 border-r-0 border-[#5f78b8] bg-gradient-to-b from-[#dfe6ff]/95 via-[#b3c2f2]/95 to-[#879fdc]/95 p-1 shadow-[-4px_0_12px_rgba(20,30,70,0.4)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {PALETTE.map((g, gi) => {
+              const active = activeGroup === g.id;
+              const open = openGroup === g.id;
+              return (
+                <button
+                  key={g.id}
+                  onClick={() => clickPalette(g)}
+                  onMouseEnter={() => { setHoverGroup(g.id); setHoverTool(null); }}
+                  onMouseLeave={() => setHoverGroup((h) => (h === g.id ? null : h))}
+                  aria-label={g.label}
+                  className={`flex w-full shrink-0 flex-col items-center rounded-xl px-0.5 py-0.5 transition ${
+                    open ? 'bg-[#fff3c4]/80 ring-2 ring-[#ffd35c]'
+                      : active ? 'bg-white/45 ring-2 ring-[#ffe88a]'
+                        : 'hover:bg-white/35'
+                  }`}
+                >
+                  <span
+                    className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#33478a] text-base shadow-[inset_0_2px_0_rgba(255,255,255,0.55),0_2px_2px_rgba(0,0,0,0.35)]"
+                    style={{ background: `linear-gradient(180deg, ${['#f6e788', '#f3c75b'][gi % 2]}, ${['#c9a52e', '#b88c22'][gi % 2]})` }}
+                  >
+                    {g.icon}
+                  </span>
+                  <span className="mt-0.5 block w-full truncate text-center text-[7.5px] font-bold uppercase leading-none tracking-tight text-[#1b2852]">{g.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
+        {/* Sottopalette dello strumento aperto */}
+        {openPalette && (
+          <div className="absolute right-[4.75rem] top-2 z-40 flex max-h-[calc(100%-14.5rem)] w-[17rem] flex-col rounded-xl border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.5)]">
+            <div className="flex items-center justify-between rounded-t-[10px] border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-1.5">
+              <span className="text-xs font-bold text-white">{openPalette.icon} {openPalette.label}</span>
+              <button onClick={() => setOpenGroup(null)} aria-label="Close palette" className="text-sm leading-none text-[#cfe4f6] hover:text-white">✕</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {openPalette.kind === 'view' && (
+                <div className="grid grid-cols-2 gap-1">
+                  {([
+                    { icon: '🖐️', label: 'Hand (pan)', hint: '', active: tool === 'pan', run: () => pickTool('pan') },
+                    { icon: '🔍', label: 'Query tile', hint: '', active: tool === 'query', run: () => pickTool('query') },
+                    { icon: '➕', label: 'Zoom in', hint: '+', active: false, run: () => zoomBy(1) },
+                    { icon: '➖', label: 'Zoom out', hint: '−', active: false, run: () => zoomBy(-1) },
+                    { icon: '◎', label: 'Center view', hint: 'Space', active: false, run: () => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 })) },
+                    { icon: '▦', label: 'Block grid', hint: 'G', active: gridLines, run: () => setGridLines((v) => !v) },
+                  ]).map((it) => (
+                    <button
+                      key={it.label}
+                      onClick={() => { it.run(); setHoverGroup(null); }}
+                      className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                        it.active ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                          : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                      }`}
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#9a7a2a]/60 bg-gradient-to-b from-[#f6e788] to-[#c9a52e] text-[11px]">{it.icon}</span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">{it.label}</span>
+                      {it.hint && <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">{it.hint}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {openPalette.kind === 'zones' && (
+                <>
+                  <div className="grid grid-cols-[auto_1fr_1fr_1fr] items-center gap-1">
+                    <span />
+                    {(['Low', 'Medium', 'High'] as const).map((d) => (
+                      <span key={d} className="text-center text-[8px] font-bold uppercase tracking-wide text-[#3a4a78]">{d}</span>
+                    ))}
+                    {([
+                      { zone: 'r' as ZoneType, label: 'Residential', color: 'bg-emerald-500' },
+                      { zone: 'c' as ZoneType, label: 'Commercial', color: 'bg-sky-500' },
+                      { zone: 'i' as ZoneType, label: 'Industrial', color: 'bg-amber-500' },
+                    ]).map((row) => (
+                      <Fragment key={row.zone}>
+                        <span className="flex items-center gap-1 pr-1 text-[10px] font-bold text-[#1b2852]">
+                          <span className={`h-3 w-2.5 rounded-sm ${row.color}`} />{row.label}
+                        </span>
+                        {ZONE_TOOL_KEYS.filter((k) => ZONE_TOOLS[k].zone === row.zone).map((tk) => (
+                          <button
+                            key={tk}
+                            onClick={() => pickTool(tk)}
+                            onMouseEnter={() => setHoverTool(tk)}
+                            onMouseLeave={() => setHoverTool((h) => (h === tk ? null : h))}
+                            className={`flex flex-col items-center rounded-lg border px-1 py-1 transition ${
+                              tool === tk ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                                : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                            }`}
+                          >
+                            <span className="text-base leading-none">{TOOL_ICON(tk)}</span>
+                            <span className="mt-0.5 text-[8px] font-bold">{ZONE_TOOLS[tk].density === 0 ? 'Low' : ZONE_TOOLS[tk].density === 1 ? 'Med' : 'High'}</span>
+                          </button>
+                        ))}
+                      </Fragment>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => pickTool('bulldoze')}
+                    className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                      tool === 'bulldoze' ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                        : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                    }`}
+                  >
+                    🚜 Clear zone / demolish <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">B</span>
+                  </button>
+                  <p className="mt-1.5 text-[10px] leading-snug text-[#4a5a84]">Density decides what can grow: low = houses and small shops, medium = apartments and offices, high = towers and big business.</p>
+                </>
+              )}
+              {(openPalette.kind === 'tools' || openPalette.kind === 'land') && openPalette.items && (
+                <div className={`grid gap-1 ${openPalette.columns === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {openPalette.items.map((it) => (
+                    <button
+                      key={it.tool}
+                      onClick={() => pickTool(it.tool)}
+                      onMouseEnter={() => setHoverTool(it.tool)}
+                      onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
+                      className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                        tool === it.tool ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808] shadow-inner'
+                          : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                      }`}
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#9a7a2a]/60 bg-gradient-to-b from-[#f6e788] to-[#c9a52e] text-[11px]">{TOOL_ICON(it.tool)}</span>
+                      <span className="min-w-0 flex-1 truncate text-[10.5px] font-semibold leading-tight">{it.label}</span>
+                      {it.key && <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">{it.key}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {openPalette.kind === 'land' && (
+                <p className="mt-2 text-[10px] leading-snug text-[#4a5a84]">
+                  Drag on the map to sculpt the land one contour step at a time. Level land smooths toward its neighbours; planted trees stay on empty grass until a road, a zone or the bulldozer clears them.
+                </p>
+              )}
+              {openPalette.kind === 'dispatch' && (
+                <div className="space-y-1.5">
+                  {([
+                    ['fire', '🚒', 'Fire brigade', '800 §'],
+                    ['police', '🚓', 'Police', '600 §'],
+                    ['repair', '🛠️', 'Rescue teams', '900 §'],
+                  ] as const).map(([kind, icon, label, cost]) => (
+                    <button
+                      key={kind}
+                      onClick={() => dispatchTeam(kind)}
+                      className="flex w-full items-center gap-1.5 rounded-lg border border-[#c07a7a] bg-gradient-to-b from-[#ffe2e2] to-[#f3b8b8] px-2 py-1.5 text-left text-[11px] font-bold text-[#6a1e1e] transition hover:from-[#ffd0d0]"
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#a04a4a]/60 bg-white/60 text-[11px]">{icon}</span>
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      <span className="rounded bg-[#6a1e1e]/80 px-1 text-[8px] text-white">{cost}</span>
+                    </button>
+                  ))}
+                  <p className="text-[10px] leading-snug text-[#4a5a84]">
+                    {city.activeDisaster ? `Emergency in progress: ${DIALOG_TEXT[city.activeDisaster.kind].title}.` : 'No emergency in progress: dispatch is available during disasters.'}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Info dello strumento attivo o sotto il cursore: a sinistra della barra, dentro lo schermo */}
+        <div className="pointer-events-none absolute bottom-14 right-[8.5rem] z-30 w-60 rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#f5f8ff]/96 to-[#d3dcfa]/96 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
+          <div className="flex items-center justify-between gap-1 border-b border-[#9fb0e0] pb-1">
+            <span className="truncate text-xs font-bold text-[#1b2852]">{TOOL_ICON(hoverTool ?? tool)} {details.title}</span>
+            <span className="shrink-0 rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold uppercase text-white">{hoverTool || hoverGroup ? 'palette' : 'active'}</span>
+          </div>
+          <p className="mt-1 leading-snug text-[#3a4a78]">{details.desc}</p>
+          {details.lines.length > 0 && (
+            <div className="mt-1 space-y-0.5 font-semibold text-[#23305a]">
+              {details.lines.map((l) => <div key={l}>{l}</div>)}
+            </div>
+          )}
+        </div>
+
+        {/* Scheda Query: dati del tile ispezionato */}
+        {query && queryTile && (
+          <div className="absolute bottom-14 left-2 z-30 w-56 rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
+            <div className="flex items-center justify-between gap-1 border-b border-[#9fb0e0] pb-1">
+              <span className="truncate text-xs font-bold text-[#1b2852]">🔍 {query.title}</span>
+              <button onClick={() => setQueryTile(null)} aria-label="Close query" className="text-[#4a5a84] hover:text-[#1b2852]">✕</button>
+            </div>
+            <div className="mt-1 space-y-0.5 font-semibold text-[#23305a]">
+              {query.lines.map((l) => <div key={l}>{l}</div>)}
+            </div>
+          </div>
+        )}
+
         {/* Pannello dati / bilancio */}
-        <div className="absolute right-[5.25rem] top-2 z-20 w-60">
+        <div className="absolute right-[5rem] top-2 z-20 w-60">
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/96 to-[#cfd9f8]/96 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
@@ -1062,15 +1334,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               <div className="grid grid-cols-3 gap-1.5 text-center">
                 <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Population</div>
-                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.population).toLocaleString('it-IT')}</div>
+                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.population).toLocaleString('en-US')}</div>
                 </div>
                 <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Jobs</div>
-                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.jobs).toLocaleString('it-IT')}</div>
+                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.jobs).toLocaleString('en-US')}</div>
                 </div>
                 <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Employed</div>
-                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.employed).toLocaleString('it-IT')}</div>
+                  <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.employed).toLocaleString('en-US')}</div>
                 </div>
               </div>
 
@@ -1089,7 +1361,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Land value</dt><dd className="tabular-nums text-[#1a274a]">{s.landValue}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'text-rose-300' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Season</dt><dd className="text-[#1a274a]">{s.season}</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Buildings & zones</dt><dd className="tabular-nums text-[#1a274a]">{s.buildings}</dd></div>
               </dl>
@@ -1147,7 +1419,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         {newsOpen && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setNewsOpen(false)}>
             <div className="w-[min(92%,28rem)] rounded-lg border-2 border-[#8a6a3a] bg-[#f7eed8] p-5 text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8a6a3a]">Metropoli News · {news.advisor}</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8a6a3a]">Metropolis News · {news.advisor}</div>
               <h3 className="mt-1 text-lg font-bold leading-snug text-[#4a3214]">{news.headline}</h3>
               <p className="mt-2 text-sm leading-relaxed text-[#4a3a26]">{news.body}</p>
               <div className="mt-4 flex justify-end">

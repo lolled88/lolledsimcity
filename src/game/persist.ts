@@ -7,11 +7,14 @@ import {
   type DialogKind,
 } from './city';
 import { decodeCity, deflate, encodeCity, inflate } from './codec';
+import { TILE } from './constants';
+import { generateTerrain } from './terrain';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 
 // ---------------------------------------------------------------------------
 // Stato di una città salvato in JSON (colonna `state jsonb`) + mappa compressa
-// in `data bytea`. Il terreno non si salva: è rigenerato dal seed + settore.
+// in `data bytea`. Il terreno si rigenera dal seed + settore, salvo le modifiche
+// del paesaggio (alzare/abbassare/livellare, alberi piantati).
 // ---------------------------------------------------------------------------
 
 export interface CityState {
@@ -192,16 +195,22 @@ export function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-/** Serializza la città per il database (mappa deflate + livelli). */
+/** Serializza la città per il database (mappa deflate + livelli + terreno modificato). */
 export async function encodeCitySave(city: City): Promise<Uint8Array> {
-  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC);
+  let changed = false;
+  const gen = generateTerrain(city.seed, city.sx, city.sy);
+  for (let i = 0; i < TILE && !changed; i++) {
+    if (gen.tiles[i] !== city.terrain.tiles[i]) changed = true;
+    else if (Math.round(gen.height[i] * 255) !== Math.round(city.terrain.height[i] * 255)) changed = true;
+  }
+  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, undefined, changed ? city.terrain : undefined);
   return deflate(raw);
 }
 
 /** Ricostruisce la città dal blob compresso scaricato dal database. */
 export async function decodeCitySave(seed: string, sx: number, sy: number, bytes: Uint8Array): Promise<City> {
   const dec = decodeCity(await inflate(bytes));
-  const city = new City(seed, sx, sy, dec);
+  const city = new City(seed, sx, sy, dec, dec.terrain);
   city.types = dec.types;
   city.rebuild();
   return city;

@@ -1,7 +1,8 @@
 import { City, CODE, type Op } from '../src/game/city';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
-import { T } from '../src/game/terrain';
+import { T, tileElevation } from '../src/game/terrain';
 import { MAP_W } from '../src/game/constants';
+import { decodeCitySave, encodeCitySave } from '../src/game/persist';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { crosswalk, edgeOf, rampFace } from '../src/game/roadPaint';
 
@@ -240,6 +241,58 @@ async function main() {
       check(`rampa arco ${k}: mezzeria al centro della carreggiata`,
         Math.abs(f.centre[0].x - mid.x) < 1e-6 && Math.abs(f.centre[1].x - mid.x) < 1e-6, [f.centre[0].x, mid.x]);
     }
+  }
+
+  // strumenti paesaggio: alza, abbassa, livella, alberi (con salvataggio del terreno)
+  {
+    const lc = new City('regione-test', 4, 5);
+    lc.funds = 100000;
+    const L = findBuildable(lc, 10, 10);
+    const r = L.r + 5, c = L.c + 5;
+    const i = r * MAP_W + c;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const j = (r + dy) * MAP_W + c + dx;
+      lc.terrain.tiles[j] = T.GRASS;
+      lc.terrain.height[j] = 0.2;
+    }
+    const stepAt = (j: number) => Math.round(tileElevation(lc.terrain.height[j], lc.terrain.tiles[j]) * 10);
+    const step0 = stepAt(i);
+    const raise = lc.apply([{ type: 'raise', row: r, col: c }]);
+    check('paesaggio: alza di un gradino', raise.changed && stepAt(i) === step0 + 1, [step0, stepAt(i)]);
+    const lower = lc.apply([{ type: 'lower', row: r, col: c }]);
+    check('paesaggio: abbassa di un gradino', lower.changed && stepAt(i) === step0, [step0, stepAt(i)]);
+    lc.apply([{ type: 'raise', row: r, col: c }]);
+    lc.apply([{ type: 'raise', row: r, col: c }]);
+    const peak = stepAt(i);
+    const level = lc.apply([{ type: 'level', row: r, col: c }]);
+    check('paesaggio: livella verso i vicini', level.changed && peak === step0 + 2 && stepAt(i) === step0, [step0, peak, stepAt(i)]);
+    lc.apply([{ type: 'tree', row: r, col: c }]);
+    check('paesaggio: alberi piantati', lc.terrain.tiles[i] === T.TREES);
+    const clear = lc.apply([{ type: 'bulldoze', row: r, col: c }]);
+    check('paesaggio: la ruspa abbatte gli alberi', clear.changed && lc.terrain.tiles[i] === T.GRASS);
+    lc.apply([{ type: 'tree', row: r, col: c }, { type: 'tree', row: r, col: c + 1 }]);
+    lc.apply([{ type: 'road', row: r, col: c }]);
+    check('paesaggio: la strada toglie gli alberi', lc.terrain.tiles[i] === T.GRASS && lc.terrain.tiles[i + 1] === T.TREES);
+    lc.apply([{ type: 'tree', row: r, col: c }]);
+    const onRoad = lc.apply([{ type: 'tree', row: r, col: c }]);
+    check('paesaggio: niente alberi su tile occupato', !onRoad.changed && lc.terrain.tiles[i] === T.GRASS);
+
+    // salvataggio: terreno intatto fuori dal blob, terreno modificato nel round-trip
+    const plain = new City('regione-test', 4, 5);
+    const raw0 = encodeCity(plain.types, plain.levA, plain.levB, plain.levR, plain.levC);
+    const raw0t = encodeCity(plain.types, plain.levA, plain.levB, plain.levR, plain.levC, undefined, plain.terrain);
+    check('salvataggio: terreno intatto non entra nel blob', raw0.length < raw0t.length && decodeCity(raw0).terrain === undefined, [raw0.length, raw0t.length]);
+    const rawT = encodeCity(lc.types, lc.levA, lc.levB, lc.levR, lc.levC, undefined, lc.terrain);
+    const decT = decodeCity(rawT);
+    check('salvataggio: terreno modificato nel round-trip', !!decT.terrain &&
+      decT.terrain.tiles.every((v, k) => v === lc.terrain.tiles[k]) &&
+      decT.terrain.height.every((v, k) => Math.abs(v - lc.terrain.height[k]) <= 1 / 255 + 1e-6) &&
+      decT.terrain.tiles[i + 1] === T.TREES);
+    const lc2 = new City('regione-test', 4, 5, decT, decT.terrain);
+    check('paesaggio: terreno ripristinato dopo il reload', lc2.terrain.tiles[i + 1] === T.TREES && Math.abs(lc2.terrain.height[i] - lc.terrain.height[i]) < 1 / 254);
+    const saved = await encodeCitySave(lc);
+    const reloaded = await decodeCitySave('regione-test', 4, 5, saved);
+    check('persist: terreno salvato nel DB e ricaricato', reloaded.terrain.tiles[i + 1] === T.TREES && Math.abs(reloaded.terrain.height[i] - lc.terrain.height[i]) < 1 / 254);
   }
 
   if (failures) {
