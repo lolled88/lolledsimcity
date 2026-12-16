@@ -117,6 +117,8 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const linkedState = {
     ...baseFlow,
     connections: [{ dir: 'E', kind: 'road', neighborX: 8, neighborY: 7, neighborId: city2Id, neighborName: 'Beta', tiles: [{ row: 20, col: 255 }] }],
+    scenario: { id: 'balanced', started: 10, status: 'active' },
+    seenEvents: ['3001:new_year'],
   };
   const saved = await c.put(`/api/cities/${cityId}`, { data, state: linkedState });
   assert.equal(saved.status, 200);
@@ -128,6 +130,9 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.deepEqual(reloaded.json.state.deals, { power: 1, water: -1, garbage: 0 });
   assert.equal(reloaded.json.state.dealsSince, 7);
   assert.equal(reloaded.json.state.connections.length, 1);
+  assert.equal(reloaded.json.state.scenario.id, 'balanced');
+  assert.equal(reloaded.json.state.scenario.status, 'active');
+  assert.deepEqual(reloaded.json.state.seenEvents, ['3001:new_year']);
   assert.equal(reloaded.json.incoming.length, 0);
 
   // la città vicina vede il collegamento in arrivo e il pezzo di rete sul suo bordo

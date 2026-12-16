@@ -12,6 +12,7 @@ import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/b
 import { MAP_H, MAP_W } from '@/game/constants';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T, tileElevation } from '@/game/terrain';
+import { SCENARIOS, DAYS_PER_MONTH } from '@/game/scenarios';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
@@ -219,6 +220,8 @@ const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: str
   petition: { title: 'Citizens petition', body: 'Citizens ask to cut residential taxes by 20%. Do you accept? (approval +4, or -4 if you refuse)', accept: 'Accept petition', reject: 'Refuse' },
   garbage: { title: 'Garbage emergency', body: 'Trash is piling up: build a landfill or an incinerator to dispose of it.', accept: 'Got it' },
   deal_renegotiate: { title: 'Deal renegotiation', body: 'A neighboring city asks to renegotiate the deals: accepting pays 1,200 § and keeps the terms; refusing cancels the deals with a 1,500 § penalty.', accept: 'Renegotiate (+1,200 §)', reject: 'Cancel deals (−1,500 §)' },
+  scenario_won: { title: 'Scenario complete!', body: 'You reached the scenario goal before the deadline: the reward has been paid into the treasury and the medal is yours.', accept: 'Close' },
+  scenario_lost: { title: 'Scenario failed', body: 'The deadline passed before the goal was reached. Study the city, fix the weak services and try another scenario.', accept: 'Close' },
 };
 
 const ADVISORS: { name: string; role: string }[] = [
@@ -265,6 +268,9 @@ function advisorText(role: string, s: CityStats, city: City): string {
 }
 
 function cityNews(s: CityStats, city: City) {
+  if (city.calendarNews && city.generated < city.calendarNewsUntil) {
+    return { headline: city.calendarNews, body: city.calendarNewsBody ?? '', advisor: 'Events' };
+  }
   if (s.garbage > 65) return { headline: 'Garbage emergency in the city', body: 'Trash is piling up in the neighborhoods: citizens ask for a landfill or incinerator.', advisor: 'Environment' };
   if (s.powered < 60) return { headline: 'Blackout: the city goes dark', body: 'Power is missing: build a plant and connect it with power lines.', advisor: 'Utilities' };
   if (s.pollution > 60) return { headline: 'Smog and pollution', body: 'Air quality is getting worse: parks and environmental ordinances can help.', advisor: 'Environment' };
@@ -484,6 +490,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   useEffect(() => { hoverRef.current = hover; }, [hover]);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [budgetOpen, setBudgetOpen] = useState(false);
+  const [scenarioOpen, setScenarioOpen] = useState(false);
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
@@ -709,7 +716,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
-        setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setHelpOpen(false);
+        setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false);
         setOpenGroup(null); setHoverTool(null); setTool('pan');
         return;
       }
@@ -718,7 +725,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === '<' || key === ',') { setSpeed((sp) => (sp > 1 ? ((sp - 1) as 1 | 2 | 3) : 1)); return; }
       if (key === 'm') {
         setOverlay((o) => {
-          const list: OverlayKind[] = ['none', 'net', 'lv', 'pol', 'tr', 'rci'];
+          const list: OverlayKind[] = ['none', 'net', 'lv', 'pol', 'tr', 'rci', 'aura'];
           const i = list.indexOf(o);
           return list[(i + 1) % list.length];
         });
@@ -841,18 +848,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!sctx) return;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     let grid: GridSnapshot | null = null;
-    let overlayMax: OverlayMax = { pol: 1, lv: 1, tr: 1, rci: 1 };
+    let overlayMax: OverlayMax = { pol: 1, lv: 1, tr: 1, rci: 1, aura: 1 };
     if (overlay !== 'none') {
       const g = city.dataGrid();
       grid = g;
-      let mPol = 0, mLv = 0, mTr = 0, mRci = 0;
+      let mPol = 0, mLv = 0, mTr = 0, mRci = 0, mAura = 0;
+      const auraArr = g.aura ?? [];
       for (let i = 0; i < g.pol.length; i++) {
         if (g.pol[i] > mPol) mPol = g.pol[i];
         if (g.lv[i] > mLv) mLv = g.lv[i];
         if (g.tr[i] > mTr) mTr = g.tr[i];
         if (g.rci[i] > mRci) mRci = g.rci[i];
+        if (auraArr[i] > mAura) mAura = auraArr[i];
       }
-      overlayMax = { pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1 };
+      overlayMax = { pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1, aura: mAura || 1 };
     }
     let ghost: TileCoord[] | null = null;
     if (preview) {
@@ -1230,6 +1239,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             Advisors
           </button>
           <button
+            onClick={() => setScenarioOpen(true)}
+            className={`rounded border px-2.5 py-1 text-xs transition ${scenarioOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : city.scenario?.status === 'active' ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            🎯 Scenario{city.scenario ? (city.scenario.status === 'won' ? ' ✓' : city.scenario.status === 'lost' ? ' ✕' : ' ●') : ''}
+          </button>
+          <button
             onClick={() => setBudgetOpen((v) => !v)}
             className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
@@ -1568,27 +1583,40 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   ))}
                   <p className="text-[10px] text-[#4a5a84]">Active only with neighboring cities in the region.</p>
                 </div>
-                {KNOB_NAMES.map(([label], i) => (
-                  <label key={label} className="block">
-                    <div className="mb-0.5 flex items-center justify-between">
-                      <span className="text-[#2c3a60]">{label}</span>
-                      <span className="tabular-nums text-[#44547c]">{Math.round(city.knobs[i] ?? 50)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(city.knobs[i] ?? 50)}
-                      onChange={(e) => {
-                        const c = cityRef.current;
-                        if (!c) return;
-                        c.knobs[i] = Number(e.target.value);
-                        dirtyRef.current = true;
-                        setVersion((v) => v + 1);
-                      }}
-                      className="h-1.5 w-full accent-sky-400"
-                    />
-                  </label>
+                {([
+                  ['Taxes', 0, 3],
+                  ['Services', 3, 9],
+                  ['Subsidies', 9, 13],
+                  ['Ordinances', 13, KNOB_NAMES.length],
+                ] as const).map(([title, from, to]) => (
+                  <div key={title} className="mb-2 last:mb-0">
+                    <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">{title}</div>
+                    {KNOB_NAMES.slice(from, to).map(([label], j) => {
+                      const i = from + j;
+                      return (
+                        <label key={label} className="mb-1 block last:mb-0">
+                          <div className="mb-0.5 flex items-center justify-between">
+                            <span className="text-[#2c3a60]">{label}</span>
+                            <span className="tabular-nums text-[#44547c]">{Math.round(city.knobs[i] ?? 50)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={Math.round(city.knobs[i] ?? 50)}
+                            onChange={(e) => {
+                              const c = cityRef.current;
+                              if (!c) return;
+                              c.knobs[i] = Number(e.target.value);
+                              dirtyRef.current = true;
+                              setVersion((v) => v + 1);
+                            }}
+                            className="h-1.5 w-full accent-sky-400"
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
                 ))}
               </div>
             </div>
@@ -1606,6 +1634,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   <option value="lv">Land value</option>
                   <option value="tr">Traffic</option>
                   <option value="rci">RCI demand</option>
+                  <option value="aura">Neighborhood aura</option>
                   <option value="net">Networks (water & power)</option>
                 </select>
               </div>
@@ -1638,6 +1667,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Traffic</dt><dd className="tabular-nums text-[#1a274a]">{s.traffic}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Pollution</dt><dd className="tabular-nums text-[#1a274a]">{s.pollution}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Land value</dt><dd className="tabular-nums text-[#1a274a]">{s.landValue}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Aura</dt><dd className="tabular-nums text-[#1a274a]">{s.aura}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
@@ -1731,6 +1761,102 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Scenari (cap. 32): obiettivi a tempo con medaglia e premio */}
+        {scenarioOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setScenarioOpen(false)}>
+            <div className="flex max-h-[86%] w-[min(94%,30rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">🎯 Scenarios</span>
+                <button onClick={() => setScenarioOpen(false)} aria-label="Close scenarios" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                {(() => {
+                  const info = city.scenarioInfo();
+                  if (city.scenario && info) {
+                    const sc = city.scenario;
+                    const won = sc.status === 'won';
+                    const lost = sc.status === 'lost';
+                    const monthsLeft = Math.ceil(info.daysLeft / DAYS_PER_MONTH);
+                    return (
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-base font-bold text-[#142040]">{info.def.name}</h3>
+                          <span className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase text-white ${won ? 'bg-emerald-600' : lost ? 'bg-rose-600' : 'bg-[#2b5f8f]'}`}>
+                            {won ? 'Won' : lost ? 'Failed' : 'Active'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs leading-snug text-[#3a4a78]">{info.def.brief}</p>
+                        <div className="mt-3 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                          <div className="flex items-center justify-between text-xs font-semibold text-[#23305a]">
+                            <span>{info.current.toLocaleString('en-US')} / {info.target.toLocaleString('en-US')}</span>
+                            <span>{Math.round(info.ratio * 100)}%</span>
+                          </div>
+                          <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[#9fb0e0]/40">
+                            <div
+                              className={`h-full rounded-full ${won ? 'bg-emerald-500' : lost ? 'bg-rose-500' : 'bg-gradient-to-r from-sky-400 to-sky-600'}`}
+                              style={{ width: `${Math.round(info.ratio * 100)}%` }}
+                            />
+                          </div>
+                          <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#4a5a84]">
+                            <span>{won ? 'Objective reached' : lost ? 'Deadline passed' : `Deadline in ${Math.max(0, monthsLeft)} months`}</span>
+                            <span>Reward § {info.def.reward.toLocaleString('en-US')} · {info.def.medal}</span>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            city.stopScenario();
+                            dirtyRef.current = true;
+                            setVersion((v) => v + 1);
+                            showNotice(sc.status === 'active' ? 'Scenario abandoned.' : 'Scenario cleared.');
+                          }}
+                          className={`mt-3 w-full rounded-lg border py-1.5 text-xs font-semibold transition ${
+                            sc.status === 'active'
+                              ? 'border-[#c07a7a] bg-gradient-to-b from-[#ffe2e2] to-[#f3b8b8] text-[#6a1e1e] hover:from-[#ffd0d0]'
+                              : 'border-[#7f95d4] bg-white/70 text-[#1b2852] hover:bg-white'
+                          }`}
+                        >
+                          {sc.status === 'active' ? 'Give up scenario' : 'Clear scenario'}
+                        </button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="space-y-2">
+                      <p className="text-xs leading-snug text-[#3a4a78]">
+                        Pick a scenario for this city: reach the goal before the deadline to win the reward and the medal.
+                        Deadlines count in game months ({DAYS_PER_MONTH} days each).
+                      </p>
+                      {SCENARIOS.map((def) => (
+                        <div key={def.id} className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-[#142040]">{def.name}</span>
+                            <span className="rounded bg-[#1b2852]/80 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">{def.medal}</span>
+                          </div>
+                          <p className="mt-1 text-[11px] leading-snug text-[#3a4a78]">{def.brief}</p>
+                          <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[#4a5a84]">
+                            <span>{def.months} months · reward § {def.reward.toLocaleString('en-US')}</span>
+                            <button
+                              onClick={() => {
+                                city.startScenario(def.id);
+                                dirtyRef.current = true;
+                                setVersion((v) => v + 1);
+                                showNotice(`Scenario started: ${def.name}`);
+                              }}
+                              className="rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] px-2 py-1 text-[10px] font-bold text-[#3a2808] transition hover:from-[#ffec9e]"
+                            >
+                              Start scenario
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

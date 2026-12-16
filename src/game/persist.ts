@@ -25,6 +25,10 @@ export interface CityState {
   deals: { power: -1 | 0 | 1; water: -1 | 0 | 1; garbage: -1 | 0 | 1 };
   /** collegamenti ai confini con le città vicine (cartelli e pezzi di rete) */
   connections?: CityConnection[];
+  /** scenario in corso o concluso (cap. 32) */
+  scenario?: { id: string; started: number; status: 'active' | 'won' | 'lost' } | null;
+  /** eventi del calendario già visti (chiave anno:id) */
+  seenEvents?: string[];
   ages: Record<number, number>;
   dealsSince: number;
   rebuildQueue: { o: number; key?: string; zoneCode?: number; days: number }[];
@@ -47,6 +51,8 @@ export function freshCityState(): CityState {
     business: 0,
     deals: { power: 0, water: 0, garbage: 0 },
     connections: [],
+    scenario: null,
+    seenEvents: [],
     dealsSince: 0,
     rebuildQueue: [],
     ages: {},
@@ -70,6 +76,8 @@ export function stateOf(city: City): CityState {
     business: city.business,
     deals: { ...city.deals },
     connections: city.connections.map((c) => ({ ...c, tiles: c.tiles.map((t) => ({ ...t })) })),
+    scenario: city.scenario ? { ...city.scenario } : null,
+    seenEvents: city.seenEvents.slice(-48),
     dealsSince: city.dealsSince,
     rebuildQueue: city.rebuildQueue.map((rq) => ({ ...rq })),
     ages: Object.fromEntries(city.ages),
@@ -89,6 +97,7 @@ export function stateOf(city: City): CityState {
 const DIALOG_KINDS: DialogKind[] = [
   'gift_arco', 'gift_fusion', 'gift_cash', 'disaster_fire', 'disaster_tornado',
   'disaster_earthquake', 'disaster_ufo', 'disaster_meltdown', 'disaster_riot', 'advice', 'news', 'offer', 'casino', 'prison', 'petition', 'garbage', 'deal_renegotiate',
+  'scenario_won', 'scenario_lost',
 ];
 
 function finite(v: unknown, fallback: number) {
@@ -157,6 +166,17 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
       });
     }
   }
+  city.scenario = null;
+  if (state.scenario && typeof state.scenario === 'object') {
+    const sc = state.scenario as Partial<{ id: string; started: number; status: string }>;
+    if (typeof sc.id === 'string' && sc.id.length > 0 && Number.isFinite(sc.started) &&
+        (sc.status === 'active' || sc.status === 'won' || sc.status === 'lost')) {
+      city.scenario = { id: sc.id, started: Math.max(0, Math.round(sc.started as number)), status: sc.status };
+    }
+  }
+  city.seenEvents = Array.isArray(state.seenEvents)
+    ? state.seenEvents.filter((e): e is string => typeof e === 'string' && e.length > 0).slice(-48)
+    : [];
   city.dealsSince = finite(state.dealsSince, city.dealsSince);
   if (Array.isArray(state.rebuildQueue)) {
     city.rebuildQueue = state.rebuildQueue

@@ -24,7 +24,7 @@ export const MAX_ZOOM = 2.2;
 const ELEV_STEP = 7;
 const ELEV_LEVELS = 10;
 
-export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'net';
+export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'net' | 'aura';
 
 export interface Camera {
   cx: number;
@@ -42,6 +42,7 @@ export interface OverlayMax {
   lv: number;
   tr: number;
   rci: number;
+  aura?: number;
 }
 
 export interface DrawInput {
@@ -249,6 +250,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const maxLv = input.overlayMax.lv || 1;
   const maxTr = input.overlayMax.tr || 1;
   const maxRci = input.overlayMax.rci || 1;
+  const maxAura = input.overlayMax.aura || 1;
   const ovAlpha = (v: number) => 0.08 + Math.min(0.62, Math.round(Math.max(0, Math.min(1, v)) * 7) * 0.088);
 
   // accessori in coordinate ruotate (schermo): il tile del mondo si ottiene con unrotateTile
@@ -713,6 +715,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         else if (overlay === 'lv') { a = ovAlpha(grid.lv[gi] / maxLv); col = 'rgba(34,197,94,'; }
         else if (overlay === 'tr') { a = ovAlpha(grid.tr[gi] / maxTr); col = 'rgba(168,85,247,'; }
         else if (overlay === 'rci') { a = ovAlpha(grid.rci[gi] / maxRci); col = 'rgba(56,189,248,'; }
+        else if (overlay === 'aura') {
+          a = ovAlpha(Math.max(0, grid.aura?.[gi] ?? 0) / maxAura);
+          col = (grid.aura?.[gi] ?? 0) < 0 ? 'rgba(244,63,94,' : 'rgba(244,114,182,';
+        }
         if (a > 0.02) {
           ctx.fillStyle = `${col}${a.toFixed(2)})`;
           diamond(ctx, sx, sy, gha, ghb);

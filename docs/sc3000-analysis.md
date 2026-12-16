@@ -22,23 +22,23 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 | Parte 3 — Structures and Effects | 13. Land Value | 197–213 | Valore del terreno e fattori | **Fatto**: parchi, servizi, inquinamento, centro città, lotti di pregio |
 | | 14. Pollution | 214–235 | Sorgenti e diffusione | **Fatto**: fabbriche, centrali, traffico, diffusione regionale |
 | | 15. Crime | 236–248 | Criminalità e protezione | **Parziale**: stazioni di polizia, statistiche, eventi |
-| | 16. Aura | 249–262 | Effetto "aura" di edifici e quartieri | **Da fare**: non modellato (solo land value) |
+| | 16. Aura | 249–262 | Effetto "aura" di edifici e quartieri | **Fatto**: aura 0–100 da parchi, cultura, servizi, inquinamento e criminalità, effetto su valore e approvazione, overlay "Neighborhood aura" |
 | Parte 4 — Departments | 17. Utilities | 264–292 | Acqua, energia, reti, rifiuti, copertura | **Fatto e ampliato**: vista sotterranea, copertura, tubi, torri, pompaggio, rifiuti |
 | | 18. Transportation | 293–318 | Strade, ponti, treni, metropolitana, porto, aeroporto | **Fatto e ampliato**: rampe, ponti con impalcato e piloni, rail, subway, porto, aereo |
 | | 19. Public Safety | 319–333 | Polizia, vigili del fuoco, disastri | **Parziale**: stazioni, squadre di soccorso, disastri |
 | | 20. Health | 334–342 | Ospedali, salute | **Fatto**: ospedale, copertura, statistiche |
 | | 21. Education | 343–354 | Scuole, biblioteche, università | **Fatto**: scuola, università, biblioteca, livello educativo |
 | | 22. Recreation | 355–358 | Parchi, sport, cultura | **Fatto**: parco, piazza, stadio, teatro, museo, cattedrale, ruota panoramica |
-| | 23. Ordinances | 359–362 | Regolamenti comunali | **Fatto**: regolamenti nei knob del bilancio |
+| | 23. Ordinances | 359–362 | Regolamenti comunali | **Fatto**: pannello Budget diviso in Taxes, Services, Subsidies e Ordinances (32 regolamenti) |
 | | 24. Neighbors | 363–377 | Città vicine, collegamenti, contratti | **Fatto e ampliato**: domanda di collegamento al confine, cartello con il nome, pezzo di rete nella città vicina, flussi e accordi |
 | | 25. Business Deals | 378–385 | Accordi commerciali tra città | **Parziale**: accordi energia/acqua/rifiuti con i vicini |
 | | 26. Disasters | 386–407 | Incendi, tornado, terremoti, UFO, rivolte, meltdown | **Fatto**: eventi con squadre di soccorso e disastri attivi |
 | | 27. Rewards | 408–420 | Premi e regali della Fondazione | **Fatto**: City Arch, reattore, donazioni, sblocchi |
 | | 28. Landmarks | 421–429 | Monumenti e edifici unici | **Fatto**: Arco, ruota, piramide, torre TV, cattedrale, museo |
-| | 29. Timeline of All Date-Activated Events | 430–431 | Eventi legati alla data | **Da fare**: eventi calendario |
+| | 29. Timeline of All Date-Activated Events | 430–431 | Eventi legati alla data | **Fatto**: 7 ricorrenze annuali (capodanno, primavera, estate, raccolto, costumi, elezioni, luci d'inverno) con cassa, approvazione e notizia, una sola volta l'anno |
 | | 30. Special Report: Attracting Clean Industry | 432–441 | Industria pulita | **Parziale**: vento, solare, fusione, riciclaggio, inceneritore |
 | Parte 5 — Unlimited City Creation | 31. New Features of SimCity 3000 Unlimited | 443–446 | Novità della versione Unlimited | **Parziale**: contenuti originali, niente Building Architect |
-| | 32. Scenarios | 447–477 | Scenari con obiettivi | **Da fare** |
+| | 32. Scenarios | 447–477 | Scenari con obiettivi | **Fatto**: 6 scenari con obiettivo, scadenza in mesi, medaglia, premio, progressione, dialogo di vittoria/fallimento e salvataggio |
 | | 33. Making Your Own Scenario | 478–487 | Editor di scenari | **Da fare** |
 | | 34. Building Architect Plus | 488–501 | Editor di edifici | **Da fare** |
 | | 35. The SimCity Community | 502–504 | Comunità e condivisione | **Da fare** |
@@ -62,16 +62,17 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 4. **Lotti della città più grandi e rettangolari (cap. 10 e 12)** — oltre ai 2×2 e 3×3 dedicati: 2×1, 1×2, 3×1, 1×3, 3×2, 2×3, 4×2, 2×4, 4×3, 3×4, 4×4. I lotti grandi nascono solo nei quartieri di pregio; ogni forma ha un progetto generico su misura (villette, condomini, torri su podio, negozi, uffici, capannoni, fabbriche) e i lotti rettangolari restano tali anche ruotando la vista di 90°.
 5. **Vista regione (cap. 7 e 8)** — rilievo ombreggiato a luce da nord-ovest, acque profonde/chiare, spiagge umide, fiumi vettoriali con sponde, autostrade e ferrovie regionali, griglia, scala, rosa dei venti, mini-mappa nelle schede delle regioni, settore sotto il mouse con il terreno dominante.
 6. **Login e logo** — nuovo marchio isometrico (componente `Logo`, icona SVG `src/app/icon.svg`), schermata di accesso a due colonne con presentazione, validazione inline, mostra/nascondi password, indicatore di robustezza e stato di attesa.
+7. **Aura dei quartieri (cap. 16)** — statistica `aura` 0–100 calcolata da parchi, piazze, biblioteche, musei, teatri, cattedrali, stadi, torri TV e monumenti, meno inquinamento, rifiuti, criminalità e business; entra in valore del terreno e approvazione; overlay dedicato "Neighborhood aura" nella mappa dati e griglia 64×64 con contributi negativi dell'industria.
+8. **Scenari (cap. 32)** — nuovo modulo `src/game/scenarios.ts` con 6 scenari (Boomtown, Metropolis, Balanced Books, Working City, Clean and Green, Land Rush): obiettivo, scadenza in mesi (4 giorni ciascuno), medaglia, premio in denaro; pannello 🎯 Scenario nella barra in basso per scegliere, seguire la barra di avanzamento, vedere i mesi rimasti, abbandonare o pulire; dialoghi di vittoria/fallimento e stato salvato nello `state`.
+9. **Eventi del calendario (cap. 29)** — 7 ricorrenze annuali (New Year Festival, Spring Cleanup, Summer Festival, Harvest Fair, Costume Night, City Elections, Winter Lights): si attivano una sola volta per anno nel mese giusto (chiave `anno:id` salvata), danno cassa e approvazione, le elezioni premiano o puniscono in base all'approvazione, e la notizia compare nel ticker per ~16 giorni.
+10. **Ordinances e bilancio (cap. 23)** — il pannello Budget ora separa le sezioni **Taxes**, **Services**, **Subsidies** e **Ordinances** con i 32 regolamenti.
 
 ## 3. Backlog prioritizzato (dal confronto con la guida)
 
 | Priorità | Funzione | Capitolo | Note |
 | --- | --- | --- | --- |
 | Alta | Accordi commerciali completi (vendita/acquisto con penali e scadenze) | 25 | Oggi ci sono solo energia/acqua/rifiuti con i flussi dei vicini |
-| Alta | Aura dei quartieri | 16 | Modello separato dal land value, effetto su crescita e criminalità |
-| Alta | Scenari con obiettivi | 32 | Obiettivi a tempo, medaglie, punteggio |
 | Media | Editor di scenari | 33 | Regole e condizioni salvabili |
-| Media | Eventi legati alla data | 29 | Calendario (feste, ricorrenze) |
 | Media | Industria pulita e certificazioni | 30 | Incentivi, sgravi, domanda |
 | Media | Criminalità più profonda | 15 | Quartieri, pattuglie, carceri |
 | Bassa | Building Architect Plus | 34 | Editor di edifici condivisibili |

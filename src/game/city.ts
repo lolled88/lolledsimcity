@@ -3,6 +3,10 @@ import { T, generateTerrain, isWater, tileElevation, type Terrain } from './terr
 import { buildingType, type BuildingType } from './buildingTypes';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { makeRng } from './rng';
+import {
+  CALENDAR_EVENTS, DAYS_PER_MONTH, scenarioById, scenarioProgress as evalScenario,
+  type ScenarioDef,
+} from './scenarios';
 
 // ---------------------------------------------------------------------------
 // Codici salvati in types[] (1..6 riservati al codec, 7+ = edifici)
@@ -148,7 +152,7 @@ export type Op = (
   | { type: Exclude<BuildingKey, ZoneType>; key?: undefined }
 ) & { row: number; col: number };
 
-export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate';
+export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost';
 
 function bt_landmark(b: BuildingType) { return !!b.landmark; }
 
@@ -200,6 +204,13 @@ export class City {
   deals: { power: -1 | 0 | 1; water: -1 | 0 | 1; garbage: -1 | 0 | 1 } = { power: 0, water: 0, garbage: 0 };
   /** collegamenti accettati con le città vicine (cartelli ai confini) */
   connections: CityConnection[] = [];
+  /** scenario in corso (cap. 32): obiettivo a tempo con medaglia e premio */
+  scenario: { id: string; started: number; status: 'active' | 'won' | 'lost' } | null = null;
+  /** eventi del calendario già visti (chiave anno:id) */
+  seenEvents: string[] = [];
+  calendarNews: string | null = null;
+  calendarNewsBody: string | null = null;
+  calendarNewsUntil = 0;
   dealsSince = 0;
   rebuildQueue: { o: number; key?: Exclude<BuildingKey, ZoneType>; zoneCode?: number; days: number }[] = [];
   ages = new Map<number, number>();
@@ -299,6 +310,31 @@ export class City {
     return true;
   }
 
+  // -------------------------------------------------------------- scenari
+  /** Avvia uno scenario della guida: obiettivo, scadenza in mesi e premio. */
+  startScenario(id: string): boolean {
+    const def = scenarioById(id);
+    if (!def) return false;
+    this.scenario = { id: def.id, started: this.generated, status: 'active' };
+    this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
+    return true;
+  }
+
+  stopScenario() {
+    this.scenario = null;
+    this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
+  }
+
+  /** Avanzamento e giorni rimasti dello scenario attivo (null se non c'è). */
+  scenarioInfo(): { def: ScenarioDef; current: number; target: number; ratio: number; daysLeft: number } | null {
+    if (!this.scenario) return null;
+    const def = scenarioById(this.scenario.id);
+    if (!def) return null;
+    const prog = evalScenario(def, { ...this.stats, funds: this.funds });
+    const daysLeft = Math.max(0, def.months * DAYS_PER_MONTH - (this.generated - this.scenario.started));
+    return { def, ...prog, daysLeft };
+  }
+
   // -------------------------------------------------------------- accessors
   idx(row: number, col: number) {
     return row * MAP_W + col;
@@ -375,7 +411,7 @@ export class City {
       population: 0, rci: [10, 0, 0], funds: this.funds, date: { year: this.year, month: this.month },
       power: { supplied: 0, demand: 0, cap: POWER_CAPACITY }, water: { supplied: 0, demand: 0, cap: WATER_CAPACITY_KCU },
       employed: 0, jobs: 0, traffic: 0, pollution: 0, landValue: 0, approval: 60,
-      powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0,
+      powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0, aura: 0,
     };
   }
 
@@ -1144,11 +1180,18 @@ export class City {
     for (const i of this.zoneTiles) avgDist += Math.hypot(Math.floor(i / MAP_W) - 128, (i % MAP_W) - 128);
     avgDist = this.zoneTiles.length ? avgDist / this.zoneTiles.length : 181;
     const centerBonus = (1 - Math.min(1, avgDist / 160)) * 0.16;
+    // --- aura del quartiere (cap. 16): attrattiva di parchi, cultura e servizi
+    const auraPre = clamp(
+      0.35 + parks * 0.022 + this.countBuildings('plaza') * 0.03 + this.countBuildings('cathedral') * 0.04 +
+      this.countBuildings('museum') * 0.025 + this.countBuildings('library') * 0.02 + this.countBuildings('theater') * 0.02 +
+      this.countBuildings('tv_tower') * 0.03 + this.countBuildings('ferris') * 0.02 + this.countBuildings('pyramid') * 0.03 -
+      pollution * 0.4 - garbagePenalty * 0.6 + this.knobs[23] / 100 * 0.08 + this.knobs[28] / 100 * 0.06 - this.business * 0.02,
+      0, 1);
     const landValue = clamp(
       0.28 + Math.min(0.22, parks * 0.025) + (poweredRatio + wateredRatio) * 0.16 - pollution * 0.45 - traffic * 0.12 + this.knobs[19] / 100 * 0.1 + (1 - taxR) * 0.05 +
       this.countBuildings('plaza') * 0.03 + this.countBuildings('cathedral') * 0.04 + this.countBuildings('museum') * 0.02 + this.countBuildings('tv_tower') * 0.08 +
       this.countBuildings('ferris') * 0.05 + this.countBuildings('pyramid') * 0.06 + centerBonus -
-      garbagePenalty * 0.4 - this.business * 0.03,
+      garbagePenalty * 0.4 - this.business * 0.03 + auraPre * 0.12,
       0, 1);
     s.traffic = Math.round(traffic * 100);
     s.pollution = Math.round(pollution * 100);
@@ -1176,9 +1219,15 @@ export class City {
     const health = clamp(0.35 + coverageOf('hospital') * 0.6, 0, 1);
     const culture = coverageOf('stadium') * 0.5 + coverageOf('museum') * 0.4 + coverageOf('theater') * 0.35 +
       coverageOf('library') * 0.3 + coverageOf('cathedral') * 0.3 + coverageOf('plaza') * 0.25 + coverageOf('tv_tower') * 0.2;
+    const aura = clamp(
+      auraPre + coverageOf('park') * 0.18 + coverageOf('plaza') * 0.12 + coverageOf('library') * 0.1 +
+      coverageOf('museum') * 0.1 + coverageOf('theater') * 0.08 + coverageOf('cathedral') * 0.12 + coverageOf('stadium') * 0.08 -
+      crime * 0.2 + (education - 0.4) * 0.1,
+      0, 1);
     s.crime = Math.round(crime * 100);
     s.education = Math.round(education * 100);
-    s.approval = Math.round(clamp(0.52 + (health - 0.5) * 0.25 + (education - 0.4) * 0.2 - crime * 0.3 - taxR * 0.15 - traffic * 0.1 + landValue * 0.12 - pollution * 0.1 + culture * 0.09 - garbagePenalty + 0.05, 0, 1) * 100);
+    s.aura = Math.round(aura * 100);
+    s.approval = Math.round(clamp(0.52 + (health - 0.5) * 0.25 + (education - 0.4) * 0.2 - crime * 0.3 - taxR * 0.15 - traffic * 0.1 + landValue * 0.12 - pollution * 0.1 + culture * 0.09 - garbagePenalty + 0.05 + aura * 0.08, 0, 1) * 100);
     s.garbage = Math.round(this.garbage);
 
     // --- bilancio
@@ -1300,6 +1349,54 @@ export class City {
     if (this.generated > 30 && this.generated % 300 === 0 && !this.dialogs.includes('offer')) this.dialogs.push('offer');
     if (this.knobs[0] > 78 && this.generated % 150 === 0 && pop > 0) this.dialogs.push('advice');
     this.updateLocalValue();
+
+    // --- eventi del calendario (cap. 29): una volta per anno, nel mese giusto
+    // (il giorno simulato è quello precedente all'incremento di generated)
+    const simDay = this.generated - 1;
+    if (simDay > 0 && simDay % DAYS_PER_MONTH === 0) {
+      for (const ev of CALENDAR_EVENTS) {
+        if (ev.month !== this.month) continue;
+        const key = `${this.year}:${ev.id}`;
+        if (this.seenEvents.includes(key)) continue;
+        this.seenEvents.push(key);
+        if (this.seenEvents.length > 48) this.seenEvents.splice(0, this.seenEvents.length - 48);
+        if (ev.id === 'elections') {
+          const win = s.approval >= 55;
+          s.approval = Math.max(0, Math.min(100, s.approval + (win ? 5 : -6)));
+          this.funds += win ? 1200 : 0;
+          this.calendarNews = win ? 'Elections: the mayor wins another term' : 'Elections: voters protest at city hall';
+          this.calendarNewsBody = win
+            ? 'A confident city re-elects its mayor and the treasury gets a small bonus.'
+            : 'Low approval costs the mayor votes: citizens ask for better services.';
+        } else {
+          s.approval = Math.max(0, Math.min(100, s.approval + ev.approval));
+          this.funds += ev.cash;
+          this.calendarNews = ev.headline;
+          this.calendarNewsBody = ev.body;
+        }
+        this.calendarNewsUntil = simDay + 16;
+      }
+    }
+    // --- scenario attivo (cap. 32): obiettivo raggiunto o tempo scaduto
+    if (this.scenario && this.scenario.status === 'active') {
+      const def = scenarioById(this.scenario.id);
+      if (def) {
+        const prog = evalScenario(def, { ...s, funds: this.funds });
+        if (prog.current >= def.target) {
+          this.scenario.status = 'won';
+          this.funds += def.reward;
+          this.dialogs.push('scenario_won');
+        } else if (this.generated - this.scenario.started >= def.months * DAYS_PER_MONTH) {
+          this.scenario.status = 'lost';
+          this.dialogs.push('scenario_lost');
+        }
+      }
+    }
+    // --- notizie del calendario ancora in corso (per il ticker)
+    if (this.calendarNews && this.generated >= this.calendarNewsUntil) {
+      this.calendarNews = null;
+      this.calendarNewsBody = null;
+    }
     this.lastFlow = { jobsAvail: Math.max(0, jobs - Math.min(labor, jobs)), power: powerCap - powerDemand, water: waterCap - waterDemand, rci: this.rci, pol: pollution, lv: landValue, tr: traffic, pop, jobs };
     return s;
   }
@@ -1337,7 +1434,7 @@ export class City {
   }
 
   /** Snapshot 64x64 per la vista dati/overlay. */
-  dataGrid(precomputed?: { pol: Float32Array; lv: Float32Array }): { n: number; solar: number[]; rci: number[]; pol: number[]; lv: number[]; tr: number[] } {
+  dataGrid(precomputed?: { pol: Float32Array; lv: Float32Array }): { n: number; solar: number[]; rci: number[]; pol: number[]; lv: number[]; tr: number[]; aura: number[] } {
     const N = 64;
     const cell = MAP_W / N;
     const solar = new Array(N * N).fill(0);
@@ -1345,6 +1442,7 @@ export class City {
     const pol = new Array(N * N).fill(0);
     const lv = new Array(N * N).fill(0);
     const tr = new Array(N * N).fill(0);
+    const aura = new Array(N * N).fill(0);
     for (let i = 0; i < TILE; i++) {
       const row = Math.floor(i / MAP_W), col = i % MAP_W;
       const g = Math.floor(row / cell) * N + Math.floor(col / cell);
@@ -1354,9 +1452,9 @@ export class City {
       if (isZoneCode(c)) {
         const zt = this.zoneOf(i)!;
         const amt = capacityFor(zt, this.levelOf(i));
-        if (zt === 'r') rci[g] += amt;
-        else if (zt === 'c') rci[g] += amt * 1.6;
-        else rci[g] += amt * 2.2;
+        if (zt === 'r') { rci[g] += amt; aura[g] += 0.05 + this.levelOf(i) * 0.02; }
+        else if (zt === 'c') { rci[g] += amt * 1.6; aura[g] += 0.04 + this.levelOf(i) * 0.02; }
+        else { rci[g] += amt * 2.2; aura[g] -= 0.06 + this.levelOf(i) * 0.03; }
       }
       if (CODE_BUILDING.has(c)) {
         const k = CODE_BUILDING.get(c);
@@ -1371,16 +1469,19 @@ export class City {
             if (x2 < 0 || y2 < 0 || x2 >= MAP_W || y2 >= MAP_H) continue;
             const d2 = (x2 - cc) ** 2 + (y2 - rr) ** 2;
             if (d2 > r * r) continue;
+            const goodAura = k === 'park' || k === 'plaza' || k === 'library' || k === 'museum' || k === 'theater' ||
+              k === 'cathedral' || k === 'stadium' || k === 'tv_tower' || k === 'ferris' || k === 'pyramid' || k === 'arco';
             const g2 = Math.floor(y2 / cell) * N + Math.floor(x2 / cell);
             pol[g2] += ((v * 3) / (1 + d2 / 30)) / (cell * cell);
             lv[g2] += ((1 - v) * 1.5) / (cell * cell);
+            aura[g2] += ((goodAura ? 1.6 : bt.pollution > 0 ? -1.2 * v : 0.3) / (1 + d2 / 30)) / (cell * cell);
             tr[g2] += 0.02;
           }
         }
       }
     }
     void precomputed;
-    return { n: N, solar, rci, pol, lv, tr };
+    return { n: N, solar, rci, pol, lv, tr, aura };
   }
 }
 

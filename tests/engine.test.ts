@@ -3,6 +3,7 @@ import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src/game/terrain';
 import { MAP_H, MAP_W } from '../src/game/constants';
 import { applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
+import { SCENARIOS } from '../src/game/scenarios';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
@@ -519,6 +520,68 @@ async function main() {
     } else {
       check('collegamenti: trovato un bordo di terra per il test', false);
     }
+  }
+
+  // --------------------------------------------- aura, scenari e calendario
+  {
+    const ac = new City('regione-test', 5, 6);
+    ac.funds = 200000;
+    ac.simulate([], []);
+    const baseAura = ac.stats.aura;
+    const VA = findBuildable(ac, 6, 6);
+    const pr = ac.apply([{ type: 'park', row: VA.r, col: VA.c }]);
+    ac.simulate([], []);
+    check('aura: un parco alza l\'aura del quartiere', pr.changed && ac.stats.aura >= baseAura && ac.stats.aura > 0, [baseAura, ac.stats.aura]);
+    const ag = ac.dataGrid();
+    check('aura: griglia dati con valori di aura', Array.isArray(ag.aura) && ag.aura.length === 64 * 64 && ag.aura.some((v) => v > 0));
+  }
+  {
+    const sc = new City('regione-test', 5, 7);
+    sc.funds = 70000;
+    check('scenari: elenco con obiettivi, scadenze e premi',
+      SCENARIOS.length >= 4 && SCENARIOS.every((d) => d.target > 0 && d.months > 0 && d.reward > 0));
+    check('scenari: avvio di uno scenario valido e rifiuto di uno sconosciuto',
+      sc.startScenario('balanced') && sc.scenario?.status === 'active' && !sc.startScenario('nope'));
+    const before = sc.funds;
+    sc.simulate([], []);
+    check('scenari: obiettivo raggiunto, premio e dialogo di vittoria',
+      sc.scenario?.status === 'won' && sc.funds >= before + 15000 && sc.dialogs.includes('scenario_won') && sc.scenarioInfo()?.ratio === 1,
+      [sc.scenario, sc.funds - before, sc.dialogs]);
+    sc.resolveDialog('scenario_won', true);
+    check('scenari: il dialogo di vittoria si chiude', !sc.dialogs.includes('scenario_won'));
+    const sl = new City('regione-test', 5, 8);
+    sl.startScenario('metropolis');
+    if (sl.scenario) sl.scenario.started = sl.generated - 96 * 4 - 1;
+    sl.simulate([], []);
+    check('scenari: tempo scaduto, scenario fallito', sl.scenario?.status === 'lost' && sl.dialogs.includes('scenario_lost'), [sl.scenario, sl.dialogs]);
+    const copy = new City('regione-test', 5, 8);
+    applyState(copy, JSON.parse(JSON.stringify(stateOf(sl))));
+    check('scenari: lo scenario resta nel salvataggio', copy.scenario?.id === 'metropolis' && copy.scenario?.status === 'lost');
+  }
+  {
+    const ec = new City('regione-test', 5, 9);
+    ec.generated = 48; // 1° gennaio del secondo anno
+    ec.month = 0;
+    ec.year = 3001;
+    const twin = new City('regione-test', 5, 9);
+    twin.generated = 48;
+    twin.month = 1;
+    twin.year = 3001;
+    const funds0 = ec.funds;
+    ec.simulate([], []);
+    twin.simulate([], []);
+    check('calendario: il festival di inizio anno porta cassa e approvazione',
+      ec.seenEvents.includes('3001:new_year') && ec.funds === funds0 + 900 &&
+      ec.stats.approval >= twin.stats.approval + 3 && !!ec.calendarNews && ec.calendarNews.includes('New Year'),
+      [ec.seenEvents, ec.funds - funds0, ec.stats.approval - twin.stats.approval]);
+    const funds1 = ec.funds;
+    ec.simulate([], []);
+    check('calendario: nessun doppione dello stesso evento',
+      ec.seenEvents.filter((k) => k === '3001:new_year').length === 1 && ec.funds === funds1,
+      [ec.seenEvents, ec.funds - funds1]);
+    const copy = new City('regione-test', 5, 9);
+    applyState(copy, JSON.parse(JSON.stringify(stateOf(ec))));
+    check('calendario: gli eventi visti restano nel salvataggio', copy.seenEvents.includes('3001:new_year'));
   }
 
   if (failures) {

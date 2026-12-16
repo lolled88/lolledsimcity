@@ -78,6 +78,8 @@ export interface CityStats {
   crime: number;
   education: number;
   garbage: number;
+  /** aura del quartiere 0..100 (parchi, cultura, inquinamento e criminalità) */
+  aura: number;
 }
 
 export interface BuildingMeta {
@@ -91,4 +93,6 @@ export interface GridSnapshot {
   pol: number[];
   lv: number[];
   tr: number[];
+  /** aura dei quartieri per blocchi 64×64 (opzionale per i salvataggi vecchi) */
+  aura?: number[];
 }
