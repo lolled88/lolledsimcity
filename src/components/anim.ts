@@ -220,7 +220,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   for (const b of city.buildings.values()) {
     if (b.key === 'seaport') ports.push([Math.floor(b.o / MAP_W), b.o % MAP_W]);
   }
-  if (ports.length > 0) {
+  if (ports.length >= 0) {
     for (let s = sMin; s <= sMax; s++) {
       for (let d = dMax; d >= dMin; d--) {
         if (((s + d) & 1) !== 0) continue;
@@ -236,9 +236,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const nt = tiles[nr * MAP_W + nc];
           if (nt !== T.WATER && nt !== T.RIVER) continue;
           const roll = hash2i(c, r, 291 + dir[0] * 5 + dir[1] * 11);
-          if (roll > 0.05) continue;
-          let near = false;
-          for (const [pr, pc] of ports) if (Math.hypot(pr - r, pc - c) < 26) { near = true; break; }
+          if (roll > (ports.length > 0 ? 0.08 : 0.03)) continue;
+          let near = ports.length === 0;
+          for (const [pr, pc] of ports) if (Math.hypot(pr - r, pc - c) < 28) { near = true; break; }
           if (!near) continue;
           const [ax, ay] = project(r, c);
           const [bx, by] = project(nr, nc);
@@ -407,6 +407,25 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
   ctx.fillStyle = 'rgba(20, 30, 40, 0.55)';
   ctx.beginPath();
   ctx.roundRect(len * 0.22, -wid * 0.34, len * 0.2, wid * 0.68, Math.max(0.5, 0.6 * zoom));
+  ctx.fill();
+  // wheels
+  ctx.fillStyle = 'rgba(16, 18, 22, 0.9)';
+  for (const wx of [-len * 0.3, len * 0.28]) {
+    ctx.beginPath();
+    ctx.roundRect(wx, -wid * 0.62, len * 0.15, wid * 0.24, Math.max(0.4, 0.5 * zoom));
+    ctx.roundRect(wx, wid * 0.38, len * 0.15, wid * 0.24, Math.max(0.4, 0.5 * zoom));
+    ctx.fill();
+  }
+  // headlights and tail lights
+  ctx.fillStyle = 'rgba(255, 244, 190, 0.9)';
+  ctx.beginPath();
+  ctx.roundRect(len * 0.42, -wid * 0.38, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));
+  ctx.roundRect(len * 0.42, wid * 0.12, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));
+  ctx.fill();
+  ctx.fillStyle = 'rgba(220, 70, 60, 0.85)';
+  ctx.beginPath();
+  ctx.roundRect(-len * 0.48, -wid * 0.36, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
+  ctx.roundRect(-len * 0.48, wid * 0.1, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
   ctx.fill();
   ctx.restore();
 }

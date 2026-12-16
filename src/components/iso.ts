@@ -413,12 +413,44 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.stroke();
       }
 
-      // --- urban roads: sidewalks, asphalt, lane markings and crosswalks
+      // --- urban roads: sidewalks, asphalt, lane markings, crosswalks and bridges
       if (code === CODE.road) {
-        // sidewalk base
-        ctx.fillStyle = pal.sidewalk;
-        diamond(ctx, sx, sy, gha, ghb);
-        ctx.fill();
+        const bridge = t === T.WATER || t === T.RIVER;
+        if (bridge) {
+          // bridge deck over water
+          ctx.fillStyle = pal.asphalt;
+          diamond(ctx, sx, sy, gha * 0.96, ghb * 0.96);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
+          ctx.lineWidth = Math.max(0.8, 1 * zoom);
+          diamond(ctx, sx, sy, gha * 0.96, ghb * 0.96);
+          ctx.stroke();
+          // railings along the edges parallel to the deck
+          const alongC = isRoadAt(r, c - 1) || isRoadAt(r, c + 1);
+          const alongR = isRoadAt(r - 1, c) || isRoadAt(r + 1, c);
+          const rail = 'rgba(226, 232, 238, 0.95)';
+          if (alongC) {
+            line(ctx, sx, sy - hb * 0.96, sx + ha * 0.96, sy);
+            line(ctx, sx - ha * 0.96, sy, sx, sy + hb * 0.96);
+          } else if (alongR) {
+            line(ctx, sx, sy - hb * 0.96, sx - ha * 0.96, sy);
+            line(ctx, sx + ha * 0.96, sy, sx, sy + hb * 0.96);
+          }
+          ctx.strokeStyle = rail;
+          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
+          if (alongC) {
+            line(ctx, sx, sy - hb * 0.82, sx + ha * 0.82, sy);
+            line(ctx, sx - ha * 0.82, sy, sx, sy + hb * 0.82);
+          } else if (alongR) {
+            line(ctx, sx, sy - hb * 0.82, sx - ha * 0.82, sy);
+            line(ctx, sx + ha * 0.82, sy, sx, sy + hb * 0.82);
+          }
+        } else {
+          // sidewalk base
+          ctx.fillStyle = pal.sidewalk;
+          diamond(ctx, sx, sy, gha, ghb);
+          ctx.fill();
+        }
 
         const conn = [isRoadAt(r - 1, c), isRoadAt(r, c + 1), isRoadAt(r + 1, c), isRoadAt(r, c - 1)];
         const degree = conn.filter(Boolean).length;
@@ -431,9 +463,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         // curb only along edges without a road continuation
         ctx.strokeStyle = pal.curb;
         ctx.lineWidth = Math.max(1, 1.6 * zoom);
-        for (let k = 0; k < 4; k++) {
-          if (conn[k]) continue;
-          line(ctx, edges[k][0][0], edges[k][0][1], edges[k][1][0], edges[k][1][1]);
+        if (!bridge) {
+          for (let k = 0; k < 4; k++) {
+            if (conn[k]) continue;
+            line(ctx, edges[k][0][0], edges[k][0][1], edges[k][1][0], edges[k][1][1]);
+          }
         }
 
         if (degree === 0) {

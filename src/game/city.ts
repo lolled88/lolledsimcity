@@ -528,12 +528,14 @@ export class City {
       return { changed: true, cost: 10 };
     }
     if (op.type === 'road') {
-      if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'Cannot build roads here' };
+      const tt = this.terrain.tiles[i];
+      const water = !this.isLand(row, col);
+      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build roads on rock' };
       if (cur === CODE.road) return { changed: false, cost: 0 };
       if (cur === 0) this.removeEmpty(i);
       else this.dropZone(i);
       this.types[i] = CODE.road;
-      return { changed: true, cost: 10 };
+      return { changed: true, cost: water ? 25 : 10 };
     }
     if (op.type === 'wire') {
       if (cur === CODE.wire) return { changed: false, cost: 0 };

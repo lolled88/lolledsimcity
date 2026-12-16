@@ -249,14 +249,14 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
 function toolDetails(tool: Tool) {
   if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
   if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks and buildings.', lines: ['Cost: 1-25 §'] };
-  if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Zones need road access.', lines: ['Cost: 10 § per tile'] };
+  if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Roads can cross water as bridges.', lines: ['Cost: 10 § per tile · 25 § bridge'] };
   if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool in ZONE_TOOLS) {
     const zt = ZONE_TOOLS[tool as ZoneTool];
     const z = ZONE_TYPES[zt.zone];
     const dens = zt.density === 0 ? 'low density: houses and small shops' : zt.density === 1 ? 'medium density: apartments and offices' : 'high density: towers and big business';
-    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile'] };
+    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile · 25 § bridge'] };
   }
   const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
   const lines = [`Costo: ${bt.cost.toLocaleString('it-IT')} §`];
