@@ -421,348 +421,1367 @@ function plinth(g: G, ha: number, hb: number, color: RGB, inset = 0.95) {
   fillDiamond(g, 0, 0, ha * inset, hb * inset, css(color));
 }
 
-function house(g: G, ha: number, hb: number, level: number, v: number) {
-  const wall = ZONE_WALLS.r[v % 8];
-  const roof = ZONE_ROOFS.r[(v + 3) % 8];
-  const style = v % 4;
-  plinth(g, ha, hb, [146, 192, 106], 0.96);
-  // vialetto
-  g.fillStyle = 'rgba(216, 204, 178, 0.95)';
-  quad(g, [[ha * 0.08, hb * 0.42], [ha * 0.26, hb * 0.56], [ha * 0.5, hb * 0.42], [ha * 0.32, hb * 0.28]]);
-  g.fill();
-  const w = style === 3 ? 0.6 : 0.56;
-  const bh = level === 1 ? 13 + (style === 2 ? 2 : 0) : 22 + (style === 1 ? 4 : 0);
-  const cxa = style === 1 ? ha * 0.06 : -ha * 0.1;
-  const cya = -hb * 0.08;
-  const bha = ha * w;
-  const bhb = hb * w;
-  shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
-  const cyTop = drawBox(g, cxa, cya, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
-  windowGrid(g, cxa, cya, bha, bhb, bh, level === 1 ? 2 : 3, level === 1 ? 1 : 2, {
-    dark: [88, 112, 132], lit: [255, 232, 160], litChance: 0.42, seed: v + level * 5, padT: 0.14, padV: 0.16,
-  });
-  // porta
-  g.fillStyle = css(shade(roof, 0.66));
-  quad(g, [
-    facePoint(1, cxa, cya, bha, bhb, bh, 0.45, 0.7), facePoint(1, cxa, cya, bha, bhb, bh, 0.57, 0.7),
-    facePoint(1, cxa, cya, bha, bhb, bh, 0.57, 1), facePoint(1, cxa, cya, bha, bhb, bh, 0.45, 1),
-  ]);
-  g.fill();
-  gableRoof(g, cxa, cyTop, bha * 1.04, bhb * 1.04, level === 1 ? 11 + (style === 2 ? 2 : 0) : 12, roof, style % 2 === 0);
-  // comignolo
-  drawBox(g, cxa - bha * 0.42, cyTop - 2, 3, 1.6, 6, [150, 92, 72], { top: [90, 80, 74] });
-  if (style === 2) {
-    // veranda con tettoia
-    const px = ha * 0.26, py = hb * 0.2;
-    const pTop = drawBox(g, px, py, ha * 0.2, hb * 0.2, 8, mixc(wall, [210, 198, 176], 0.4), { top: shade(wall, 0.96) });
-    gableRoof(g, px, pTop, ha * 0.21, hb * 0.21, 6, roof, true);
-  } else if (style === 3) {
-    // annesso/rimessa laterale
-    const sx = ha * 0.44, sy = -hb * 0.1;
-    const sTop = drawBox(g, sx, sy, ha * 0.26, hb * 0.26, 9, mixc(wall, [190, 180, 166], 0.45), { top: roof });
-    windowGrid(g, sx, sy, ha * 0.26, hb * 0.26, 9, 1, 1, { dark: [88, 112, 132], lit: [255, 232, 160], litChance: 0.4, seed: v + 21, padT: 0.18, padV: 0.22 });
-    void sTop;
-  }
-  // giardino
-  tree(g, ha * 0.52, hb * 0.04, level === 1 ? 7.5 + (style % 2) : 8.5, v);
-  if (level === 2) tree(g, -ha * 0.62, hb * 0.2, 6.5 + (style % 2), v + 1);
+// --- dettagli di contorno (piscine, parcheggi, tetti verdi, insegne, container)
+
+/** Piscina con bordo chiaro e acqua azzurra. */
+function pool(g: G, x: number, y: number, rx: number, ry: number) {
+  g.fillStyle = 'rgba(236, 230, 216, 0.95)';
+  g.beginPath(); g.ellipse(x, y, rx * 1.22, ry * 1.32, 0, 0, Math.PI * 2); g.fill();
+  const gr = g.createLinearGradient(x, y - ry, x, y + ry);
+  gr.addColorStop(0, '#74c8ea');
+  gr.addColorStop(1, '#2f7fb4');
+  g.fillStyle = gr;
+  g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(242, 252, 255, 0.75)';
+  g.lineWidth = 0.8;
+  g.beginPath(); g.ellipse(x - rx * 0.2, y - ry * 0.25, rx * 0.42, ry * 0.3, 0, 0, Math.PI * 2); g.stroke();
 }
 
-function apartment(g: G, ha: number, hb: number, v: number) {
-  const body = ZONE_WALLS.r[(v + 1) % 8];
-  const roofList: RGB[] = [[150, 126, 108], [132, 132, 138], [164, 136, 112], [176, 92, 66], [108, 120, 132]];
-  const roof = roofList[v % roofList.length];
-  const style = v % 3;
-  const bha = ha * (style === 1 ? 0.72 : 0.78);
-  const bhb = hb * (style === 1 ? 0.72 : 0.78);
-  const cx = style === 1 ? ha * 0.08 : 0;
-  const h = 36 + style * 4;
-  plinth(g, ha, hb, [146, 192, 106], 0.96);
-  // prato e vialetto
-  g.fillStyle = 'rgba(216, 204, 178, 0.9)';
-  quad(g, [[-ha * 0.08, hb * 0.55], [ha * 0.04, hb * 0.62], [ha * 0.22, hb * 0.5], [ha * 0.1, hb * 0.44]]);
+/** Parcheggio con stalli e qualche auto. */
+function parkingLot(g: G, cx: number, cy: number, ha: number, hb: number, cols: number, seed: number) {
+  fillDiamond(g, cx, cy, ha, hb, 'rgba(70, 74, 80, 0.94)');
+  g.strokeStyle = 'rgba(228, 228, 220, 0.5)';
+  g.lineWidth = 0.7;
+  for (let k = 1; k < cols; k++) {
+    const t = k / cols;
+    linef(g, [cx - ha * 0.8 + ha * 1.6 * t, cy - hb * 0.8 + hb * 1.6 * t], [cx - ha * 0.35 + ha * 1.6 * t, cy - hb * 0.35 + hb * 1.6 * t]);
+  }
+  const cars = ['#d94f43', '#e8b24a', '#4f86c6', '#e6e8ea', '#5a9c6a', '#c47a3e'];
+  for (let k = 0; k < cols; k++) {
+    if (hash2i(k + seed, seed * 3 + 1, 91) > 0.58) continue;
+    const t = (k + 0.5) / cols - 0.5;
+    g.fillStyle = cars[(k + seed) % cars.length];
+    g.beginPath();
+    g.ellipse(cx + ha * 1.1 * t, cy + hb * 1.1 * t, Math.max(1.6, ha * 0.16), Math.max(1, hb * 0.14), 0, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+/** Tetto verde con alberelli e prato. */
+function roofGarden(g: G, x: number, y: number, ha: number, hb: number, seed: number) {
+  fillDiamond(g, x, y, ha, hb, 'rgba(80, 140, 82, 0.96)');
+  fillDiamond(g, x, y, ha * 0.74, hb * 0.74, 'rgba(102, 162, 92, 0.96)');
+  const r = Math.max(3.4, ha * 0.3);
+  tree(g, x + ha * 0.3, y + hb * 0.08, r, seed);
+  tree(g, x - ha * 0.34, y - hb * 0.12, r * 0.82, seed + 1);
+  g.fillStyle = 'rgba(214, 204, 180, 0.75)';
+  quad(g, [[x - ha * 0.1, y + hb * 0.34], [x + ha * 0.1, y + hb * 0.24], [x + ha * 0.16, y + hb * 0.36], [x - ha * 0.04, y + hb * 0.46]]);
   g.fill();
-  shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.12, bhb * 1.12);
-  const cyTop = drawBox(g, cx, 0, bha, bhb, h, body);
-  drawBox(g, cx, 0, bha * 1.03, bhb * 1.03, 7, shade(body, 0.8), { top: null });
-  windowGrid(g, cx, 0, bha, bhb, h, 4, 4, {
-    dark: [86, 104, 122], lit: [255, 234, 170], litChance: 0.42, seed: v + 3, padT: 0.1, padV: 0.14,
-  });
-  // balconi
+}
+
+/** Pannelli solari inclinati su un tetto piano. */
+function solarRoof(g: G, cx: number, cy: number, ha: number, hb: number, seed: number) {
+  for (let k = 0; k < 4; k++) {
+    const ox = ((k % 2) - 0.5) * ha * 0.86;
+    const oy = (Math.floor(k / 2) - 0.5) * hb * 0.86;
+    g.fillStyle = k % 2 === 0 ? '#22385f' : '#1d3154';
+    quad(g, [[ox - ha * 0.36, oy + hb * 0.04], [ox - ha * 0.02, oy - hb * 0.24], [ox + ha * 0.36, oy - hb * 0.04], [ox + ha * 0.02, oy + hb * 0.26]]);
+    g.fill();
+    g.strokeStyle = 'rgba(130, 180, 226, 0.6)';
+    g.lineWidth = 0.6;
+    linef(g, [ox - ha * 0.36, oy + hb * 0.04], [ox + ha * 0.02, oy + hb * 0.26]);
+    linef(g, [ox - ha * 0.19, oy - hb * 0.1], [ox + ha * 0.19, oy + hb * 0.12]);
+    void seed;
+  }
+}
+
+/** Insegna luminosa su paline. */
+function signBoard(g: G, x: number, y: number, w: number, h: number, col: RGB) {
+  g.fillStyle = '#3a3f46';
+  g.fillRect(x - w * 0.42, y, 2, h * 0.5);
+  g.fillRect(x + w * 0.42 - 2, y, 2, h * 0.5);
+  g.fillStyle = '#2c3138';
+  g.fillRect(x - w * 0.56, y - 2, w * 1.12, h + 2);
+  g.fillStyle = css(col);
+  g.fillRect(x - w * 0.5, y, w, h);
+  g.fillStyle = 'rgba(255, 250, 224, 0.85)';
+  for (let k = 0; k < 3; k++) g.fillRect(x - w * 0.36 + k * w * 0.27, y + h * 0.32, w * 0.16, h * 0.36);
+}
+
+/** Siepe lungo un percorso. */
+function hedge(g: G, pts: P[], col: RGB = [58, 116, 64], thick = 3) {
+  g.strokeStyle = css(col);
+  g.lineWidth = thick;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  g.stroke();
+}
+
+/** Container colorati impilati (depositi e porti secchi). */
+function containers(g: G, x: number, y: number, ha: number, hb: number, seed: number, rows = 2, cols = 3) {
+  const cols5: RGB[] = [[200, 92, 60], [58, 118, 174], [72, 148, 96], [224, 176, 72], [190, 190, 184], [140, 92, 140]];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    if (hash2i(c + seed * 3, r + seed, 151) > 0.74) continue;
+    const col = cols5[(c * 2 + r + seed) % cols5.length];
+    const bx = x + ((cols <= 1 ? 0 : c / (cols - 1) - 0.5)) * ha * 1.4;
+    const by = y + ((rows <= 1 ? 0 : r / (rows - 1) - 0.5)) * hb * 1.4;
+    drawBox(g, bx, by, ha * 0.2, hb * 0.2, 5.5, col, { top: shade(col, 1.14) });
+  }
+}
+
+/** Porta d'ingresso sulla facciata in ombra. */
+function door(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, roof: RGB, t = 0.45) {
+  g.fillStyle = css(shade(roof, 0.66));
+  quad(g, [
+    facePoint(1, cx, cyBase, ha, hb, h, t, 0.68), facePoint(1, cx, cyBase, ha, hb, h, t + 0.12, 0.68),
+    facePoint(1, cx, cyBase, ha, hb, h, t + 0.12, 1), facePoint(1, cx, cyBase, ha, hb, h, t, 1),
+  ]);
+  g.fill();
+}
+
+/** Balconi su file di finestre (faccia chiara o vetro). */
+function balconies(
+  g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, vRows: number[],
+  col = 'rgba(248, 244, 236, 0.95)',
+) {
   for (const side of [0, 1] as const) {
-    for (const vRow of [0.32, 0.56]) {
-      const a = facePoint(side, cx, 0, bha, bhb, h, 0.12, vRow);
-      const b = facePoint(side, cx, 0, bha, bhb, h, 0.42, vRow);
-      const d = side === 0 ? [-2.4, 1.5] : [2.4, 1.5];
-      g.fillStyle = 'rgba(248, 244, 236, 0.95)';
+    for (const vr of vRows) {
+      const a = facePoint(side, cx, cyBase, ha, hb, h, 0.1, vr);
+      const b = facePoint(side, cx, cyBase, ha, hb, h, 0.46, vr);
+      const d: P = side === 0 ? [-2.6, 1.6] : [2.6, 1.6];
+      g.fillStyle = col;
       quad(g, [a, b, [b[0] + d[0], b[1] + d[1]], [a[0] + d[0], a[1] + d[1]]]);
       g.fill();
       g.strokeStyle = 'rgba(80, 96, 110, 0.55)';
       g.lineWidth = 0.7;
-      g.beginPath();
-      g.moveTo(a[0] + d[0], a[1] + d[1] - 3);
-      g.lineTo(b[0] + d[0], b[1] + d[1] - 3);
-      g.stroke();
+      linef(g, [a[0] + d[0], a[1] + d[1] - 3], [b[0] + d[0], b[1] + d[1] - 3]);
     }
   }
-  if (style === 2) {
-    // tetto a padiglione
-    pyramidRoof(g, cx, cyTop - 2.6, bha * 0.94, bhb * 0.94, 10, roof);
-  } else {
-    drawBox(g, cx, cyTop, bha * 0.97, bhb * 0.97, 2.6, shade(body, 1.06), { top: roof });
-  }
-  drawBox(g, cx - bha * 0.28, cyTop - 2.4, 7, 3.4, 6, [184, 180, 172], { top: [150, 150, 148] });
-  cylinder(g, cx + bha * 0.36, cyTop - 2.4, 5, 8, [166, 194, 212], { cap: [206, 224, 236] });
-  if (style === 2) {
-    // scala esterna antincendio
-    g.strokeStyle = 'rgba(70, 78, 88, 0.85)';
+}
+
+/** Tetto piano con accessori (unità aria, serbatoio, antenna). */
+function roofParts(g: G, top: number, bha: number, bhb: number, seed: number, mast = true) {
+  drawBox(g, -bha * 0.28, top - 2.4, 7, 3.4, 6, [184, 180, 174], { top: [150, 150, 148] });
+  cylinder(g, bha * 0.36, top - 2.4, 5, 8, [166, 194, 212], { cap: [206, 224, 236] });
+  if (mast) {
+    g.strokeStyle = '#c9d2da';
     g.lineWidth = 1.2;
-    for (let k = 0; k < 4; k++) {
-      const yy = cyTop + 6 + k * 6;
-      g.beginPath();
-      g.moveTo(cx + bha * 0.86, yy);
-      g.lineTo(cx + bha * 1.06, yy + 2.5);
-      g.stroke();
-    }
+    g.beginPath(); g.moveTo(-bha * 0.1, top - 2); g.lineTo(-bha * 0.1, top - 18 - (seed % 5)); g.stroke();
+    g.fillStyle = '#e34b3f';
+    g.beginPath(); g.arc(-bha * 0.1, top - 18 - (seed % 5), 1.6, 0, Math.PI * 2); g.fill();
   }
-  tree(g, -ha * 0.62, hb * 0.24, 7 + (v % 2), v + 2);
+  void bhb;
 }
 
-function resTower(g: G, ha: number, hb: number, v: number) {
-  plinth(g, ha, hb, [140, 186, 108], 0.96);
-  const body = ZONE_WALLS.r[v % 8];
-  const trims: RGB[] = [[120, 126, 134], [146, 132, 118], [104, 116, 128], [156, 126, 110]];
-  const trim = trims[v % 4];
-  const style = v % 3;
-  const ph = 18 + (style === 1 ? 4 : 0);
-  shadowDiamond(g, 28, 7, ha * 0.96, hb * 0.96);
-  const podiumTop = drawBox(g, 0, 0, ha * 0.84, hb * 0.84, ph, mixc(body, [196, 188, 174], 0.35));
-  windowGrid(g, 0, 0, ha * 0.84, hb * 0.84, ph, 5, 2, {
-    dark: [80, 100, 120], lit: [255, 236, 170], litChance: 0.5, seed: v + 9, padT: 0.08, padV: 0.12,
-  });
-  // torre principale
-  const th = 44 + (style === 2 ? 8 : 0);
-  const tha = ha * (style === 1 ? 0.62 : 0.56);
-  const thb = hb * (style === 1 ? 0.62 : 0.56);
-  const tBase = podiumTop + hb * 0.18;
-  const towerTop = drawBox(g, 0, tBase, tha, thb, th, body, { top: shade(body, 1.08) });
-  glassWall(g, 0, tBase, tha, thb, th, [150, 196, 226], [70, 114, 152], 11, 3, v + 2);
-  // fascia marcapiano
-  g.strokeStyle = 'rgba(255,255,255,0.35)';
-  g.lineWidth = 1.4;
-  for (const side of [0, 1] as const) {
-    for (const vv of [0.5, 0.8]) {
-      const a = facePoint(side, 0, tBase, tha, thb, th, 0, vv);
-      const b = facePoint(side, 0, tBase, tha, thb, th, 1, vv);
-      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+// ============================================================================
+//  RESIDENZIALE
+// ============================================================================
+
+/** Case unifamiliari (livello 1) e ville a due piani (livello 2): 8 stili x 2 fasce di pregio. */
+function house(g: G, ha: number, hb: number, level: number, v: number) {
+  const style = v % 8;
+  const rich = v >= 8;
+  const wall = ZONE_WALLS.r[(style + (rich ? 3 : 0)) % 8];
+  const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
+  const two = level === 2;
+  plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.96);
+  // vialetto dal bordo
+  g.fillStyle = 'rgba(216, 204, 178, 0.95)';
+  quad(g, [[ha * 0.08, hb * 0.42], [ha * 0.26, hb * 0.56], [ha * 0.5, hb * 0.42], [ha * 0.32, hb * 0.28]]);
+  g.fill();
+  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18 });
+  if (style === 0) {
+    // villetta con tetto a due falde
+    const bh = two ? 22 : 13;
+    const bha = ha * 0.56, bhb = hb * 0.56;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, two ? 3 : 2, two ? 2 : 1, winOpts(v + level * 5));
+    door(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, roof);
+    gableRoof(g, -ha * 0.1, cyTop, bha * 1.04, bhb * 1.04, two ? 12 : 10, roof, true);
+    drawBox(g, -ha * 0.1 - bha * 0.42, cyTop - 2, 3, 1.6, 6, [150, 92, 72], { top: [90, 80, 74] });
+    if (rich) drawBox(g, -ha * 0.1 + bha * 0.3, cyTop - 2.6, 2.6, 1.6, 5, [150, 92, 72], { top: [90, 80, 74] });
+  } else if (style === 1) {
+    // casa bassa e larga con falda lungo l'asse r
+    const bh = two ? 20 : 12;
+    const bha = ha * 0.7, bhb = hb * 0.44;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.06, bhb * 1.06);
+    const cyTop = drawBox(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, 4, two ? 2 : 1, winOpts(v + 3));
+    door(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, roof);
+    gableRoof(g, ha * 0.06, cyTop, bha * 1.03, bhb * 1.06, 9, roof, false);
+    const pTop = drawBox(g, ha * 0.06 + bha * 0.74, hb * 0.16, ha * 0.16, hb * 0.2, 8, mixc(wall, [210, 198, 176], 0.4), { top: roof });
+    void pTop;
+  } else if (style === 2) {
+    // villetta con veranda
+    const bh = two ? 22 : 13;
+    const bha = ha * 0.5, bhb = hb * 0.5;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, 2, two ? 2 : 1, winOpts(v + 5));
+    door(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, roof);
+    gableRoof(g, -ha * 0.18, cyTop, bha * 1.04, bhb * 1.04, 11, roof, true);
+    const px = ha * 0.26, py = hb * 0.16;
+    const pTop = drawBox(g, px, py, ha * 0.22, hb * 0.22, 8, mixc(wall, [214, 204, 184], 0.45), { top: shade(wall, 0.96) });
+    windowGrid(g, px, py, ha * 0.22, hb * 0.22, 8, 2, 1, { ...winOpts(v + 9), litChance: 0.52, padT: 0.12, padV: 0.2 });
+    gableRoof(g, px, pTop, ha * 0.23, hb * 0.23, 5.5, roof, true);
+  } else if (style === 3) {
+    // casa con rimessa laterale
+    const bh = two ? 22 : 13;
+    const bha = ha * 0.54, bhb = hb * 0.54;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 7));
+    door(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, roof);
+    gableRoof(g, ha * 0.08, cyTop, bha * 1.04, bhb * 1.04, 10, roof, false);
+    const sx = -ha * 0.46, sy = hb * 0.12;
+    const sTop = drawBox(g, sx, sy, ha * 0.26, hb * 0.26, 9, mixc(wall, [190, 180, 166], 0.45), { top: roof });
+    void sTop;
+    g.fillStyle = 'rgba(70, 78, 88, 0.85)';
+    quad(g, [
+      facePoint(1, sx, sy, ha * 0.26, hb * 0.26, 9, 0.2, 0.3), facePoint(1, sx, sy, ha * 0.26, hb * 0.26, 9, 0.8, 0.3),
+      facePoint(1, sx, sy, ha * 0.26, hb * 0.26, 9, 0.8, 1), facePoint(1, sx, sy, ha * 0.26, hb * 0.26, 9, 0.2, 1),
+    ]);
+    g.fill();
+  } else if (style === 4) {
+    // casa a due volumi sfalsati (split-level)
+    const bh = two ? 24 : 16;
+    const bha = ha * 0.42, bhb = hb * 0.42;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, ha * 0.72, hb * 0.72);
+    const cyTop = drawBox(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, 2, 2, winOpts(v + 11));
+    gableRoof(g, -ha * 0.26, cyTop, bha * 1.04, bhb * 1.04, 9, roof, true);
+    const wh = two ? 10 : 9;
+    drawBox(g, ha * 0.24, hb * 0.16, ha * 0.32, hb * 0.32, wh, mixc(wall, [200, 190, 172], 0.35), { top: roof });
+    windowGrid(g, ha * 0.24, hb * 0.16, ha * 0.32, hb * 0.32, wh, 2, 1, winOpts(v + 13));
+  } else if (style === 5) {
+    // case a schiera: due unità strette affiancate
+    const bh1 = two ? 24 : 15;
+    const bha = ha * 0.32, bhb = hb * 0.44;
+    shadowDiamond(g, bh1 * 0.3, bh1 * 0.08, ha * 0.66, hb * 0.76);
+    for (let k = 0; k < 2; k++) {
+      const cx = -ha * 0.26 + k * ha * 0.44;
+      const cy = -hb * 0.02 - k * hb * 0.08;
+      const bh = bh1 - k * (two ? 3 : 1);
+      const w2 = mixc(wall, k === 0 ? [255, 250, 240] : [150, 140, 126], 0.22);
+      const cyTop = drawBox(g, cx, cy, bha, bhb, bh, w2, { top: shade(w2, 0.98) });
+      windowGrid(g, cx, cy, bha, bhb, bh, 1, two ? 2 : 1, { ...winOpts(v + k * 3), litChance: 0.52, padT: 0.24 });
+      gableRoof(g, cx, cyTop, bha * 1.04, bhb * 1.04, 10, roof, false);
+      drawBox(g, cx - bha * 0.3, cyTop - 2, 2.6, 1.4, 5, [150, 92, 72], { top: [90, 80, 74] });
     }
-  }
-  // coronamento a gradoni + antenna
-  const crownTop = style === 2
-    ? drawBox(g, 0, towerTop, tha * 0.72, thb * 0.72, 9, mixc(body, trim, 0.4), { top: trim })
-    : (pyramidRoof(g, 0, towerTop, tha * 0.8, thb * 0.8, 12, mixc(trim, body, 0.4)), towerTop - 12);
-  if (style !== 2) {
-    const gx = ha * 0.52;
-    const gwTop = drawBox(g, gx, podiumTop + hb * 0.12, ha * 0.26, hb * 0.26, 24 + (style === 1 ? 8 : 0), body);
-    glassWall(g, gx, podiumTop + hb * 0.12, ha * 0.26, hb * 0.26, 24 + (style === 1 ? 8 : 0), [150, 196, 226], [76, 120, 158], 7, 2, v + 5);
-    drawBox(g, gx, gwTop, ha * 0.26, hb * 0.26, 2, trim, { top: trim });
+  } else if (style === 6) {
+    // casa con abbaino e tetto a padiglione
+    const bh = two ? 22 : 14;
+    const bha = ha * 0.58, bhb = hb * 0.58;
+    const cx = -ha * 0.04, cy = -hb * 0.08;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, cx, cy, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, cx, cy, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 15));
+    door(g, cx, cy, bha, bhb, bh, roof);
+    pyramidRoof(g, cx, cyTop, bha * 1.06, bhb * 1.06, 11, roof);
+    drawBox(g, cx + bha * 0.24, cyTop - 4, 4.4, 3, 5, shade(wall, 1.04), { top: roof });
   } else {
-    // giardino pensile sulla sommità
-    fillDiamond(g, 0, towerTop - 1, tha * 0.56, thb * 0.56, 'rgba(96, 152, 88, 0.95)');
+    // bungalow con tetto ampio
+    const bh = two ? 18 : 11;
+    const bha = ha * 0.6, bhb = hb * 0.6;
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, 0, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, 0, -hb * 0.06, bha, bhb, bh, 3, 1, { ...winOpts(v + 17), padT: 0.12, padV: 0.22 });
+    gableRoof(g, 0, cyTop, bha * 1.12, bhb * 1.12, 12, roof, true);
+    cylinder(g, bha * 0.4, cyTop - 3, 2.4, 8, [150, 92, 72], { cap: [90, 80, 74] });
   }
-  // antenna
-  g.strokeStyle = '#c9d2da';
-  g.lineWidth = 1.2;
-  g.beginPath(); g.moveTo(0, crownTop); g.lineTo(0, crownTop - 16); g.stroke();
-  g.fillStyle = '#e34b3f';
-  g.beginPath(); g.arc(0, crownTop - 16, 1.6, 0, Math.PI * 2); g.fill();
-  // tetto verde
-  fillDiamond(g, 0, crownTop + 0.5, tha * 0.4, thb * 0.4, 'rgba(96, 152, 88, 0.9)');
-  tree(g, ha * 0.6, hb * 0.3, 6.5, v + 1);
+  // giardino: nelle case di pregio piscina, siepe e più alberi
+  if (rich) {
+    pool(g, ha * 0.52, hb * 0.36, ha * 0.13, hb * 0.09);
+    hedge(g, [[-ha * 0.84, hb * 0.3], [-ha * 0.56, hb * 0.52]], [56, 112, 62], 2.6);
+    tree(g, -ha * 0.62, hb * 0.2, 7.5, v);
+    tree(g, ha * 0.66, hb * 0.02, 6.2, v + 1);
+  } else {
+    tree(g, ha * 0.52, hb * 0.04, level === 1 ? 7.5 + (style % 2) : 8.5, v);
+    if (level === 2) tree(g, -ha * 0.62, hb * 0.2, 6.5 + (style % 2), v + 1);
+  }
 }
 
+/** Palazzine (livello 3): 8 stili x 2 fasce di pregio. */
+function apartment(g: G, ha: number, hb: number, v: number) {
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.r[style];
+  const roofList: RGB[] = [[150, 126, 108], [132, 132, 138], [164, 136, 112], [176, 92, 66], [108, 120, 132], [140, 96, 82], [120, 134, 120], [158, 130, 100]];
+  const roof = roofList[(style + (rich ? 3 : 0)) % 8];
+  plinth(g, ha, hb, rich ? [128, 182, 102] : [146, 192, 106], 0.96);
+  g.fillStyle = 'rgba(216, 204, 178, 0.9)';
+  quad(g, [[-ha * 0.08, hb * 0.55], [ha * 0.04, hb * 0.62], [ha * 0.22, hb * 0.5], [ha * 0.1, hb * 0.44]]);
+  g.fill();
+  const winOpts = (seed: number, padT = 0.1, padV = 0.14) => ({ dark: [86, 104, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.44, seed, padT, padV });
+  if (style === 0) {
+    // blocco con balconi
+    const bha = ha * 0.78, bhb = hb * 0.78, h = 36;
+    shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.12, bhb * 1.12);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    drawBox(g, 0, 0, bha * 1.03, bhb * 1.03, 7, shade(body, 0.8), { top: null });
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 3));
+    balconies(g, 0, 0, bha, bhb, h, [0.32, 0.56]);
+    drawBox(g, 0, cyTop, bha * 0.97, bhb * 0.97, 2.6, shade(body, 1.06), { top: roof });
+    roofParts(g, cyTop + 2.6, bha, bhb, v);
+  } else if (style === 1) {
+    // condominio con corpo scala centrale
+    const bha = ha * 0.72, bhb = hb * 0.72, h = 40;
+    const cx = ha * 0.08;
+    shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.12, bhb * 1.12);
+    drawBox(g, cx, 0, bha, bhb, h, body);
+    windowGrid(g, cx, 0, bha, bhb, h, 3, 5, winOpts(v + 5));
+    balconies(g, cx, 0, bha, bhb, h, [0.24, 0.44, 0.64]);
+    drawBox(g, cx - bha * 0.1, -bhb * 0.1, bha * 0.28, bhb * 0.28, 12, mixc(body, [170, 176, 182], 0.5), { top: roof });
+    windowGrid(g, cx - bha * 0.1, -bhb * 0.1, bha * 0.28, bhb * 0.28, 12, 1, 2, winOpts(v + 7, 0.24, 0.16));
+  } else if (style === 2) {
+    // palazzo a padiglione con altana
+    const bha = ha * 0.78, bhb = hb * 0.78, h = 36;
+    shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.12, bhb * 1.12);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 9));
+    pyramidRoof(g, 0, cyTop, bha * 0.94, bhb * 0.94, 10, roof);
+    if (rich) roofGarden(g, 0, cyTop - 5, bha * 0.44, bhb * 0.44, v);
+  } else if (style === 3) {
+    // palazzo ad L: ala alta e ala bassa
+    const h1 = 42, h2 = 28;
+    shadowDiamond(g, h1 * 0.3, h1 * 0.07, ha * 0.86, hb * 0.86);
+    drawBox(g, -ha * 0.14, -hb * 0.14, ha * 0.5, hb * 0.5, h2, shade(body, 0.95));
+    windowGrid(g, -ha * 0.14, -hb * 0.14, ha * 0.5, hb * 0.5, h2, 3, 3, winOpts(v + 11, 0.12));
+    drawBox(g, -ha * 0.14, -hb * 0.14, ha * 0.52, hb * 0.52, 2.6, shade(body, 1.05), { top: roof });
+    const t2 = drawBox(g, ha * 0.22, hb * 0.2, ha * 0.4, hb * 0.4, h1, body, { top: roof });
+    windowGrid(g, ha * 0.22, hb * 0.2, ha * 0.4, hb * 0.4, h1, 3, 5, winOpts(v + 13, 0.12, 0.12));
+    cylinder(g, ha * 0.22 + ha * 0.14, t2 - 2, 4.4, 7, [166, 194, 212], { cap: [206, 224, 236] });
+  } else if (style === 4) {
+    // case a schiera: tre unità con timpani
+    shadowDiamond(g, 14, 4, ha * 0.86, hb * 0.86);
+    for (let k = 0; k < 3; k++) {
+      const cx = -ha * 0.44 + k * ha * 0.4;
+      const cy = hb * 0.02 - k * hb * 0.1;
+      const w2 = mixc(body, k % 2 === 0 ? [255, 250, 240] : [150, 140, 126], 0.2);
+      const hh = 26 + (k === 1 ? 5 : 0);
+      const cyTop = drawBox(g, cx, cy, ha * 0.3, hb * 0.36, hh, w2, { top: shade(w2, 0.98) });
+      windowGrid(g, cx, cy, ha * 0.3, hb * 0.36, hh, 2, 3, winOpts(v + k * 4, 0.16, 0.14));
+      gableRoof(g, cx, cyTop, ha * 0.31, hb * 0.37, 9, roof, false);
+    }
+    if (rich) tree(g, -ha * 0.62, hb * 0.3, 6, v);
+  } else if (style === 5) {
+    // palazzo a gradoni
+    shadowDiamond(g, 15, 5, ha * 0.86, hb * 0.86);
+    const t1 = drawBox(g, 0, 0, ha * 0.78, hb * 0.78, 30, body);
+    windowGrid(g, 0, 0, ha * 0.78, hb * 0.78, 30, 4, 3, winOpts(v + 15));
+    const t2 = drawBox(g, 0, t1, ha * 0.6, hb * 0.6, 10, shade(body, 1.05));
+    windowGrid(g, 0, t1, ha * 0.6, hb * 0.6, 10, 3, 2, winOpts(v + 17, 0.14, 0.16));
+    drawBox(g, 0, t2, ha * 0.5, hb * 0.5, 2.4, shade(body, 1.06), { top: roof });
+  } else if (style === 6) {
+    // palazzo con portico e tetto verde
+    const bha = ha * 0.76, bhb = hb * 0.76, h = 34;
+    shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.12, bhb * 1.12);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 19));
+    balconies(g, 0, 0, bha, bhb, h, [0.3, 0.52]);
+    g.fillStyle = 'rgba(40, 48, 58, 0.55)';
+    quad(g, [
+      facePoint(1, 0, 0, bha, bhb, h, 0.2, 0.78), facePoint(1, 0, 0, bha, bhb, h, 0.8, 0.78),
+      facePoint(1, 0, 0, bha, bhb, h, 0.8, 1), facePoint(1, 0, 0, bha, bhb, h, 0.2, 1),
+    ]);
+    g.fill();
+    roofGarden(g, 0, cyTop - 0.5, bha * 0.9, bhb * 0.9, v);
+  } else {
+    // palazzo moderno con balconi in vetro
+    const bha = ha * 0.74, bhb = hb * 0.74, h = 38;
+    shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.12, bhb * 1.12);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof });
+    glassWall(g, 0, 0, bha, bhb, h, [150, 196, 226], [70, 114, 152], 8, 3, v + 21);
+    balconies(g, 0, 0, bha, bhb, h, [0.26, 0.5, 0.74], 'rgba(170, 214, 236, 0.75)');
+    drawBox(g, 0, cyTop, bha * 0.6, bhb * 0.6, 3, [186, 190, 194], { top: [150, 156, 162] });
+    if (rich) solarRoof(g, 0, cyTop + 3.4, bha * 0.3, bhb * 0.3, v);
+  }
+  if (rich) {
+    pool(g, ha * 0.56, hb * 0.36, ha * 0.12, hb * 0.085);
+    tree(g, -ha * 0.62, hb * 0.24, 7 + (v % 2), v + 2);
+  } else {
+    tree(g, -ha * 0.62, hb * 0.24, 7 + (v % 2), v + 2);
+  }
+}
+
+/** Torri residenziali (livello 4): 8 stili x 2 fasce di pregio. */
+function resTower(g: G, ha: number, hb: number, v: number) {
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.r[style];
+  const trims: RGB[] = [[120, 126, 134], [146, 132, 118], [104, 116, 128], [156, 126, 110], [128, 136, 124], [140, 110, 96], [112, 124, 138], [150, 128, 104]];
+  const trim = trims[style];
+  const gTops: RGB[] = [[142, 190, 222], [130, 206, 198], [160, 200, 146], [196, 182, 142]];
+  const gBots: RGB[] = [[58, 100, 136], [48, 122, 124], [72, 116, 70], [112, 94, 62]];
+  const gt = gTops[style % 4], gb = gBots[style % 4];
+  const podium = (h: number, w: number) => {
+    const top = drawBox(g, 0, 0, ha * w, hb * w, h, mixc(body, [196, 188, 174], 0.35));
+    windowGrid(g, 0, 0, ha * w, hb * w, h, 5, 2, { dark: [80, 100, 120], lit: [255, 236, 170], litChance: 0.5, seed: v + 9, padT: 0.08, padV: 0.12 });
+    return top;
+  };
+  if (style === 0) {
+    // torre a lastra con podio e guglia
+    plinth(g, ha, hb, rich ? [124, 180, 102] : [140, 186, 108], 0.96);
+    shadowDiamond(g, 28, 7, ha * 0.96, hb * 0.96);
+    const podTop = podium(18, 0.84);
+    const th = 46 + (rich ? 8 : 0);
+    const tha = ha * 0.54, thb = hb * 0.54;
+    const tBase = podTop + hb * 0.18;
+    const top = drawBox(g, 0, tBase, tha, thb, th, body, { top: shade(body, 1.08) });
+    glassWall(g, 0, tBase, tha, thb, th, [150, 196, 226], [70, 114, 152], 11, 3, v + 2);
+    drawBox(g, 0, top, tha * 0.72, thb * 0.72, 9, mixc(body, trim, 0.4), { top: trim });
+    g.strokeStyle = '#c9d2da'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(0, top - 9); g.lineTo(0, top - 26); g.stroke();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(0, top - 26, 1.6, 0, Math.PI * 2); g.fill();
+  } else if (style === 1) {
+    // torre gemella: due corpi collegati
+    plinth(g, ha, hb, [140, 186, 108], 0.96);
+    shadowDiamond(g, 26, 7, ha * 0.98, hb * 0.98);
+    const podTop = podium(16, 0.9);
+    for (const [ox, hh] of [[-ha * 0.32, 42], [ha * 0.32, 54 + (rich ? 8 : 0)]] as [number, number][]) {
+      const top = drawBox(g, ox, podTop + hb * 0.14, ha * 0.34, hb * 0.34, hh, body, { top: shade(body, 1.06) });
+      glassWall(g, ox, podTop + hb * 0.14, ha * 0.34, hb * 0.34, hh, gt, gb, hh > 48 ? 12 : 10, 2, v + Math.round(ox));
+      drawBox(g, ox, top, ha * 0.34, hb * 0.34, 2.6, trim, { top: trim });
+    }
+    // ponte di collegamento
+    drawBox(g, 0, podTop + hb * 0.1 - 22, ha * 0.34, hb * 0.18, 5, mixc(body, [200, 210, 220], 0.4), { top: trim });
+  } else if (style === 2) {
+    // torre a gradoni con giardino pensile
+    plinth(g, ha, hb, [136, 184, 106], 0.96);
+    shadowDiamond(g, 28, 7, ha * 0.98, hb * 0.98);
+    const podTop = podium(16, 0.86);
+    const t1 = drawBox(g, 0, podTop + hb * 0.14, ha * 0.62, hb * 0.62, 26, body);
+    windowGrid(g, 0, podTop + hb * 0.14, ha * 0.62, hb * 0.62, 26, 5, 4, { dark: [80, 100, 120], lit: [255, 236, 170], litChance: 0.48, seed: v + 4, padT: 0.1, padV: 0.12 });
+    fillDiamond(g, 0, t1, ha * 0.5, hb * 0.5, 'rgba(96, 152, 88, 0.95)');
+    const t2 = drawBox(g, 0, t1, ha * 0.42, hb * 0.42, 22, body, { top: shade(body, 1.08) });
+    glassWall(g, 0, t1, ha * 0.42, hb * 0.42, 22, gt, gb, 8, 2, v + 6);
+    const t3 = drawBox(g, 0, t2, ha * 0.24, hb * 0.24, 10, mixc(body, trim, 0.4), { top: trim });
+    void t3;
+    if (rich) roofGarden(g, 0, t2 - 1, ha * 0.4, hb * 0.4, v);
+  } else if (style === 3) {
+    // torre cilindrica in vetro
+    plinth(g, ha, hb, [138, 186, 108], 0.96);
+    shadowDiamond(g, 26, 7, ha * 0.92, hb * 0.92);
+    const podTop = podium(16, 0.84);
+    const rx = ha * 0.46;
+    cylinder(g, 0, podTop + hb * 0.1, rx, 58 + (rich ? 10 : 0), body, { cap: shade(body, 1.12) });
+    // fasce vetrate
+    for (let k = 0; k < 6; k++) {
+      const y = podTop + hb * 0.1 - 8 - k * 9;
+      g.strokeStyle = 'rgba(120, 170, 210, 0.75)';
+      g.lineWidth = 1.6;
+      g.beginPath(); g.ellipse(0, y, rx * 0.94, rx * 0.42, 0, Math.PI * 0.08, Math.PI * 0.92); g.stroke();
+      if (hash2i(k + v, 3, 21) > 0.72) {
+        g.fillStyle = 'rgba(255, 236, 170, 0.6)';
+        g.beginPath(); g.ellipse(rx * 0.2, y, rx * 0.16, rx * 0.09, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    cylinder(g, 0, podTop + hb * 0.1 - 58 - (rich ? 10 : 0), rx * 0.5, 6, trim, { cap: trim });
+    g.strokeStyle = '#c9d2da'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(0, podTop + hb * 0.1 - 64 - (rich ? 10 : 0)); g.lineTo(0, podTop + hb * 0.1 - 82 - (rich ? 10 : 0)); g.stroke();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(0, podTop + hb * 0.1 - 82 - (rich ? 10 : 0), 1.6, 0, Math.PI * 2); g.fill();
+  } else if (style === 4) {
+    // torre con spigoli smussati e guglia
+    plinth(g, ha, hb, [138, 186, 108], 0.96);
+    shadowDiamond(g, 24, 6, ha * 0.94, hb * 0.94);
+    const podTop = podium(14, 0.82);
+    const th = 44 + (rich ? 10 : 0);
+    const tha = ha * 0.5, thb = hb * 0.5;
+    const tBase = podTop + hb * 0.16;
+    const top = drawBox(g, 0, tBase, tha, thb, th, body, { top: shade(body, 1.08) });
+    glassWall(g, 0, tBase, tha, thb, th, gt, gb, 9, 3, v + 8);
+    // spigoli chiari
+    for (const side of [0, 1] as const) {
+      g.strokeStyle = side === 0 ? 'rgba(255, 255, 255, 0.4)' : 'rgba(20, 30, 40, 0.35)';
+      g.lineWidth = 1.3;
+      linef(g, facePoint(side, 0, tBase, tha, thb, th, 0, 0), facePoint(side, 0, tBase, tha, thb, th, 0, 1));
+    }
+    g.fillStyle = 'rgba(196, 208, 220, 0.92)';
+    g.beginPath();
+    g.moveTo(-tha * 0.2, top); g.lineTo(0, top - 18); g.lineTo(tha * 0.2, top); g.closePath(); g.fill();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(0, top - 18, 1.5, 0, Math.PI * 2); g.fill();
+  } else if (style === 5) {
+    // torre sottile con antenna e corona sfalsata
+    plinth(g, ha, hb, [140, 186, 108], 0.96);
+    shadowDiamond(g, 28, 7, ha * 0.94, hb * 0.94);
+    const podTop = podium(18, 0.86);
+    const th = 60 + (rich ? 8 : 0);
+    const tha = ha * 0.42, thb = hb * 0.42;
+    const tBase = podTop + hb * 0.12;
+    const t1 = drawBox(g, 0, tBase, tha, thb, th * 0.62, body, { top: shade(body, 1.06) });
+    glassWall(g, 0, tBase, tha, thb, th * 0.62, gt, gb, 10, 2, v + 10);
+    const t2 = drawBox(g, 0, t1, tha * 0.78, thb * 0.78, th * 0.38, mixc(body, trim, 0.3), { top: trim });
+    glassWall(g, 0, t1, tha * 0.78, thb * 0.78, th * 0.38, gt, gb, 6, 2, v + 12);
+    g.strokeStyle = '#c9d2da'; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(0, t2); g.lineTo(0, t2 - 22); g.stroke();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(0, t2 - 22, 1.7, 0, Math.PI * 2); g.fill();
+  } else if (style === 6) {
+    // torre a H: due ali e corpo centrale
+    plinth(g, ha, hb, [136, 184, 106], 0.96);
+    shadowDiamond(g, 26, 7, ha * 0.98, hb * 0.98);
+    const podTop = podium(16, 0.9);
+    const hh = 40 + (rich ? 8 : 0);
+    for (const ox of [-ha * 0.3, ha * 0.3]) {
+      const top = drawBox(g, ox, podTop + hb * 0.14, ha * 0.3, hb * 0.56, hh, body, { top: shade(body, 1.06) });
+      glassWall(g, ox, podTop + hb * 0.14, ha * 0.3, hb * 0.56, hh, gt, gb, 10, 2, v + Math.round(ox));
+      drawBox(g, ox, top, ha * 0.3, hb * 0.56, 2.4, trim, { top: trim });
+    }
+    drawBox(g, 0, podTop + hb * 0.14, ha * 0.32, hb * 0.3, hh * 0.72, mixc(body, trim, 0.25), { top: trim });
+    // giardino pensile tra le ali
+    roofGarden(g, 0, podTop + hb * 0.05, ha * 0.3, hb * 0.26, v);
+  } else {
+    // torre art déco con cuspide a gradoni
+    plinth(g, ha, hb, [140, 186, 108], 0.96);
+    shadowDiamond(g, 26, 7, ha * 0.96, hb * 0.96);
+    const podTop = podium(18, 0.86);
+    const th = 44 + (rich ? 8 : 0);
+    const tha = ha * 0.52, thb = hb * 0.52;
+    const tBase = podTop + hb * 0.16;
+    const t1 = drawBox(g, 0, tBase, tha, thb, th * 0.66, body, { top: shade(body, 1.06) });
+    windowGrid(g, 0, tBase, tha, thb, th * 0.66, 4, 6, { dark: [86, 106, 124], lit: [255, 236, 170], litChance: 0.5, seed: v + 14, padT: 0.12, padV: 0.1 });
+    const t2 = drawBox(g, 0, t1, tha * 0.72, thb * 0.72, th * 0.22, body, { top: trim });
+    windowGrid(g, 0, t1, tha * 0.72, thb * 0.72, th * 0.22, 3, 2, { dark: [86, 106, 124], lit: [255, 236, 170], litChance: 0.5, seed: v + 16, padT: 0.16, padV: 0.2 });
+    const t3 = drawBox(g, 0, t2, tha * 0.4, thb * 0.4, th * 0.12, body, { top: trim });
+    g.fillStyle = 'rgba(206, 216, 226, 0.95)';
+    g.beginPath(); g.moveTo(-tha * 0.16, t3); g.lineTo(0, t3 - 16); g.lineTo(tha * 0.16, t3); g.closePath(); g.fill();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(0, t3 - 16, 1.5, 0, Math.PI * 2); g.fill();
+  }
+  if (rich) {
+    pool(g, ha * 0.58, hb * 0.34, ha * 0.12, hb * 0.085);
+    tree(g, ha * 0.62, hb * 0.28, 6.5, v + 1);
+  } else {
+    tree(g, ha * 0.62, hb * 0.3, 6.5, v + 1);
+  }
+}
+
+// ============================================================================
+//  COMMERCIALE
+// ============================================================================
+
+/** Negozi (livello 1): 8 stili x 2 fasce di pregio. */
 function shop(g: G, ha: number, hb: number, v: number) {
-  const body = ZONE_WALLS.c[v % 8];
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.c[style];
   const accents: RGB[] = [[214, 74, 62], [58, 124, 190], [58, 152, 104], [214, 142, 52], [128, 84, 162], [206, 96, 138], [52, 158, 164], [182, 116, 58]];
-  const acc = accents[v % 8];
-  plinth(g, ha, hb, [214, 206, 190], 0.95);
-  const bha = ha * 0.82;
-  const bhb = hb * 0.82;
-  const h = v === 0 ? 18 : 24;
-  shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
-  const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
-  // vetrina al piano terra
-  windowGrid(g, 0, 0, bha, bhb, h, 3, 2, { dark: [72, 104, 132], lit: [255, 238, 180], litChance: 0.55, seed: v + 4, padT: 0.1, padV: 0.58 });
-  // tenda a righe
-  g.fillStyle = css(acc);
-  const n1 = facePoint(0, 0, 0, bha, bhb, h, 0.08, 0.6);
-  const n2 = facePoint(0, 0, 0, bha, bhb, h, 0.92, 0.6);
-  quad(g, [[n1[0] - 2.5, n1[1] + 1.5], [n2[0] - 2.5, n2[1] + 1.5], [n2[0], n2[1]], [n1[0], n1[1]]]);
-  g.fill();
-  const m1 = facePoint(1, 0, 0, bha, bhb, h, 0.08, 0.6);
-  const m2 = facePoint(1, 0, 0, bha, bhb, h, 0.92, 0.6);
-  g.fillStyle = css(shade(acc, 0.8));
-  quad(g, [[m1[0] + 2.5, m1[1] + 1.5], [m2[0] + 2.5, m2[1] + 1.5], [m2[0], m2[1]], [m1[0], m1[1]]]);
-  g.fill();
-  // insegna
-  g.fillStyle = css(shade(acc, 0.9));
-  const si1 = facePoint(1, 0, 0, bha, bhb, h, 0.14, 0.12);
-  const si2 = facePoint(1, 0, 0, bha, bhb, h, 0.86, 0.12);
-  quad(g, [[si1[0], si1[1]], [si2[0], si2[1]], [si2[0], si2[1] + 4], [si1[0], si1[1] + 4]]);
-  g.fill();
-  // tetto
-  drawBox(g, 0, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
-  drawBox(g, bha * 0.3, cyTop - 2, 6, 3, 4.5, [170, 174, 178], { top: [140, 146, 152] });
-  if (v % 2 === 1) tree(g, ha * 0.56, hb * 0.05, 6.5, v);
+  const acc = accents[(style + (rich ? 2 : 0)) % 8];
+  plinth(g, ha, hb, [216, 208, 194], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.18) => ({
+    dark: [72, 104, 132] as RGB, lit: [255, 238, 180] as RGB, litChance: 0.55, seed, padT: 0.12, padV,
+  });
+  const awning = (bha: number, bhb: number, h: number, col: RGB, side: 0 | 1) => {
+    const a1 = facePoint(side, 0, 0, bha, bhb, h, 0.08, 0.6);
+    const a2 = facePoint(side, 0, 0, bha, bhb, h, 0.92, 0.6);
+    const d = side === 0 ? -2.5 : 2.5;
+    g.fillStyle = css(col);
+    quad(g, [[a1[0] + d, a1[1] + 1.4], [a2[0] + d, a2[1] + 1.4], [a2[0], a2[1]], [a1[0], a1[1]]]);
+    g.fill();
+  };
+  if (style === 0) {
+    // negozio d'angolo con tenda
+    const bha = ha * 0.82, bhb = hb * 0.82, h = 18;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 3, 2, winOpts(3, 2, v + 4, 0.58));
+    awning(bha, bhb, h, acc, 0);
+    awning(bha, bhb, h, shade(acc, 0.8), 1);
+    drawBox(g, 0, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
+    drawBox(g, bha * 0.3, cyTop - 2, 6, 3, 4.5, [170, 174, 178], { top: [140, 146, 152] });
+    if (rich) signBoard(g, -bha * 0.2, cyTop - 9, 14, 5, acc);
+  } else if (style === 1) {
+    // fila di tre negozi con tetti separati
+    shadowDiamond(g, 8, 2, ha * 0.92, hb * 0.92);
+    for (let k = 0; k < 3; k++) {
+      const cx = -ha * 0.44 + k * ha * 0.4;
+      const cy = hb * 0.02 - k * hb * 0.1;
+      const w2 = mixc(body, k % 2 === 0 ? [255, 252, 244] : [176, 168, 154], 0.22);
+      const hh = 15 + (k === 1 ? 3 : 0);
+      const cyTop = drawBox(g, cx, cy, ha * 0.36, hb * 0.42, hh, w2);
+      windowGrid(g, cx, cy, ha * 0.36, hb * 0.42, hh, 2, 2, winOpts(2, 2, v + k * 3, 0.52));
+      g.fillStyle = css(accents[(k + v) % 8]);
+      const q1 = facePoint(0, cx, cy, ha * 0.36, hb * 0.42, hh, 0.1, 0.56);
+      const q2 = facePoint(0, cx, cy, ha * 0.36, hb * 0.42, hh, 0.9, 0.56);
+      quad(g, [[q1[0] - 2, q1[1] + 1], [q2[0] - 2, q2[1] + 1], [q2[0], q2[1]], [q1[0], q1[1]]]);
+      g.fill();
+      drawBox(g, cx, cyTop, ha * 0.38, hb * 0.44, 2, shade(w2, 1.04), { top: [140, 146, 152] });
+    }
+  } else if (style === 2) {
+    // tavola calda con insegna rotonda
+    const bha = ha * 0.7, bhb = hb * 0.62, h = 16;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body);
+    windowGrid(g, -ha * 0.06, 0, bha, bhb, h, 3, 2, winOpts(3, 2, v + 6, 0.5));
+    awning(bha, bhb, h, acc, 0);
+    g.fillStyle = css(acc);
+    g.beginPath(); g.arc(ha * 0.52, cyTop - 12, 6.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255, 250, 224, 0.9)';
+    g.beginPath(); g.arc(ha * 0.52, cyTop - 12, 3.4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#4a5058';
+    g.fillRect(ha * 0.52 - 1, cyTop - 5, 2, 6);
+  } else if (style === 3) {
+    // stazione di servizio con pensilina
+    shadowDiamond(g, 5, 1, ha * 0.88, hb * 0.88);
+    // colonnine
+    for (const ox of [-ha * 0.2, ha * 0.24]) {
+      drawBox(g, ox, hb * 0.1, 3.4, 2.4, 9, [222, 226, 230], { top: [190, 196, 202] });
+      g.fillStyle = css(acc);
+      g.fillRect(ox - 3.4, hb * 0.1 - 10, 6.8, 2.6);
+    }
+    // pensilina
+    const cTop = drawBox(g, 0, -hb * 0.02, ha * 0.8, hb * 0.56, 14, [232, 234, 236], { top: shade(body, 1.02) });
+    g.fillStyle = css(acc);
+    g.fillRect(-ha * 0.8, cTop - 1, ha * 1.6, 3.2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    quad(g, [[-ha * 0.7, cTop - 6], [0, cTop - 12], [ha * 0.7, cTop - 6], [0, cTop]]);
+    g.fill();
+    // negozio dietro
+    const sTop = drawBox(g, -ha * 0.56, -hb * 0.44, ha * 0.3, hb * 0.24, 12, body, { top: shade(body, 1.05) });
+    windowGrid(g, -ha * 0.56, -hb * 0.44, ha * 0.3, hb * 0.24, 12, 2, 1, winOpts(2, 1, v + 8, 0.4));
+    void sTop;
+  } else if (style === 4) {
+    // caffè con terrazza e ombrelloni
+    const bha = ha * 0.7, bhb = hb * 0.66, h = 20;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, body);
+    windowGrid(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, 3, 2, winOpts(3, 2, v + 10, 0.42));
+    awning(bha, bhb, h, acc, 1);
+    drawBox(g, -ha * 0.12, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
+    // ombrelloni
+    for (let k = 0; k < 3; k++) {
+      const ux = ha * 0.3 + k * 9 - 9, uy = hb * 0.26 - k * 3;
+      g.fillStyle = k === 1 ? css(acc) : '#f4ead2';
+      g.beginPath(); g.moveTo(ux - 6, uy); g.lineTo(ux, uy - 5); g.lineTo(ux + 6, uy); g.lineTo(ux, uy + 2.4); g.closePath(); g.fill();
+      g.strokeStyle = '#5a4a38'; g.lineWidth = 1;
+      linef(g, [ux, uy + 1], [ux, uy + 6]);
+    }
+  } else if (style === 5) {
+    // supermercato con insegna grande
+    const bha = ha * 0.84, bhb = hb * 0.72, h = 22;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 5, 1, winOpts(5, 1, v + 12, 0.6));
+    signBoard(g, 0, cyTop - 11, 26, 7, acc);
+    drawBox(g, 0, cyTop, bha * 0.96, bhb * 0.96, 2, shade(body, 1.05), { top: [140, 146, 152] });
+    roofParts(g, cyTop + 2, bha * 0.7, bhb * 0.5, v, false);
+  } else if (style === 6) {
+    // negozio di abbigliamento con vetrina e manichini
+    const bha = ha * 0.76, bhb = hb * 0.72, h = 24;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    glassWall(g, 0, 0, bha, bhb, 13, [196, 226, 244], [96, 132, 162], 2, 3, v + 14);
+    windowGrid(g, 0, 0, bha, bhb, h, 5, 1, { ...winOpts(5, 1, v + 14, 0.14), padV: 0.68 });
+    awning(bha, bhb, h, acc, 0);
+    signBoard(g, bha * 0.3, cyTop - 10, 20, 6, acc);
+    if (rich) {
+      // manichini in vetrina
+      for (const ox of [-bha * 0.2, bha * 0.1]) {
+        g.fillStyle = '#f4f0e6';
+        g.beginPath(); g.arc(ox, h - 6, 1.6, 0, Math.PI * 2); g.fill();
+        g.fillRect(ox - 1, h - 4.4, 2, 4);
+      }
+    }
+  } else {
+    // mercatino con bancarelle colorate
+    shadowDiamond(g, 4, 1, ha * 0.9, hb * 0.9);
+    for (let k = 0; k < 4; k++) {
+      const sx = -ha * 0.5 + (k % 2) * ha * 0.6 + (k >= 2 ? -ha * 0.12 : 0);
+      const sy = -hb * 0.3 + Math.floor(k / 2) * hb * 0.5 - (k >= 2 ? hb * 0.06 : 0);
+      const col = accents[(k + v) % 8];
+      drawBox(g, sx, sy, ha * 0.3, hb * 0.28, 8, mixc(body, [244, 236, 220], 0.5), { top: col });
+      g.fillStyle = css(shade(col, 0.84));
+      g.fillRect(sx - ha * 0.3, sy - 10, ha * 0.6, 2.4);
+    }
+  }
+  if (rich && style !== 4) tree(g, ha * 0.6, hb * 0.16, 6.5, v);
+  else if (style % 2 === 1 && style !== 4) tree(g, ha * 0.58, hb * 0.06, 6.5, v);
 }
 
+/** Uffici medi (livello 2): 8 stili x 2 fasce di pregio. */
 function officeMid(g: G, ha: number, hb: number, v: number) {
-  const body = ZONE_WALLS.c[v % 8];
-  const roof: RGB = [[108, 118, 128], [122, 112, 100], [96, 120, 130]][v % 3] as RGB;
-  plinth(g, ha, hb, [206, 202, 192], 0.95);
-  // podio
-  const ph = 14;
-  shadowDiamond(g, 22, 6, ha * 0.9, hb * 0.9);
-  const podTop = drawBox(g, 0, 0, ha * 0.86, hb * 0.86, ph, mixc(body, [182, 188, 194], 0.4));
-  windowGrid(g, 0, 0, ha * 0.86, hb * 0.86, ph, 4, 2, { dark: [78, 106, 132], lit: [255, 238, 178], litChance: 0.5, seed: v + 1, padT: 0.1, padV: 0.16 });
-  // torre
-  const h = 40;
-  const tha = ha * 0.68;
-  const thb = hb * 0.68;
-  const base = podTop + hb * 0.2;
-  const top = drawBox(g, 0, base, tha, thb, h, body, { top: roof });
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.c[style];
+  const roofList: RGB[] = [[108, 118, 128], [122, 112, 100], [96, 120, 130], [134, 122, 108], [100, 112, 122], [116, 108, 98], [98, 118, 122], [124, 116, 106]];
+  const roof = roofList[(style + (rich ? 2 : 0)) % 8];
   const gTops: RGB[] = [[126, 174, 206], [118, 190, 184], [146, 186, 134], [176, 164, 126]];
   const gBots: RGB[] = [[62, 102, 136], [54, 120, 122], [78, 116, 72], [112, 96, 64]];
-  glassWall(g, 0, base, tha, thb, h, gTops[v % 4], gBots[v % 4], 9, 4, v + 3);
-  drawBox(g, 0, top, tha * 0.94, thb * 0.94, 2.5, shade(body, 1.06), { top: roof });
-  drawBox(g, -tha * 0.25, top - 2.5, 8, 4, 5, [176, 180, 184], { top: [144, 150, 156] });
-  g.strokeStyle = '#c8d2dc'; g.lineWidth = 1.1;
-  g.beginPath(); g.moveTo(tha * 0.2, top - 2.5); g.lineTo(tha * 0.2, top - 18); g.stroke();
-  g.fillStyle = '#e34b3f';
-  g.beginPath(); g.arc(tha * 0.2, top - 18, 1.5, 0, Math.PI * 2); g.fill();
+  const gt = gTops[style % 4], gb = gBots[style % 4];
+  plinth(g, ha, hb, [208, 204, 194], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
+    dark: [78, 106, 132] as RGB, lit: [255, 238, 178] as RGB, litChance: 0.5, seed, padT: 0.1, padV,
+  });
+  if (style === 0) {
+    // palazzo con podio e torre in vetro
+    const ph = 14;
+    shadowDiamond(g, 22, 6, ha * 0.9, hb * 0.9);
+    const podTop = drawBox(g, 0, 0, ha * 0.86, hb * 0.86, ph, mixc(body, [182, 188, 194], 0.4));
+    windowGrid(g, 0, 0, ha * 0.86, hb * 0.86, ph, 4, 2, winOpts(4, 2, v + 1));
+    const h = 40;
+    const tha = ha * 0.68, thb = hb * 0.68;
+    const base = podTop + hb * 0.2;
+    const top = drawBox(g, 0, base, tha, thb, h, body, { top: roof });
+    glassWall(g, 0, base, tha, thb, h, gt, gb, 9, 4, v + 3);
+    drawBox(g, 0, top, tha * 0.94, thb * 0.94, 2.5, shade(body, 1.06), { top: roof });
+    roofParts(g, top + 2.5, tha, thb, v);
+  } else if (style === 1) {
+    // banca con colonne e scalinata
+    const bha = ha * 0.84, bhb = hb * 0.66, h = 26;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.1);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, mixc(body, [226, 220, 206], 0.4));
+    windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 5, 0.2));
+    // frontone con timpano
+    g.fillStyle = css(shade(body, 1.08));
+    quad(g, [[-bha, cyTop + hb], [0, cyTop - hb - 10], [bha, cyTop - hb + 0], [bha, cyTop], [-bha, cyTop]]);
+    g.fill();
+    // colonne
+    for (let k = 0; k < 4; k++) {
+      const cx = -bha * 0.72 + k * bha * 0.48;
+      g.fillStyle = 'rgba(244, 240, 230, 0.95)';
+      quad(g, [[cx - 2.2, cyTop - 2], [cx + 2.2, cyTop - 2], [cx + 2.2, h - 2], [cx - 2.2, h - 2]]);
+      g.fill();
+    }
+    g.fillStyle = 'rgba(196, 190, 176, 0.95)';
+    quad(g, [[-ha * 0.86, hb * 0.56], [ha * 0.02, hb * 0.96], [ha * 0.86, hb * 0.56], [0, hb * 0.16]]);
+    g.fill();
+  } else if (style === 2) {
+    // albergo con insegna
+    const bha = ha * 0.76, bhb = hb * 0.7, h = 42;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 5, winOpts(4, 5, v + 7, 0.12));
+    balconies(g, 0, 0, bha, bhb, h, [0.3, 0.55]);
+    drawBox(g, 0, cyTop, bha * 0.96, bhb * 0.96, 2.4, shade(body, 1.05), { top: roof });
+    signBoard(g, 0, cyTop - 12, 22, 8, [214, 74, 62]);
+    roofParts(g, cyTop + 2.4, bha * 0.6, bhb * 0.6, v, false);
+  } else if (style === 3) {
+    // sede TV con cartellone sul tetto
+    const bha = ha * 0.8, bhb = hb * 0.74, h = 36;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof });
+    glassWall(g, 0, 0, bha, bhb, h, gt, gb, 8, 4, v + 9);
+    signBoard(g, 0, cyTop - 2, 30, 14, [58, 124, 190]);
+  } else if (style === 4) {
+    // palazzina in vetro con tetto inclinato
+    const bha = ha * 0.7, bhb = hb * 0.7, h = 34;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.12, bhb * 1.12);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    glassWall(g, 0, 0, bha, bhb, h, gt, gb, 8, 3, v + 11);
+    g.fillStyle = css(shade(roof, 1.04));
+    quad(g, [[-bha, cyTop + hb], [0, cyTop - hb], [bha, cyTop - hb - 9], [0, cyTop + hb - 9]]);
+    g.fill();
+    roofParts(g, cyTop + 2, bha * 0.5, hb * 0.5, v, false);
+  } else if (style === 5) {
+    // piccolo centro commerciale con atrio vetrato
+    const bha = ha * 0.86, bhb = hb * 0.72, h = 20;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 5, 1, winOpts(5, 1, v + 13, 0.55));
+    // atrio
+    const aTop = drawBox(g, 0, hb * 0.36, ha * 0.3, hb * 0.32, h + 12, mixc(body, [200, 226, 240], 0.6));
+    glassWall(g, 0, hb * 0.36, ha * 0.3, hb * 0.32, h + 12, [200, 230, 248], [90, 140, 172], 4, 3, v + 15);
+    void aTop;
+    signBoard(g, -bha * 0.2, cyTop - 11, 22, 7, [58, 152, 104]);
+  } else if (style === 6) {
+    // grande magazzino con insegna
+    const bha = ha * 0.86, bhb = hb * 0.76, h = 28;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 17, 0.14));
+    awningSmall(g, bha, bhb, h, [214, 74, 62]);
+    signBoard(g, 0, cyTop - 12, 30, 8, [214, 142, 52]);
+    roofParts(g, cyTop + 2, bha * 0.6, hb * 0.5, v, false);
+  } else {
+    // uffici con terrazza sul tetto
+    const bha = ha * 0.74, bhb = hb * 0.68, h = 38;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(4, 4, v + 19, 0.12));
+    drawBox(g, 0, cyTop, bha * 0.94, bhb * 0.94, 2.4, shade(body, 1.05), { top: roof });
+    roofGarden(g, 0, cyTop - 3, bha * 0.56, bhb * 0.56, v);
+    if (rich) solarRoof(g, -bha * 0.36, cyTop + 3, bha * 0.22, hb * 0.2, v);
+  }
   tree(g, ha * 0.58, hb * 0.12, 6, v + 1);
 }
 
+function awningSmall(g: G, bha: number, bhb: number, h: number, col: RGB) {
+  const a1 = facePoint(0, 0, 0, bha, bhb, h, 0.06, 0.6);
+  const a2 = facePoint(0, 0, 0, bha, bhb, h, 0.94, 0.6);
+  g.fillStyle = css(col);
+  quad(g, [[a1[0] - 2.2, a1[1] + 1.2], [a2[0] - 2.2, a2[1] + 1.2], [a2[0], a2[1]], [a1[0], a1[1]]]);
+  g.fill();
+}
+
+/** Grattacieli di uffici (livelli 3 e 4): 8 stili x 2 fasce di pregio. */
 function officeTower(g: G, ha: number, hb: number, v: number) {
-  plinth(g, ha, hb, [206, 202, 192], 0.95);
-  const body = ZONE_WALLS.c[v % 8];
-  const style = v % 3;
-  shadowDiamond(g, 34, 9, ha * 0.95, hb * 0.95);
-  // podio basso
-  const ph = 16;
-  const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, ph, mixc(body, [176, 186, 194], 0.45));
-  glassWall(g, 0, 0, ha * 0.9, hb * 0.9, ph, [150, 196, 224], [70, 116, 150], 4, 5, v + 1);
-  // primo blocco
-  const h1 = 42 + style * 6;
-  const tha = ha * (style === 1 ? 0.72 : 0.68);
-  const thb = hb * (style === 1 ? 0.72 : 0.68);
-  const b1 = podTop + hb * 0.18;
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.c[style];
+  const roofList: RGB[] = [[112, 124, 136], [126, 118, 106], [104, 124, 134], [140, 128, 112], [108, 120, 130], [122, 112, 100], [100, 122, 126], [130, 120, 108]];
+  const roof = roofList[(style + (rich ? 2 : 0)) % 8];
   const gTops: RGB[] = [[142, 190, 222], [130, 206, 198], [160, 200, 146], [196, 182, 142]];
   const gBots: RGB[] = [[58, 100, 136], [48, 122, 124], [72, 116, 70], [112, 94, 62]];
-  const t1 = drawBox(g, 0, b1, tha, thb, h1, body, { top: [112, 124, 136] });
-  glassWall(g, 0, b1, tha, thb, h1, gTops[v % 4], gBots[v % 4], 11, 4, v + 4);
-  // secondo blocco più stretto
-  const b2 = t1;
-  const t2 = style === 2
-    ? drawBox(g, 0, b2, tha * 0.72, thb * 0.72, 14, mixc(body, [200, 212, 222], 0.5), { top: [188, 198, 208] })
-    : drawBox(g, 0, b2, tha * 0.72, thb * 0.72, 16, mixc(body, [200, 212, 222], 0.5), { top: [188, 198, 208] });
-  glassWall(g, 0, b2, tha * 0.72, thb * 0.72, 16, [164, 208, 236], [84, 128, 164], 4, 3, v + 6);
-  if (style === 1) {
-    // coronamento runabout in metallo
-    drawBox(g, 0, t2, tha * 0.4, thb * 0.4, 5, [170, 180, 190], { top: [200, 210, 220] });
+  const gt = gTops[style % 4], gb = gBots[style % 4];
+  plinth(g, ha, hb, [208, 204, 194], 0.95);
+  const spire = (x: number, y: number, hgt: number) => {
+    g.fillStyle = '#b9c6d2';
+    g.beginPath(); g.moveTo(x - ha * 0.1, y); g.lineTo(x, y - hgt); g.lineTo(x + ha * 0.1, y); g.closePath(); g.fill();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(x, y - hgt, 1.6, 0, Math.PI * 2); g.fill();
+  };
+  if (style === 0) {
+    // torre a scatola in vetro con podio e guglia
+    shadowDiamond(g, 34, 9, ha * 0.95, hb * 0.95);
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 1);
+    const h1 = 48 + (rich ? 10 : 0);
+    const tha = ha * 0.68, thb = hb * 0.68;
+    const b1 = podTop + hb * 0.18;
+    const t1 = drawBox(g, 0, b1, tha, thb, h1, body, { top: [112, 124, 136] });
+    glassWall(g, 0, b1, tha, thb, h1, gt, gb, 11, 4, v + 4);
+    const t2 = drawBox(g, 0, t1, tha * 0.72, thb * 0.72, 16, mixc(body, [200, 212, 222], 0.5), { top: [188, 198, 208] });
+    glassWall(g, 0, t1, tha * 0.72, thb * 0.72, 16, [164, 208, 236], [84, 128, 164], 4, 3, v + 6);
+    spire(0, t2, 20);
+  } else if (style === 1) {
+    // torri gemelle su podio
+    shadowDiamond(g, 30, 8, ha * 0.98, hb * 0.98);
+    const podTop = drawBox(g, 0, 0, ha * 0.92, hb * 0.92, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.92, hb * 0.92, 16, [150, 196, 224], [70, 116, 150], 4, 6, v + 2);
+    for (const [ox, oy, hh] of [[-ha * 0.3, -hb * 0.12, 50], [ha * 0.3, hb * 0.12, 62 + (rich ? 10 : 0)]] as [number, number, number][]) {
+      const base = podTop + oy + hb * 0.1;
+      const top = drawBox(g, ox, base, ha * 0.34, hb * 0.34, hh, body, { top: roof });
+      glassWall(g, ox, base, ha * 0.34, hb * 0.34, hh, gt, gb, 12, 2, v + Math.round(40 + ox));
+      drawBox(g, ox, top, ha * 0.36, hb * 0.36, 2.6, roof, { top: roof });
+      spire(ox, top - 2.6, 12);
+    }
+  } else if (style === 2) {
+    // torre a gradoni con coronamento a corona
+    shadowDiamond(g, 30, 8, ha * 0.95, hb * 0.95);
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 14, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 14, [150, 196, 224], [70, 116, 150], 4, 5, v + 3);
+    const tha = ha * 0.66, thb = hb * 0.66;
+    const b1 = podTop + hb * 0.16;
+    const t1 = drawBox(g, 0, b1, tha, thb, 26, body, { top: shade(body, 1.06) });
+    glassWall(g, 0, b1, tha, thb, 26, gt, gb, 6, 4, v + 5);
+    const t2 = drawBox(g, 0, t1, tha * 0.74, thb * 0.74, 22, body, { top: shade(body, 1.06) });
+    glassWall(g, 0, t1, tha * 0.74, thb * 0.74, 22, gt, gb, 6, 3, v + 7);
+    const t3 = drawBox(g, 0, t2, tha * 0.46, thb * 0.46, 12, mixc(body, roof, 0.4), { top: roof });
+    spire(0, t3, 16);
+  } else if (style === 3) {
+    // torre cilindrica in vetro con podio
+    shadowDiamond(g, 28, 8, ha * 0.92, hb * 0.92);
+    const podTop = drawBox(g, 0, 0, ha * 0.88, hb * 0.88, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.88, hb * 0.88, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 4);
+    const rx = ha * 0.52;
+    const hh = 58 + (rich ? 12 : 0);
+    const gy = podTop + hb * 0.1;
+    cylinder(g, 0, gy, rx, hh, body, { cap: shade(body, 1.12) });
+    const gr = g.createLinearGradient(-rx, 0, rx, 0);
+    gr.addColorStop(0, css(shade(gb, 1.2)));
+    gr.addColorStop(0.4, css(gt));
+    gr.addColorStop(1, css(shade(gb, 0.8)));
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(-rx * 0.9, gy - hh + 4);
+    g.lineTo(-rx * 0.9, gy - 2);
+    g.ellipse(0, gy - 2, rx * 0.9, rx * 0.4, 0, Math.PI, 0, true);
+    g.lineTo(rx * 0.9, gy - hh + 4);
+    g.closePath();
+    g.fill();
+    for (let k = 0; k < 6; k++) {
+      const y = gy - 8 - k * (hh / 7);
+      g.strokeStyle = 'rgba(16, 30, 46, 0.4)';
+      g.lineWidth = 1;
+      g.beginPath(); g.ellipse(0, y, rx * 0.9, rx * 0.4, 0, Math.PI, 0, true); g.stroke();
+    }
+    cylinder(g, 0, gy - hh + 2, rx * 0.5, 6, roof, { cap: roof });
+    spire(0, gy - hh - 4, 14);
+  } else if (style === 4) {
+    // torre con tetto inclinato a vela
+    shadowDiamond(g, 32, 8, ha * 0.94, hb * 0.94);
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 5);
+    const hh = 52 + (rich ? 10 : 0);
+    const tha = ha * 0.66, thb = hb * 0.66;
+    const b1 = podTop + hb * 0.16;
+    const t1 = drawBox(g, 0, b1, tha, thb, hh, body, { top: roof });
+    glassWall(g, 0, b1, tha, thb, hh, gt, gb, 11, 4, v + 8);
+    // vela inclinata
+    g.fillStyle = 'rgba(186, 212, 232, 0.78)';
+    quad(g, [[-tha, t1 + thb], [tha, t1 + hb], [tha * 0.7, t1 - 22], [-tha, t1 + thb - 10]]);
+    g.fill();
+    g.strokeStyle = 'rgba(60, 90, 120, 0.5)';
+    g.lineWidth = 0.9;
+    for (let k = 1; k < 3; k++) {
+      const tt = k / 3;
+      linef(g, [-tha + tha * 2 * tt, t1 + thb - 10 * tt], [tha * (1 - 0.15 * tt), t1 + thb - 22 * tt]);
+    }
+  } else if (style === 5) {
+    // torre sottile con antenna e balconi d'angolo
+    shadowDiamond(g, 34, 9, ha * 0.94, hb * 0.94);
+    const podTop = drawBox(g, 0, 0, ha * 0.88, hb * 0.88, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.88, hb * 0.88, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 6);
+    const hh = 68 + (rich ? 10 : 0);
+    const tha = ha * 0.46, thb = hb * 0.46;
+    const b1 = podTop + hb * 0.14;
+    const t1 = drawBox(g, 0, b1, tha, thb, hh, body, { top: roof });
+    glassWall(g, 0, b1, tha, thb, hh, gt, gb, 12, 3, v + 10);
+    for (const vr of [0.3, 0.55, 0.78]) {
+      g.fillStyle = 'rgba(226, 234, 240, 0.9)';
+      quad(g, [[-tha * 1.3, b1 - hh * vr], [-tha, b1 - hh * vr - thb * 0.2], [-tha, b1 - hh * vr + thb * 0.2]]);
+      g.fill();
+    }
+    spire(0, t1, 24);
+  } else if (style === 6) {
+    // torre con giardino pensile a metà altezza
+    shadowDiamond(g, 32, 8, ha * 0.95, hb * 0.95);
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 7);
+    const tha = ha * 0.68, thb = hb * 0.68;
+    const b1 = podTop + hb * 0.16;
+    const t1 = drawBox(g, 0, b1, tha, thb, 30, body, { top: shade(body, 1.06) });
+    glassWall(g, 0, b1, tha, thb, 30, gt, gb, 7, 4, v + 9);
+    roofGarden(g, 0, t1 - 1, tha * 1.02, thb * 1.02, v);
+    const t2 = drawBox(g, 0, t1, tha * 0.62, thb * 0.62, 26 + (rich ? 8 : 0), body, { top: [112, 124, 136] });
+    glassWall(g, 0, t1, tha * 0.62, thb * 0.62, 26 + (rich ? 8 : 0), gt, gb, 8, 3, v + 11);
+    drawBox(g, 0, t2, tha * 0.5, thb * 0.5, 2.6, roof, { top: roof });
+  } else {
+    // torre con doppia punta e corpo esagonale
+    shadowDiamond(g, 32, 8, ha * 0.96, hb * 0.96);
+    const podTop = drawBox(g, 0, 0, ha * 0.92, hb * 0.92, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, 0, 0, ha * 0.92, hb * 0.92, 16, [150, 196, 224], [70, 116, 150], 4, 6, v + 8);
+    const tha = ha * 0.6, thb = hb * 0.6;
+    const b1 = podTop + hb * 0.16;
+    const hh = 48 + (rich ? 10 : 0);
+    const t1 = drawBox(g, 0, b1, tha, thb, hh, body, { top: shade(body, 1.06) });
+    glassWall(g, 0, b1, tha, thb, hh, gt, gb, 11, 4, v + 12);
+    // spigoli smussati chiari
+    for (const side of [0, 1] as const) {
+      g.strokeStyle = side === 0 ? 'rgba(255, 255, 255, 0.34)' : 'rgba(16, 28, 40, 0.34)';
+      g.lineWidth = 1.4;
+      linef(g, facePoint(side, 0, b1, tha, thb, hh, 0, 0), facePoint(side, 0, b1, tha, thb, hh, 0, 1));
+    }
+    drawBox(g, 0, t1, tha * 0.66, thb * 0.66, 4, mixc(body, roof, 0.4), { top: roof });
+    spire(-tha * 0.3, t1 - 3, 16);
+    spire(tha * 0.3, t1 - 3, 16);
   }
-  // guglia
-  g.fillStyle = '#b9c6d2';
-  g.beginPath();
-  g.moveTo(-tha * 0.14, t2);
-  g.lineTo(0, t2 - 20);
-  g.lineTo(tha * 0.14, t2);
-  g.closePath();
-  g.fill();
-  g.fillStyle = '#e34b3f';
-  g.beginPath(); g.arc(0, t2 - 20, 1.6, 0, Math.PI * 2); g.fill();
   tree(g, ha * 0.62, hb * 0.1, 5.5, v + 2);
 }
 
+// ============================================================================
+//  INDUSTRIALE
+// ============================================================================
+
+/** Magazzini e capannoni (livello 1): 8 stili x 2 fasce di pregio. */
 function warehouse(g: G, ha: number, hb: number, v: number) {
-  const body = ZONE_WALLS.i[v % 8];
-  const roof: RGB = ZONE_ROOFS.i[v % 8];
-  plinth(g, ha, hb, [188, 180, 160], 0.95);
-  const bha = ha * 0.86;
-  const bhb = hb * 0.86;
-  const h = 14;
-  shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
-  const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
-  // tetto a dente di sega
-  for (let k = 0; k < 2; k++) {
-    const ox = -bha * 0.5 + k * bha * 0.55;
-    g.fillStyle = css(shade(roof, 1.1 - k * 0.14));
-    quad(g, [[ox, cyTop], [ox + bha * 0.36, cyTop - 5], [ox + bha * 0.36, cyTop + 1], [ox, cyTop + 6]]);
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.i[style];
+  const roof = ZONE_ROOFS.i[(style + (rich ? 2 : 0)) % 8];
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.14) => ({
+    dark: [92, 108, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.3, seed, padT: 0.1, padV,
+  });
+  plinth(g, ha, hb, [190, 182, 162], 0.95);
+  const dock = (cx: number, cyBase: number, bha: number, bhb: number, h: number, count = 2) => {
+    for (let k = 0; k < count; k++) {
+      const t = 0.14 + k * (0.72 / Math.max(1, count));
+      g.fillStyle = 'rgba(52, 58, 66, 0.9)';
+      quad(g, [
+        facePoint(1, cx, cyBase, bha, bhb, h, t, 0.42), facePoint(1, cx, cyBase, bha, bhb, h, t + 0.2, 0.42),
+        facePoint(1, cx, cyBase, bha, bhb, h, t + 0.2, 1), facePoint(1, cx, cyBase, bha, bhb, h, t, 1),
+      ]);
+      g.fill();
+    }
+  };
+  if (style === 0) {
+    // capannone con tetto a dente di sega
+    const bha = ha * 0.86, bhb = hb * 0.86, h = 14;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    for (let k = 0; k < 2; k++) {
+      const ox = -bha * 0.5 + k * bha * 0.55;
+      g.fillStyle = css(shade(roof, 1.1 - k * 0.14));
+      quad(g, [[ox, cyTop], [ox + bha * 0.36, cyTop - 5], [ox + bha * 0.36, cyTop + 1], [ox, cyTop + 6]]);
+      g.fill();
+    }
+    dock(0, 0, bha, bhb, h);
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 1, winOpts(4, 1, v + 6));
+    cylinder(g, -bha * 0.62, 0, 5, 12, [172, 176, 180], { cap: [198, 202, 206] });
+    smallTruck(g, ha * 0.52, hb * 0.28, v);
+  } else if (style === 1) {
+    // magazzino con banchina di carico e camion
+    const bha = ha * 0.78, bhb = hb * 0.86, h = 17;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, -ha * 0.08, 0, bha, bhb, h, body);
+    // pensilina di carico
+    g.fillStyle = css(shade(roof, 0.9));
+    quad(g, [[ha * 0.28, cyTop + hb * 0.4], [ha * 0.9, cyTop + hb * 0.7], [ha * 0.9, cyTop + hb * 0.7 + 3], [ha * 0.28, cyTop + hb * 0.4 + 3]]);
     g.fill();
-  }
-  // porte di carico
-  for (const t of [0.24, 0.62]) {
-    g.fillStyle = 'rgba(52, 58, 66, 0.9)';
+    for (let k = 0; k < 3; k++) {
+      const dx = ha * 0.36 + k * ha * 0.22;
+      const dy = hb * 0.34 + k * hb * 0.12;
+      g.fillStyle = '#5a6068';
+      g.fillRect(dx, dy, 2, h * 0.8);
+    }
+    dock(-ha * 0.08, 0, bha, bhb, h, 3);
+    windowGrid(g, -ha * 0.08, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 3));
+    smallTruck(g, ha * 0.66, hb * 0.4, v + 1);
+  } else if (style === 2) {
+    // deposito cisterne (tank farm)
+    shadowDiamond(g, 6, 2, ha * 0.84, hb * 0.84);
+    fillDiamond(g, 0, 0, ha * 0.9, hb * 0.9, css(shade([190, 182, 162], 0.96)));
+    for (const [ox, oy, r, hh] of [[-ha * 0.36, -hb * 0.2, 9, 14], [ha * 0.3, -hb * 0.08, 8, 12], [-ha * 0.05, hb * 0.32, 7, 11]] as [number, number, number, number][]) {
+      cylinder(g, ox, oy, r, hh, [186, 192, 196], { cap: [214, 220, 224] });
+      g.strokeStyle = 'rgba(90, 100, 110, 0.5)';
+      g.lineWidth = 0.8;
+      g.beginPath(); g.ellipse(ox, oy - hh * 0.5, r, r * 0.45, 0, 0, Math.PI * 2); g.stroke();
+    }
+    // tubazioni
+    g.strokeStyle = 'rgba(120, 128, 136, 0.9)';
+    g.lineWidth = 1.6;
+    linef(g, [-ha * 0.36, 0], [-ha * 0.05, hb * 0.2]);
+    linef(g, [-ha * 0.05, hb * 0.2], [ha * 0.3, hb * 0.05]);
+    // container
+    containers(g, ha * 0.5, hb * 0.34, ha * 0.3, hb * 0.26, v, 1, 2);
+  } else if (style === 3) {
+    // magazzino con silo
+    const bha = ha * 0.62, bhb = hb * 0.8, h = 13;
+    shadowDiamond(g, h * 0.4, h * 0.1, ha * 0.88, hb * 0.88);
+    const cyTop = drawBox(g, -ha * 0.2, 0, bha, bhb, h, body);
+    windowGrid(g, -ha * 0.2, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 5));
+    gableRoof(g, -ha * 0.2, cyTop, bha * 1.04, bhb * 1.04, 7, roof, false);
+    const sx = ha * 0.42, sy = hb * 0.16;
+    cylinder(g, sx, sy, 11, 26, [188, 194, 198], { cap: [120, 126, 132] });
+    g.fillStyle = css(shade(body, 0.9));
+    g.fillRect(sx - 2, sy - 14, 4, 14);
+    cylinder(g, sx + 12, sy + 4, 7, 18, [176, 182, 186], { cap: [110, 116, 122] });
+  } else if (style === 4) {
+    // deposito rottami con gru e container
+    fillDiamond(g, 0, 0, ha * 0.9, hb * 0.9, 'rgba(160, 152, 134, 0.95)');
+    containers(g, -ha * 0.3, -hb * 0.2, ha * 0.36, hb * 0.3, v, 2, 2);
+    // gru a torre
+    g.strokeStyle = '#d8a43a';
+    g.lineWidth = 2.4;
+    linef(g, [ha * 0.36, hb * 0.1], [ha * 0.36, hb * 0.1 - 26]);
+    g.lineWidth = 1.8;
+    linef(g, [ha * 0.36 - 16, hb * 0.1 - 24], [ha * 0.36 + 18, hb * 0.1 - 24]);
+    linef(g, [ha * 0.36 + 12, hb * 0.1 - 24], [ha * 0.36 + 12, hb * 0.1 - 10]);
+    // cumulo di rottami
+    g.fillStyle = 'rgba(128, 116, 100, 0.95)';
+    g.beginPath(); g.ellipse(ha * 0.1, hb * 0.42, 14, 6, 0, Math.PI, 0); g.fill();
+  } else if (style === 5) {
+    // deposito container con piazzale
+    fillDiamond(g, 0, 0, ha * 0.92, hb * 0.92, 'rgba(196, 188, 168, 0.95)');
+    containers(g, -ha * 0.08, -hb * 0.06, ha * 0.6, hb * 0.56, v + 2, 2, 3);
+    smallTruck(g, ha * 0.58, hb * 0.44, v + 2);
+    g.strokeStyle = 'rgba(228, 228, 220, 0.5)';
+    g.lineWidth = 0.7;
+    for (let k = 0; k < 3; k++) linef(g, [ha * 0.34 + k * 5, hb * 0.34], [ha * 0.4 + k * 5, hb * 0.52]);
+  } else if (style === 6) {
+    // piccola officina con porta a soffietto
+    const bha = ha * 0.7, bhb = hb * 0.7, h = 12;
+    shadowDiamond(g, 5, 1.4, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body);
+    gableRoof(g, -ha * 0.06, cyTop, bha * 1.05, bhb * 1.05, 6, roof, true);
+    g.fillStyle = 'rgba(60, 66, 74, 0.9)';
     quad(g, [
-      facePoint(1, 0, 0, bha, bhb, h, t, 0.42), facePoint(1, 0, 0, bha, bhb, h, t + 0.2, 0.42),
-      facePoint(1, 0, 0, bha, bhb, h, t + 0.2, 1), facePoint(1, 0, 0, bha, bhb, h, t, 1),
+      facePoint(1, -ha * 0.06, 0, bha, bhb, h, 0.3, 0.36), facePoint(1, -ha * 0.06, 0, bha, bhb, h, 0.7, 0.36),
+      facePoint(1, -ha * 0.06, 0, bha, hb * 0.7, h, 0.7, 1), facePoint(1, -ha * 0.06, 0, bha, hb * 0.7, h, 0.3, 1),
     ]);
     g.fill();
+    smallTruck(g, ha * 0.5, hb * 0.34, v + 3);
+  } else {
+    // cella frigorifera con unità sul tetto
+    const bha = ha * 0.8, bhb = hb * 0.76, h = 18;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, mixc(body, [226, 230, 234], 0.35));
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 1, winOpts(4, 1, v + 8));
+    // unità refrigeranti sul tetto
+    for (const ox of [-bha * 0.4, 0, bha * 0.4]) drawBox(g, ox, cyTop + 2, 6, 4, 4, [176, 190, 200], { top: [140, 154, 164] });
+    dock(0, 0, bha, bhb, h);
   }
-  windowGrid(g, 0, 0, bha, bhb, h, 4, 1, { dark: [92, 108, 122], lit: [255, 234, 170], litChance: 0.3, seed: v + 6, padT: 0.1, padV: 0.14 });
-  cylinder(g, -bha * 0.62, 0, 5, 12, [172, 176, 180], { cap: [198, 202, 206] });
-  // camioncino
-  const tx = ha * 0.52, ty = hb * 0.28;
-  drawBox(g, tx, ty, 6, 3.4, 5, [226, 228, 230], { top: [210, 214, 218] });
-  drawBox(g, tx - 7, ty + 3.5, 3.4, 2, 4, [204, 72, 60], { top: [180, 60, 50] });
 }
 
+/** Camioncino per i cortili industriali. */
+function smallTruck(g: G, x: number, y: number, v: number) {
+  const cols: RGB[] = [[226, 228, 230], [204, 72, 60], [64, 116, 170], [232, 180, 70]];
+  const col = cols[((v % cols.length) + cols.length) % cols.length];
+  drawBox(g, x, y, 7, 4, 5.5, col, { top: shade(col, 0.92) });
+  drawBox(g, x - 8, y + 4, 3.6, 2.2, 4.4, [210, 214, 218], { top: [168, 176, 184] });
+}
+
+/** Fabbriche (livello 2): 8 stili x 2 fasce di pregio. */
 function factory(g: G, ha: number, hb: number, v: number) {
-  const body: RGB = [[172, 98, 74], [150, 148, 142], [182, 162, 128], [118, 128, 138], [138, 108, 96], [166, 140, 106], [128, 136, 126], [156, 118, 98]][v % 8] as RGB;
-  const roof: RGB = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104]][v % 4] as RGB;
-  plinth(g, ha, hb, [182, 174, 154], 0.95);
-  const bha = ha * 0.86;
-  const bhb = hb * 0.86;
-  const h = 22;
-  shadowDiamond(g, 20, 6, bha * 1.08, bhb * 1.08);
-  const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof });
-  windowGrid(g, 0, 0, bha, bhb, h, 4, 3, { dark: [70, 92, 112], lit: [255, 226, 150], litChance: 0.38, seed: v + 8, padT: 0.08, padV: 0.1 });
-  // tetto a due falde
-  gableRoof(g, 0, cyTop, bha * 1.02, bhb * 1.02, 8, roof, v % 2 === 0);
-  // ciminiere
-  cylinder(g, bha * 0.5, cyTop + 2, 5, 30, [136, 92, 80], { bands: true, cap: [60, 50, 48] });
-  smoke(g, bha * 0.5, cyTop - 34, 7);
-  cylinder(g, bha * 0.18, cyTop + 4, 4, 22, [146, 100, 86], { bands: true, cap: [60, 50, 48] });
-  smoke(g, bha * 0.18, cyTop - 24, 5.5);
-  cylinder(g, -bha * 0.52, 0, 8, 16, [190, 196, 200], { cap: [214, 220, 224] });
-  cylinder(g, -bha * 0.2, 0, 6, 12, [180, 186, 190], { cap: [206, 212, 216] });
+  const style = v % 8;
+  const rich = v >= 8;
+  const bodies: RGB[] = [[172, 98, 74], [150, 148, 142], [182, 162, 128], [118, 128, 138], [138, 108, 96], [166, 140, 106], [128, 136, 126], [156, 118, 98]];
+  const body = bodies[style];
+  const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104], [110, 104, 96], [88, 104, 112], [118, 108, 96], [100, 110, 102]];
+  const roof = roofList[(style + (rich ? 2 : 0)) % 8];
+  plinth(g, ha, hb, [184, 176, 156], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.1) => ({
+    dark: [70, 92, 112] as RGB, lit: [255, 226, 150] as RGB, litChance: 0.38, seed, padT: 0.08, padV,
+  });
+  const stack = (x: number, yBase: number, rx: number, hh: number) => {
+    cylinder(g, x, yBase, rx, hh, [136, 92, 80], { bands: true, cap: [60, 50, 48] });
+    smoke(g, x, yBase - hh - 4, rx * 1.4);
+  };
+  if (style === 0) {
+    // opificio in mattoni con due ciminiere
+    const bha = ha * 0.86, bhb = hb * 0.86, h = 22;
+    shadowDiamond(g, 20, 6, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof });
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 3, winOpts(4, 3, v + 8));
+    gableRoof(g, 0, cyTop, bha * 1.02, bhb * 1.02, 8, roof, v % 2 === 0);
+    stack(bha * 0.5, cyTop + 2, 5, 30);
+    stack(bha * 0.18, cyTop + 4, 4, 22);
+    cylinder(g, -bha * 0.52, 0, 8, 16, [190, 196, 200], { cap: [214, 220, 224] });
+  } else if (style === 1) {
+    // stabilimento in metallo con denti di sega
+    const bha = ha * 0.88, bhb = hb * 0.82, h = 18;
+    shadowDiamond(g, 18, 5, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    for (let k = 0; k < 3; k++) {
+      const ox = -bha * 0.62 + k * bha * 0.42;
+      g.fillStyle = css(shade(roof, 1.12 - k * 0.08));
+      quad(g, [[ox, cyTop + hb * 0.3], [ox + bha * 0.3, cyTop - 6], [ox + bha * 0.3, cyTop + 0.5], [ox, cyTop + hb * 0.5 + 4]]);
+      g.fill();
+    }
+    windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 5));
+    stack(-bha * 0.5, cyTop + 4, 4.6, 26);
+  } else if (style === 2) {
+    // impianto chimico con serbatoi sferici
+    const bha = ha * 0.6, bhb = hb * 0.8, h = 14;
+    shadowDiamond(g, 6, 2, ha * 0.84, hb * 0.86);
+    const cyTop = drawBox(g, -ha * 0.22, 0, bha, bhb, h, body);
+    windowGrid(g, -ha * 0.22, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 6));
+    // sfere
+    for (const [ox, oy, r] of [[ha * 0.3, -hb * 0.24, 9], [ha * 0.5, hb * 0.16, 7.5], [ha * 0.1, hb * 0.4, 6.5]] as [number, number, number][]) {
+      const gr = g.createRadialGradient(ox - r * 0.3, oy - r * 0.5, r * 0.2, ox, oy, r);
+      gr.addColorStop(0, '#f4f6f8');
+      gr.addColorStop(0.5, '#c8ced4');
+      gr.addColorStop(1, '#7a848e');
+      g.fillStyle = gr;
+      g.beginPath(); g.arc(ox, oy, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(60, 70, 80, 0.4)';
+      g.fillRect(ox - 1.4, oy + r - 1, 2.8, 6);
+    }
+    // tubi
+    g.strokeStyle = 'rgba(140, 148, 156, 0.95)';
+    g.lineWidth = 1.8;
+    linef(g, [-ha * 0.1, hb * 0.1], [ha * 0.3, -hb * 0.2]);
+    linef(g, [ha * 0.3, -hb * 0.2], [ha * 0.5, hb * 0.16]);
+    void cyTop;
+  } else if (style === 3) {
+    // fonderia con bagliore del forno
+    const bha = ha * 0.84, bhb = hb * 0.86, h = 24;
+    shadowDiamond(g, 22, 6, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, shade(body, 0.92), { top: roof });
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 2, winOpts(4, 2, v + 9));
+    // porta del forno con bagliore
+    g.fillStyle = '#1e1a16';
+    g.beginPath(); g.ellipse(ha * 0.12, h * 0.7, 9, 7, 0, 0, Math.PI * 2); g.fill();
+    const glow = g.createRadialGradient(ha * 0.12, h * 0.7, 1, ha * 0.12, h * 0.7, 8);
+    glow.addColorStop(0, 'rgba(255, 208, 110, 0.95)');
+    glow.addColorStop(1, 'rgba(220, 90, 40, 0)');
+    g.fillStyle = glow;
+    g.beginPath(); g.ellipse(ha * 0.12, h * 0.7, 8, 6, 0, 0, Math.PI * 2); g.fill();
+    stack(-bha * 0.46, cyTop + 4, 6, 34);
+    cylinder(g, bha * 0.6, 0, 7, 14, [170, 176, 180], { cap: [200, 206, 210] });
+  } else if (style === 4) {
+    // stabilimento di montaggio con grande capannone
+    const bha = ha * 0.9, bhb = hb * 0.86, h = 20;
+    shadowDiamond(g, 20, 6, bha * 1.06, bhb * 1.06);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    g.fillStyle = 'rgba(60, 66, 74, 0.9)';
+    quad(g, [
+      facePoint(1, 0, 0, bha, bhb, h, 0.3, 0.3), facePoint(1, 0, 0, bha, bhb, h, 0.7, 0.3),
+      facePoint(1, 0, 0, bha, bhb, h, 0.7, 1), facePoint(1, 0, 0, bha, bhb, h, 0.3, 1),
+    ]);
+    g.fill();
+    windowGrid(g, 0, 0, bha, bhb, h, 6, 1, winOpts(6, 1, v + 11, 0.12));
+    drawBox(g, 0, cyTop, bha * 0.94, bhb * 0.94, 2.2, shade(body, 1.06), { top: roof });
+    stack(bha * 0.66, cyTop + 2, 4.4, 26);
+    smallTruck(g, ha * 0.5, hb * 0.42, v);
+  } else if (style === 5) {
+    // segheria con cataste di tronchi
+    const bha = ha * 0.64, bhb = hb * 0.8, h = 15;
+    shadowDiamond(g, 8, 2, ha * 0.88, hb * 0.88);
+    const cyTop = drawBox(g, -ha * 0.24, 0, bha, bhb, h, body);
+    windowGrid(g, -ha * 0.24, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 12));
+    gableRoof(g, -ha * 0.24, cyTop, bha * 1.05, bhb * 1.05, 7, roof, false);
+    // tronchi impilati
+    g.strokeStyle = '#9a6c42';
+    g.lineWidth = 3;
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 3 - r; k++) {
+      const lx = ha * 0.24 + k * 8 + r * 4;
+      const ly = hb * 0.2 + r * 4.4 - k * 2;
+      linef(g, [lx, ly], [lx + 12, ly + 6]);
+    }
+    stack(-bha * 0.4, cyTop + 2, 4, 24);
+  } else if (style === 6) {
+    // stabilimento alimentare con silos e camion
+    const bha = ha * 0.7, bhb = hb * 0.84, h = 19;
+    shadowDiamond(g, 18, 5, ha * 0.88, hb * 0.88);
+    const cyTop = drawBox(g, -ha * 0.14, 0, bha, bhb, h, body, { top: roof });
+    windowGrid(g, -ha * 0.14, 0, bha, bhb, h, 4, 2, winOpts(4, 2, v + 13));
+    for (const [ox, oy] of [[ha * 0.4, -hb * 0.2], [ha * 0.56, hb * 0.12]] as [number, number][]) cylinder(g, ox, oy, 7, 22, [206, 210, 214], { cap: [172, 178, 184] });
+    smallTruck(g, ha * 0.5, hb * 0.44, v + 2);
+    void cyTop;
+  } else {
+    // tessitura con tetto a due falde e abbaini
+    const bha = ha * 0.74, bhb = hb * 0.84, h = 20;
+    shadowDiamond(g, 18, 5, ha * 0.88, hb * 0.88);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    windowGrid(g, 0, 0, bha, bhb, h, 4, 3, winOpts(4, 3, v + 14));
+    gableRoof(g, 0, cyTop, bha * 1.04, bhb * 1.04, 9, roof, true);
+    for (const ox of [-bha * 0.36, bha * 0.36]) drawBox(g, ox, cyTop - 4, 5, 3.4, 5, shade(body, 1.04), { top: roof });
+    stack(bha * 0.2, cyTop + 2, 4, 26);
+  }
 }
 
+/** Impianti grandi (livelli 3 e 4): 8 stili x 2 fasce di pregio. */
 function plant(g: G, ha: number, hb: number, v: number) {
-  const body: RGB = [[154, 150, 142], [170, 142, 112], [128, 134, 142], [160, 152, 130], [142, 160, 150], [176, 158, 122], [134, 144, 136], [166, 134, 100]][v % 8] as RGB;
+  const style = v % 8;
+  const rich = v >= 8;
+  const bodies: RGB[] = [[154, 150, 142], [170, 142, 112], [128, 134, 142], [160, 152, 130], [142, 160, 150], [176, 158, 122], [134, 144, 136], [166, 134, 100]];
+  const body = bodies[style];
   plinth(g, ha, hb, [178, 172, 156], 0.95);
-  shadowDiamond(g, 26, 7, ha * 0.94, hb * 0.94);
-  // capannone principale
-  const h1 = 20;
-  const t1 = drawBox(g, -ha * 0.08, 0, ha * 0.68, hb * 0.68, h1, body, { top: [108, 112, 112] });
-  windowGrid(g, -ha * 0.08, 0, ha * 0.68, hb * 0.68, h1, 3, 2, { dark: [76, 96, 114], lit: [255, 232, 160], litChance: 0.4, seed: v + 2, padT: 0.1, padV: 0.12 });
-  // tetto a denti di sega
-  for (let k = 0; k < 3; k++) {
-    const ox = -ha * 0.62 + k * ha * 0.34;
-    g.fillStyle = css([110 - k * 6, 116 - k * 4, 120]);
-    quad(g, [[ox, t1 + hb * 0.05], [ox + ha * 0.24, t1 - 7], [ox + ha * 0.24, t1 + 1], [ox, t1 + hb * 0.42]]);
-    g.fill();
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.12) => ({
+    dark: [76, 96, 114] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.4, seed, padT: 0.1, padV,
+  });
+  const stack = (x: number, yBase: number, rx: number, hh: number) => {
+    cylinder(g, x, yBase, rx, hh, [140, 96, 84], { bands: true, cap: [56, 50, 48] });
+    smoke(g, x, yBase - hh - 6, rx * 1.5);
+  };
+  const sawRoof = (x: number, yTop: number, n: number, step: number) => {
+    for (let k = 0; k < n; k++) {
+      const ox = x + (k - (n - 1) / 2) * step;
+      g.fillStyle = css([110 - k * 4, 116 - k * 3, 120]);
+      quad(g, [[ox, yTop + hb * 0.08], [ox + step * 0.7, yTop - 7], [ox + step * 0.7, yTop + 1], [ox, yTop + hb * 0.1 + 5]]);
+      g.fill();
+    }
+  };
+  if (style === 0) {
+    // raffineria con torri e tubazioni
+    shadowDiamond(g, 8, 2.4, ha * 0.86, hb * 0.86);
+    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.62, hb * 0.62, 20, body, { top: [108, 112, 112] });
+    windowGrid(g, -ha * 0.2, 0, ha * 0.62, hb * 0.62, 20, 3, 2, winOpts(3, 2, v + 2));
+    if (rich) drawBox(g, -ha * 0.52, -hb * 0.34, ha * 0.3, hb * 0.3, 12, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });
+    drawBox(g, ha * 0.46, hb * 0.2, ha * 0.26, hb * 0.26, 11, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });
+    for (const [ox, oy, r, hh] of [[ha * 0.3, -hb * 0.3, 7, 34], [ha * 0.56, -hb * 0.06, 6, 26], [ha * 0.08, -hb * 0.46, 5, 22]] as [number, number, number, number][]) {
+      cylinder(g, ox, oy, r, hh, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+    }
+    // tubazioni e torcia
+    g.strokeStyle = 'rgba(150, 156, 164, 0.95)';
+    g.lineWidth = 2;
+    linef(g, [-ha * 0.1, hb * 0.1], [ha * 0.3, -hb * 0.26]);
+    linef(g, [ha * 0.3, -hb * 0.26], [ha * 0.56, 0]);
+    g.strokeStyle = '#8a9098';
+    g.lineWidth = 2.2;
+    linef(g, [-ha * 0.6, -hb * 0.2], [-ha * 0.6, -hb * 0.2 - 34]);
+    g.fillStyle = 'rgba(255, 180, 80, 0.9)';
+    g.beginPath(); g.arc(-ha * 0.6, -hb * 0.2 - 37, 3.2, 0, Math.PI * 2); g.fill();
+    void t1;
+  } else if (style === 1) {
+    // grande opificio con tre ciminiere
+    shadowDiamond(g, 8, 2.4, ha * 0.88, hb * 0.88);
+    const t1 = drawBox(g, 0, 0, ha * 0.84, hb * 0.8, 22, body, { top: [108, 112, 112] });
+    windowGrid(g, 0, 0, ha * 0.84, hb * 0.8, 22, 5, 2, winOpts(5, 2, v + 4));
+    sawRoof(0, t1, 3, ha * 0.28);
+    stack(-ha * 0.56, t1 + 3, 4.8, 36);
+    stack(-ha * 0.2, t1 + 4, 4, 28);
+    stack(ha * 0.6, 0, 5, 26);
+  } else if (style === 2) {
+    // impianto chimico con sfere e torri di distillazione
+    shadowDiamond(g, 6, 2, ha * 0.86, hb * 0.86);
+    const t1 = drawBox(g, -ha * 0.3, -hb * 0.1, ha * 0.4, hb * 0.5, 18, body, { top: [108, 112, 112] });
+    windowGrid(g, -ha * 0.3, -hb * 0.1, ha * 0.4, hb * 0.5, 18, 2, 2, winOpts(2, 2, v + 6));
+    for (const [ox, oy, r] of [[ha * 0.2, -hb * 0.2, 10], [ha * 0.46, hb * 0.14, 8], [ha * 0.04, hb * 0.42, 7]] as [number, number, number][]) {
+      const gr = g.createRadialGradient(ox - r * 0.3, oy - r * 0.5, r * 0.2, ox, oy, r);
+      gr.addColorStop(0, '#f4f6f8');
+      gr.addColorStop(0.5, '#c8ced4');
+      gr.addColorStop(1, '#7a848e');
+      g.fillStyle = gr;
+      g.beginPath(); g.arc(ox, oy, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(60, 70, 80, 0.4)';
+      g.fillRect(ox - 1.4, oy + r - 1, 2.8, 6);
+    }
+    cylinder(g, ha * 0.56, -hb * 0.4, 6, 30, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+    cylinder(g, -ha * 0.62, hb * 0.1, 4.5, 34, [160, 104, 90], { bands: true, cap: [56, 50, 48] });
+    smoke(g, -ha * 0.62, hb * 0.1 - 40, 7);
+    void t1;
+  } else if (style === 3) {
+    // acciaieria con altoforno
+    shadowDiamond(g, 8, 2.4, ha * 0.86, hb * 0.86);
+    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.56, hb * 0.62, 18, body, { top: [108, 112, 112] });
+    windowGrid(g, -ha * 0.2, 0, ha * 0.56, hb * 0.62, 18, 3, 2, winOpts(3, 2, v + 8));
+    // altoforno a torre con incamiciatura
+    cylinder(g, ha * 0.36, hb * 0.2, 11, 40, [150, 104, 90], { bands: true, cap: [70, 60, 56] });
+    g.strokeStyle = 'rgba(90, 96, 104, 0.9)';
+    g.lineWidth = 1.6;
+    for (let k = 0; k < 3; k++) linef(g, [ha * 0.12, hb * 0.02 - k * 9], [ha * 0.6, hb * 0.36 - k * 9]);
+    g.fillStyle = 'rgba(255, 160, 70, 0.85)';
+    g.beginPath(); g.arc(ha * 0.36, hb * 0.2 - 42, 4, 0, Math.PI * 2); g.fill();
+    smoke(g, ha * 0.36, hb * 0.2 - 48, 8);
+    void t1;
+  } else if (style === 4) {
+    // deposito petrolifero con serbatoi cilindrici
+    fillDiamond(g, 0, 0, ha * 0.9, hb * 0.9, 'rgba(186, 178, 158, 0.95)');
+    for (const [ox, oy, r, hh] of [[-ha * 0.36, -hb * 0.2, 12, 18], [ha * 0.32, -hb * 0.1, 10, 15], [-ha * 0.02, hb * 0.34, 9, 14]] as [number, number, number, number][]) {
+      cylinder(g, ox, oy, r, hh, [196, 202, 206], { cap: [224, 228, 232] });
+      g.strokeStyle = 'rgba(90, 100, 110, 0.5)';
+      g.lineWidth = 0.8;
+      g.beginPath(); g.ellipse(ox, oy - hh * 0.5, r, r * 0.45, 0, 0, Math.PI * 2); g.stroke();
+    }
+    g.strokeStyle = 'rgba(120, 128, 136, 0.9)';
+    g.lineWidth = 1.8;
+    linef(g, [-ha * 0.36, 0], [-ha * 0.02, hb * 0.22]);
+    linef(g, [-ha * 0.02, hb * 0.22], [ha * 0.32, hb * 0.04]);
+    // edificio uffici
+    const t1 = drawBox(g, ha * 0.5, -hb * 0.4, ha * 0.22, hb * 0.22, 12, body, { top: [108, 112, 112] });
+    windowGrid(g, ha * 0.5, -hb * 0.4, ha * 0.22, hb * 0.22, 12, 2, 2, winOpts(2, 2, v + 10, 0.16));
+    void t1;
+  } else if (style === 5) {
+    // cementificio con silos e nastro
+    shadowDiamond(g, 8, 2.4, ha * 0.88, hb * 0.88);
+    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.6, hb * 0.62, 15, body, { top: [108, 112, 112] });
+    windowGrid(g, -ha * 0.2, 0, ha * 0.6, hb * 0.62, 15, 3, 1, winOpts(3, 1, v + 12));
+    for (const [ox, oy, r, hh] of [[ha * 0.34, -hb * 0.26, 7, 34], [ha * 0.56, -hb * 0.02, 6, 28], [ha * 0.14, -hb * 0.42, 5.5, 24]] as [number, number, number, number][]) {
+      cylinder(g, ox, oy, r, hh, [200, 204, 208], { cap: [170, 176, 182] });
+    }
+    g.strokeStyle = 'rgba(130, 136, 142, 0.95)';
+    g.lineWidth = 2.4;
+    linef(g, [0, -12], [ha * 0.34, -hb * 0.26 - 22]);
+    stack(-ha * 0.5, t1 + 4, 4.6, 36);
+  } else if (style === 6) {
+    // centrale con torri di raffreddamento
+    shadowDiamond(g, 8, 2.4, ha * 0.86, hb * 0.86);
+    const t1 = drawBox(g, -ha * 0.2, hb * 0.1, ha * 0.6, hb * 0.6, 20, body, { top: [108, 112, 112] });
+    windowGrid(g, -ha * 0.2, hb * 0.1, ha * 0.6, hb * 0.6, 20, 3, 2, winOpts(3, 2, v + 14));
+    for (const [ox, oy] of [[ha * 0.34, -hb * 0.26], [ha * 0.62, -hb * 0.06]] as [number, number][]) {
+      // tronco di cono
+      const r0 = 11, r1 = 7.5, hh = 26;
+      const gr = g.createLinearGradient(ox - r0, 0, ox + r0, 0);
+      gr.addColorStop(0, '#b0b8c0');
+      gr.addColorStop(0.4, '#e6ebf0');
+      gr.addColorStop(1, '#8a949e');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(ox - r1, oy - hh);
+      g.lineTo(ox - r0, oy);
+      g.ellipse(ox, oy, r0, r0 * 0.45, 0, Math.PI, 0, true);
+      g.lineTo(ox + r1, oy - hh);
+      g.closePath();
+      g.fill();
+      g.fillStyle = 'rgba(40, 50, 60, 0.5)';
+      g.beginPath(); g.ellipse(ox, oy - hh, r1, r1 * 0.45, 0, 0, Math.PI * 2); g.fill();
+      smoke(g, ox, oy - hh - 4, 8);
+    }
+    stack(-ha * 0.56, t1 + 2, 4.4, 34);
+  } else {
+    // grande stabilimento con capannone e due ciminiere
+    shadowDiamond(g, 8, 2.4, ha * 0.9, hb * 0.9);
+    const t1 = drawBox(g, -ha * 0.08, 0, ha * 0.8, hb * 0.8, 22, body, { top: [108, 112, 112] });
+    windowGrid(g, -ha * 0.08, 0, ha * 0.8, hb * 0.8, 22, 5, 2, winOpts(5, 2, v + 16));
+    sawRoof(-ha * 0.08, t1, 4, ha * 0.26);
+    const t2 = drawBox(g, ha * 0.64, hb * 0.22, ha * 0.28, hb * 0.28, 12, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });
+    windowGrid(g, ha * 0.64, hb * 0.22, ha * 0.28, hb * 0.28, 12, 2, 1, winOpts(2, 1, v + 18, 0.18));
+    stack(-ha * 0.7, hb * 0.0, 4.5, 38);
+    stack(-ha * 0.44, -hb * 0.3, 3.6, 28);
+    void t2;
   }
-  // annesso
-  const t2 = drawBox(g, ha * 0.56, hb * 0.22, ha * 0.3, hb * 0.3, 12, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });
-  windowGrid(g, ha * 0.56, hb * 0.22, ha * 0.3, hb * 0.3, 12, 2, 1, { dark: [80, 100, 118], lit: [255, 232, 160], litChance: 0.35, seed: v + 5, padT: 0.12, padV: 0.18 });
-  // serbatoi e ciminiere
-  cylinder(g, ha * 0.6, -hb * 0.42, 7, 18, [196, 202, 206], { cap: [220, 226, 230] });
-  cylinder(g, -ha * 0.62, -hb * 0.05, 4.5, 34, [140, 96, 84], { bands: true, cap: [56, 50, 48] });
-  smoke(g, -ha * 0.62, -hb * 0.05 - 38, 8);
-  cylinder(g, -ha * 0.36, -hb * 0.3, 3.6, 26, [150, 104, 90], { bands: true, cap: [56, 50, 48] });
-  smoke(g, -ha * 0.36, -hb * 0.3 - 30, 6);
-  void t2;
 }
 
 const zonePainters: Record<ZoneType, Record<number, (g: G, ha: number, hb: number, v: number) => void>> = {
@@ -772,14 +1791,17 @@ const zonePainters: Record<ZoneType, Record<number, (g: G, ha: number, hb: numbe
 };
 
 const ZONE_RISE: Record<ZoneType, number[]> = {
-  r: [0, 26, 38, 60, 108],
-  c: [0, 36, 68, 108, 130],
-  i: [0, 36, 64, 80, 80],
+  r: [0, 26, 38, 60, 116],
+  c: [0, 36, 68, 108, 140],
+  i: [0, 36, 64, 86, 92],
 };
+
+/** Varianti per zona e livello: 8 stili x 2 fasce di pregio (16 edifici diversi). */
+export const ZONE_VARIANTS = 16;
 
 export function getZoneSprite(zone: ZoneType, level: number, variant: number): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
-  const vr = ((variant % 8) + 8) % 8;
+  const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
   const key = `zone:${zone}:${lvl}:${vr}`;
   let sp = cache.get(key);
   if (!sp) {
@@ -2165,22 +3187,562 @@ export function getFarmSprite(level: number, variant: number): Sprite {
 }
 
 const lotCache = new Map<string, Sprite>();
-const LOT_PAINTERS: Record<ZoneType, Record<number, (g: G, ha: number, hb: number, v: number) => void>> = zonePainters;
 
-/** Lotto di zona con superficie 1×1, 2×2 o 3×3 (stessa architettura, più grande e alta). */
+/** Unità di un lotto: mezza larghezza di un tile interno (u) e mezza altezza (t). */
+function lotUnits(size: number, ha: number, hb: number): { u: number; t: number; at: (dr: number, dc: number) => P } {
+  const u = ha / size;
+  const t = hb / size;
+  return { u, t, at: (dr, dc) => [(dc - dr) * u, (dc + dr) * t] };
+}
+
+/** Lotto residenziale 2×2: casa con giardino, complesso ad L o due torri su podio. */
+function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
+  const { u, t, at } = lotUnits(2, ha, hb);
+  const style = v % 8;
+  const rich = v >= 8;
+  const wall = ZONE_WALLS.r[(style + (rich ? 3 : 0)) % 8];
+  const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
+  plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
+    dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV,
+  });
+  if (lvl <= 2) {
+    // villa con giardino, rimessa e piscina
+    const [dx, dy] = at(0.5, 0.3);
+    fillDiamond(g, dx, dy, u * 0.7, t * 0.45, 'rgba(214, 204, 180, 0.95)');
+    const [hx, hy] = at(-0.4, -0.4);
+    const bha = u * 0.72, bhb = t * 0.72;
+    const bh = 16 + (lvl === 2 ? 5 : 0) + (rich ? 2 : 0);
+    shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, hx, hy, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    windowGrid(g, hx, hy, bha, bhb, bh, 4, lvl === 2 ? 2 : 1, winOpts(4, lvl === 2 ? 2 : 1, v + lvl * 7));
+    door(g, hx, hy, bha, bhb, bh, roof, 0.42);
+    gableRoof(g, hx, cyTop, bha * 1.05, bhb * 1.05, 12, roof, style % 2 === 0);
+    drawBox(g, hx - bha * 0.4, cyTop - 2, 3.4, 2, 7, [150, 92, 72], { top: [90, 80, 74] });
+    // rimessa
+    const [gx, gy] = at(0.15, 0.68);
+    drawBox(g, gx, gy, u * 0.42, t * 0.42, 11, mixc(wall, [196, 186, 170], 0.4), { top: roof });
+    g.fillStyle = 'rgba(70, 78, 88, 0.85)';
+    quad(g, [
+      facePoint(1, gx, gy, u * 0.42, t * 0.42, 11, 0.22, 0.32), facePoint(1, gx, gy, u * 0.42, t * 0.42, 11, 0.78, 0.32),
+      facePoint(1, gx, gy, u * 0.42, t * 0.42, 11, 0.78, 1), facePoint(1, gx, gy, u * 0.42, t * 0.42, 11, 0.22, 1),
+    ]);
+    g.fill();
+    // piscina e giardino
+    const [px, py] = at(0.72, 0.48);
+    pool(g, px, py, u * 0.3, t * 0.2);
+    for (let k = 0; k < 3; k++) {
+      const [tx, ty] = at(-0.6 + k * 0.56, 0.92 - k * 0.2);
+      tree(g, tx, ty, 8 + ((style + k) % 3), v + k);
+    }
+    hedge(g, [at(-0.95, -0.2), at(-0.6, -0.85)], [58, 116, 64], 3.4);
+    if (style % 2 === 1) {
+      // seconda ala bassa
+      const [wx, wy] = at(-0.5, 0.45);
+      const wTop = drawBox(g, wx, wy, u * 0.36, t * 0.4, 10, shade(wall, 0.96), { top: roof });
+      windowGrid(g, wx, wy, u * 0.36, t * 0.4, 10, 2, 1, winOpts(2, 1, v + 5, 0.24));
+      void wTop;
+    }
+  } else if (lvl === 3) {
+    // complesso ad L con cortile alberato
+    const [ax, ay] = at(-0.35, -0.35);
+    const h1 = 42 + (style % 3) * 4;
+    shadowDiamond(g, h1 * 0.3, h1 * 0.07, u * 0.9, t * 0.9);
+    drawBox(g, ax, ay, u * 0.5, t * 0.5, h1, wall);
+    windowGrid(g, ax, ay, u * 0.5, t * 0.5, h1, 4, 5, winOpts(4, 5, v + 5, 0.12));
+    drawBox(g, ax, ay, u * 0.52, t * 0.52, 2.6, shade(wall, 1.06), { top: roof });
+    const [bx, by] = at(0.42, -0.42);
+    const h2 = 30 + (style % 2) * 4;
+    drawBox(g, bx, by, u * 0.44, t * 0.44, h2, shade(wall, 0.96), { top: roof });
+    windowGrid(g, bx, by, u * 0.44, t * 0.44, h2, 3, 4, winOpts(3, 4, v + 7, 0.12));
+    // cortile
+    const [cx, cy] = at(0.38, 0.4);
+    fillDiamond(g, cx, cy, u * 0.52, t * 0.52, 'rgba(96, 156, 88, 0.95)');
+    tree(g, cx, cy, 10, v);
+    pool(g, cx + u * 0.2, cy + t * 0.16, u * 0.2, t * 0.12);
+    roofGarden(g, ax - u * 0.06, ay - 38 - h1 * 0.5, u * 0.3, t * 0.34, v + 2);
+  } else {
+    // due torri su podio con piscina
+    const [px, py] = at(0.1, 0.1);
+    const podTop = drawBox(g, px, py, u * 1.32, t * 1.32, 14, mixc(wall, [196, 188, 174], 0.35));
+    windowGrid(g, px, py, u * 1.32, t * 1.32, 14, 7, 2, { dark: [80, 100, 120], lit: [255, 236, 170], litChance: 0.5, seed: v + 9, padT: 0.08, padV: 0.16 });
+    const gTops: RGB[] = [[150, 196, 226], [130, 200, 194], [160, 200, 146], [196, 182, 142]];
+    const gBots: RGB[] = [[70, 114, 152], [50, 118, 122], [72, 116, 70], [112, 94, 62]];
+    for (const [dr, dc, hh] of [[-0.5, -0.5, 62], [0.35, 0.35, 50]] as [number, number, number][]) {
+      const [tx, ty] = at(dr, dc);
+      const hgt = hh + (rich ? 10 : 0);
+      const base = podTop + ty;
+      const top = drawBox(g, tx, base, u * 0.5, t * 0.5, hgt, wall, { top: shade(wall, 1.06) });
+      glassWall(g, tx, base, u * 0.5, t * 0.5, hgt, gTops[style % 4], gBots[style % 4], 12, 4, v + Math.round(20 + dr * 10));
+      drawBox(g, tx, top, u * 0.52, t * 0.52, 3, shade(wall, 1.1), { top: roof });
+      g.strokeStyle = '#c9d2da'; g.lineWidth = 1.3;
+      g.beginPath(); g.moveTo(tx, top - 3); g.lineTo(tx, top - 19); g.stroke();
+      g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(tx, top - 19, 1.7, 0, Math.PI * 2); g.fill();
+    }
+    const [qx, qy] = at(0.85, -0.55);
+    pool(g, qx, qy, u * 0.32, t * 0.2);
+    tree(g, at(-0.85, 0.55)[0], at(-0.85, 0.55)[1], 9, v);
+  }
+}
+
+/** Lotto residenziale 3×3: tre villette, complesso a U o tre torri su podio. */
+function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
+  const { u, t, at } = lotUnits(3, ha, hb);
+  const style = v % 8;
+  const rich = v >= 8;
+  const wall = ZONE_WALLS.r[(style + (rich ? 3 : 0)) % 8];
+  const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
+  plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
+    dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV,
+  });
+  if (lvl <= 2) {
+    // tre villette attorno a una stradina
+    const [rx, ry] = at(0, 0);
+    fillDiamond(g, rx, ry, u * 0.42, t * 1.5, 'rgba(214, 204, 180, 0.95)');
+    for (let k = 0; k < 3; k++) {
+      const [hx, hy] = at(-0.72 + k * 0.72, -0.62 + (k === 1 ? -0.2 : 0.2));
+      const bha = u * 0.5, bhb = t * 0.5;
+      const bh = 14 + (lvl === 2 ? 4 : 0) + (k === 1 ? 2 : 0) + (rich ? 2 : 0);
+      shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
+      const cyTop = drawBox(g, hx, hy, bha, bhb, bh, mixc(wall, [255, 250, 240], k % 2 ? 0.15 : 0), { top: shade(wall, 0.98) });
+      windowGrid(g, hx, hy, bha, bhb, bh, 3, lvl === 2 ? 2 : 1, winOpts(3, lvl === 2 ? 2 : 1, v + k * 5));
+      door(g, hx, hy, bha, bhb, bh, roof, 0.44);
+      gableRoof(g, hx, cyTop, bha * 1.04, bhb * 1.04, 10, roof, k % 2 === 0);
+    }
+    const [px, py] = at(0.9, 0.6);
+    pool(g, px, py, u * 0.28, t * 0.2);
+    for (let k = 0; k < 4; k++) {
+      const [tx, ty] = at(-0.9 + k * 0.6, 1.0 - k * 0.15);
+      tree(g, tx, ty, 8 + (k % 3), v + k);
+    }
+  } else if (lvl === 3) {
+    // complesso a U con giardino centrale e parcheggio
+    const h1 = 40 + (style % 3) * 4;
+    shadowDiamond(g, h1 * 0.3, h1 * 0.07, u * 1.6, t * 1.6);
+    // ali laterali
+    for (const [dr, dc] of [[-0.7, -0.7], [-0.7, 0.7], [0.7, -0.7]] as [number, number][]) {
+      const [ax, ay] = at(dr, dc);
+      drawBox(g, ax, ay, u * 0.56, t * 0.56, h1, wall);
+      windowGrid(g, ax, ay, u * 0.56, t * 0.56, h1, 4, 5, winOpts(4, 5, v + Math.round(10 + dr * 10 + dc * 3), 0.12));
+      drawBox(g, ax, ay, u * 0.58, t * 0.58, 2.6, shade(wall, 1.06), { top: roof });
+    }
+    // giardino centrale
+    const [cx, cy] = at(0.45, 0.05);
+    fillDiamond(g, cx, cy, u * 0.9, t * 0.9, 'rgba(96, 156, 88, 0.95)');
+    pool(g, cx, cy, u * 0.34, t * 0.24);
+    tree(g, cx - u * 0.4, cy + t * 0.2, 10, v);
+    tree(g, cx + u * 0.4, cy - t * 0.1, 9, v + 1);
+    // parcheggio
+    const [lx, ly] = at(1.15, 0.1);
+    parkingLot(g, lx, ly, u * 0.7, t * 0.42, 4, v + 3);
+  } else {
+    // tre torri su podio con piscina e giardini
+    const [px, py] = at(0, 0);
+    const podTop = drawBox(g, px, py, u * 1.9, t * 1.9, 16, mixc(wall, [196, 188, 174], 0.35));
+    windowGrid(g, px, py, u * 1.9, t * 1.9, 16, 9, 2, { dark: [80, 100, 120], lit: [255, 236, 170], litChance: 0.5, seed: v + 9, padT: 0.08, padV: 0.16 });
+    const gTops: RGB[] = [[150, 196, 226], [130, 200, 194], [160, 200, 146], [196, 182, 142]];
+    const gBots: RGB[] = [[70, 114, 152], [50, 118, 122], [72, 116, 70], [112, 94, 62]];
+    for (const [dr, dc, hh] of [[-0.95, -0.95, 62], [0.95, -0.95, 70], [0.2, 0.95, 54]] as [number, number, number][]) {
+      const [tx, ty] = at(dr, dc);
+      const hgt = hh + (rich ? 10 : 0);
+      const base = podTop + ty;
+      const top = drawBox(g, tx, base, u * 0.56, t * 0.56, hgt, wall, { top: shade(wall, 1.06) });
+      glassWall(g, tx, base, u * 0.56, t * 0.56, hgt, gTops[style % 4], gBots[style % 4], 12, 4, v + Math.round(30 + dr * 10 + dc * 3));
+      drawBox(g, tx, top, u * 0.58, t * 0.58, 3, shade(wall, 1.1), { top: roof });
+      g.strokeStyle = '#c9d2da'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(tx, top - 3); g.lineTo(tx, top - 20); g.stroke();
+      g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(tx, top - 20, 1.8, 0, Math.PI * 2); g.fill();
+    }
+    const [qx, qy] = at(-0.9, 0.9);
+    pool(g, qx, qy, u * 0.56, t * 0.36);
+    tree(g, qx + u * 0.8, qy + t * 0.3, 10, v);
+    tree(g, qx - u * 0.3, qy + t * 0.6, 9, v + 1);
+  }
+}
+
+/** Lotto commerciale 2×2: centro commerciale o uffici con piazza. */
+function lotC2(g: G, ha: number, hb: number, lvl: number, v: number) {
+  const { u, t, at } = lotUnits(2, ha, hb);
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.c[style];
+  const roofList: RGB[] = [[112, 124, 136], [126, 118, 106], [104, 124, 134], [140, 128, 112], [108, 120, 130], [122, 112, 100], [100, 122, 126], [130, 120, 108]];
+  const roof = roofList[(style + (rich ? 2 : 0)) % 8];
+  const accents: RGB[] = [[214, 74, 62], [58, 124, 190], [58, 152, 104], [214, 142, 52], [128, 84, 162], [206, 96, 138], [52, 158, 164], [182, 116, 58]];
+  const acc = accents[(style + (rich ? 2 : 0)) % 8];
+  const gTops: RGB[] = [[142, 190, 222], [130, 206, 198], [160, 200, 146], [196, 182, 142]];
+  const gBots: RGB[] = [[58, 100, 136], [48, 122, 124], [72, 116, 70], [112, 94, 62]];
+  plinth(g, ha, hb, [216, 208, 194], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
+    dark: [74, 104, 130] as RGB, lit: [255, 238, 180] as RGB, litChance: 0.5, seed, padT: 0.1, padV,
+  });
+  if (lvl === 1) {
+    // centro commerciale con parcheggio e insegna
+    const [mx, my] = at(-0.45, -0.45);
+    const bha = u * 0.9, bhb = t * 0.9, h = 20;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
+    const mTop = drawBox(g, mx, my, bha, bhb, h, body, { top: roof });
+    windowGrid(g, mx, my, bha, bhb, h, 5, 2, winOpts(5, 2, v + 3, 0.14));
+    signBoard(g, mx, mTop - 12, 34, 9, acc);
+    roofParts(g, mTop + 2, bha * 0.6, bhb * 0.5, v, false);
+    const [px, py] = at(0.55, 0.55);
+    parkingLot(g, px, py, u * 0.86, t * 0.86, 6, v + 5);
+    tree(g, at(-1.0, 0.5)[0], at(-1.0, 0.5)[1], 9, v);
+  } else if (lvl === 2) {
+    // uffici medi con piazza e fontana
+    const [ox, oy] = at(-0.5, -0.55);
+    const bha = u * 0.72, bhb = t * 0.72, h = 40;
+    shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
+    const cyTop = drawBox(g, ox, oy, bha, bhb, h, body, { top: roof });
+    glassWall(g, ox, oy, bha, bhb, h, gTops[style % 4], gBots[style % 4], 9, 4, v + 6);
+    drawBox(g, ox, cyTop, bha * 0.94, bhb * 0.94, 2.4, shade(body, 1.05), { top: roof });
+    roofParts(g, cyTop + 2.4, bha, bhb, v, true);
+    const [px, py] = at(0.55, 0.55);
+    fillDiamond(g, px, py, u * 0.8, t * 0.8, 'rgba(214, 206, 190, 0.95)');
+    pool(g, px, py, u * 0.34, t * 0.24);
+    tree(g, at(-1.0, 0.7)[0], at(-1.0, 0.7)[1], 9, v);
+    tree(g, at(0.7, -1.0)[0], at(0.7, -1.0)[1], 8, v + 1);
+  } else if (lvl === 3) {
+    // blocco uffici ad L + piazza
+    const [ax, ay] = at(-0.45, -0.45);
+    const h1 = 58 + (style % 3) * 6;
+    shadowDiamond(g, h1 * 0.3, h1 * 0.07, u * 0.92, t * 0.92);
+    const t1 = drawBox(g, ax, ay, u * 0.56, t * 0.56, h1, body, { top: roof });
+    glassWall(g, ax, ay, u * 0.56, t * 0.56, h1, gTops[style % 4], gBots[style % 4], 13, 4, v + 8);
+    drawBox(g, ax, t1, u * 0.56, t * 0.56, 2.6, shade(body, 1.06), { top: roof });
+    const [bx, by] = at(0.42, -0.42);
+    const h2 = 34;
+    const t2 = drawBox(g, bx, by, u * 0.44, t * 0.44, h2, shade(body, 0.96), { top: roof });
+    glassWall(g, bx, by, u * 0.44, t * 0.44, h2, gTops[style % 4], gBots[style % 4], 8, 3, v + 10);
+    void t2;
+    const [px, py] = at(0.45, 0.45);
+    fillDiamond(g, px, py, u * 0.66, t * 0.66, 'rgba(214, 206, 190, 0.95)');
+    pool(g, px, py, u * 0.26, t * 0.18);
+    tree(g, at(-1.0, 0.6)[0], at(-1.0, 0.6)[1], 9, v);
+  } else {
+    // due torri di uffici su podio con piazza
+    const [px, py] = at(0, 0);
+    const podTop = drawBox(g, px, py, u * 1.34, t * 1.34, 16, mixc(body, [176, 186, 194], 0.45));
+    glassWall(g, px, py, u * 1.34, t * 1.34, 16, [150, 196, 224], [70, 116, 150], 4, 8, v + 1);
+    for (const [dr, dc, hh] of [[-0.5, -0.5, 74], [0.4, 0.4, 62]] as [number, number, number][]) {
+      const [tx, ty] = at(dr, dc);
+      const hgt = hh + (rich ? 10 : 0);
+      const base = podTop + ty;
+      const top = drawBox(g, tx, base, u * 0.52, t * 0.52, hgt, body, { top: roof });
+      glassWall(g, tx, base, u * 0.52, t * 0.52, hgt, gTops[style % 4], gBots[style % 4], 15, 4, v + Math.round(40 + dr * 10 + dc * 4));
+      drawBox(g, tx, top, u * 0.54, t * 0.54, 3, shade(body, 1.08), { top: roof });
+      g.fillStyle = '#b9c6d2';
+      g.beginPath(); g.moveTo(tx - u * 0.1, top - 3); g.lineTo(tx, top - 20); g.lineTo(tx + u * 0.1, top - 3); g.closePath(); g.fill();
+      g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(tx, top - 20, 1.7, 0, Math.PI * 2); g.fill();
+      void podTop;
+    }
+    const [qx, qy] = at(0.9, -0.5);
+    pool(g, qx, qy, u * 0.34, t * 0.22);
+    tree(g, at(-0.9, 0.6)[0], at(-0.9, 0.6)[1], 9, v);
+  }
+}
+
+/** Lotto commerciale 3×3: galleria commerciale, campus di uffici o torre con piazza. */
+function lotC3(g: G, ha: number, hb: number, lvl: number, v: number) {
+  const { u, t, at } = lotUnits(3, ha, hb);
+  const style = v % 8;
+  const rich = v >= 8;
+  const body = ZONE_WALLS.c[style];
+  const roofList: RGB[] = [[112, 124, 136], [126, 118, 106], [104, 124, 134], [140, 128, 112], [108, 120, 130], [122, 112, 100], [100, 122, 126], [130, 120, 108]];
+  const roof = roofList[(style + (rich ? 2 : 0)) % 8];
+  const accents: RGB[] = [[214, 74, 62], [58, 124, 190], [58, 152, 104], [214, 142, 52], [128, 84, 162], [206, 96, 138], [52, 158, 164], [182, 116, 58]];
+  const acc = accents[(style + (rich ? 2 : 0)) % 8];
+  const gTops: RGB[] = [[142, 190, 222], [130, 206, 198], [160, 200, 146], [196, 182, 142]];
+  const gBots: RGB[] = [[58, 100, 136], [48, 122, 124], [72, 116, 70], [112, 94, 62]];
+  plinth(g, ha, hb, [216, 208, 194], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.14) => ({
+    dark: [74, 104, 130] as RGB, lit: [255, 238, 180] as RGB, litChance: 0.5, seed, padT: 0.08, padV,
+  });
+  if (lvl <= 2) {
+    // galleria commerciale con parcheggio e ingressi vetrati
+    const [mx, my] = at(-0.5, -0.5);
+    const bha = u * 1.02, bhb = t * 0.9, h = 22;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.06, bhb * 1.06);
+    const mTop = drawBox(g, mx, my, bha, bhb, h, body, { top: roof });
+    windowGrid(g, mx, my, bha, bhb, h, 7, 2, winOpts(7, 2, v + 3, 0.12));
+    // atrio vetrato
+    const aTop = drawBox(g, mx, my + t * 0.2, u * 0.48, t * 0.48, h + 14, mixc(body, [200, 226, 240], 0.6), { top: roof });
+    glassWall(g, mx, my + t * 0.2, u * 0.48, t * 0.48, h + 14, [200, 230, 248], [90, 140, 172], 5, 4, v + 5);
+    void aTop;
+    signBoard(g, mx - u * 0.5, mTop - 12, 44, 10, acc);
+    roofParts(g, mTop + 2, bha * 0.7, bhb * 0.6, v, false);
+    const [px, py] = at(0.6, 0.6);
+    parkingLot(g, px, py, u * 1.0, t * 0.86, 9, v + 7);
+    tree(g, at(-1.2, 0.7)[0], at(-1.2, 0.7)[1], 9, v);
+    tree(g, at(0.7, -1.2)[0], at(0.7, -1.2)[1], 8, v + 1);
+  } else if (lvl === 3) {
+    // campus di uffici: due palazzi e piazza alberata
+    const h1 = 56 + (style % 3) * 6;
+    for (const [dr, dc, w] of [[-0.75, -0.75, 0.6], [0.75, -0.75, 0.52]] as [number, number, number][]) {
+      const [ox, oy] = at(dr, dc);
+      shadowDiamond(g, h1 * 0.3, h1 * 0.07, u * 0.72, t * 0.72);
+      const top = drawBox(g, ox, oy, u * w, t * w, h1, body, { top: roof });
+      glassWall(g, ox, oy, u * w, t * w, h1, gTops[style % 4], gBots[style % 4], 13, 4, v + Math.round(50 + dr * 10 + dc * 3));
+      drawBox(g, ox, top, u * w, t * w, 2.6, shade(body, 1.06), { top: roof });
+      roofParts(g, top + 2.6, u * w, t * w, v, true);
+    }
+    const [px, py] = at(0.55, 0.55);
+    fillDiamond(g, px, py, u * 1.0, t * 1.0, 'rgba(214, 206, 190, 0.95)');
+    pool(g, px, py, u * 0.4, t * 0.28);
+    for (let k = 0; k < 3; k++) tree(g, px - u * 0.7 + k * u * 0.7, py + t * 0.1 - k * t * 0.5, 10, v + k);
+  } else {
+    // torre di uffici con piazza e giardini
+    const [ox, oy] = at(-0.55, -0.55);
+    const h = 84 + (rich ? 12 : 0);
+    const bha = u * 0.62, bhb = t * 0.62;
+    shadowDiamond(g, h * 0.3, h * 0.07, bha * 1.15, bhb * 1.15);
+    const top = drawBox(g, ox, oy, bha, bhb, h, body, { top: roof });
+    glassWall(g, ox, oy, bha, bhb, h, gTops[style % 4], gBots[style % 4], 17, 5, v + 9);
+    const t2 = drawBox(g, ox, top, bha * 0.72, bhb * 0.72, 16, mixc(body, [200, 212, 222], 0.5), { top: roof });
+    g.fillStyle = '#b9c6d2';
+    g.beginPath(); g.moveTo(ox - u * 0.12, t2); g.lineTo(ox, t2 - 24); g.lineTo(ox + u * 0.12, t2); g.closePath(); g.fill();
+    g.fillStyle = '#e34b3f'; g.beginPath(); g.arc(ox, t2 - 24, 1.8, 0, Math.PI * 2); g.fill();
+    const [px, py] = at(0.75, 0.75);
+    fillDiamond(g, px, py, u * 0.95, t * 0.95, 'rgba(214, 206, 190, 0.95)');
+    pool(g, px, py, u * 0.4, t * 0.28);
+    tree(g, at(-1.25, 0.8)[0], at(-1.25, 0.8)[1], 11, v);
+    tree(g, at(1.25, -1.25)[0], at(1.25, -1.25)[1], 10, v + 1);
+    roofGarden(g, ox, top + 7, bha * 0.7, bhb * 0.7, v + 2);
+  }
+}
+
+/** Lotto industriale 2×2: capannone con piazzale, fabbrica o raffineria. */
+function lotI2(g: G, ha: number, hb: number, lvl: number, v: number) {
+  const { u, t, at } = lotUnits(2, ha, hb);
+  const style = v % 8;
+  const rich = v >= 8;
+  const bodies: RGB[] = [[176, 160, 128], [160, 148, 124], [152, 132, 108], [168, 158, 140], [148, 140, 132], [184, 170, 140], [140, 130, 118], [172, 150, 118]];
+  const body = bodies[style];
+  const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104]];
+  const roof = roofList[(style + (rich ? 1 : 0)) % 4];
+  plinth(g, ha, hb, [190, 182, 162], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.14) => ({
+    dark: [76, 96, 114] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.36, seed, padT: 0.1, padV,
+  });
+  const dock = (cx: number, cyBase: number, bha: number, bhb: number, h: number, count = 3) => {
+    for (let k = 0; k < count; k++) {
+      const tt = 0.12 + k * (0.76 / Math.max(1, count));
+      g.fillStyle = 'rgba(52, 58, 66, 0.9)';
+      quad(g, [
+        facePoint(1, cx, cyBase, bha, bhb, h, tt, 0.42), facePoint(1, cx, cyBase, bha, bhb, h, tt + 0.16, 0.42),
+        facePoint(1, cx, cyBase, bha, bhb, h, tt + 0.16, 1), facePoint(1, cx, cyBase, bha, bhb, h, tt, 1),
+      ]);
+      g.fill();
+    }
+  };
+  if (lvl === 1) {
+    // capannone grande con banchina e camion
+    const [hx, hy] = at(-0.4, -0.4);
+    const bha = u * 0.86, bhb = t * 0.86, h = 20;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, hx, hy, bha, bhb, h, body, { top: roof });
+    const bays = 2 + (style % 3);
+    const step = (bha * 1.62) / (bays + 0.5);
+    for (let k = 0; k < bays; k++) {
+      const ox = hx - bha * 0.8 + k * step;
+      g.fillStyle = css(shade(roof, 1.14 - k * 0.07));
+      if (style % 2 === 0) quad(g, [[ox, cyTop], [ox + step, cyTop - 6], [ox + step, cyTop + 1], [ox, cyTop + 7]]);
+      else quad(g, [[ox, cyTop - 6], [ox + step, cyTop], [ox + step, cyTop + 7], [ox, cyTop + 1]]);
+      g.fill();
+    }
+    dock(hx, hy, bha, bhb, h, 2 + (style % 2));
+    windowGrid(g, hx, hy, bha, bhb, h, 5, 1, winOpts(5, 1, v + 4));
+    const [px, py] = at(0.6, 0.6);
+    fillDiamond(g, px, py, u * 0.86, t * 0.86, 'rgba(196, 188, 168, 0.95)');
+    containers(g, px, py - t * 0.2, u * 0.6, t * 0.5, v + 2, 2, 2);
+    smallTruck(g, at(-1.05, 0.9)[0], at(-1.05, 0.9)[1], v);
+  } else if (lvl === 2) {
+    // fabbrica con tetto a denti di sega e due ciminiere
+    const [hx, hy] = at(-0.45, -0.45);
+    const bha = u * 0.9, bhb = t * 0.8, h = 22;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, hx, hy, bha, bhb, h, body, { top: roof });
+    for (let k = 0; k < 4; k++) {
+      const ox = hx - bha * 0.7 + k * bha * 0.44;
+      g.fillStyle = css(shade(roof, 1.14 - k * 0.06));
+      quad(g, [[ox, cyTop + hb * 0.04], [ox + bha * 0.3, cyTop - 6], [ox + bha * 0.3, cyTop + 1], [ox, cyTop + hb * 0.06 + 5]]);
+      g.fill();
+    }
+    windowGrid(g, hx, hy, bha, bhb, h, 6, 2, winOpts(6, 2, v + 6));
+    const cxs = style % 3 === 0 ? [hx + bha * 0.62, hx + bha * 0.2] : style % 3 === 1 ? [hx + bha * 0.7, hx - bha * 0.3] : [hx + bha * 0.3, hx - bha * 0.4, hx + bha * 0.7];
+    for (const ox of cxs) {
+      const sy = hy + (ox - hx) * 0.5;
+      cylinder(g, ox, sy - 22, 5, 30 + (style % 4) * 2, [140, 96, 84], { bands: true, cap: [56, 50, 48] });
+      smoke(g, ox, sy - 58, 8);
+    }
+    const [px, py] = at(0.62, 0.62);
+    parkingLot(g, px, py, u * 0.8, t * 0.6, 4, v + 4);
+    smallTruck(g, px, py, v + 1);
+  } else {
+    // raffineria 2×2 con torri, serbatoi e torcia
+    fillDiamond(g, 0, 0, ha * 0.94, hb * 0.94, 'rgba(190, 182, 164, 0.95)');
+    const [hx, hy] = at(-0.55, -0.55);
+    const h = 20;
+    const cyTop = drawBox(g, hx, hy, u * 0.78, t * 0.78, h, body, { top: [108, 112, 112] });
+    windowGrid(g, hx, hy, u * 0.78, t * 0.78, h, 4, 2, winOpts(4, 2, v + 8));
+    const tanks: [number, number, number, number][] = [
+      [0.35, -0.6 + (style % 3) * 0.12, 8, 38],
+      [0.65, -0.2 - (style % 2) * 0.14, 7, 30],
+      [0.2 + (style % 2) * 0.12, 0.3, 6, 24],
+    ];
+    if (style % 4 === 3) tanks.push([0.7, 0.4, 7, 28]);
+    for (const [dr, dc, r, hh] of tanks) {
+      const [tx, ty] = at(dr, dc);
+      cylinder(g, tx, ty, r, hh, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+    }
+    const [sx, sy] = at(0.8, 0.8);
+    cylinder(g, sx, sy, 13, 20, [196, 202, 206], { cap: [224, 228, 232] });
+    cylinder(g, sx + u * 0.7, sy + t * 0.2, 10, 16, [186, 192, 196], { cap: [214, 220, 224] });
+    g.strokeStyle = 'rgba(150, 156, 164, 0.95)';
+    g.lineWidth = 2.4;
+    linef(g, [hx + u * 0.5, cyTop + hb * 0.2], [at(0.35, -0.6)[0], at(0.35, -0.6)[1] - 20]);
+    g.strokeStyle = '#8a9098';
+    g.lineWidth = 2.6;
+    linef(g, [hx - u * 0.5, hy - t * 0.4], [hx - u * 0.5, hy - t * 0.4 - 40]);
+    g.fillStyle = 'rgba(255, 180, 80, 0.9)';
+    g.beginPath(); g.arc(hx - u * 0.5, hy - t * 0.4 - 44, 3.6, 0, Math.PI * 2); g.fill();
+    void cyTop;
+  }
+}
+
+/** Lotto industriale 3×3: piattaforma logistica, grande stabilimento o complesso chimico. */
+function lotI3(g: G, ha: number, hb: number, lvl: number, v: number) {
+  const { u, t, at } = lotUnits(3, ha, hb);
+  const style = v % 8;
+  const rich = v >= 8;
+  const bodies: RGB[] = [[176, 160, 128], [160, 148, 124], [152, 132, 108], [168, 158, 140], [148, 140, 132], [184, 170, 140], [140, 130, 118], [172, 150, 118]];
+  const body = bodies[style];
+  const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104]];
+  const roof = roofList[(style + (rich ? 1 : 0)) % 4];
+  plinth(g, ha, hb, [190, 182, 162], 0.95);
+  const winOpts = (cols: number, rows: number, seed: number, padV = 0.14) => ({
+    dark: [76, 96, 114] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.36, seed, padT: 0.1, padV,
+  });
+  if (lvl === 1) {
+    // piattaforma logistica con container, magazzino e camion
+    const [hx, hy] = at(-0.75, -0.75);
+    const bha = u * 0.86, bhb = t * 0.86, h = 18;
+    shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
+    const cyTop = drawBox(g, hx, hy, bha, bhb, h, body, { top: roof });
+    const bays = 3 + (style % 3);
+    const step = (bha * 1.72) / (bays + 0.4);
+    for (let k = 0; k < bays; k++) {
+      const ox = hx - bha * 0.86 + k * step;
+      g.fillStyle = css(shade(roof, 1.12 - k * 0.05));
+      if (style % 2 === 0) quad(g, [[ox, cyTop], [ox + step, cyTop - 6], [ox + step, cyTop + 1], [ox, cyTop + 6.6]]);
+      else quad(g, [[ox, cyTop - 6], [ox + step, cyTop], [ox + step, cyTop + 6.6], [ox, cyTop + 1]]);
+      g.fill();
+    }
+    windowGrid(g, hx, hy, bha, bhb, h, 5, 1, winOpts(5, 1, v + 3));
+    const [px, py] = at(0.55 + (style % 3) * 0.16, 0.55 + (style % 2) * 0.2);
+    fillDiamond(g, px, py, u * 1.1, t * 1.1, 'rgba(196, 188, 168, 0.95)');
+    containers(g, px, py - t * 0.4, u * 0.86, t * 0.72, v + 2, 1 + (style % 3), 2 + (style % 2));
+    smallTruck(g, at(-1.3, 1.0)[0], at(-1.3, 1.0)[1], v);
+    smallTruck(g, at(1.25, -1.2)[0], at(1.25, -1.2)[1], v + 2);
+  } else if (lvl === 2) {
+    // grande stabilimento: due capannoni e ciminiere
+    const h1 = 24;
+    const [ax, ay] = at(-0.75, -0.75);
+    shadowDiamond(g, h1 * 0.4, h1 * 0.1, u * 1.02, t * 0.9);
+    const t1 = drawBox(g, ax, ay, u * 0.94, t * 0.8, h1, body, { top: roof });
+    windowGrid(g, ax, ay, u * 0.94, t * 0.8, h1, 6, 2, winOpts(6, 2, v + 5));
+    for (let k = 0; k < 4; k++) {
+      const ox = ax - u * 0.74 + k * u * 0.46;
+      g.fillStyle = css(shade(roof, 1.14 - k * 0.05));
+      quad(g, [[ox, t1 + t * 0.04], [ox + u * 0.3, t1 - 6], [ox + u * 0.3, t1 + 1], [ox, t1 + t * 0.04 + 5]]);
+      g.fill();
+    }
+    const [bx, by] = at(0.6, -0.6);
+    const t2 = drawBox(g, bx, by, u * 0.68, t * 0.68, 15, mixc(body, [124, 130, 138], 0.45), { top: [100, 106, 112] });
+    windowGrid(g, bx, by, u * 0.68, t * 0.68, 15, 4, 1, winOpts(4, 1, v + 7));
+    void t2;
+    const stacks: [number, number, number][] = [
+      [-0.55 + (style % 2) * 0.2, 0.7, 34],
+      [0.9, 0.2 - (style % 3) * 0.16, 30],
+      [0.2, 0.95 - (style % 2) * 0.2, 26],
+    ];
+    if (style % 3 === 2) stacks.push([-0.2, -0.1, 28]);
+    for (const [dr, dc, hh] of stacks) {
+      const [sx, sy] = at(dr, dc);
+      cylinder(g, sx, sy, 5, hh, [140, 96, 84], { bands: true, cap: [56, 50, 48] });
+      smoke(g, sx, sy - hh - 6, 8);
+    }
+    const [tx, ty] = at(1.15, 1.1);
+    parkingLot(g, tx, ty, u * 0.7, t * 0.55, 5, v + 4);
+    smallTruck(g, tx, ty, v + 1);
+  } else {
+    // complesso chimico/raffineria con serbatoi, torri e torcia
+    fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, 'rgba(190, 182, 164, 0.95)');
+    const [hx, hy] = at(-0.85, -0.85);
+    const t1 = drawBox(g, hx, hy, u * 0.86, t * 0.86, 22, body, { top: [108, 112, 112] });
+    windowGrid(g, hx, hy, u * 0.86, t * 0.86, 22, 5, 2, winOpts(5, 2, v + 9));
+    const towers: [number, number, number, number][] = [
+      [0.15, -0.9 + (style % 3) * 0.16, 10, 42],
+      [0.55, -0.55, 8, 34],
+      [0.95, -0.2 - (style % 2) * 0.2, 7, 28],
+      [0.35 + (style % 2) * 0.16, 0.35, 9, 30],
+    ];
+    if (style % 3 === 1) towers.push([-0.15, 0.15, 7, 26]);
+    for (const [dr, dc, r, hh] of towers) {
+      const [tx, ty] = at(dr, dc);
+      cylinder(g, tx, ty, r, hh, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+    }
+    for (const [dr, dc, r] of [[0.95, 0.95, 16], [0.35, 1.1, 12], [1.1, 0.35, 12]] as [number, number, number][]) {
+      const [sx, sy] = at(dr, dc);
+      cylinder(g, sx, sy, r, 18 + r * 0.3, [198, 204, 208], { cap: [226, 230, 234] });
+    }
+    g.strokeStyle = 'rgba(150, 156, 164, 0.95)';
+    g.lineWidth = 2.6;
+    linef(g, [hx + u * 0.6, t1 + t * 0.2], [at(0.35, 0.35)[0], at(0.35, 0.35)[1] - 16]);
+    g.strokeStyle = '#8a9098';
+    g.lineWidth = 2.8;
+    linef(g, [hx - u * 0.6, hy - t * 0.5], [hx - u * 0.6, hy - t * 0.5 - 46]);
+    g.fillStyle = 'rgba(255, 180, 80, 0.9)';
+    g.beginPath(); g.arc(hx - u * 0.6, hy - t * 0.5 - 50, 4, 0, Math.PI * 2); g.fill();
+    containers(g, at(-0.95, 0.95)[0], at(-0.95, 0.95)[1], u * 0.5, t * 0.4, v + 3, 1, 3);
+    smallTruck(g, at(-0.2, 0.2)[0] + u * 0.3, at(-0.2, 0.2)[1] + t * 0.3, v + 1);
+  }
+}
+
+const R2 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotR2(g, ha, hb, lvl, v);
+const R3 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotR3(g, ha, hb, lvl, v);
+const C2 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotC2(g, ha, hb, lvl, v);
+const C3 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotC3(g, ha, hb, lvl, v);
+const I2 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotI2(g, ha, hb, lvl, v);
+const I3 = (g: G, ha: number, hb: number, lvl: number, v: number) => lotI3(g, ha, hb, lvl, v);
+const LOT_PROJECTS: Record<ZoneType, Record<number, (g: G, ha: number, hb: number, lvl: number, v: number) => void>> = {
+  r: { 2: R2, 3: R3 },
+  c: { 2: C2, 3: C3 },
+  i: { 2: I2, 3: I3 },
+};
+
+/** Altezza dello sprite del lotto in base a zona, livello e superficie. */
+function lotRise(zone: ZoneType, lvl: number, size: number): number {
+  const base = zone === 'r' ? [0, 20, 34, 54, 96] : zone === 'c' ? [0, 30, 60, 92, 134] : [0, 32, 60, 84, 88];
+  const r = base[Math.max(0, Math.min(4, lvl))] ?? 60;
+  return r + (size - 1) * 26;
+}
+
+/** Lotto di zona con superficie 1×1, 2×2 o 3×3: progetti dedicati, non solo ingranditi. */
 export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
   const size = tiles >= 3 ? 3 : tiles === 2 ? 2 : 1;
-  const vr = ((variant % 8) + 8) % 8;
-  const base = size === 1 ? null : `lot:${zone}:${lvl}:${size}:${vr}`;
-  if (base) {
-    const hit = lotCache.get(base);
-    if (hit) return hit;
+  const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
+  if (size === 1) return getZoneSprite(zone, lvl, vr);
+  const key = `lot:${zone}:${lvl}:${size}:${vr}`;
+  let sp = lotCache.get(key);
+  if (!sp) {
+    const ha = size * HA, hb = size * HB;
+    const painter = LOT_PROJECTS[zone][size] ?? LOT_PROJECTS[zone][2];
+    sp = makeSprite(ha, hb, lotRise(zone, lvl, size), (g, a, b) => painter(g, a, b, lvl, vr), 30, 24, 24, 44);
+    lotCache.set(key, sp);
   }
-  const painter = LOT_PAINTERS[zone][lvl] ?? LOT_PAINTERS[zone][1];
-  const ha = size * HA, hb = size * HB;
-  const rise = (zone === 'r' ? [0, 20, 34, 52, 84] : zone === 'c' ? [0, 34, 60, 92, 112] : [0, 34, 58, 74, 74])[lvl] ?? 60;
-  const sp = makeSprite(ha, hb, rise, (g, a, b) => painter(g, a, b, vr), 26, 20, 20, 36, size === 3 ? 1.55 : size === 2 ? 1.32 : 1);
-  if (base) lotCache.set(base, sp);
   return sp;
 }
+

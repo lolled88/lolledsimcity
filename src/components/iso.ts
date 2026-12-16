@@ -730,9 +730,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             claimed.add(i);
             structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl, farm });
           } else {
-            // lotti di superficie diversa: 1×1, 2×2, 3×3
+            // lotti di superficie diversa: 1×1, 2×2, 3×3 (più grandi nelle zone di pregio)
             let size = 1;
-            const want = lvl >= 4 ? 3 : lvl === 3 ? 2 : lvl === 2 && hash2i(c, r, 79) < 0.4 ? 2 : 1;
+            const value = city.valueAt(r, c);
+            const want = lvl >= 4
+              ? (hash2i(c, r, 79) < 0.5 ? 3 : 2)
+              : lvl === 3
+                ? (value > 0.5 && hash2i(c, r, 79) < 0.6 ? 3 : 2)
+                : lvl === 2 && hash2i(c, r, 79) < 0.4 ? 2 : 1;
             if (want > 1 && r + want <= MAP_H && c + want <= MAP_W) {
               let ok = true;
               for (let dy = 0; dy < want && ok; dy++) for (let dx = 0; dx < want; dx++) {
@@ -776,11 +781,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     if (st.kind === 'wire') {
       blit(ctx, getBuildingSprite('wire', 1), sx, sy, zoom);
     } else if (st.kind === 'zone' && st.zone) {
-      // edifici diversi in base al valore del quartiere: case modeste dove il valore è
-      // basso, palazzi curati e moderni dove il valore è alto (via via più ricchi)
+      // 16 edifici diversi per zona e livello: 8 stili x 2 fasce di pregio; il
+      // valore del quartiere decide se cresce la versione modesta o quella ricca
       const value = city.valueAt(st.r, st.c);
-      const baseV = Math.floor(hash2i(st.c, st.r, 31) * 4);
-      const variant = value > 0.62 ? baseV + 4 : value < 0.34 ? baseV : baseV + (hash2i(st.c, st.r, 33) < 0.5 ? 0 : 4);
+      const baseV = Math.floor(hash2i(st.c, st.r, 31) * 8);
+      const richP = value <= 0.34 ? 0 : value >= 0.62 ? 1 : (value - 0.34) / 0.28;
+      const variant = baseV + (hash2i(st.c, st.r, 33) < richP ? 8 : 0);
       if (st.farm) {
         blit(ctx, getFarmSprite(st.lvl ?? 1, Math.floor(hash2i(st.c, st.r, 31) * 4)), sx, sy, zoom);
       } else if (st.lot && st.lot > 1) {
