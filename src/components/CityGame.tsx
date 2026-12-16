@@ -960,11 +960,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
             ))}
           </div>
-          <div className="pointer-events-none absolute bottom-12 left-2 z-40 w-52 rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/92 p-2 text-[10px] text-[#cfe4f6] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
-            <div className="font-semibold text-[#ffe08a]">{details.title}</div>
-            <p className="mt-0.5 leading-snug text-[#b6d2e8]">{details.desc}</p>
+          <div className="pointer-events-none absolute bottom-12 left-2 z-40 w-56 rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#f5f8ff]/96 to-[#d3dcfa]/96 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
+            <div className="border-b border-[#9fb0e0] pb-1 text-xs font-bold text-[#1b2852]">{details.title}</div>
+            <p className="mt-1 leading-snug text-[#3a4a78]">{details.desc}</p>
             {details.lines.length > 0 && (
-              <div className="mt-1.5 space-y-0.5 text-[#dcecf9]">
+              <div className="mt-1 space-y-0.5 font-semibold text-[#23305a]">
                 {details.lines.map((l) => <div key={l}>{l}</div>)}
               </div>
             )}
@@ -974,27 +974,27 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         {/* Pannello dati / bilancio */}
         <div className="absolute right-[5.25rem] top-2 z-20 w-60">
           {budgetOpen ? (
-            <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/95 text-xs text-[#dcecf9] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
+            <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/96 to-[#cfd9f8]/96 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="font-semibold text-white">Budget & ordinances</span>
                 <button onClick={() => setBudgetOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div className="rounded-lg bg-emerald-500/10 px-2 py-1.5">
-                    <div className="text-[#44547c]">Income</div>
-                    <div className="font-semibold text-emerald-300">+{s.income} §</div>
+                  <div className="rounded-lg border border-[#6aa87a] bg-emerald-50 px-2 py-1.5">
+                    <div className="text-[#3a5a44]">Income</div>
+                    <div className="font-bold text-emerald-700">+{s.income} §</div>
                   </div>
-                  <div className="rounded-lg bg-rose-500/10 px-2 py-1.5">
-                    <div className="text-[#44547c]">Expenses</div>
-                    <div className="font-semibold text-rose-300">−{s.expenses} §</div>
+                  <div className="rounded-lg border border-[#c08080] bg-rose-50 px-2 py-1.5">
+                    <div className="text-[#6a3a3a]">Expenses</div>
+                    <div className="font-bold text-rose-700">−{s.expenses} §</div>
                   </div>
                 </div>
-                <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                  <div className="mb-1 font-semibold text-[#ffe08a]">Neighbor deals</div>
+                <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                  <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Neighbor deals</div>
                   {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([k, label]) => (
                     <div key={k} className="mb-1 flex items-center justify-between gap-2">
-                      <span className="text-[#dcecf9]">{label}</span>
+                      <span className="font-semibold text-[#23305a]">{label}</span>
                       <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[10px]">
                         {([[-1, 'Sell'], [0, '—'], [1, 'Buy']] as const).map(([v, lbl]) => (
                           <button
@@ -1007,7 +1007,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                               dirtyRef.current = true;
                               setVersion((x) => x + 1);
                             }}
-                            className={`px-1.5 py-0.5 ${city.deals[k] === v ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/30 text-[#dcecf9] hover:bg-[#3b74a6]/55'}`}
+                            className={`px-1.5 py-0.5 ${city.deals[k] === v ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
                           >
                             {lbl}
                           </button>
@@ -1015,7 +1015,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       </div>
                     </div>
                   ))}
-                  <p className="text-[10px] text-[#a9c4da]">Active only with neighboring cities in the region.</p>
+                  <p className="text-[10px] text-[#4a5a84]">Active only with neighboring cities in the region.</p>
                 </div>
                 {KNOB_NAMES.map(([label], i) => (
                   <label key={label} className="block">
@@ -1042,7 +1042,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#e9eeff]/95 to-[#c3cff6]/95 p-3 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
+            <div className="rounded-lg border-2 border-[#4a64a8] border-t-[6px] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 p-3 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-[#5b3f1c]">City data</span>
                 <select
@@ -1060,21 +1060,21 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="rounded-lg bg-white/5 px-1 py-1.5">
+                <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Population</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.population).toLocaleString('it-IT')}</div>
                 </div>
-                <div className="rounded-lg bg-white/5 px-1 py-1.5">
+                <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Jobs</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.jobs).toLocaleString('it-IT')}</div>
                 </div>
-                <div className="rounded-lg bg-white/5 px-1 py-1.5">
+                <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Employed</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.employed).toLocaleString('it-IT')}</div>
                 </div>
               </div>
 
-              <div className="mt-2 flex items-end justify-around rounded-lg bg-black/25 px-2 py-2">
+              <div className="mt-2 flex items-end justify-around rounded-lg border border-[#9fb0e0] bg-white/60 px-2 py-2">
                 <RciBar label="R" value={city.rci[0]} color="bg-emerald-400" />
                 <RciBar label="C" value={city.rci[1]} color="bg-sky-400" />
                 <RciBar label="I" value={city.rci[2]} color="bg-amber-400" />
@@ -1126,7 +1126,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setHelpOpen(false)}>
             <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
-                <span className="text-sm font-semibold text-white">Comandi di gioco</span>
+                <span className="text-sm font-semibold text-white">Game controls</span>
                 <button onClick={() => setHelpOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -1152,7 +1152,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               <p className="mt-2 text-sm leading-relaxed text-[#4a3a26]">{news.body}</p>
               <div className="mt-4 flex justify-end">
                 <button onClick={() => setNewsOpen(false)} className="rounded border border-[#a27a30] bg-gradient-to-b from-[#e3b64f] to-[#c9962f] px-4 py-1.5 text-xs font-semibold text-[#2a1e10]">
-                  Chiudi
+                  Close
                 </button>
               </div>
             </div>
@@ -1164,7 +1164,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setAdvisorsOpen(false)}>
             <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
-                <span className="text-sm font-semibold text-white">Gli advisor del sindaco</span>
+                <span className="text-sm font-semibold text-white">The mayor&apos;s advisors</span>
                 <button onClick={() => setAdvisorsOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
