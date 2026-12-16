@@ -50,12 +50,13 @@ function riverCenterY(seedNum: number, wx: number) {
     (fbm(wx / 110, 7.3, seedNum + 5, 3) - 0.5) * 160;
 }
 
-function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; height: number } {
+function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; height: number; raw: number } {
   // rilievo "coarse" per grandi laghi e altopiani; dettaglio fine e colline
   const coarse = fbm(wx / 160, wy / 160, seedNum, 4);
   const fine = fbm(wx / 52, wy / 52, seedNum + 11, 3);
   const hills = valueNoise2D(wx / 14, wy / 14, seedNum + 31);
-  let height = Math.max(0, Math.min(1, coarse * 0.44 + fine * 0.32 + hills * 0.24));
+  const raw = Math.max(0, Math.min(1, coarse * 0.44 + fine * 0.32 + hills * 0.24));
+  let height = raw;
   let tile: number;
   if (coarse < 0.36) {
     tile = T.WATER;
@@ -79,12 +80,33 @@ function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; he
     tile = T.SAND;
     height = 0;
   }
-  return { tile, height };
+  return { tile, height, raw };
 }
 
 /** Tipo di tile del mondo in (wx, wy), senza infrastrutture regionali. */
 export function terrainKindAt(seed: string, wx: number, wy: number): number {
   return baseTileAt(seedNumber(seed), wx, wy).tile;
+}
+
+/** Tipo di tile dominante del settore (campione al centro), per le etichette. */
+export function sectorTerrainKind(seed: string, sx: number, sy: number): number {
+  return terrainKindAt(seed, sx * MAP_W + (MAP_W >> 1), sy * MAP_H + (MAP_H >> 1));
+}
+
+/** Punti normalizzati 0..1 dei due fiumi regionali, per il tracciato vettoriale. */
+export function regionRiverPaths(seed: string, samples = 160): { x: number; y: number }[][] {
+  const seedNum = seedNumber(seed);
+  const W = 16 * MAP_W;
+  const H = 16 * MAP_H;
+  const vertical: { x: number; y: number }[] = [];
+  const horizontal: { x: number; y: number }[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const wy = (i / samples) * H;
+    vertical.push({ x: riverCenterX(seedNum, wy) / W, y: wy / H });
+    const wx = (i / samples) * W;
+    horizontal.push({ x: wx / W, y: riverCenterY(seedNum, wx) / H });
+  }
+  return [vertical, horizontal];
 }
 
 /**
@@ -126,10 +148,20 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
   return { tiles, height };
 }
 
-/** Anteprima n×n del terreno di un settore (usata dalla vista regione). */
-export function previewTerrain(seed: string, sx: number, sy: number, n = 16): Uint8Array {
+export interface TerrainPreview {
+  tiles: Uint8Array;
+  /** Elevazione grezza continua 0..1 (per l'ombreggiatura del rilievo) */
+  height: Float32Array;
+}
+
+/**
+ * Anteprima n×n del terreno di un settore con tipo di tile e quota grezza
+ * (usata dalla vista regione per il rilievo e l'ombreggiatura).
+ */
+export function previewTerrainDetail(seed: string, sx: number, sy: number, n = 16): TerrainPreview {
   const seedNum = seedNumber(seed);
-  const out = new Uint8Array(n * n);
+  const tiles = new Uint8Array(n * n);
+  const height = new Float32Array(n * n);
   const ox = sx * MAP_W;
   const oy = sy * MAP_H;
   const step = MAP_W / n;
@@ -137,10 +169,18 @@ export function previewTerrain(seed: string, sx: number, sy: number, n = 16): Ui
     const wy = oy + Math.floor((y + 0.5) * step);
     for (let x = 0; x < n; x++) {
       const wx = ox + Math.floor((x + 0.5) * step);
-      out[y * n + x] = baseTileAt(seedNum, wx, wy).tile;
+      const b = baseTileAt(seedNum, wx, wy);
+      const i = y * n + x;
+      tiles[i] = b.tile;
+      height[i] = b.raw;
     }
   }
-  return out;
+  return { tiles, height };
+}
+
+/** Anteprima n×n del terreno di un settore (usata dalla vista regione). */
+export function previewTerrain(seed: string, sx: number, sy: number, n = 16): Uint8Array {
+  return previewTerrainDetail(seed, sx, sy, n).tiles;
 }
 
 /** Altezza "prospettica" per il rendering isometrico (rilievo). */

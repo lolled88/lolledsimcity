@@ -1,13 +1,32 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { previewTerrain, T } from '@/game/terrain';
+import { hash2i } from '@/game/rng';
+import {
+  previewTerrainDetail, regionRiverPaths, sectorTerrainKind, T, type TerrainPreview,
+} from '@/game/terrain';
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
 
 // ---------------------------------------------------------------------------
 // Lista regioni + vista regione 16x16 settori (anteprime del terreno continue,
-// città fondate, fondazione di nuove città, ingresso nel settore).
+// rilievo ombreggiato, fiumi e collegamenti, città fondate, fondazione di nuove
+// città, ingresso nel settore).
 // ---------------------------------------------------------------------------
+
+type RGB = [number, number, number];
+
+const SECTORS = 16;
+
+const TERRAIN_LABEL: Record<number, string> = {
+  [T.GRASS]: 'Plains',
+  [T.FOREST]: 'Forest',
+  [T.ROCK]: 'Rocky hills',
+  [T.SAND]: 'Beach',
+  [T.WATER]: 'Lake',
+  [T.RIVER]: 'River',
+  [T.SNOW]: 'Snow',
+  [T.TREES]: 'Woods',
+};
 
 export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
   const [regions, setRegions] = useState<RegionSummary[] | null>(null);
@@ -100,16 +119,17 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
             <button
               key={r.id}
               onClick={() => onOpen(r.id)}
-              className="group rounded-2xl border border-white/10 bg-slate-900/70 p-5 text-left transition hover:border-sky-400/50 hover:bg-slate-900"
+              className="group rounded-2xl border border-white/10 bg-slate-900/70 p-4 text-left transition hover:border-sky-400/50 hover:bg-slate-900"
             >
-              <div className="flex items-start justify-between gap-3">
+              <RegionThumb seed={r.seed} />
+              <div className="mt-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="truncate text-lg font-semibold text-white">{r.name}</div>
                   <div className="mt-1 text-xs text-slate-500">seed {r.seed} · {new Date(r.created_at).toLocaleDateString('en-US')}</div>
                 </div>
-                <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 transition group-hover:bg-sky-500 group-hover:text-white">Enter →</span>
+                <span className="shrink-0 rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 transition group-hover:bg-sky-500 group-hover:text-white">Enter →</span>
               </div>
-              <div className="mt-5 grid grid-cols-2 gap-3 text-sm">
+              <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-xl bg-black/25 px-3 py-2">
                   <div className="text-xs text-slate-500">Cities</div>
                   <div className="font-semibold text-white">{r.cities}</div>
@@ -127,17 +147,322 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
   );
 }
 
-function terrainCss(t: number, i: number) {
-  switch (t) {
-    case T.WATER: return '#275a8a';
-    case T.RIVER: return '#3b82bd';
-    case T.ROCK: return i % 2 ? '#7c838b' : '#80878f';
-    case T.SAND: return '#b9a97c';
-    case 9: return '#e6eef6';
-    case T.FOREST: return i % 2 ? '#3a6344' : '#3d6847';
-    default: return i % 2 ? '#5e8f58' : '#618f5b';
-  }
+/** Anteprima mini-mappa di una regione per le schede della lista. */
+function RegionThumb({ seed }: { seed: string }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const base = buildRegionBitmap(seed, 4, false);
+    if (!base) return;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(base, 0, 0, cv.width, cv.height);
+    // fiumi regionali come traccia sottile
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (const path of regionRiverPaths(seed, 64)) {
+      ctx.beginPath();
+      path.forEach((p, i) => {
+        const x = p.x * cv.width;
+        const y = p.y * cv.height;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      });
+      ctx.strokeStyle = '#6db4e8';
+      ctx.lineWidth = Math.max(1.4, cv.width / 90);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }, [seed]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={256}
+      height={256}
+      className="aspect-square w-full rounded-xl border border-white/10 shadow-inner"
+    />
+  );
 }
+
+const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+
+/**
+ * Costruisce l'immagine del terreno dell'intera regione (16×16 settori):
+ * colore per tipo di terreno e quota, spiagge e acque basse lungo le rive,
+ * rilievo con luce da nord-ovest. `samples` è il numero di campioni per settore.
+ */
+function buildRegionBitmap(seed: string, samples: number, shade: boolean, previews?: TerrainPreview[]): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const S = samples;
+  const G = SECTORS * S;
+  const tiles = new Uint8Array(G * G);
+  const heights = new Float32Array(G * G);
+  let k = 0;
+  for (let sy = 0; sy < SECTORS; sy++) {
+    for (let sx = 0; sx < SECTORS; sx++) {
+      const p = previews ? previews[k++] : previewTerrainDetail(seed, sx, sy, S);
+      for (let y = 0; y < S; y++) {
+        const dst = (sy * S + y) * G + sx * S;
+        tiles.set(p.tiles.subarray(y * S, (y + 1) * S), dst);
+        heights.set(p.height.subarray(y * S, (y + 1) * S), dst);
+      }
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = G;
+  canvas.height = G;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const img = ctx.createImageData(G, G);
+  const data = img.data;
+  const isWet = (t: number) => t === T.WATER || t === T.RIVER;
+  const landAt = (x: number, y: number) => x >= 0 && y >= 0 && x < G && y < G && !isWet(tiles[y * G + x]);
+  const heightAt = (x: number, y: number) => heights[
+    Math.min(G - 1, Math.max(0, y)) * G + Math.min(G - 1, Math.max(0, x))
+  ];
+  const gain = S / 8;
+  const WET_SAND: RGB = [182, 165, 121];
+  const DRY_SAND: RGB = [212, 196, 150];
+  const RIVER_COLS: RGB[] = [[116, 180, 224], [88, 154, 208], [62, 122, 180]];
+  const WATER_COLS: RGB[] = [[96, 162, 208], [60, 122, 176], [32, 80, 132]];
+
+  for (let gy = 0; gy < G; gy++) {
+    for (let gx = 0; gx < G; gx++) {
+      const i = gy * G + gx;
+      const t = tiles[i];
+      const h = heights[i];
+      const grain = hash2i(gx, gy, 97) - 0.5;
+      let r: number;
+      let g: number;
+      let b: number;
+      if (isWet(t)) {
+        // profondità dell'acqua: più chiara vicino alla terraferma
+        let ring = 3;
+        for (let rad = 1; rad <= 2 && ring === 3; rad++) {
+          let near = false;
+          for (let oy = -rad; oy <= rad && !near; oy++) {
+            for (let ox = -rad; ox <= rad && !near; ox++) {
+              if (Math.max(Math.abs(ox), Math.abs(oy)) !== rad) continue;
+              if (landAt(gx + ox, gy + oy)) near = true;
+            }
+          }
+          if (near) ring = rad;
+        }
+        const cc = (t === T.RIVER ? RIVER_COLS : WATER_COLS)[ring - 1];
+        r = cc[0] + grain * 7;
+        g = cc[1] + grain * 7;
+        b = cc[2] + grain * 7;
+      } else {
+        if (t === T.FOREST) {
+          const m = 0.82 + h * 0.34;
+          r = 42 * m; g = 90 * m; b = 58 * m;
+        } else if (t === T.ROCK) {
+          const m = 0.8 + h * 0.38;
+          r = 130 * m; g = 123 * m; b = 108 * m;
+        } else if (t === T.SNOW) {
+          r = 232; g = 240; b = 248;
+        } else if (t === T.SAND) {
+          let wet = false;
+          for (let oy = -1; oy <= 1 && !wet; oy++) {
+            for (let ox = -1; ox <= 1 && !wet; ox++) {
+              if (!ox && !oy) continue;
+              const nx = gx + ox;
+              const ny = gy + oy;
+              if (nx >= 0 && ny >= 0 && nx < G && ny < G && isWet(tiles[ny * G + nx])) wet = true;
+            }
+          }
+          const cc = wet ? WET_SAND : DRY_SAND;
+          r = cc[0]; g = cc[1]; b = cc[2];
+        } else {
+          // prato: più chiaro e giallastro in quota
+          r = 68 + h * 50; g = 118 + h * 42; b = 64 + h * 24;
+        }
+        r += grain * 12;
+        g += grain * 12;
+        b += grain * 10;
+        if (shade) {
+          // luce da nord-ovest: più chiaro dove il terreno sale verso est/sud
+          const lum = Math.max(-1, Math.min(1, (
+            (heightAt(gx + 1, gy) - heightAt(gx - 1, gy)) +
+            (heightAt(gx, gy + 1) - heightAt(gx, gy - 1))
+          ) * gain));
+          const m = 1 + lum * (t === T.SNOW ? 0.22 : 0.44);
+          r *= m; g *= m; b *= m;
+        }
+      }
+      const o = i * 4;
+      data[o] = clampByte(r);
+      data[o + 1] = clampByte(g);
+      data[o + 2] = clampByte(b);
+      data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+/** Fiumi, autostrade e ferrovie regionali, griglia dei settori, rosa dei venti e scala. */
+function drawRegionOverlays(ctx: CanvasRenderingContext2D, rivers: { x: number; y: number }[][], C: number) {
+  const SP = C / SECTORS;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // --- sponde di sabbia e acqua dei due fiumi
+  const traceRiver = (path: { x: number; y: number }[]) => {
+    ctx.beginPath();
+    path.forEach((p, i) => {
+      const x = p.x * C;
+      const y = p.y * C;
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+  };
+  for (const path of rivers) {
+    traceRiver(path);
+    ctx.strokeStyle = 'rgba(210, 194, 149, 0.9)';
+    ctx.lineWidth = Math.max(3, C * 0.0062);
+    ctx.stroke();
+  }
+  for (const path of rivers) {
+    traceRiver(path);
+    ctx.strokeStyle = '#3d84c2';
+    ctx.lineWidth = Math.max(2, C * 0.0034);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(146, 204, 240, 0.5)';
+    ctx.lineWidth = Math.max(1, C * 0.0011);
+    ctx.stroke();
+  }
+
+  // --- autostrade: una orizzontale sulle righe dispari di settori e una verticale
+  // sulle colonne dispari, come in mappa (collegano tutti i settori)
+  const links: [number, number, number, number][] = [];
+  for (let sy = 0; sy < SECTORS; sy++) {
+    for (let sx = 0; sx < SECTORS; sx++) {
+      if (sy % 2 === 1) links.push([sx * SP, (sy + 0.5) * SP, (sx + 1) * SP, (sy + 0.5) * SP]);
+      if (sx % 2 === 1) links.push([(sx + 0.5) * SP, sy * SP, (sx + 0.5) * SP, (sy + 1) * SP]);
+    }
+  }
+  const strokeLinks = (style: string, width: number) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    for (const [x0, y0, x1, y1] of links) {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  };
+  strokeLinks('rgba(38, 44, 52, 0.82)', Math.max(2, C * 0.0036));
+  strokeLinks('rgba(226, 212, 172, 0.95)', Math.max(1, C * 0.0015));
+
+  // --- ferrovie: corsia singola sulle bande multiple di 4
+  ctx.setLineDash([Math.max(3, C * 0.0052), Math.max(2, C * 0.0038)]);
+  ctx.strokeStyle = 'rgba(92, 68, 50, 0.9)';
+  ctx.lineWidth = Math.max(1.2, C * 0.0017);
+  for (let sy = 0; sy < SECTORS; sy++) {
+    if (sy % 4 !== 0) continue;
+    for (let sx = 0; sx < SECTORS; sx++) {
+      ctx.beginPath();
+      ctx.moveTo(sx * SP, (sy + 0.25) * SP);
+      ctx.lineTo((sx + 1) * SP, (sy + 0.25) * SP);
+      ctx.stroke();
+    }
+  }
+  for (let sx = 0; sx < SECTORS; sx++) {
+    if (sx % 4 !== 0) continue;
+    for (let sy = 0; sy < SECTORS; sy++) {
+      ctx.beginPath();
+      ctx.moveTo((sx + 0.75) * SP, sy * SP);
+      ctx.lineTo((sx + 0.75) * SP, (sy + 1) * SP);
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+
+  // --- griglia dei settori
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = 1; k < SECTORS; k++) {
+    ctx.moveTo(k * SP + 0.5, 0); ctx.lineTo(k * SP + 0.5, C);
+    ctx.moveTo(0, k * SP + 0.5); ctx.lineTo(C, k * SP + 0.5);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let k = 4; k < SECTORS; k += 4) {
+    ctx.moveTo(k * SP + 0.5, 0); ctx.lineTo(k * SP + 0.5, C);
+    ctx.moveTo(0, k * SP + 0.5); ctx.lineTo(C, k * SP + 0.5);
+  }
+  ctx.stroke();
+
+  // --- scala: 5 km (625 tile da 8 m)
+  const barW = (C * 625) / (SECTORS * 256);
+  const bx = 28;
+  const by = C - 30;
+  ctx.fillStyle = 'rgba(8, 13, 23, 0.55)';
+  roundRectPath(ctx, bx - 10, by - 30, barW + 96, 44, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(bx, by); ctx.lineTo(bx + barW, by);
+  for (const tx of [bx, bx + barW / 2, bx + barW]) {
+    ctx.moveTo(tx, by - 7); ctx.lineTo(tx, by);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '600 19px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('5 km', bx + barW + 12, by - 3);
+
+  // --- rosa dei venti
+  const cx = C - 46;
+  const cy = 48;
+  ctx.fillStyle = 'rgba(8, 13, 23, 0.55)';
+  ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(248,250,252,0.4)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 20); ctx.lineTo(cx - 7, cy + 4); ctx.lineTo(cx, cy); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 20); ctx.lineTo(cx + 7, cy + 4); ctx.lineTo(cx, cy); ctx.closePath(); ctx.fill();
+  ctx.font = '700 17px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('N', cx, cy + 26);
+
+  ctx.restore();
+}
+
+const MAP_SAMPLES = 48; // campioni per settore della mappa di sfondo (768×768)
+const MAP_CANVAS = 1024; // risoluzione interna del canvas della vista regione
 
 function RegionCanvas({ seed, cities, selected, onSelect }: {
   seed: string;
@@ -149,106 +474,145 @@ function RegionCanvas({ seed, cities, selected, onSelect }: {
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
 
   const previews = useMemo(() => {
-    const arr: Uint8Array[] = [];
-    for (let sy = 0; sy < 16; sy++) for (let sx = 0; sx < 16; sx++) arr.push(previewTerrain(seed, sx, sy, 16));
+    const arr: TerrainPreview[] = [];
+    for (let sy = 0; sy < SECTORS; sy++) {
+      for (let sx = 0; sx < SECTORS; sx++) arr.push(previewTerrainDetail(seed, sx, sy, MAP_SAMPLES));
+    }
     return arr;
   }, [seed]);
-  const baseRef = useRef<{ key: Uint8Array[]; canvas: HTMLCanvasElement } | null>(null);
+
+  // tipo di terreno dominante di ogni settore (etichetta al passaggio del mouse)
+  const sectorKinds = useMemo(() => {
+    const kinds = new Uint8Array(SECTORS * SECTORS);
+    for (let k = 0; k < kinds.length; k++) {
+      const t = previews[k].tiles;
+      const counts = new Map<number, number>();
+      for (let i = 0; i < t.length; i++) counts.set(t[i], (counts.get(t[i]) ?? 0) + 1);
+      let best: number = T.GRASS;
+      let bestScore = -1;
+      counts.forEach((n, kind) => {
+        const score = n * (kind === T.WATER || kind === T.RIVER ? 0.8 : 1);
+        if (score > bestScore) { bestScore = score; best = kind; }
+      });
+      kinds[k] = best;
+    }
+    return kinds;
+  }, [previews]);
+
+  const baseRef = useRef<{ key: string; canvas: HTMLCanvasElement; rivers: { x: number; y: number }[][] } | null>(null);
 
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    const SIZE = 512;
-    const SP = SIZE / 16; // 32 px per settore
-    const CELL = SP / 16; // 2 px per campione
-
-    // disegna il terreno una volta sola in un canvas fuori schermo
-    if (!baseRef.current || baseRef.current.key !== previews) {
-      const base = document.createElement('canvas');
-      base.width = SIZE;
-      base.height = SIZE;
-      const bctx = base.getContext('2d');
-      if (!bctx) return;
-      bctx.fillStyle = '#0b1220';
-      bctx.fillRect(0, 0, SIZE, SIZE);
-      for (let sy = 0; sy < 16; sy++) {
-        for (let sx = 0; sx < 16; sx++) {
-          const p = previews[sy * 16 + sx];
-          for (let y = 0; y < 16; y++) {
-            for (let x = 0; x < 16; x++) {
-              const idx = y * 16 + x;
-              bctx.fillStyle = terrainCss(p[idx], idx);
-              bctx.fillRect(sx * SP + x * CELL, sy * SP + y * CELL, CELL, CELL);
-            }
-          }
-          // autostrade e ferrovie regionali
-          if (sy % 2 === 1) { bctx.fillStyle = 'rgba(35, 39, 47, 0.92)'; bctx.fillRect(sx * SP, sy * SP + SP / 2 - 1, SP, 2); }
-          if (sx % 2 === 1) { bctx.fillStyle = 'rgba(35, 39, 47, 0.92)'; bctx.fillRect(sx * SP + SP / 2 - 1, sy * SP, 2, SP); }
-          if (sy % 4 === 0) { bctx.fillStyle = 'rgba(113, 86, 60, 0.95)'; bctx.fillRect(sx * SP, sy * SP + SP / 4 - 0.5, SP, 1.5); }
-          if (sx % 4 === 0) { bctx.fillStyle = 'rgba(113, 86, 60, 0.95)'; bctx.fillRect(sx * SP + (SP * 3) / 4 - 0.5, sy * SP, 1.5, SP); }
-        }
-      }
-      baseRef.current = { key: previews, canvas: base };
+    if (!baseRef.current || baseRef.current.key !== seed) {
+      const base = buildRegionBitmap(seed, MAP_SAMPLES, true, previews);
+      if (!base) return;
+      baseRef.current = { key: seed, canvas: base, rivers: regionRiverPaths(seed) };
     }
+    const base = baseRef.current;
+    const C = MAP_CANVAS;
+    const SP = C / SECTORS;
 
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.drawImage(baseRef.current.canvas, 0, 0);
+    ctx.clearRect(0, 0, C, C);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(base.canvas, 0, 0, C, C);
+    drawRegionOverlays(ctx, base.rivers, C);
 
-    // griglia dei settori
-    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-    ctx.lineWidth = 1;
-    for (let k = 1; k < 16; k++) {
-      ctx.beginPath();
-      ctx.moveTo(k * SP + 0.5, 0); ctx.lineTo(k * SP + 0.5, SIZE);
-      ctx.moveTo(0, k * SP + 0.5); ctx.lineTo(SIZE, k * SP + 0.5);
-      ctx.stroke();
-    }
-    // città fondate
+    // --- città fondate: medaglione con mini skyline
     for (const c of cities) {
-      ctx.fillStyle = 'rgba(8, 13, 23, 0.35)';
-      ctx.fillRect(c.sector_x * SP + 1, c.sector_y * SP + 1, SP - 2, SP - 2);
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(c.sector_x * SP + 1.5, c.sector_y * SP + 1.5, SP - 3, SP - 3);
+      const x = (c.sector_x + 0.5) * SP;
+      const y = (c.sector_y + 0.5) * SP;
+      const glow = ctx.createRadialGradient(x, y, 2, x, y, 30);
+      glow.addColorStop(0, 'rgba(253, 224, 71, 0.32)');
+      glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(x, y, 30, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(10, 17, 30, 0.92)';
+      ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x - 5.6, y + 1.4, 2.6, 4.4);
+      ctx.fillRect(x - 1.8, y - 4.4, 2.8, 10.2);
+      ctx.fillRect(x + 2, y - 1.2, 2.6, 7);
     }
-    if (hover) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(hover.x * SP + 0.75, hover.y * SP + 0.75, SP - 1.5, SP - 1.5);
-    }
+
+    // --- settore selezionato e sotto il mouse
     if (selected) {
+      const x = selected.x * SP;
+      const y = selected.y * SP;
+      ctx.save();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.10)';
+      roundRectPath(ctx, x + 2, y + 2, SP - 4, SP - 4, 9);
+      ctx.fill();
+      ctx.shadowColor = 'rgba(253, 224, 71, 0.85)';
+      ctx.shadowBlur = 16;
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 3;
-      ctx.strokeRect(selected.x * SP + 1.5, selected.y * SP + 1.5, SP - 3, SP - 3);
+      roundRectPath(ctx, x + 2.5, y + 2.5, SP - 5, SP - 5, 9);
+      ctx.stroke();
+      ctx.restore();
     }
-  }, [previews, cities, selected, hover]);
+    if (hover && (!selected || hover.x !== selected.x || hover.y !== selected.y)) {
+      roundRectPath(ctx, hover.x * SP + 3, hover.y * SP + 3, SP - 6, SP - 6, 8);
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }, [seed, previews, cities, selected, hover]);
 
   function sectorAt(e: MouseEvent<HTMLCanvasElement>) {
     const cv = e.currentTarget;
     const rect = cv.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 16;
-    const y = ((e.clientY - rect.top) / rect.height) * 16;
+    const x = ((e.clientX - rect.left) / rect.width) * SECTORS;
+    const y = ((e.clientY - rect.top) / rect.height) * SECTORS;
     return {
-      x: Math.max(0, Math.min(15, Math.floor(x))),
-      y: Math.max(0, Math.min(15, Math.floor(y))),
+      x: Math.max(0, Math.min(SECTORS - 1, Math.floor(x))),
+      y: Math.max(0, Math.min(SECTORS - 1, Math.floor(y))),
     };
   }
 
+  const hoverKind = hover ? sectorKinds[hover.y * SECTORS + hover.x] : null;
+  const hoverCity = hover ? cities.some((c) => c.sector_x === hover.x && c.sector_y === hover.y) : false;
+
   return (
-    <canvas
-      ref={canvasRef}
-      width={512}
-      height={512}
-      onMouseMove={(e) => {
-        const s = sectorAt(e);
-        setHover((h) => (h && h.x === s.x && h.y === s.y ? h : s));
-      }}
-      onMouseLeave={() => setHover(null)}
-      onClick={(e) => { const s = sectorAt(e); onSelect(s.x, s.y); }}
-      className="aspect-square w-full cursor-pointer rounded-xl border border-white/10 shadow-2xl"
-    />
+    <div className="relative">
+      <canvas
+        ref={canvasRef}
+        width={MAP_CANVAS}
+        height={MAP_CANVAS}
+        onMouseMove={(e) => {
+          const s = sectorAt(e);
+          setHover((h) => (h && h.x === s.x && h.y === s.y ? h : s));
+        }}
+        onMouseLeave={() => setHover(null)}
+        onClick={(e) => { const s = sectorAt(e); onSelect(s.x, s.y); }}
+        className="aspect-square w-full cursor-pointer rounded-xl border border-white/10 shadow-2xl"
+      />
+      {hover && (
+        <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
+          <span className="font-semibold">Sector ({hover.x}, {hover.y})</span>
+          {hoverKind !== null && (
+            <>
+              <span className="text-slate-500">·</span>
+              <span className="text-slate-300">{TERRAIN_LABEL[hoverKind] ?? 'Land'}</span>
+            </>
+          )}
+          {hoverCity && (
+            <>
+              <span className="text-slate-500">·</span>
+              <span className="text-amber-300">City</span>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -286,6 +650,10 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     () => detail?.cities.find((c) => c.sector_x === selected?.x && c.sector_y === selected?.y) ?? null,
     [detail, selected],
   );
+  const selectedTerrain = useMemo(() => {
+    if (!detail || !selected) return null;
+    return TERRAIN_LABEL[sectorTerrainKind(detail.region.seed, selected.x, selected.y)] ?? 'Land';
+  }, [detail, selected]);
 
   async function foundCity() {
     if (!selected || pending) return;
@@ -309,8 +677,9 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     }
   }
 
-  const legend = [
-    ['#5e8f58', 'Plain'], ['#3a6344', 'Forest'], ['#7c838b', 'Rock'], ['#b9a97c', 'Beach'], ['#275a8a', 'Lake'], ['#3b82bd', 'River'],
+  const legend: [string, string][] = [
+    ['#58884e', 'Plains'], ['#2a5a3a', 'Forest'], ['#7e7868', 'Rocky hills'], ['#d3c397', 'Beach'],
+    ['#3a78ae', 'Lake'], ['#5094cd', 'River'], ['#e8f0f8', 'Snow'],
   ];
 
   return (
@@ -337,13 +706,17 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
             {detail.cities.map((c) => (
               <div
                 key={c.id}
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded bg-slate-950/75 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 shadow"
-                style={{ left: `${((c.sector_x + 0.5) / 16) * 100}%`, top: `${((c.sector_y + 0.5) / 16) * 100}%` }}
+                className="pointer-events-none absolute rounded bg-slate-950/75 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 shadow"
+                style={{
+                  left: `${((c.sector_x + 0.5) / SECTORS) * 100}%`,
+                  top: `${((c.sector_y + 0.5) / SECTORS) * 100}%`,
+                  transform: 'translate(-50%, 14px)',
+                }}
               >
                 <span className="block max-w-[72px] truncate">{c.name}</span>
               </div>
             ))}
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
               {legend.map(([color, label]) => (
                 <span key={label} className="inline-flex items-center gap-1.5">
                   <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} />
@@ -351,7 +724,15 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                 </span>
               ))}
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm border-2 border-amber-300" />
+                <span className="inline-block h-[3px] w-4 rounded bg-[#e2d4ac]" />
+                Highway
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-[2px] w-4 rounded bg-[#5c4432]" />
+                Railway
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-amber-300 bg-slate-900" />
                 Founded cities
               </span>
             </div>
@@ -369,6 +750,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
             <>
               <div className="text-xs uppercase tracking-wide text-slate-500">Selected sector</div>
               <div className="mt-0.5 text-lg font-semibold text-white">({selected.x}, {selected.y})</div>
+              {selectedTerrain && <div className="text-xs text-slate-400">Terrain: {selectedTerrain}</div>}
               {selectedCity ? (
                 <div className="mt-4 space-y-3">
                   <div>
