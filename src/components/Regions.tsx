@@ -352,7 +352,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               ))}
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-sm border-2 border-amber-300" />
-                Cities fondata
+                Founded cities
               </span>
             </div>
           </div>

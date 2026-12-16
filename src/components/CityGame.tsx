@@ -1219,7 +1219,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         {/* Info dello strumento attivo o sotto il cursore: a sinistra della barra, dentro lo schermo */}
         <div className="pointer-events-none absolute bottom-14 right-[8.5rem] z-30 w-60 rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#f5f8ff]/96 to-[#d3dcfa]/96 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
           <div className="flex items-center justify-between gap-1 border-b border-[#9fb0e0] pb-1">
-            <span className="truncate text-xs font-bold text-[#1b2852]">{TOOL_ICON(hoverTool ?? tool)} {details.title}</span>
+            <span className="truncate text-xs font-bold text-[#1b2852]">
+              {hoverTool ? TOOL_ICON(hoverTool) : hoverGroup ? PALETTE.find((g) => g.id === hoverGroup)?.icon ?? TOOL_ICON(tool) : TOOL_ICON(tool)} {details.title}
+            </span>
             <span className="shrink-0 rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold uppercase text-white">{hoverTool || hoverGroup ? 'palette' : 'active'}</span>
           </div>
           <p className="mt-1 leading-snug text-[#3a4a78]">{details.desc}</p>
@@ -1243,7 +1245,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </div>
         )}
 
-        {/* Pannello dati / bilancio */}
+        {/* Pannello dati / bilancio (nascosto mentre e' aperta una sottopalette) */}
+        {!openPalette && (
         <div className="absolute right-[5rem] top-2 z-20 w-60">
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/96 to-[#cfd9f8]/96 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
@@ -1368,6 +1371,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             </div>
           )}
         </div>
+        )}
 
         {/* Coordinate del cursore */}
         {hover && (

@@ -38,7 +38,7 @@ export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout
             onClick={onLogout}
             className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-slate-200 transition hover:bg-white/10"
           >
-            Esci
+            Sign out
           </button>
         </div>
       </header>
