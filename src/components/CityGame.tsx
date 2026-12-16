@@ -1088,7 +1088,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Sottopalette dello strumento aperto */}
         {openPalette && (
-          <div className="absolute right-[4.75rem] top-2 z-40 flex max-h-[calc(100%-14.5rem)] w-[17rem] flex-col rounded-xl border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.5)]">
+          <div className="absolute right-[4.75rem] top-2 z-40 flex max-h-[calc(100%-14.5rem)] w-[20rem] flex-col rounded-xl border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.5)]">
             <div className="flex items-center justify-between rounded-t-[10px] border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-1.5">
               <span className="text-xs font-bold text-white">{openPalette.icon} {openPalette.label}</span>
               <button onClick={() => setOpenGroup(null)} aria-label="Close palette" className="text-sm leading-none text-[#cfe4f6] hover:text-white">✕</button>
@@ -1101,7 +1101,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     { icon: '🔍', label: 'Query tile', hint: '', active: tool === 'query', run: () => pickTool('query') },
                     { icon: '➕', label: 'Zoom in', hint: '+', active: false, run: () => zoomBy(1) },
                     { icon: '➖', label: 'Zoom out', hint: '−', active: false, run: () => zoomBy(-1) },
-                    { icon: '◎', label: 'Center view', hint: 'Space', active: false, run: () => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 })) },
+                    { icon: '◎', label: 'Center map', hint: 'Space', active: false, run: () => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 })) },
                     { icon: '▦', label: 'Block grid', hint: 'G', active: gridLines, run: () => setGridLines((v) => !v) },
                   ]).map((it) => (
                     <button
@@ -1179,7 +1179,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       }`}
                     >
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#9a7a2a]/60 bg-gradient-to-b from-[#f6e788] to-[#c9a52e] text-[11px]">{TOOL_ICON(it.tool)}</span>
-                      <span className="min-w-0 flex-1 truncate text-[10.5px] font-semibold leading-tight">{it.label}</span>
+                      <span className="min-w-0 flex-1 truncate text-[10px] font-semibold leading-tight">{it.label}</span>
                       {it.key && <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">{it.key}</span>}
                     </button>
                   ))}
