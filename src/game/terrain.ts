@@ -130,7 +130,8 @@ export function previewTerrain(seed: string, sx: number, sy: number, n = 16): Ui
 
 /** Altezza "prospettica" per il rendering isometrico (rilievo). */
 export function tileElevation(height: number, t: number): number {
-  if (t === T.WATER || t === T.RIVER) return 0;
+  // acqua e spiaggia restano a livello del mare: niente canyon di sabbia
+  if (t === T.WATER || t === T.RIVER || t === T.SAND) return 0;
   if (t === T.ROCK || t === T.SNOW) return 0.65 + height;
   if (t === T.FOREST) return 0.35 + height;
   return height * 0.6;
