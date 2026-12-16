@@ -24,12 +24,12 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
       });
       const data = (await res.json().catch(() => ({}))) as { user?: AuthUser; error?: string };
       if (!res.ok || !data.user) {
-        setError(data.error ?? 'Accesso non riuscito.');
+        setError(data.error ?? 'Sign in failed.');
         return;
       }
       onDone(data.user);
     } catch {
-      setError('Rete non raggiungibile. Riprova.');
+      setError('Network unavailable. Try again.');
     } finally {
       setPending(false);
     }
@@ -40,8 +40,8 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
       <div className="w-full max-w-md">
         <div className="mb-7 text-center">
           <div className="mb-2 text-4xl">🏙️</div>
-          <h1 className="text-3xl font-semibold tracking-tight text-white">Metropoli 3000</h1>
-          <p className="mt-1 text-sm text-slate-400">Costruisci una regione. Una città alla volta, settore dopo settore.</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-white">Metropolis 3000</h1>
+          <p className="mt-1 text-sm text-slate-400">Build a region. One city at a time, sector by sector.</p>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-slate-900/80 p-6 shadow-2xl backdrop-blur">
@@ -51,14 +51,14 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
               onClick={() => { setMode('login'); setError(null); }}
               className={`rounded-lg py-2 transition ${mode === 'login' ? 'bg-sky-500 text-white shadow' : 'text-slate-300 hover:text-white'}`}
             >
-              Accedi
+              Sign in
             </button>
             <button
               type="button"
               onClick={() => { setMode('register'); setError(null); }}
               className={`rounded-lg py-2 transition ${mode === 'register' ? 'bg-sky-500 text-white shadow' : 'text-slate-300 hover:text-white'}`}
             >
-              Registrati
+              Sign up
             </button>
           </div>
 
@@ -71,7 +71,7 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
           <form onSubmit={submit} className="space-y-3">
             {mode === 'register' && (
               <label className="block text-sm">
-                <span className="mb-1 block text-slate-300">Nome</span>
+                <span className="mb-1 block text-slate-300">Name</span>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -79,7 +79,7 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
                   minLength={2}
                   maxLength={40}
                   autoComplete="name"
-                  placeholder="Sindaco"
+                  placeholder="Mayor"
                   className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
                 />
               </label>
@@ -105,7 +105,7 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
                 minLength={8}
                 type="password"
                 autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                placeholder="Almeno 8 caratteri"
+                placeholder="At least 8 characters"
                 className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
               />
             </label>
@@ -119,7 +119,7 @@ export default function AuthForm({ onDone, warning }: { onDone: (user: AuthUser)
               disabled={pending}
               className="w-full rounded-lg bg-sky-500 py-2.5 font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:bg-sky-400 disabled:opacity-50"
             >
-              {pending ? 'Attendere…' : mode === 'login' ? 'Entra in città' : 'Crea account'}
+              {pending ? 'Please wait…' : mode === 'login' ? 'Sign in to the city' : 'Create account'}
             </button>
           </form>
 

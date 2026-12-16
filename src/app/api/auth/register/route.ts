@@ -5,20 +5,20 @@ import type { AuthUser } from '@/lib/apiTypes';
 
 
 export async function POST(request: Request) {
-  if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
+  if (!hasDb()) return Response.json({ error: 'Database not configured (DATABASE_URL missing).' }, { status: 503 });
   try {
     const body = (await request.json().catch(() => null)) as { name?: unknown; email?: unknown; password?: unknown } | null;
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
-    if (name.length < 2 || name.length > 40) return Response.json({ error: 'Inserisci un nome (2-40 caratteri).' }, { status: 400 });
+    if (name.length < 2 || name.length > 40) return Response.json({ error: 'Enter a name (2-40 characters).' }, { status: 400 });
     if (!validEmail(email)) return Response.json({ error: 'Inserisci un\'email valida.' }, { status: 400 });
-    if (password.length < 8 || password.length > 200) return Response.json({ error: 'La password deve avere almeno 8 caratteri.' }, { status: 400 });
+    if (password.length < 8 || password.length > 200) return Response.json({ error: 'Password must be at least 8 characters.' }, { status: 400 });
     const id = randomUUID();
     try {
       await query('INSERT INTO users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)', [id, email, name, hashPassword(password)]);
     } catch (e) {
-      if ((e as { code?: string }).code === '23505') return Response.json({ error: 'Esiste già un account con questa email.' }, { status: 409 });
+      if ((e as { code?: string }).code === '23505') return Response.json({ error: 'An account with this email already exists.' }, { status: 409 });
       throw e;
     }
     await startSession(id);

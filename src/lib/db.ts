@@ -92,7 +92,7 @@ export async function query<T extends QueryResultRow = QueryResultRow>(text: str
 export function dbErrorMessage(e: unknown): string {
   const code = (e as { code?: string } | null)?.code;
   if (code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'ETIMEDOUT' || code === '28P01' || code === '3D000') {
-    return 'Database non raggiungibile: controlla DATABASE_URL.';
+    return 'Database unreachable: check DATABASE_URL.';
   }
-  return 'Errore del database. Riprova più tardi.';
+  return 'Database error. Try again later.';
 }

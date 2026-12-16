@@ -42,8 +42,8 @@ test('la pagina pubblica e il login sono serviti', async () => {
   const c = new Client();
   const home = await c.get('/');
   assert.equal(home.status, 200);
-  assert.match(home.text, /Metropoli 3000/);
-  assert.match(home.text, /Caricamento/);
+  assert.match(home.text, /Metropolis 3000/);
+  assert.match(home.text, /Loading/);
 });
 
 test('le API private richiedono il login', async () => {

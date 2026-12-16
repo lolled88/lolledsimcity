@@ -25,7 +25,7 @@ export default function AppShell() {
   if (user === undefined) {
     return (
       <div className="flex flex-1 items-center justify-center bg-[#080d17] text-slate-400">
-        <div className="animate-pulse text-sm">Caricamento…</div>
+        <div className="animate-pulse text-sm">Loading…</div>
       </div>
     );
   }

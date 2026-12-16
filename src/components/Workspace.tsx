@@ -30,7 +30,7 @@ export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout
       <header className="flex shrink-0 items-center justify-between border-b border-white/10 bg-slate-950/70 px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <span className="text-lg">🏙️</span>
-          <span className="font-semibold tracking-tight text-white">Metropoli 3000</span>
+          <span className="font-semibold tracking-tight text-white">Metropolis 3000</span>
         </div>
         <div className="flex items-center gap-3 text-sm">
           <span className="hidden text-slate-400 sm:inline">{user.name}</span>

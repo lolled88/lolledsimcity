@@ -23,12 +23,12 @@ interface CityFullRow {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   await connection();
-  if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
+  if (!hasDb()) return Response.json({ error: 'Database not configured (DATABASE_URL missing).' }, { status: 503 });
   try {
     const user = await getCurrentUser();
     if (!user) return unauthorized();
     const id = (await params).id;
-    if (!UUID_RE.test(id)) return Response.json({ error: 'Città non valida.' }, { status: 400 });
+    if (!UUID_RE.test(id)) return Response.json({ error: 'Invalid city.' }, { status: 400 });
     const r = await query<CityFullRow>(
       `SELECT c.id, c.name, c.sector_x, c.sector_y, c.data, c.state, c.updated_at,
               r.id AS region_id, r.name AS region_name, r.seed, r.user_id
@@ -37,7 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       [id],
     );
     const row = r.rows[0];
-    if (!row || row.user_id !== user.id) return Response.json({ error: 'Città non trovata.' }, { status: 404 });
+    if (!row || row.user_id !== user.id) return Response.json({ error: 'City not found.' }, { status: 404 });
 
     const near = await query<{ sector_x: number; sector_y: number; last_flow: unknown }>(
       `SELECT sector_x, sector_y, state->'lastFlow' AS last_flow
@@ -68,21 +68,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
+  if (!hasDb()) return Response.json({ error: 'Database not configured (DATABASE_URL missing).' }, { status: 503 });
   try {
     const user = await getCurrentUser();
     if (!user) return unauthorized();
     const id = (await params).id;
-    if (!UUID_RE.test(id)) return Response.json({ error: 'Città non valida.' }, { status: 400 });
+    if (!UUID_RE.test(id)) return Response.json({ error: 'Invalid city.' }, { status: 400 });
     const body = (await request.json().catch(() => null)) as { data?: unknown; state?: unknown } | null;
     if (!body || typeof body.data !== 'string' || !body.state || typeof body.state !== 'object' || Array.isArray(body.state)) {
-      return Response.json({ error: 'Salvataggio non valido.' }, { status: 400 });
+      return Response.json({ error: 'Invalid save.' }, { status: 400 });
     }
-    if (body.data.length > 4_000_000) return Response.json({ error: 'Salvataggio troppo grande.' }, { status: 413 });
+    if (body.data.length > 4_000_000) return Response.json({ error: 'Save too large.' }, { status: 413 });
     const buf = Buffer.from(body.data, 'base64');
-    if (buf.length === 0 || buf.length > 3_000_000) return Response.json({ error: 'Salvataggio non valido.' }, { status: 400 });
+    if (buf.length === 0 || buf.length > 3_000_000) return Response.json({ error: 'Invalid save.' }, { status: 400 });
     const stateJson = JSON.stringify(body.state);
-    if (stateJson.length > 200_000) return Response.json({ error: 'Stato città troppo grande.' }, { status: 413 });
+    if (stateJson.length > 200_000) return Response.json({ error: 'City state too large.' }, { status: 413 });
     const r = await query<{ updated_at: Date }>(
       `UPDATE cities c SET data = $1, state = $2::jsonb, updated_at = now()
        FROM regions r
@@ -90,7 +90,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
        RETURNING c.updated_at`,
       [buf, stateJson, id, user.id],
     );
-    if (!r.rows.length) return Response.json({ error: 'Città non trovata.' }, { status: 404 });
+    if (!r.rows.length) return Response.json({ error: 'City not found.' }, { status: 404 });
     return Response.json({ ok: true, updated_at: new Date(r.rows[0].updated_at).toISOString() });
   } catch (e) {
     console.error('city save', e);

@@ -6,7 +6,7 @@ import { dbErrorMessage, hasDb } from '@/lib/db';
 export async function GET() {
   await connection();
   if (!hasDb()) {
-    return Response.json({ user: null, warning: 'Database non configurato: imposta DATABASE_URL (Postgres gratuito del Marketplace Vercel, es. Neon).' });
+    return Response.json({ user: null, warning: 'Database not configured: set DATABASE_URL (free Vercel Marketplace Postgres, e.g. Neon).' });
   }
   try {
     const user = await getCurrentUser();

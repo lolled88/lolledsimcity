@@ -7,7 +7,7 @@ import type { RegionSummary } from '@/lib/apiTypes';
 
 export async function GET() {
   await connection();
-  if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
+  if (!hasDb()) return Response.json({ error: 'Database not configured (DATABASE_URL missing).' }, { status: 503 });
   try {
     const user = await getCurrentUser();
     if (!user) return unauthorized();
@@ -29,13 +29,13 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!hasDb()) return Response.json({ error: 'Database non configurato (DATABASE_URL mancante).' }, { status: 503 });
+  if (!hasDb()) return Response.json({ error: 'Database not configured (DATABASE_URL missing).' }, { status: 503 });
   try {
     const user = await getCurrentUser();
     if (!user) return unauthorized();
     const body = (await request.json().catch(() => null)) as { name?: unknown } | null;
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
-    if (name.length < 2 || name.length > 50) return Response.json({ error: 'Il nome della regione deve avere 2-50 caratteri.' }, { status: 400 });
+    if (name.length < 2 || name.length > 50) return Response.json({ error: 'Region name must be 2-50 characters.' }, { status: 400 });
     const seed = randomBytes(4).toString('hex');
     const r = await query<RegionSummary>(
       'INSERT INTO regions (user_id, name, seed) VALUES ($1, $2, $3) RETURNING id, name, seed, created_at',

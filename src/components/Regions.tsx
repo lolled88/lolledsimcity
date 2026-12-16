@@ -21,13 +21,13 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
       try {
         const res = await fetch('/api/regions');
         const data = (await res.json().catch(() => ({}))) as { regions?: RegionSummary[]; error?: string };
-        if (!res.ok) throw new Error(data.error ?? 'Impossibile caricare le regioni.');
+        if (!res.ok) throw new Error(data.error ?? 'Could not load regions.');
         if (!alive) return;
         setRegions(data.regions ?? []);
         setError(null);
       } catch (e) {
         if (!alive) return;
-        setError(e instanceof Error ? e.message : 'Impossibile caricare le regioni.');
+        setError(e instanceof Error ? e.message : 'Could not load regions.');
         setRegions((r) => r ?? []);
       }
     })();
@@ -36,7 +36,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
 
   async function create() {
     const n = name.trim();
-    if (pending || n.length < 2) { setError('Dai un nome alla regione (2-50 caratteri).'); return; }
+    if (pending || n.length < 2) { setError('Give the region a name (2-50 characters).'); return; }
     setPending(true);
     setError(null);
     try {
@@ -46,11 +46,11 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
         body: JSON.stringify({ name: n }),
       });
       const data = (await res.json().catch(() => ({}))) as { region?: RegionSummary; error?: string };
-      if (!res.ok || !data.region) throw new Error(data.error ?? 'Creazione non riuscita.');
+      if (!res.ok || !data.region) throw new Error(data.error ?? 'Creation failed.');
       setName('');
       onOpen(data.region.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Creazione non riuscita.');
+      setError(e instanceof Error ? e.message : 'Creation failed.');
     } finally {
       setPending(false);
     }
@@ -60,8 +60,8 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
     <div className="mx-auto h-full min-h-0 w-full max-w-5xl overflow-y-auto px-4 py-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold text-white">Le tue regioni</h2>
-          <p className="mt-1 text-sm text-slate-400">Ogni regione è un mondo continuo di 16×16 settori (256 città collegate tra loro).</p>
+          <h2 className="text-2xl font-semibold text-white">Your regions</h2>
+          <p className="mt-1 text-sm text-slate-400">Every region is a continuous world of 16×16 sectors (256 cities linked together).</p>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -69,7 +69,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') create(); }}
             maxLength={50}
-            placeholder="Nome nuova regione…"
+            placeholder="New region name…"
             className="w-56 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
           />
           <button
@@ -77,7 +77,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
             disabled={pending}
             className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:bg-sky-400 disabled:opacity-50"
           >
-            {pending ? 'Creo…' : '+ Nuova regione'}
+            {pending ? 'Creating…' : '+ New region'}
           </button>
         </div>
       </div>
@@ -87,12 +87,12 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
       )}
 
       {regions === null ? (
-        <div className="py-16 text-center text-sm text-slate-400">Caricamento delle regioni…</div>
+        <div className="py-16 text-center text-sm text-slate-400">Loading regions…</div>
       ) : regions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.03] px-6 py-16 text-center">
           <div className="mb-2 text-4xl">🗺️</div>
-          <p className="text-slate-300">Nessuna regione per ora.</p>
-          <p className="mt-1 text-sm text-slate-500">Scrivi un nome qui sopra e crea la tua prima regione: potrai fondare città in qualsiasi settore.</p>
+          <p className="text-slate-300">No regions yet.</p>
+          <p className="mt-1 text-sm text-slate-500">Type a name above and create your first region: you can found cities in any sector.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -107,15 +107,15 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
                   <div className="truncate text-lg font-semibold text-white">{r.name}</div>
                   <div className="mt-1 text-xs text-slate-500">seed {r.seed} · {new Date(r.created_at).toLocaleDateString('it-IT')}</div>
                 </div>
-                <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 transition group-hover:bg-sky-500 group-hover:text-white">Entra →</span>
+                <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 transition group-hover:bg-sky-500 group-hover:text-white">Enter →</span>
               </div>
               <div className="mt-5 grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-xl bg-black/25 px-3 py-2">
-                  <div className="text-xs text-slate-500">Città</div>
+                  <div className="text-xs text-slate-500">Cities</div>
                   <div className="font-semibold text-white">{r.cities}</div>
                 </div>
                 <div className="rounded-xl bg-black/25 px-3 py-2">
-                  <div className="text-xs text-slate-500">Popolazione</div>
+                  <div className="text-xs text-slate-500">Population</div>
                   <div className="font-semibold text-white">{Number(r.population ?? 0).toLocaleString('it-IT')}</div>
                 </div>
               </div>
@@ -261,7 +261,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [detail, setDetail] = useState<RegionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ x: number; y: number } | null>(null);
-  const [cityName, setCityName] = useState('Città Nuova');
+  const [cityName, setCityName] = useState('Cities Nuova');
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -270,13 +270,13 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       try {
         const res = await fetch(`/api/regions/${regionId}`);
         const data = (await res.json().catch(() => ({}))) as Partial<RegionDetail> & { error?: string };
-        if (!res.ok || !data.region) throw new Error(data.error ?? 'Regione non trovata.');
+        if (!res.ok || !data.region) throw new Error(data.error ?? 'Region not found.');
         if (!alive) return;
         setDetail({ region: data.region, cities: data.cities ?? [] });
         setError(null);
       } catch (e) {
         if (!alive) return;
-        setError(e instanceof Error ? e.message : 'Regione non trovata.');
+        setError(e instanceof Error ? e.message : 'Region not found.');
       }
     })();
     return () => { alive = false; };
@@ -290,7 +290,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   async function foundCity() {
     if (!selected || pending) return;
     const n = cityName.trim();
-    if (n.length < 1) { setError('Dai un nome alla città.'); return; }
+    if (n.length < 1) { setError('Give the city a name.'); return; }
     setPending(true);
     setError(null);
     try {
@@ -300,25 +300,25 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
         body: JSON.stringify({ name: n, sector_x: selected.x, sector_y: selected.y }),
       });
       const data = (await res.json().catch(() => ({}))) as { city?: { id: string }; error?: string };
-      if (!res.ok || !data.city) throw new Error(data.error ?? 'Fondazione non riuscita.');
+      if (!res.ok || !data.city) throw new Error(data.error ?? 'Founding failed.');
       onOpenCity(data.city.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Fondazione non riuscita.');
+      setError(e instanceof Error ? e.message : 'Founding failed.');
     } finally {
       setPending(false);
     }
   }
 
   const legend = [
-    ['#5e8f58', 'Pianura'], ['#3a6344', 'Bosco'], ['#7c838b', 'Roccia'], ['#b9a97c', 'Spiaggia'], ['#275a8a', 'Lago'], ['#3b82bd', 'Fiume'],
+    ['#5e8f58', 'Plain'], ['#3a6344', 'Forest'], ['#7c838b', 'Rock'], ['#b9a97c', 'Beach'], ['#275a8a', 'Lake'], ['#3b82bd', 'River'],
   ];
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-5 overflow-y-auto px-4 py-6 lg:flex-row">
       <div className="min-w-0 flex-1 lg:max-w-[min(100%,calc(100dvh-10rem))]">
         <div className="mb-3 flex items-center gap-3">
-          <button onClick={onBack} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/10">← Regioni</button>
-          <h2 className="truncate text-xl font-semibold text-white">{detail?.region.name ?? 'Regione'}</h2>
+          <button onClick={onBack} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/10">← Regions</button>
+          <h2 className="truncate text-xl font-semibold text-white">{detail?.region.name ?? 'Region'}</h2>
           {detail && <span className="hidden text-xs text-slate-500 sm:inline">seed {detail.region.seed}</span>}
         </div>
 
@@ -352,7 +352,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               ))}
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-sm border-2 border-amber-300" />
-                Città fondata
+                Cities fondata
               </span>
             </div>
           </div>
@@ -367,7 +367,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
         <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-4">
           {selected ? (
             <>
-              <div className="text-xs uppercase tracking-wide text-slate-500">Settore selezionato</div>
+              <div className="text-xs uppercase tracking-wide text-slate-500">Selected sector</div>
               <div className="mt-0.5 text-lg font-semibold text-white">({selected.x}, {selected.y})</div>
               {selectedCity ? (
                 <div className="mt-4 space-y-3">
@@ -382,18 +382,18 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                     onClick={() => onOpenCity(selectedCity.id)}
                     className="w-full rounded-lg bg-amber-400 py-2 text-sm font-semibold text-slate-900 transition hover:bg-amber-300"
                   >
-                    Gioca in questa città →
+                    Play in this city →
                   </button>
                 </div>
               ) : (
                 <div className="mt-4 space-y-2">
-                  <p className="text-xs text-slate-400">Settore libero: fonda qui una nuova città. Il suo terreno, il fiume e le autostrade si collegheranno ai settori vicini.</p>
+                  <p className="text-xs text-slate-400">Free sector: found a new city here. Its land, river and highways will connect to the neighboring sectors.</p>
                   <input
                     value={cityName}
                     onChange={(e) => setCityName(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') foundCity(); }}
                     maxLength={40}
-                    placeholder="Nome della città"
+                    placeholder="City name"
                     className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
                   />
                   <button
@@ -401,7 +401,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                     disabled={pending}
                     className="w-full rounded-lg bg-sky-500 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
                   >
-                    {pending ? 'Fondo…' : 'Fonda la città'}
+                    {pending ? 'Founding…' : 'Found city'}
                   </button>
                 </div>
               )}
@@ -412,7 +412,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
         </div>
 
         <div className="mt-4 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
-          <div className="mb-2 text-xs uppercase tracking-wide text-slate-500">Città della regione</div>
+          <div className="mb-2 text-xs uppercase tracking-wide text-slate-500">Cities della regione</div>
           {detail && detail.cities.length > 0 ? (
             <ul className="max-h-72 space-y-1 overflow-y-auto">
               {detail.cities.map((c) => (
@@ -428,7 +428,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-slate-500">Ancora nessuna città: seleziona un settore e fondala.</p>
+            <p className="text-xs text-slate-500">No cities yet: select a sector and found one.</p>
           )}
         </div>
       </aside>

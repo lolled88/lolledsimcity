@@ -47,21 +47,21 @@ export function opKeyOf(op: Op): Exclude<BuildingKey, ZoneType> | null {
 export const KNOB_COUNT = 32;
 export const BUDGET_KNOBS = 9;
 export const KNOB_NAMES: [string, string][] = [
-  ['Tasse Residenziali', '%'], ['Tasse Commerciali', '%'], ['Tasse Industriali', '%'],
-  ['Bilancio Trasporti', '%'], ['Bilancio Polizia', '%'], ['Bilancio Pompieri', '%'],
-  ['Bilancio Sanità', '%'], ['Bilancio Scuole', '%'], ['Bilancio Parchi', '%'],
-  ['Previdenza e Welfare', '%'], ['Sussidi Abitativi', '%'], ['Sussidi al Commercio', '%'],
-  ['Sussidi alle Industrie', '%'], ['Regolamento Inquinamento', '%'], ['Elasticità del Terreno', '%'],
-  ['Codice Edilizio', '%'], ['Prevenzione Incendi', '%'], ['Regolamento Parchi', '%'],
-  ['Gestione Rifiuti', '%'], ['Pubblicità Turistica', '%'], ['Regolamento Trasporti', '%'],
-  ['Bilancio Università', '%'], ['Regolamento Energetico', '%'], ['Sensibilizzazione Ambientale', '%'],
-  ['Vincoli sulle Fabbriche', '%'], ['Leggi sulle Telecomunicazioni', '%'], ['Costi Urbanistici', '%'],
-  ['Evasione Fiscale', '%'], ['Iniziative Verdi', '%'], ['Regolamento Portuale', '%'],
-  ['Regolamento Aereo', '%'], ['Codice Sviluppo', '%'],
+  ['Residential Tax Rate', '%'], ['Commercial Tax Rate', '%'], ['Industrial Tax Rate', '%'],
+  ['Transportation Budget', '%'], ['Police Budget', '%'], ['Fire Budget', '%'],
+  ['Health Budget', '%'], ['Education Budget', '%'], ['Parks Budget', '%'],
+  ['Welfare & Pensions', '%'], ['Housing Subsidies', '%'], ['Commerce Subsidies', '%'],
+  ['Industry Subsidies', '%'], ['Pollution Regulation', '%'], ['Land Elasticity', '%'],
+  ['Building Code', '%'], ['Fire Prevention', '%'], ['Parks Regulation', '%'],
+  ['Waste Management', '%'], ['Tourism Advertising', '%'], ['Traffic Regulation', '%'],
+  ['University Budget', '%'], ['Energy Regulation', '%'], ['Environmental Awareness', '%'],
+  ['Factory Limits', '%'], ['Telecom Laws', '%'], ['Development Costs', '%'],
+  ['Tax Evasion', '%'], ['Green Initiatives', '%'], ['Port Regulation', '%'],
+  ['Aviation Regulation', '%'], ['Growth Code', '%'],
 ];
 export const DEFAULT_KNOBS = [50, 50, 50, 50, 50, 50, 50, 50, 50, 0, 0, 0, 0, 50, 60, 50, 50, 50, 50, 0, 50, 50, 50, 0, 50, 50, 50, 50, 0, 50, 50, 50];
 
-const SEASONS = ['Primavera', 'Estate', 'Autunno', 'Inverno'];
+const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
 export interface Building {
   o: number;
@@ -471,28 +471,28 @@ export class City {
       const cols = o % MAP_W;
       for (let dy = 0; dy < n; dy++) {
         for (let dx = 0; dx < n; dx++) {
-          if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Fuori dai confini della città' };
+          if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
           const i = this.idx(rows + dy, cols + dx);
           const t = this.types[i];
           if (t >= 7 && !isZoneCode(t)) return { changed: false, cost: 0 };
           const onWater = isWater(this.terrain.tiles[i]);
-          if (onWater && key !== 'seaport' && key !== 'pump') return { changed: false, cost: 0, message: 'Non puoi costruire in acqua' };
-          if (this.terrain.tiles[i] === T.ROCK) return { changed: false, cost: 0, message: 'La roccia non è edificabile' };
+          if (onWater && key !== 'seaport' && key !== 'pump') return { changed: false, cost: 0, message: 'You cannot build on water' };
+          if (this.terrain.tiles[i] === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
         }
       }
       if (bt.landmark) {
         let nLand = 0;
         for (const b of this.buildings.values()) if (bt_landmark(b.bt)) nLand++;
-        if (nLand >= 10) return { changed: false, cost: 0, message: 'Massimo 10 landmark per città' };
+        if (nLand >= 10) return { changed: false, cost: 0, message: 'Maximum 10 landmarks per city' };
       }
-      if (this.funds < bt.cost) return { changed: false, cost: 0, message: 'Fondi insufficienti (' + bt.cost.toLocaleString('it-IT') + ') ' };
+      if (this.funds < bt.cost) return { changed: false, cost: 0, message: 'Insufficient funds (' + bt.cost.toLocaleString('it-IT') + ') ' };
       if (key === 'seaport' || key === 'pump') {
         let nearWater = false;
         for (let dy = -2; dy < n + 2 && !nearWater; dy++) for (let dx = -2; dx < n + 2; dx++) {
           const rr = rows + dy, cc = cols + dx;
           if (this.inBounds(rr, cc) && isWater(this.terrain.tiles[this.idx(rr, cc)])) nearWater = true;
         }
-        if (!nearWater) return { changed: false, cost: 0, message: 'Deve essere vicino a un fiume o al mare' };
+        if (!nearWater) return { changed: false, cost: 0, message: 'Must be near a river or the sea' };
       }
       const code = BUILDING_CODE[key];
       for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
@@ -520,7 +520,7 @@ export class City {
     }
     if (op.type === 'zone') {
       if (cur !== 0) return { changed: false, cost: 0 };
-      if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'Non puoi edificare in acqua o roccia' };
+      if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
       this.zoneTiles.push(i);
@@ -528,7 +528,7 @@ export class City {
       return { changed: true, cost: 10 };
     }
     if (op.type === 'road') {
-      if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'Impossibile costruire strade qui' };
+      if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'Cannot build roads here' };
       if (cur === CODE.road) return { changed: false, cost: 0 };
       if (cur === 0) this.removeEmpty(i);
       else this.dropZone(i);
@@ -549,7 +549,7 @@ export class City {
       this.types[i] = CODE.pipe;
       return { changed: true, cost: 5 };
     }
-    if (cur === 0) return { changed: false, cost: 0, message: 'Qui non c\'è nulla da demolire' };
+    if (cur === 0) return { changed: false, cost: 0, message: 'Nothing to demolish here' };
     if (isZoneCode(cur)) {
       this.removeZone(i);
       return { changed: true, cost: 1 };

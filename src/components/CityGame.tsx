@@ -84,22 +84,22 @@ const KEY_HINT: Partial<Record<Tool, string>> = {
 };
 
 const TOOL_GROUPS: { label: string; items: { tool: Tool; label: string }[] }[] = [
-  { label: 'Vista', items: [{ tool: 'pan', label: 'Mano (sposta)' }] },
+  { label: 'View', items: [{ tool: 'pan', label: 'Hand (pan)' }] },
   {
-    label: 'Zone',
+    label: 'Zones',
     items: ZONE_TOOL_KEYS.map((k) => ({ tool: k as Tool, label: ZONE_TOOLS[k].label })),
   },
   {
-    label: 'Reti e scavo',
+    label: 'Networks',
     items: [
-      { tool: 'road', label: 'Strada' },
-      { tool: 'wire', label: 'Cavo elettrico' },
-      { tool: 'pipe', label: 'Tubo acqua' },
-      { tool: 'bulldoze', label: 'Demolisci' },
+      { tool: 'road', label: 'Road' },
+      { tool: 'wire', label: 'Power Line' },
+      { tool: 'pipe', label: 'Water Pipe' },
+      { tool: 'bulldoze', label: 'Demolish' },
     ],
   },
   {
-    label: 'Edifici',
+    label: 'Buildings',
     items: (Object.keys(BUILDINGS) as Exclude<BuildingKey, ZoneType>[]).map((k) => ({
       tool: k as Tool,
       label: BUILDINGS[k].label,
@@ -108,132 +108,86 @@ const TOOL_GROUPS: { label: string; items: { tool: Tool; label: string }[] }[] =
 ];
 
 const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: string; reject?: string }> = {
-  gift_arco: {
-    title: 'Un regalo della Fondazione',
-    body: 'La Fondazione vuole donare alla città l\'Arco della città: un monumento che porterà grandi benefici di immagine. Lo accetti?',
-    accept: 'Accetta l\'Arco',
-    reject: 'Rifiuta',
-  },
-  gift_fusion: {
-    title: 'Reattore S.C. 3000',
-    body: 'Un benefattore offre alla città un reattore a fusione: energia pulita quasi infinita. Lo accetti?',
-    accept: 'Accetta il reattore',
-    reject: 'Rifiuta',
-  },
-  gift_cash: { title: 'Donazione', body: 'Un cittadino generoso dona 10.000 § alla città.', accept: 'Accetta', reject: 'Rifiuta' },
-  disaster_fire: { title: 'Incendio!', body: 'Un incendio si è sviluppato in città: senza pompieri si propagherà.', accept: 'Chiudi' },
-  disaster_tornado: { title: 'Tornado!', body: 'Un tornado ha colpito la città.', accept: 'Chiudi' },
-  disaster_earthquake: { title: 'Terremoto!', body: 'Un terremoto ha danneggiato alcuni edifici.', accept: 'Chiudi' },
-  disaster_ufo: { title: 'Disco volante!', body: 'Strani visitatori sorvolano la città.', accept: 'Chiudi' },
-  disaster_meltdown: { title: 'Fusione del reattore!', body: 'Un impianto nucleare è andato in fusione: la zona è contaminata.', accept: 'Chiudi' },
-  disaster_riot: { title: 'Rivolta in città!', body: 'I cittadini sono scesi in piazza: ristabilisci l\'ordine con più servizi.', accept: 'Chiudi' },
-  advice: {
-    title: 'Consiglio degli advisor',
-    body: 'Le tasse residenziali sono molto alte: i cittadini sono scontenti. Valuta di abbassarle dal Bilancio.',
-    accept: 'Ho capito',
-  },
-  news: { title: 'Notizie', body: 'La città è al centro dell\'attenzione regionale.', accept: 'OK' },
-  offer: { title: 'Offerta dalla regione', body: 'Un contributo di 5.000 § per sostenere la crescita della città. Accetti?', accept: 'Accetta', reject: 'Rifiuta' },
-  casino: {
-    title: 'Proposta da fuori città',
-    body: 'Un gruppo di investitori vuole aprire un casinò: 15.000 § subito, ma più crimine e meno valore del terreno. Accetti?',
-    accept: 'Accetta il casinò',
-    reject: 'Rifiuta',
-  },
-  prison: {
-    title: 'Carcere di massima sicurezza',
-    body: 'Lo stato offre 12.000 § per ospitare un carcere: fondi subito, ma cala il valore del terreno. Accetti?',
-    accept: 'Accetta il carcere',
-    reject: 'Rifiuta',
-  },
-  petition: {
-    title: 'Petizione dei cittadini',
-    body: 'I cittadini chiedono di ridurre le tasse residenziali del 20%. Accetti? (approvazione +4, oppure −4 se rifiuti)',
-    accept: 'Accetta la petizione',
-    reject: 'Rifiuta',
-  },
-  deal_renegotiate: {
-    title: 'Rinegoziazione degli accordi',
-    body: 'Una città vicina chiede di rinegoziare gli accordi: accettando ricevi 1.200 § e i termini restano; rifiutando gli accordi si annullano con una penale di 1.500 §.',
-    accept: 'Rinegozia (+1.200 §)',
-    reject: 'Annulla gli accordi (−1.500 §)',
-  },
-  garbage: {
-    title: 'Emergenza rifiuti',
-    body: 'La spazzatura si accumula: costruisci una discarica o un termovalorizzatore per smaltirla.',
-    accept: 'Ho capito',
-  },
+  gift_arco: { title: 'A gift from the Foundation', body: 'The Foundation wants to donate the City Arch: a monument that will bring a big image boost. Do you accept?', accept: 'Accept the Arch', reject: 'Refuse' },
+  gift_fusion: { title: 'S.C. 3000 Reactor', body: 'A benefactor offers the city a fusion reactor: nearly endless clean power. Do you accept?', accept: 'Accept the reactor', reject: 'Refuse' },
+  gift_cash: { title: 'Donation', body: 'A generous citizen donates 10,000 § to the city.', accept: 'Accept', reject: 'Refuse' },
+  disaster_fire: { title: 'Fire!', body: 'A fire broke out in the city: without firefighters it will spread.', accept: 'Close' },
+  disaster_tornado: { title: 'Tornado!', body: 'A tornado hit the city.', accept: 'Close' },
+  disaster_earthquake: { title: 'Earthquake!', body: 'An earthquake damaged some buildings.', accept: 'Close' },
+  disaster_ufo: { title: 'UFO!', body: 'Strange visitors are flying over the city.', accept: 'Close' },
+  disaster_meltdown: { title: 'Reactor meltdown!', body: 'A nuclear plant melted down: the area is contaminated.', accept: 'Close' },
+  disaster_riot: { title: 'Riot in the city!', body: 'Citizens took to the streets: restore order with more services.', accept: 'Close' },
+  advice: { title: 'Advisor advice', body: 'Residential taxes are very high: citizens are unhappy. Consider lowering them in the Budget.', accept: 'Got it' },
+  news: { title: 'News', body: 'The city is the focus of regional attention.', accept: 'OK' },
+  offer: { title: 'Regional offer', body: 'A 5,000 § grant to support city growth. Do you accept?', accept: 'Accept', reject: 'Refuse' },
+  casino: { title: 'Proposal from outside the city', body: 'Investors want to open a casino: 15,000 § now, but more crime and lower land value. Do you accept?', accept: 'Accept casino', reject: 'Refuse' },
+  prison: { title: 'Maximum security prison', body: 'The state offers 12,000 § to host a prison: funds now, but land value drops. Do you accept?', accept: 'Accept prison', reject: 'Refuse' },
+  petition: { title: 'Citizens petition', body: 'Citizens ask to cut residential taxes by 20%. Do you accept? (approval +4, or -4 if you refuse)', accept: 'Accept petition', reject: 'Refuse' },
+  garbage: { title: 'Garbage emergency', body: 'Trash is piling up: build a landfill or an incinerator to dispose of it.', accept: 'Got it' },
+  deal_renegotiate: { title: 'Deal renegotiation', body: 'A neighboring city asks to renegotiate the deals: accepting pays 1,200 § and keeps the terms; refusing cancels the deals with a 1,500 § penalty.', accept: 'Renegotiate (+1,200 §)', reject: 'Cancel deals (−1,500 §)' },
 };
 
 const ADVISORS: { name: string; role: string }[] = [
-  { name: 'Maria Conti', role: 'Finanze' },
-  { name: 'Luca Ferri', role: 'Trasporti' },
-  { name: 'Sofia Bianchi', role: 'Ambiente' },
-  { name: 'Giorgio Verdi', role: 'Pianificazione' },
-  { name: 'Anna Neri', role: 'Sicurezza' },
-  { name: 'Paolo Rossi', role: 'Salute e Istruzione' },
-  { name: 'Elena Gialli', role: 'Servizi' },
+  { name: 'Maria Conti', role: 'Finance' },
+  { name: 'Luca Ferri', role: 'Transport' },
+  { name: 'Sofia Bianchi', role: 'Environment' },
+  { name: 'Giorgio Verdi', role: 'Planning' },
+  { name: 'Anna Neri', role: 'Safety' },
+  { name: 'Paolo Rossi', role: 'Health & Education' },
+  { name: 'Elena Gialli', role: 'Utilities' },
 ];
 
 function advisorText(role: string, s: CityStats, city: City): string {
   switch (role) {
-    case 'Finanze':
-      if (city.funds < 0) return 'Siamo in rosso: alza le tasse o taglia i servizi dal Bilancio.';
-      if (s.income < s.expenses) return 'Le entrate non coprono le spese: rivedi le tasse o i regolamenti.';
-      if (city.knobs[0] > 70) return 'Le tasse residenziali sono alte: i cittadini potrebbero andarsene.';
-      return `Tesoro di ${Math.round(city.funds).toLocaleString('it-IT')} §: bilancio sotto controllo.`;
-    case 'Trasporti':
-      if (s.traffic > 70) return 'Traffico paralizzato: aggiungi strade o una stazione metropolitana.';
-      if (s.traffic < 15) return 'Le strade sono scorrevoli: la rete regge.';
-      return `Traffico al ${s.traffic}%: monitora gli incroci principali.`;
-    case 'Ambiente':
-      if (s.garbage > 60) return `Rifiuti al ${s.garbage}%: serve una discarica o un termovalorizzatore.`;
-      if (s.pollution > 55) return 'Inquinamento alto: aggiungi parchi e sposta le industrie.';
-      return 'Aria e rifiuti sotto controllo.';
-    case 'Pianificazione':
-      if (s.landValue < 35) return 'Valore del terreno basso: parchi, piazze e servizi lo alzeranno.';
-      if (city.rci[0] > 60) return 'Forte domanda residenziale: zóna nuove aree.';
-      return `Valore del terreno al ${s.landValue}%: buona pianificazione.`;
-    case 'Sicurezza':
-      if (s.crime > 45) return 'Crimine in crescita: costruisci stazioni di polizia.';
-      return `Crimine al ${s.crime}%: la città è sicura.`;
-    case 'Salute e Istruzione':
-      if (s.education < 35) return 'Istruzione bassa: scuole, biblioteche e università.';
-      if (s.approval < 45) return 'Approvazione bassa: ascolta i cittadini e migliora i servizi.';
-      return `Istruzione al ${s.education}%, approvazione ${s.approval}%.`;
+    case 'Finance':
+      if (city.funds < 0) return 'We are in the red: raise taxes or cut services in the Budget.';
+      if (s.income < s.expenses) return 'Income does not cover expenses: review taxes or ordinances.';
+      if (city.knobs[0] > 70) return 'Residential taxes are high: citizens may leave.';
+      return `Treasury of ${Math.round(city.funds).toLocaleString('en-US')} §: budget under control.`;
+    case 'Transport':
+      if (s.traffic > 70) return 'Traffic is gridlocked: add roads or a subway station.';
+      if (s.traffic < 15) return 'Roads are flowing: the network holds up.';
+      return `Traffic at ${s.traffic}%: watch the main junctions.`;
+    case 'Environment':
+      if (s.garbage > 60) return `Garbage at ${s.garbage}%: a landfill or incinerator is needed.`;
+      if (s.pollution > 55) return 'Pollution is high: add parks and move industry.';
+      return 'Air and garbage under control.';
+    case 'Planning':
+      if (s.landValue < 35) return 'Land value is low: parks, plazas and services will raise it.';
+      if (city.rci[0] > 60) return 'Strong residential demand: zone new areas.';
+      return `Land value at ${s.landValue}%: good planning.`;
+    case 'Safety':
+      if (s.crime > 45) return 'Crime is rising: build police stations.';
+      return `Crime at ${s.crime}%: the city is safe.`;
+    case 'Health & Education':
+      if (s.education < 35) return 'Education is low: schools, libraries and universities.';
+      if (s.approval < 45) return 'Approval is low: listen to citizens and improve services.';
+      return `Education ${s.education}%, approval ${s.approval}%.`;
     default:
-      if (s.powered < 80) return `Energia al ${s.powered}%: aggiungi centrali e cavi.`;
-      if (s.watered < 80) return `Acqua al ${s.watered}%: torri piezometriche e tubi.`;
-      return `Energia ${s.powered}% e acqua ${s.watered}%: reti efficienti.`;
+      if (s.powered < 80) return `Power at ${s.powered}%: add plants and power lines.`;
+      if (s.watered < 80) return `Water at ${s.watered}%: water towers and pipes.`;
+      return `Power ${s.powered}% and water ${s.watered}%: networks efficient.`;
   }
 }
 
 function cityNews(s: CityStats, city: City) {
-  if (s.garbage > 65) {
-    return { headline: 'Emergenza rifiuti in città', body: 'La spazzatura si accumula nei quartieri: i cittadini chiedono una discarica o un termovalorizzatore.', advisor: 'Ambiente' };
-  }
-  if (s.powered < 60) {
-    return { headline: 'Blackout: la città al buio', body: 'Manca energia elettrica: costruisci una centrale e collega con cavi.', advisor: 'Servizi' };
-  }
-  if (s.pollution > 60) {
-    return { headline: 'Smog e inquinamento', body: 'La qualità dell\'aria peggiora: parchi e regolamenti ambientali possono aiutare.', advisor: 'Ambiente' };
-  }
-  if (s.traffic > 70) {
-    return { headline: 'Traffico paralizzato nelle ore di punta', body: 'Le strade sono sature: aggiungi nuove vie o una metropolitana.', advisor: 'Trasporti' };
-  }
+  if (s.garbage > 65) return { headline: 'Garbage emergency in the city', body: 'Trash is piling up in the neighborhoods: citizens ask for a landfill or incinerator.', advisor: 'Environment' };
+  if (s.powered < 60) return { headline: 'Blackout: the city goes dark', body: 'Power is missing: build a plant and connect it with power lines.', advisor: 'Utilities' };
+  if (s.pollution > 60) return { headline: 'Smog and pollution', body: 'Air quality is getting worse: parks and environmental ordinances can help.', advisor: 'Environment' };
+  if (s.traffic > 70) return { headline: 'Traffic gridlocked at rush hour', body: 'Roads are saturated: add new roads or a subway.', advisor: 'Transport' };
   const fun = [
-    ['Donna scopre che il marito è una rara pianta di yucca', 'Dopo 36 anni di matrimonio, la signora Ada scopre che il consorte è una pianta grassa: la famiglia chiede più parchi.'],
-    ['La città stampa tutti i numeri sbagliati: 15 matrimoni', 'L\'elenco telefonico comunale ha un refuso: il sindaco promette una revisione.'],
-    ['Dal tavolo di Wise Guy Sammy', 'Il nostro editorialista chiede più piazze e una fontana in centro.'],
-    ['Festa in città: nuovi quartieri in arrivo', 'La popolazione cresce e i residenti chiedono scuole e biblioteche.'],
+    ['Woman discovers husband is a rare yucca plant', 'After 36 years of marriage, Mrs. Ada finds out her husband is a succulent: the family asks for more parks.'],
+    ['City prints all the wrong numbers: 15 weddings', 'The city phone book has a typo: the mayor promises a revision.'],
+    ['From the desk of Wise Guy Sammy', 'Our columnist asks for more plazas and a fountain downtown.'],
+    ['City festival: new neighborhoods coming', 'Population is growing and residents ask for schools and libraries.'],
   ];
   const seed = Math.abs(Math.floor(city.funds)) + s.population + city.generated;
   const f = fun[seed % fun.length];
-  return { headline: f[0], body: f[1], advisor: seed % 2 ? 'Pianificazione' : 'Finanze' };
+  return { headline: f[0], body: f[1], advisor: seed % 2 ? 'Planning' : 'Finance' };
 }
 
 const TERRAIN_NAMES: Record<number, string> = {
-  0: 'prato', 1: 'bosco', 2: 'roccia', 3: 'spiaggia', 4: 'lago', 5: 'fiume', 6: 'ferrovia', 7: 'autostrada', 8: 'metro', 9: 'neve',
+  0: 'grass', 1: 'forest', 2: 'rock', 3: 'beach', 4: 'lake', 5: 'river', 6: 'railway', 7: 'highway', 8: 'subway', 9: 'snow',
 };
 
 function nearestWater(city: City): { row: number; col: number } | null {
@@ -253,33 +207,33 @@ function describeTile(city: City, row: number, col: number): string {
   const i = row * MAP_W + col;
   const t = city.terrain.tiles[i];
   const c = city.types[i];
-  const parts = [`tile (${row}, ${col})`, TERRAIN_NAMES[t] ?? 'terreno'];
-  if (c >= 1 && c <= 3) parts.push('zona R');
-  else if (c === 2) parts.push('zona C');
-  else if (c === 4) parts.push('strada');
-  else if (c === 5) parts.push('cavo elettrico');
-  else if (c === 6) parts.push('tubo acqua');
-  else if (c >= 7 && c < 40) parts.push('edificio');
+  const parts = [`tile (${row}, ${col})`, TERRAIN_NAMES[t] ?? 'terrain'];
+  if (c >= 1 && c <= 3) parts.push('zone R');
+  else if (c === 2) parts.push('zone C');
+  else if (c === 4) parts.push('road');
+  else if (c === 5) parts.push('power line');
+  else if (c === 6) parts.push('water pipe');
+  else if (c >= 7 && c < 40) parts.push('building');
   return parts.join(' · ');
 }
 
 const CONTROLS: [string, string][] = [
-  ['Q / W / E', 'Zona residenziale bassa / media / alta'],
-  ['A / S / D', 'Zona commerciale bassa / media / alta'],
-  ['Z / X / C', 'Zona industriale bassa / media / alta'],
-  ['R', 'Strada · L cavo elettrico · I tubo acqua'],
-  ['H / F / P', 'Ospedale · Pompieri · Polizia'],
-  ['J / K / T / Y', 'Parco · Scuola · Stazione ferroviaria · Discarica'],
-  ['B / V · Alt+clic', 'Demolisci / libera zone · demolisci tile'],
-  ['G', 'Griglia dei blocchi'],
-  ['O', 'Bilancio e regolamenti'],
-  ['M', 'Dati città (normale, reti, valore, inquinamento, traffico, RCI)'],
-  ['1–5 · + / −', 'Livelli di zoom'],
-  ['? / ÷ · < / >', 'Pausa · velocità di gioco'],
-  ['Frecce · Spazio', 'Sposta la vista · centra sul cursore'],
-  ['Ctrl + clic', 'Interroga il tile'],
-  ['F2 · Ctrl+S', 'Salva la città'],
-  ['Esc', 'Chiude i pannelli / torna alla mano'],
+  ['Q / W / E', 'Residential zone: low / medium / high density'],
+  ['A / S / D', 'Commercial zone: low / medium / high density'],
+  ['Z / X / C', 'Industrial zone: low / medium / high density'],
+  ['R', 'Road · L power line · I water pipe'],
+  ['H / F / P', 'Hospital · Fire station · Police station'],
+  ['J / K / T / Y', 'Park · School · Train station · Landfill'],
+  ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
+  ['G', 'Block grid overlay'],
+  ['O', 'Budget & ordinances'],
+  ['M', 'City data (normal, networks, land value, pollution, traffic, RCI)'],
+  ['1–5 · + / −', 'Zoom levels'],
+  ['? / ÷ · < / >', 'Pause · game speed'],
+  ['Arrows · Space', 'Pan view · center on cursor'],
+  ['Ctrl + click', 'Query tile'],
+  ['F2 · Ctrl+S', 'Save city'],
+  ['Esc', 'Close panels / back to hand'],
 ];
 
 function opFor(tool: Tool, row: number, col: number): Op | null {
@@ -293,22 +247,22 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
 }
 
 function toolDetails(tool: Tool) {
-  if (tool === 'pan') return { title: 'Mano', desc: 'Trascina per spostarti nella mappa, rotella per lo zoom.', lines: [] as string[] };
-  if (tool === 'bulldoze') return { title: 'Demolisci', desc: 'Rimuove zone, strade, reti ed edifici.', lines: ['Costo: 1-25 §'] };
-  if (tool === 'road') return { title: 'Strada', desc: 'Collega zone e quartieri. Le zone devono affacciarsi sulla strada.', lines: ['Costo: 10 § per tile'] };
-  if (tool === 'wire') return { title: 'Cavo elettrico', desc: 'Trasporta l\'energia dalla centrale alle zone e agli edifici.', lines: ['Costo: 5 § per tile'] };
-  if (tool === 'pipe') return { title: 'Tubo acqua', desc: 'Porta l\'acqua dalla torre piezometrica alle zone e agli edifici.', lines: ['Costo: 5 § per tile'] };
+  if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
+  if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks and buildings.', lines: ['Cost: 1-25 §'] };
+  if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Zones need road access.', lines: ['Cost: 10 § per tile'] };
+  if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings.', lines: ['Cost: 5 § per tile'] };
+  if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool in ZONE_TOOLS) {
     const zt = ZONE_TOOLS[tool as ZoneTool];
     const z = ZONE_TYPES[zt.zone];
-    const dens = zt.density === 0 ? 'bassa densità: villette e piccoli negozi' : zt.density === 1 ? 'media densità: palazzine e uffici' : 'alta densità: grattacieli e grandi aziende';
-    return { title: zt.label, desc: `${z.desc} Zona a ${dens}.`, lines: ['Costo: 10 § per tile'] };
+    const dens = zt.density === 0 ? 'low density: houses and small shops' : zt.density === 1 ? 'medium density: apartments and offices' : 'high density: towers and big business';
+    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile'] };
   }
   const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
   const lines = [`Costo: ${bt.cost.toLocaleString('it-IT')} §`];
   if (bt.upkeep) lines.push(`Manutenzione: ${bt.upkeep} §/mese`);
-  if (bt.power) lines.push(`Energia: ${bt.power > 0 ? '+' : ''}${bt.power}`);
-  if (bt.water) lines.push(`Acqua: ${bt.water > 0 ? '+' : ''}${bt.water}`);
+  if (bt.power) lines.push(`Power: ${bt.power > 0 ? '+' : ''}${bt.power}`);
+  if (bt.water) lines.push(`Water: ${bt.water > 0 ? '+' : ''}${bt.water}`);
   if (bt.jobs) lines.push(`Posti di lavoro: ${bt.jobs}`);
   if (bt.radius) lines.push(`Raggio: ${bt.radius} tile`);
   return { title: bt.label, desc: bt.desc, lines };
@@ -386,7 +340,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       try {
         const res = await fetch(`/api/cities/${cityId}`);
         const data = (await res.json().catch(() => ({}))) as Partial<CityPayload> & { error?: string };
-        if (!res.ok || !data.id || !data.seed) throw new Error(data.error ?? 'Città non trovata.');
+        if (!res.ok || !data.id || !data.seed) throw new Error(data.error ?? 'City non trovata.');
         const c = data.data
           ? await decodeCitySave(data.seed, data.sector_x ?? 0, data.sector_y ?? 0, base64ToBytes(data.data))
           : new City(data.seed, data.sector_x ?? 0, data.sector_y ?? 0);
@@ -397,7 +351,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         neighborFlowsRef.current = neighbors.map((n) => n.lastFlow).filter((f): f is CityFlows => !!f);
         neighborExportRef.current = neighbors.filter((n) => n.lastFlow).map((n) => ({ lastFlow: n.lastFlow as CityFlows }));
         cityRef.current = c;
-        setMeta({ name: data.name ?? 'Città', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '' });
+        setMeta({ name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '' });
         const water = nearestWater(c);
         setCam({ cx: water ? (water.col + 128) / 2 : 128, cy: water ? (water.row + 128) / 2 : 128, zoom: 1 });
         setCity(c);
@@ -483,14 +437,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(j.error ?? 'Salvataggio non riuscito.');
+        throw new Error(j.error ?? 'Save failed.');
       }
       dirtyRef.current = false;
       setSaveState('saved');
       return true;
     } catch (e) {
       setSaveState('error');
-      showNotice(e instanceof Error ? e.message : 'Salvataggio non riuscito.');
+      showNotice(e instanceof Error ? e.message : 'Save failed.');
       return false;
     } finally {
       savingRef.current = false;
@@ -872,7 +826,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-12 shrink-0 items-center gap-x-2.5 border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-base drop-shadow">🏙️</span>
-          <span className="truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'Città'}</span>
+          <span className="truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'City'}</span>
           <span className="hidden rounded border border-[#5f78b8]/40 bg-white/40 px-1.5 py-0.5 text-[11px] text-[#253a6a] md:inline">
             settore ({meta?.sx},{meta?.sy}) · {meta?.region}
           </span>
@@ -904,7 +858,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'
             }`}
           >
-            {saveState === 'saving' ? 'Salvo…' : saveState === 'saved' ? 'Salvato ✓' : saveState === 'error' ? 'Riprova a salvare' : 'Salva'}
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : saveState === 'error' ? 'Retry save' : 'Save'}
           </button>
           <button
             onClick={() => setHelpOpen(true)}
@@ -926,7 +880,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             Bilancio
           </button>
           <button onClick={() => void leave()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
-            ← Regione
+            ← Region
           </button>
           <button onClick={() => void leaveAndLogout()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
             Esci
@@ -938,7 +892,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         {city.activeDisaster && (
           <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded border border-rose-300/50 bg-rose-950/90 px-3 py-1 text-[10px] font-semibold text-rose-100 shadow-xl">
             <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} gg</span>
-            {([['fire', 'Pompieri 800§'], ['police', 'Polizia 600§'], ['repair', 'Soccorso 900§']] as const).map(([k, lbl]) => (
+            {([['fire', 'Fire 800§'], ['police', 'Police 600§'], ['repair', 'Rescue 900§']] as const).map(([k, lbl]) => (
               <button
                 key={k}
                 onClick={() => {
@@ -957,7 +911,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
         {city.rebuildQueue.length > 0 && (
           <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/80 px-2 py-1 text-[10px] text-emerald-200">
-            🏗️ Ricostruzione in corso: {city.rebuildQueue.length} interventi
+            🏗️ Rebuilding: {city.rebuildQueue.length} projects
           </div>
         )}
         <div ref={wrapRef} className="absolute inset-0">
@@ -1019,27 +973,27 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border border-[#7fb2d8]/40 bg-[#12283f]/95 text-xs text-[#dcecf9] shadow-[0_4px_16px_rgba(0,0,0,0.55)] backdrop-blur">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
-                <span className="font-semibold text-white">Bilancio e regolamenti</span>
+                <span className="font-semibold text-white">Budget & ordinances</span>
                 <button onClick={() => setBudgetOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div className="rounded-lg bg-emerald-500/10 px-2 py-1.5">
-                    <div className="text-[#44547c]">Entrate</div>
+                    <div className="text-[#44547c]">Income</div>
                     <div className="font-semibold text-emerald-300">+{s.income} §</div>
                   </div>
                   <div className="rounded-lg bg-rose-500/10 px-2 py-1.5">
-                    <div className="text-[#44547c]">Spese</div>
+                    <div className="text-[#44547c]">Expenses</div>
                     <div className="font-semibold text-rose-300">−{s.expenses} §</div>
                   </div>
                 </div>
                 <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                  <div className="mb-1 font-semibold text-[#ffe08a]">Accordi con i vicini</div>
-                  {([['power', 'Elettricità'], ['water', 'Acqua'], ['garbage', 'Rifiuti']] as const).map(([k, label]) => (
+                  <div className="mb-1 font-semibold text-[#ffe08a]">Neighbor deals</div>
+                  {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([k, label]) => (
                     <div key={k} className="mb-1 flex items-center justify-between gap-2">
                       <span className="text-[#dcecf9]">{label}</span>
                       <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[10px]">
-                        {([[-1, 'Vendi'], [0, '—'], [1, 'Compra']] as const).map(([v, lbl]) => (
+                        {([[-1, 'Sell'], [0, '—'], [1, 'Buy']] as const).map(([v, lbl]) => (
                           <button
                             key={lbl}
                             onClick={() => {
@@ -1058,7 +1012,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       </div>
                     </div>
                   ))}
-                  <p className="text-[10px] text-[#a9c4da]">Attivi solo con città vicine nella regione.</p>
+                  <p className="text-[10px] text-[#a9c4da]">Active only with neighboring cities in the region.</p>
                 </div>
                 {KNOB_NAMES.map(([label], i) => (
                   <label key={label} className="block">
@@ -1087,32 +1041,32 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           ) : (
             <div className="rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#e9eeff]/95 to-[#c3cff6]/95 p-3 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-semibold text-[#5b3f1c]">Dati città</span>
+                <span className="font-semibold text-[#5b3f1c]">City data</span>
                 <select
                   value={overlay}
                   onChange={(e) => setOverlay(e.target.value as OverlayKind)}
                   className="rounded border border-[#5f78b8]/45 bg-white/60 px-1.5 py-0.5 text-[11px] text-[#18264f] outline-none"
                 >
-                  <option value="none">Mappa normale</option>
-                  <option value="pol">Inquinamento</option>
-                  <option value="lv">Valore del terreno</option>
-                  <option value="tr">Traffico</option>
-                  <option value="rci">Domanda RCI</option>
-                  <option value="net">Reti (acqua e cavi)</option>
+                  <option value="none">Normal map</option>
+                  <option value="pol">Pollution</option>
+                  <option value="lv">Land value</option>
+                  <option value="tr">Traffic</option>
+                  <option value="rci">RCI demand</option>
+                  <option value="net">Networks (water & power)</option>
                 </select>
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 text-center">
                 <div className="rounded-lg bg-white/5 px-1 py-1.5">
-                  <div className="text-[10px] text-[#5a6890]">Popolazione</div>
+                  <div className="text-[10px] text-[#5a6890]">Population</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.population).toLocaleString('it-IT')}</div>
                 </div>
                 <div className="rounded-lg bg-white/5 px-1 py-1.5">
-                  <div className="text-[10px] text-[#5a6890]">Lavori</div>
+                  <div className="text-[10px] text-[#5a6890]">Jobs</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.jobs).toLocaleString('it-IT')}</div>
                 </div>
                 <div className="rounded-lg bg-white/5 px-1 py-1.5">
-                  <div className="text-[10px] text-[#5a6890]">Occupati</div>
+                  <div className="text-[10px] text-[#5a6890]">Employed</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.employed).toLocaleString('it-IT')}</div>
                 </div>
               </div>
@@ -1124,17 +1078,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
 
               <dl className="mt-2 space-y-1 text-[11px]">
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Approvazione</dt><dd className="tabular-nums text-[#1a274a]">{s.approval}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Energia</dt><dd className="tabular-nums text-[#1a274a]">{s.power.supplied}/{s.power.demand} · {s.powered}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Acqua</dt><dd className="tabular-nums text-[#1a274a]">{s.water.supplied}/{s.water.demand} · {s.watered}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Traffico</dt><dd className="tabular-nums text-[#1a274a]">{s.traffic}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Inquinamento</dt><dd className="tabular-nums text-[#1a274a]">{s.pollution}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Valore terreno</dt><dd className="tabular-nums text-[#1a274a]">{s.landValue}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Crimine</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Istruzione</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Rifiuti</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'text-rose-300' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Stagione</dt><dd className="text-[#1a274a]">{s.season}</dd></div>
-                <div className="flex justify-between"><dt className="text-[#5a6890]">Edifici e zone</dt><dd className="tabular-nums text-[#1a274a]">{s.buildings}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Approval</dt><dd className="tabular-nums text-[#1a274a]">{s.approval}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Power</dt><dd className="tabular-nums text-[#1a274a]">{s.power.supplied}/{s.power.demand} · {s.powered}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Water</dt><dd className="tabular-nums text-[#1a274a]">{s.water.supplied}/{s.water.demand} · {s.watered}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Traffic</dt><dd className="tabular-nums text-[#1a274a]">{s.traffic}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Pollution</dt><dd className="tabular-nums text-[#1a274a]">{s.pollution}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Land value</dt><dd className="tabular-nums text-[#1a274a]">{s.landValue}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'text-rose-300' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Season</dt><dd className="text-[#1a274a]">{s.season}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Buildings & zones</dt><dd className="tabular-nums text-[#1a274a]">{s.buildings}</dd></div>
               </dl>
             </div>
           )}

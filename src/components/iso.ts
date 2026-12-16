@@ -389,28 +389,35 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.stroke();
       }
 
-      // --- strade urbane (marciapiedi, asfalto, mezzeria)
+      // --- urban roads: sidewalks, asphalt, lane markings and crosswalks
       if (code === CODE.road) {
+        // sidewalk base
         ctx.fillStyle = pal.sidewalk;
         diamond(ctx, sx, sy, gha, ghb);
         ctx.fill();
-        ctx.strokeStyle = pal.curb;
-        ctx.lineWidth = Math.max(1, 1.4 * zoom);
-        diamond(ctx, sx, sy, gha, ghb);
-        ctx.stroke();
 
         const conn = [isRoadAt(r - 1, c), isRoadAt(r, c + 1), isRoadAt(r + 1, c), isRoadAt(r, c - 1)];
-        if (!conn.some(Boolean)) {
+        const degree = conn.filter(Boolean).length;
+        const edges: [P, P, P][] = [
+          [[sx, sy - hb], [sx + ha, sy], [sx, sy]],
+          [[sx + ha, sy], [sx, sy + hb], [sx, sy]],
+          [[sx, sy + hb], [sx - ha, sy], [sx, sy]],
+          [[sx - ha, sy], [sx, sy - hb], [sx, sy]],
+        ];
+        // curb only along edges without a road continuation
+        ctx.strokeStyle = pal.curb;
+        ctx.lineWidth = Math.max(1, 1.6 * zoom);
+        for (let k = 0; k < 4; k++) {
+          if (conn[k]) continue;
+          line(ctx, edges[k][0][0], edges[k][0][1], edges[k][1][0], edges[k][1][1]);
+        }
+
+        if (degree === 0) {
           ctx.fillStyle = pal.asphalt;
           diamond(ctx, sx, sy, ha * 0.42, hb * 0.42);
           ctx.fill();
         } else {
-          const edges: [P, P, P][] = [
-            [[sx, sy - hb], [sx + ha, sy], [sx, sy]],
-            [[sx + ha, sy], [sx, sy + hb], [sx, sy]],
-            [[sx, sy + hb], [sx - ha, sy], [sx, sy]],
-            [[sx - ha, sy], [sx, sy - hb], [sx, sy]],
-          ];
+          // asphalt arms toward each connected edge
           for (let k = 0; k < 4; k++) {
             if (!conn[k]) continue;
             const [e1, e2, center] = edges[k];
@@ -418,10 +425,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             const my = (e1[1] + e2[1]) / 2;
             const dx = e2[0] - e1[0];
             const dy = e2[1] - e1[1];
-            const o1x = mx - dx * 0.3;
-            const o1y = my - dy * 0.3;
-            const o2x = mx + dx * 0.3;
-            const o2y = my + dy * 0.3;
+            const o1x = mx - dx * 0.3, o1y = my - dy * 0.3;
+            const o2x = mx + dx * 0.3, o2y = my + dy * 0.3;
             const vx = center[0] - mx;
             const vy = center[1] - my;
             ctx.fillStyle = pal.asphalt;
@@ -432,15 +437,55 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.lineTo(o1x + vx, o1y + vy);
             ctx.closePath();
             ctx.fill();
-            ctx.strokeStyle = 'rgba(244, 226, 150, 0.8)';
-            ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-            ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
-            line(ctx, mx, my, (mx + center[0]) / 2, (my + center[1]) / 2);
-            ctx.setLineDash([]);
+            // dark edge along the arm
+            ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
+            ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
+            ctx.stroke();
+
+            // crosswalk stripes at intersections (3 or 4 ways)
+            if (degree >= 3) {
+              const qx = mx + vx * 0.22;
+              const qy = my + vy * 0.22;
+              ctx.strokeStyle = 'rgba(240, 240, 236, 0.58)';
+              ctx.lineWidth = Math.max(1.2, 1.8 * zoom);
+              const bars = [0.18, 0.3, 0.42];
+              for (const b of bars) {
+                const bxx = qx - vx * b * 0.2;
+                const byy = qy - vy * b * 0.2;
+                line(ctx, bxx - dx * 0.26, byy - dy * 0.26, bxx + dx * 0.26, byy + dy * 0.26);
+              }
+            }
           }
+          // center diamond and lane markings
           ctx.fillStyle = pal.asphalt;
           diamond(ctx, sx, sy, ha * 0.22, hb * 0.22);
           ctx.fill();
+          ctx.strokeStyle = 'rgba(244, 226, 150, 0.82)';
+          ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+          const opposite = (conn[0] && conn[2]) || (conn[1] && conn[3]);
+          if (degree === 2 && opposite) {
+            // straight road: center line across the tile
+            const k = conn[0] && conn[2] ? 0 : 1;
+            const a1 = edges[k][0], a2 = edges[k][1];
+            const b1 = edges[k + 2][0], b2 = edges[k + 2][1];
+            ctx.setLineDash([5 * zoom, 4 * zoom]);
+            line(ctx, (a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2, (b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2);
+            ctx.setLineDash([]);
+          } else if (degree === 2) {
+            // corner: curved dashed center line between the two open edges
+            const open: number[] = [];
+            for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
+            const ea1 = edges[open[0]][0], ea2 = edges[open[0]][1];
+            const eb1 = edges[open[1]][0], eb2 = edges[open[1]][1];
+            const ax = (ea1[0] + ea2[0]) / 2, ay = (ea1[1] + ea2[1]) / 2;
+            const bx = (eb1[0] + eb2[0]) / 2, by = (eb1[1] + eb2[1]) / 2;
+            ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.quadraticCurveTo(sx, sy, bx, by);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
         }
       }
 
