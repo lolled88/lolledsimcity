@@ -1,0 +1,340 @@
+# Piano di analisi e sviluppo — Manuale SimCity 3000 Unlimited
+
+Fonte: `SIMCITY3UN Manual.pdf` (226 pagine, `SC3UNpcMAN-tw`, manuale PC in inglese).
+Progetto: **Metropolis 3000** (Next.js 16 App Router, React 19, motore TS puro in `src/game/`, renderer canvas in `src/components/`, Postgres Neon).
+
+Questo piano serve a **analizzare il manuale punto per punto** e **sviluppare in sequenza** ciò che manca o è parziale, senza copiare testi, nomi, edifici o asset originali: si studiano le **regole di gioco** e si riscrivono con nomi, testi, grafica e contenuti nostri (vedi §6).
+
+---
+
+## 0. Metodo di lavoro (per ogni punto/WP)
+
+Ogni punto del manuale diventa una scheda **WP** (work package) con:
+
+1. **R — Riferimento**: capitolo e pagine del manuale (`pp. …`) e cosa descrive.
+2. **A — Analisi**: si estrae la regola in una scheda tecnica in `docs/spec/` (tabella di numeri, formule, condizioni, casi limite, testi UI in inglese, nomi nostri).
+3. **G — Gap**: confronto con il codice attuale (file, funzioni, campi di stato, UI) e classificazione ⬜ assente / 🟡 parziale / ✅ presente.
+4. **S — Sviluppo**: modifiche mirate a motore (`src/game/`), rendering (`iso.ts`/`anim.ts`/`sprites.ts`), UI (`CityGame.tsx`/`Regions.tsx`), persistenza (`codec.ts`/`persist.ts`/`db.ts`/`api`), con formato salvataggio compatibile (versione incrementale).
+5. **T — Test**: casi in `tests/engine.test.ts` (motore), `scratchpad/scenecheck.js` (rendering senza browser), `tests/e2e.mjs` (API live), più verifica visiva sul sito dopo il deploy.
+6. **D — Definition of Done**: test verdi, `tsc`, `eslint`, e2e live, screenshot, commit + push (branch `main`, deploy Vercel automatico), risposta in italiano.
+
+Legenda stato attuale: ✅ presente · 🟡 parziale · ⬜ assente.
+
+Regole di progetto da rispettare sempre:
+- Nessuna dipendenza nuova se non indispensabile; niente asset esterni; grafica procedurale.
+- Tutto il testo di gioco in inglese, README/commenti in italiano.
+- Salvataggi compatibili con i seed e i blob esistenti (codec v6, `CityState` con campi opzionali).
+- Dopo ogni WP: test motore + scenecheck + e2e live + commit e push, con verifica visiva quando cambia la grafica.
+- Un WP per volta, in ordine di dipendenza (§2), mai due WP in parallelo sullo stesso file.
+
+---
+
+## 1. Tracciabilità manuale → progetto (punto per punto)
+
+| # | Sezione manuale (pagine) | Cosa descrive | Stato oggi | WP |
+|---|---|---|---|---|
+| 1 | Tutorial pp. 9-23; Scenario tutorials pp. 24-26 | 11 passi guidati + tutorial scenari | ⬜ | WP-11 |
+| 2 | Opening menu pp. 28-30; City options pp. 68-71 | Start New City: nome città, nome sindaco, difficoltà, anno iniziale, dimensione, disastri on/off, auto budget, grafica (paesaggio/alberi/edifici), edifici utente | 🟡 (solo nome e lotto da regione) | WP-01 |
+| 3 | Terrain Editor pp. 30-32 | bordo mappa terra/costa, centro (fiumi/montagna/pianura/lago), rotazione, slider montagne/acqua/alberi, rigenera; micro-editing (alza/abbassa/livella/alberi/acqua superficiale/demolisci); Accept | ⬜ (solo alza/abbassa/livella/alberi in gioco) | WP-02 |
+| 4 | Starter Town p. 32; Real City Terrain p. 33; Load City pp. 33, 68-71 | città pronte, terreni predefiniti, caricamento/scelta | ⬜ (load da DB una città per lotto) | WP-02 |
+| 5 | Preferences pp. 35-36 | performance (zoom visibilità traffico/pedoni/animazioni), general (tips, auto go to disasters), sound | ⬜ (culling solo hardcoded) | WP-01 |
+| 6 | Information Bar pp. 37-39 | nome, popolazione, fondi, data, news ticker colorato e cliccabile, velocità simulazione, RCI demand, Query Tool e finestra query | 🟡 (dati sì, ticker/query finestra parziali) | WP-06 |
+| 7 | Navigation Panel pp. 40-43 | mappa di navigazione, ruota, zoom, View City Layers (sopra/sotto/mappe dati), griglia terreno, nascondi barre | 🟡 (pan/zoom/ruota/minimappa; mancano layer toggle e mappe) | WP-06 |
+| 8 | Main Toolbar pp. 43-44 | menu/sottomenu, drop shadow blu/rosso, piazzamento click/drag, costo vivo, annulla con Shift | 🟡 (fantasma verde/rosso, costi; manca Shift e hide) | WP-06 |
+| 9 | Landscape pp. 44-45 | pianta alberi (riclic → sequoie/palme), crea acqua superficiale (stagni/laghi/fiumi/paludi), alza/abbassa/livella, demolizione | 🟡 (alza/abbassa/livella/alberi con costi; mancano acqua e vincoli strutture) | WP-02 |
+| 10 | Zone pp. 45-49 | R/C/I leggero/medio/denso, de-zone, landfill come zona, airport e seaport come zone (misure minime, requisiti), costi e Shift | 🟡 (RCI + densità, de-zone via zone; landfill/airport/seaport sono edifici) | WP-05 |
+| 11 | Build Transportation pp. 48-50 | strade, superstrade, incroci, on-ramp, ponti (causeway/sospesi), gallerie, treni + stazione, metropolitana + stazione, raccordo metro-rotaia | 🟡 (strade, rampe, ponti dritti, gallerie, treni; mancano bus, metro, on-ramp, superstrade elevate) | WP-03 |
+| 12 | Build Utilities pp. 50-53 | linee elettriche, 9 centrali con anni di invenzione, tubi acqua, 3 tipi di pompe, rifiuti (recycling/inceneritore/waste-to-energy) | 🟡 (centrali, linee, tubi, torre/pompa, rifiuti; mancano regole 5/7 tile, tratamento/desalinizzazione, microonde, anni, landfill zona) | WP-04 |
+| 13 | Place Civic/Special pp. 53-56 | polizia + carcere, vigili del fuoco, ospedale, scuola, college, biblioteca, museo, parchi, fontane, stagno, parco giochi, marina, zoo, parco sportivo, landmark (uno per tipo), premi | 🟡 (molti edifici ci sono; mancano carcere, college, parchi piccoli/grandi, fontana, stagno, parco giochi, marina, zoo, parco sportivo, premi separati) | WP-05 |
+| 14 | Emergency pp. 56-58 | Go to disaster, sirena, dispatch polizia/pompieri/crop duster, disastri (fuoco/tornado/terremoto/tumulto/UFO/nube tossica/vortice/locuste/detriti spaziali), blocco velocità, toggle disastri | 🟡 (6 disastri, dispatch base; mancano sirena, crop duster, 4 disastri, blocco velocità, toggle) | WP-07 |
+| 15 | Meet pp. 59-62 | 7 advisor (news/briefing/ordinanze), petizioni con Impact Analysis/accetta/rifiuta/dismiss, rewards & opportunities, vicini | 🟡 (7 advisor con testo, dialoghi; mancano impact analysis, rewards window, news topics) | WP-09 |
+| 16 | Neighbors pp. 62, 65; deals pp. 90 | connessioni per risorsa, contratti, finestra vicini, discuss/terminate, seaport/airport come connessioni | 🟡 (deals base; mancano requisiti connessione e finestra) | WP-09 |
+| 17 | Adjust & Review: snapshots pp. 63-65 | scatta (piccolo/medio/grande), didascalia, album per città, cronologia, elimina/ingrandisci | ⬜ | WP-06 |
+| 18 | Budget/Ordinances/Scenario status/View Data pp. 65-67 | facciate entrate/uscite, budget ottimo, prestiti, costo ordinanze, mappe dati, grafici (istruzione, salute, popolazione, elettricità) | 🟡 (32 knob, nessun prestito, grafici mancanti) | WP-04 / WP-06 |
+| 19 | Financial Dept pp. 86-92 | Simoleons, formula tasse, budget 6 dipartimenti con ottimo, scioperi, prestiti, business/neighbor deals, finestra budget | 🟡 | WP-04 |
+| 20 | Transportation Dept pp. 93-96 | sistema privato/pubblico, incroci, on-ramp, ponti, gallerie, bus/treni/metro, budget manutenzione e scioperi | 🟡 | WP-03 |
+| 21 | City Planning Dept pp. 97-101 | zone RCI/densità, RCI demand, land value, NIMBY, airport/seaport/landfill zone | 🟡 | WP-05 |
+| 22 | Environmental Dept pp. 102-105 | rifiuti, discarica, inceneritori, riciclaggio, deal rifiuti, inquinamento aria/acqua | 🟡 | WP-04 |
+| 23 | Public Safety Dept pp. 106-110 | polizia (distretto/radius/effetto/budget/sciopero), carceri, incendio, copertura, dispatch | 🟡 | WP-07 |
+| 24 | HEA Dept pp. 111-113 | salute/aspettativa di vita 59-90, istruzione EQ/decadimento adulti, aura, approvazione | 🟡 | WP-05 |
+| 25 | Utilities Dept pp. 114-120 | elettricità a 5 tile, linee a 5 tile, centrali e usura, blackout; acqua a 7 tile, 12 tile tra tubi, pompe, inquinamento | 🟡 | WP-04 |
+| 26 | Advisor Q&A pp. 121-126 | consigli strategici, FAQ | 🟡 (testi advisor sintetici) | WP-11 |
+| 27 | Building Architect Plus pp. 127-154 | editor a blocchi (Construct/Paint/Detail/Props), 3 piani, 14 blocchi × 4 rotazioni, file/render | 🟡 (form + sprite procedurale + share) | WP-08 |
+| 28 | Building Replacement pp. 72-84 | sostituzione singola/multipla, stesso tile size, Revert, Peek-a-boo, lista attiva | ⬜ | WP-08 |
+| 29 | Scenario Creator pp. 155-197 | script (comandi, goal/variabili/rank/testi/news/presenter), editor, libreria, preparazione | 🟡 (scenari semplici con obiettivo unico) | WP-10 |
+| 30 | SimCity Exchange pp. 198-200 | condividere città/scenari/edifici (upload/lista/ricerca/download) | ⬜ (solo codici copia/incolla) | WP-11 |
+| 31 | SimLanguage glossary pp. 201-211 | dizionario dei termini | ⬜ | WP-11 |
+
+---
+
+## 2. Sequenza di sviluppo (ordine, dipendenze, sforzo)
+
+| Ordine | WP | Tema | Dipende da | Effort | Rischio |
+|---|---|---|---|---|---|
+| 0 | **WP-00** | Fondamenta: `balance.ts`, schede `docs/spec/`, salvataggio v7, migrazioni DB | — | S | Basso |
+| 1 | **WP-01** | Nuova città, opzioni e preferenze (pp. 28-36, 68-71) | WP-00 | M | Basso |
+| 2 | **WP-02** | Editor del terreno e modelli città (pp. 30-33, 44-45) | WP-01 | M | Medio |
+| 3 | **WP-03** | Trasporti: superstrade, bus, metro, ponti/gallerie, budget (pp. 48-50, 93-96) | WP-02 | L | Medio |
+| 4 | **WP-04** | Utilities + Finanze + Ambiente (pp. 50-53, 86-92, 102-105, 114-120) | WP-03 | L | Medio |
+| 5 | **WP-05** | Pianificazione, zone speciali, servizi civici e HEA (pp. 45-49, 53-56, 97-101, 111-113) | WP-04 | L | Medio |
+| 6 | **WP-06** | Interfaccia SC3000: info bar, query, layer, mappe, grafici, snapshot (pp. 37-44, 63-67) | WP-05 | L | Basso |
+| 7 | **WP-07** | Pubblica sicurezza ed emergenze (pp. 56-58, 106-110) | WP-05 | M | Medio |
+| 8 | **WP-08** | Building Architect Plus e sostituzione edifici (pp. 72-84, 127-154) | WP-05 | XL | Alto |
+| 9 | **WP-09** | Vicini, accordi, petizioni e advisor (pp. 59-62, 65, 90) | WP-05 | M | Medio |
+| 10 | **WP-10** | Scenario Creator completo (pp. 155-197) | WP-05, WP-06 | XL | Alto |
+| 11 | **WP-11** | Exchange, tutorial, glossario e rifiniture (pp. 9-26, 121-126, 198-211) | WP-01…WP-10 | L | Medio |
+
+---
+
+## 3. Dettaglio dei work package
+
+### WP-00 — Fondamenta: costanti di bilanciamento, spec, salvataggio v7
+
+**R** — tutto il manuale (numeri sparsi nelle pp. 86-120, 185-193).
+**A** — creare `src/game/balance.ts` con tutte le costanti di gioco (costi, capacità, raggi, anni di invenzione, moltiplicatori tasse/budget) e `docs/spec/` con una scheda per dipartimento (`finance.md`, `transport.md`, `planning.md`, `environment.md`, `safety.md`, `hea.md`, `utilities.md`, `ui.md`, `architect.md`, `scenario-script.md`), ognuna con: regole del manuale, numeri nostri scelti, casi limite, test associati.
+**G** — oggi i numeri sono sparsi in `city.ts`, `buildingTypes.ts`, `terrain.ts`, `scenarios.ts`; nessun modulo di bilanciamento; `CityState` ha campi opzionali ma niente `version` né `opts` (difficoltà/anno/mayor nome/preferenze).
+**S** —
+- `src/game/balance.ts`: esportare `BALANCE` (centrali con anno di invenzione, costi, uscita, inquinamento, usura; servizi con raggio, capacità, costo, manutenzione; trasporti con capacità e manutenzione; moltiplicatori di difficoltà; soglie RCI/land value/aura).
+- `src/game/city.ts`/`buildingTypes.ts`: leggere i numeri da `BALANCE` invece che inline.
+- `src/game/persist.ts`: `CityState` con `version?: number`, `opts?: CityOptionsState`, `prefs` (locale, non nel DB), campi opzionali per non rompere i salvataggi esistenti; test di round-trip.
+- `src/lib/db.ts`: helper di migrazione idempotente `ADD COLUMN IF NOT EXISTS` per le nuove tabelle (exchange, snapshots, saves) previste dai WP successivi.
+- `tests/engine.test.ts`: import `BALANCE`; test “tutte le centrali/servizi hanno costi e anni coerenti”; helper per gli scenari di test.
+**T** — test motore (coerenza `BALANCE`, vecchi salvataggi ancora leggibili), e2e (creazione regione/città invariata).
+**D** — `tsc` pulito, test verdi, e2e 4/4, nessuna regressione visiva; commit “Add balance module and versioned city options state”.
+**Stato** — ✅ Fatto: `src/game/balance.ts` (BALANCE, DIFFICULTY_INFO, LOOKS, INVENTIONS, CityOptions, parseCityOptions/cleanCityOptions), `buildingTypes.ts`/`city.ts`/`ROAD_INFO` leggono da BALANCE, `CityState` v7 con `options`, invenzioni bloccate prima dell'anno, disastri casuali spegnibili, `endYear()` per Auto Budget, tono stagionale per grafica, API `POST /api/regions/[id]/cities` con `options` (400 fuori regola), `reset` che tiene le opzioni, 11 schede in `docs/spec/`, 29 test motore + test e2e `opzioni della città`.
+**Dip.** — nessuna. **Effort** S.
+
+---
+
+### WP-01 — Nuova città, opzioni e preferenze
+
+**R** — Opening Menu, New City Options pp. 28-30; Preferences pp. 35-36; City Options/Save/Exit pp. 68-71.
+**A** — tabella opzioni:
+- **City name** (max 50) e **Mayor name** (< 50): il sindaco appare in dialoghi, news ticker, snapshot e risultati scenari.
+- **Difficulty** (Easy/Normal/Hard): fondi iniziali diversi (es. 50k/30k/20k §), moltiplicatore domanda/approvazione.
+- **Start date** (anno, es. 1900-2100): abilita invenzioni (centrali, edifici, bonus) e cambia i costi.
+- **City size**: nel nostro gioco la misura della città è il lotto della regione (1×1…3×2 settori = 256×256…768×512 tile): il wizard mostra la misura del lotto, senza contraddire il layout della regione.
+- **Disasters** on/off: disattiva disastri casuali (i disastri attivati da scenario restano).
+- **Auto budget**: il consulente finanziario mantiene i budget dall'anno successivo e apre la finestra solo se i fondi sono negativi.
+- **Graphics preference**: look di paesaggio/alberi/edifici (tinte stagionali, specie di alberi, stile dei tetti) con anteprima; modificabile da City Options.
+- **User-made buildings**: sceglie i progetti attivi (vedi WP-08).
+**G** — `Regions.tsx` fonda una città solo con il nome (`cityName`), `POST /api/regions/[id]/cities` crea `freshCityState()` fisso a 30.000 § e anno 3000; niente sindaco/difficoltà/disastri/auto budget/grafica; nessun pannello Preferenze; `anim.ts` culla traffico/pedoni con soglie fisse (0.75/0.8).
+**S** —
+- Motore: `CityOptionsState { mayor, difficulty, startYear, disasters, autoBudget, look, terrainDraft? }` in `persist.ts`; `City` accetta opzioni (`new City(seed, sx, sy, levels, terrain, plotW, plotH, opts)`) e applica: fondi iniziali, anno iniziale, `disastersEnabled`, moltiplicatori domanda, look (colore stagioni/alberi/sprite).
+- API: `POST /api/regions/[id]/cities` accetta `options` validati (difficoltà 0/1/2, anno 1800-3000 con default 3000, booleani, look 0..5 o nome, mayor 1-49; già fatto in WP-00), blob terreno opzionale base64 max N byte.
+- UI: passi del wizard “Found city” in `Regions.tsx` (nome città → nome sindaco → difficoltà → anno → disastri/auto budget → look → conferma) e pannello `City options` in `CityGame.tsx` (cambio look/disastri/auto budget in gioco; salva con `Save`).
+- Preferenze: `src/game/prefs.ts` con `getPrefs/savePrefs` (localStorage), schermata “Preferences” accessibile da menu `⋯`/header: Performance (traffic visible zoom, sims visible zoom, other animations, screen resolution?), General (show tips at startup, auto go to disasters), Sound (music, ambient, effects, volumi; audio procedurale WebAudio senza asset, toggle).
+- Rendering: `anim.ts` legge le preferenze (soglie zoom traffico/pedoni, animazioni non essenziali) e `iso.ts`/`sprites.ts` leggono `look` per palette/alberi/tetti.
+**T** — engine: difficoltà → fondi/domanda; anno iniziale → disponibilità edifici; disastri off → nessun disastro casuale in 200 giorni; auto budget → mantiene i knob a fine anno; look → palette/alberi diversi ma deterministici; round-trip salvataggio. e2e: crea regione + città con `options` e verifica `state` (fondi, anno, sindaco); opzioni non valide → 400. scenecheck: nessun crash con look diversi.
+**D** — test verdi, e2e live 4/4+, screenshot del wizard e del pannello opzioni; commit + push.
+**Dip.** — WP-00. **Effort** M.
+
+---
+
+### WP-02 — Editor del terreno (pre-partita e in gioco) e modelli di città
+
+**R** — Terrain Editor pp. 30-32; Starter Town pp. 32-33; Real City Terrain p. 33; Landscape pp. 44-45.
+**A** — regole da estrarre: bordo mappa terra/costa (4 lati, anche penisola), centro (fiumi/montagna/pianura/lago), slider montagne/acqua/alberi, Re-generate Terrain, micro-tool (lower/raise/level/plant trees/create surface water/demolish), alberi che ricliccando diventano sequoie/palme, vincoli di modifica (non abbassare/alzare con edifici o strutture coinvolte; non demolire montagne; non livellare acqua), costo in gioco (6/6/7/12 § per tile, acqua da definire), gratis prima di fondare; modalità “Accept This Terrain”.
+**G** — `terrain.ts` genera il terreno da seed/settore/clima; `city.ts` ha `editTerrain` per `raise/lower/level/tree` (blocca acqua/roccia, non blocca strade/edifici); nessun tool `water` superficiale né alberi giganti né bordo/centro mappa né editor pre-partita; `city.terrain` viene rigenerato se non salvato (`persist.ts`).
+**S** —
+- Motore: `TerrainOp` esteso con `'water'` (stagno/lago/fiume/palude) e `'tree'` con contatore di riclic (da `T.TREES` a `T.TREES` “maturo” o tile speciale `T.GIANT_TREE`), vincoli su strade/edifici/zone/ponti/gallerie per `raise/lower/level/water`; `City.editTerrain` aggiornato con costi da `BALANCE`; `City.terrainDraft` per modifiche pre-partita senza costo.
+- Pre-partita: nel wizard “New City” un editor terrain su canvas (mini-mappa 2D del lotto, cursori montagne/acqua/alberi, bordo/centro, pulsanti Re-generate/Accept/Undo) che lavora su una bozza `City` client-side; alla fondazione, salvare subito `encodeCitySave` via `PUT /api/cities/[id]` (o inviare `data` base64 a `POST .../cities`) così il terreno modificato è persistito.
+- Modelli: `src/game/starterTowns.ts` con 3-4 piante originali (griglia strade + zone + servizi iniziali) applicate come `Op[]` dopo la generazione; `src/game/terrainPresets.ts` con 4 terreni originali (arcipelago, valle, altopiano, deserto costiero) come `RegionOptions`+seed base deterministici.
+- UI: tool Landscape in `CityGame.tsx` aggiunge “Water” (trascina per stagni/laghi/fiumi), indicatore costo vivo, Shift per annullare, drop shadow blu/rosso.
+**T** — engine: raise/lower/level bloccati da strade/edifici/ponti; water crea stagno/lago con tile `WATER` e sand; alberi ricliccati crescono; starterTown applica ops valide e non sovrascrive il terreno; loader di città salvata con terreno modificato conserva le modifiche dopo reload; codec v7 (o v6 con ops) compatibile. scenecheck: rendering di acqua superficiale, alberi giganti, anteprima blu/rossa. e2e: crea città, modifica terreno (PUT), ricarica e verifica tile modificati.
+**D** — test verdi, e2e, screenshot editor pre-partita e Landscape in gioco; commit + push.
+**Dip.** — WP-01. **Effort** M.
+
+---
+
+### WP-03 — Trasporti: superstrade, bus, metropolitana, ponti e gallerie
+
+**R** — Build Transportation pp. 48-50; Transportation Department pp. 93-96.
+**A** — tabella regole: tipi (street, road, avenue, highway, rail, subway, bus), capacità e costi; incroci automatici; **on-ramp** per superstrade (angolo tra superstrada e strada o superstrada e superstrada); **ponti**: causeway su breve tratto, sospeso su lungo tratto, pendenza/terra stabile ai capi, drop shadow rosso sull'acqua finché non si raggiunge la terra; **gallerie** automatiche su pendenza troppo ripida (roccia/neve), costo accettato; **bus**: fermate lungo la strada, uso se vicine, riducono traffico e inquinamento; **treni**: rotaia + stazione adiacente, passeggeri; **metropolitana**: binario sotterraneo (vista sotterranea automatica), stazione sopra/vicino al binario, raccordo metro-rotaia adiacente a entrambi; budget manutenzione: strade/usura/buche, mezzi pubblici in deterioramento, scioperi se sottofinanziato.
+**G** — `city.ts` ha `ROAD_CODES` (street/avenue/highway/railtrack), `ROAD_INFO`, ponti solo su acqua (dritti), gallerie su roccia/neve, rampe via `cornerLifts`; `subway` è solo un edificio stazione; nessun binario metro (tunnel sotterraneo), nessun bus/fermata, nessun on-ramp/overpass, nessun tipo di ponte, nessuna usura/manutenzione trasporti né scioperi; `anim.ts` disegna auto e treni ma non mezzi pubblici; `City.roadStep` non conosce "strada sopraelevata".
+**S** —
+- Motore: `ROAD_CODES`/`ROAD_INFO` estesi (costi ponte/tunnel/on-ramp, capacità, manutenzione); nuovo layer sotterraneo `subway?: Uint8Array` (o `types` codice `subway` 54) con versione codec 7; `City.placeSubway`, `placeStation` (verifica adiacenza rotaia/metro), `placeBusStop` (verifica strada adiacente), `placeOnRamp` (angolo strada/superstrada); `ROAD_INFO` usura: età delle strade (per tile o per tratto) → capacità cala, scioperi se budget trasporti basso; mezzo pubblico: capacità di traffico ridotta in proporzione a copertura bus/metro/treni e abitanti; inquinamento da traffico ridotto dai mezzi pubblici; `editTerrain`/`pianificazione` bloccano dove passa la metro.
+- Rendering: `iso.ts` disegna binari metro sotterranei (overlay underground), stazioni metro (sopra e sotto), fermate bus, on-ramp/overpass (strada sopraelevata con pilastri), tipi di ponte (causeway con piloni bassi, sospeso con torri e cavi), usura/buche su strade; `anim.ts` disegna bus, metro sui binari sotterranei (o in vista sotterranea), auto che usano le rampe.
+- UI: `CityGame.tsx` palette Transport con Rail (Lay Rail, Train Station), Subway (Lay Subway Rail, Subway Station, Subway-to-Rail), Bus Stop, On-Ramp; viste sotterranee automatiche quando si sceglie metro/tubi; pannello Budget con sezione Trasporti (budget strade e mezzi pubblici con ottimo).
+**T** — engine: subway station richiede binario adiacente; subway-to-rail richiede rotaia + metro; bus stop richiede strada; on-ramp solo su angolo valido; ponte sospeso oltre soglia lunghezza; tunnel automatico su discesa; capacità traffico ridotta da bus/metro; sciopero se budget basso; usura dopo anni; round-trip salvataggio. scenecheck: rendering metro sotterranea, bus, on-ramp, ponte sospeso. e2e: salvataggio con nuova rete.
+**D** — test verdi, e2e, screenshot ponte sospeso/on-ramp/metro; commit + push.
+**Dip.** — WP-02. **Effort** L.
+
+---
+
+### WP-04 — Utilities, finanze e ambiente
+
+**R** — Build Utilities pp. 50-53; Utilities Dept pp. 114-120; Financial Dept pp. 86-92; Environmental Dept pp. 102-105.
+**A** — regole da estrarre:
+- **Elettricità**: edifici/zone entro 5 tile da un edificio alimentato sono alimentati (catena); le linee elettriche portano energia a qualsiasi distanza e irradiano 5 tile lungo il percorso; attraversano acqua/terreno, non montagna; centrali con anni di invenzione (coal 1900, oil 1900, gas 1955, nuclear 1965, wind 1980, solar 1990, microwave 2020, fusion 2050) + gift reactor; usura/blackout, esplosione se sopra capacità per mesi.
+- **Acqua**: i tubi annaffiano entro 7 tile (non a catena), spaziatura consigliata ≤ 12 tile; pompe: pumping station vicino acqua dolce e alimentata, water tower ovunque, water treatment (1935) riduce inquinamento, desalinization (1960) vicino acqua salata; l'acqua non arriva a densità media/alta senza tubi; inquinamento acqua riduce efficienza pompe.
+- **Rifiuti**: landfill come **zona** (capacità per tile, decomposizione lenta, non bulldozabile con rifiuti, richiede strada, cala land value); inceneritore (1920) grande capacità, molto inquinamento; waste-to-energy (2000) produce energia; riciclaggio (1970) riduce rifiuti, ordinanza Trash Presort; usura/efficienza; deal con vicini (import/export) con penale.
+- **Finanze**: formula tasse = tasso × popolazione × land value × costante; 6 budget di dipartimento (police, fire, roads, mass transit, healthcare, education) con livello ottimo (marcatore azzurro), sottofinanziamento → scioperi; prestiti/obbligazioni (tasso, durata, debito massimo); business deals (casinò, prigione); finestra budget con facciate Entrate/Uscite, proiezione fine anno in nero/rosso; ordinanze con costo/entrata annuale.
+- **Ambiente**: inquinamento aria (traffico, industrie, alberi/parchi/ordinanze), inquinamento acqua (industrie, impianti trattamento), grafici inquinamento/rifiuti/acqua.
+**G** — `city.ts`: `siteLayers()` usa flood su zone/strade/edifici (non raggio 5/7 né catena elettrica); centrali: coal/gas/oil/nuclear/wind/solar/fusion/fusion_plant/tower (mancano microwave, water treatment, desalination); `incinerator` produce 320 power, `recycling` 14, `landfill` edificio; `KNOB_NAMES` 32 (taxes, services, subsidies, regulations; senza costo/incasso) e `simulate` usa i knob con formule sparse; nessun prestito; `garbage` stat con capacità fissa; nessuna usura/sciopero né esplosione centrali; `incinerator`/`recycling` non hanno anno; `pompa` richiede solo vicinanza acqua (non dolce/salata), `needsWater: false`.
+**S** —
+- Motore (`city.ts`): riscrivere `siteLayers()`: `powered` = chiusura per catena a 5 tile (BFS su edifici/zone/linee con raggio 5); `watered` = zone/edifici entro 7 tile da un tubo alimentato da una pompa; `powerRaw` separato per vista sotterranea; linee elettriche: propagazione su `wires`, non su strade; `subway` layer sotterraneo integrato con WP-03; `BUILDINGS` aggiunge microwave, desalination, treatment e `needsWater` per pompe; `ROAD_INFO`/`BALANCE` per usura centrali (`ageFactor`), blackout progressivo, esplosione oltre capacità per N mesi; `editTerrain`/`place` bloccano piazzamento su acqua salata/dolce secondo tipo; `garbage`: landfill come zona (`ZoneType` esteso o `types` codice landfill) con capacità per tile, decomposizione giornaliera, blocco bulldozer con rifiuti, land value; inceneritori/ricicli con anni di invenzione; `simulate`: incassi/uscite ordinanze (`knob` con `cost`), tassa formula con land value, prestiti (`loans` in `CityState`: importo, tasso, durata, rata mensile), proiezione fine anno, auto-budget (mantiene knob se attivo), business deals (casinò/prigione già presenti) con stipendio mensile; inquinamento aria/acqua separati e calcolo pompe/trattamento/desalinizzazione.
+- Rendering: `iso.ts` disegna landfill come area (tile per tile con rifiuti che crescono), trattamento/desalinizzazione, linee elettriche a 5 tile di alone, tubi blu sotterranei (già overlay net), usura strade (già presente) e buche; `anim.ts` fumo inceneritori/centrali, uccelli, ecc.
+- UI: `CityGame.tsx`: Budget window a due facciate **Income/Expenditures** con slider di reparto, marcatore optimum, sezione Loans (Richiedi/Rimborsa), proiezione fine anno (verde/rosso), Ordinances con costo/incasso annuale; scelta centrali filtrata dall'anno; tooltip con “Invention year”; indicatore rifiuti con barra capacità; pannello Utility con “Water treatment/Desalination”.
+**T** — engine: catena elettrica a 5 tile; linea elettrica a 5 tile; tubo a 7 tile e non a catena; pompa dolce/salata; trattamento riduce inquinamento; usura centrale e blackout; sciopero sotto budget; prestito accredita e addebita; formula tasse con land value; landfill zona decomposizione e blocco bulldozer; inceneritore anni; riciclaggio + ordinanza; inquinamento acqua da industria → pompa meno efficiente; auto-budget. scenecheck: rendering landfill zonalo, trattamento/desalinizzazione, linee elettriche. e2e: salvataggio con loans/ordinances/garbage.
+**D** — test verdi, e2e, screenshot pannello budget con prestiti e landfill; commit + push.
+**Dip.** — WP-03. **Effort** L.
+
+---
+
+### WP-05 — Pianificazione, servizi civici e HEA
+
+**R** — Zone pp. 45-49; City Planning Dept pp. 97-101; Place Civic/Special pp. 53-56; HEA Dept pp. 111-113.
+**A** — regole da estrarre: zone R/C/I light/medium/dense, de-zone, **landfill zone**, **airport zone** (≥ 3×5, alimentazione, acqua, strada accanto, 1915), **seaport zone** (≥ 2×6, alimentazione, acqua, strada, linea di costa, collegamento al bordo mappa); land value (fattori positivi/negativi, NIMBY, densità massima legata a land value); RCI demand; servizi: polizia, carcere, vigili del fuoco, ospedale, scuola, **college**, biblioteca, museo, parchi (piccolo/grande), fontana, stagno, parco giochi, marina, zoo, parco sportivo, landmark (uno per tipo), premi; HEA: vita media 59-90 in base alla salute, EQ istruzione per età, decadimento adulti senza biblioteche/musei, aura quartiere, approvazione, regali dei Sims.
+**G** — `city.ts`: `BUILDINGS` ha police/fire/hospital/school/university/park/museum/library/theater/stadium/cathedral/plaza/tv_tower e landmark (arco/fusion/ferris/pyramid) con `coverageOf` a raggio; mancano jail, college (università fa da college), parchi piccolo/grande, fontana, stagno, parco giochi, marina, zoo, parco sportivo; `landfill/seaport/airport` edifici (non zone) con misure 2/3/4; `zoneTiles` e `levelOf` crescita con `siteOk`; `stats.health/education/aura/approval`; mancano vita media, EQ per età, decadimento, NIMBY/HIMBY, requisiti di sportello per land value; `zone growth` non dipende dal land value per densità (max dens sempre possibile).
+**S** —
+- Motore: tipi di zona: mantenere R/C/I e aggiungere zone speciali (`lot`/`special` in `types`: landfill 60, airport 61, seaport 62?) con dimensioni minime e requisiti di piazzamento; crescita: densità massima legata a land value (light < LV basso, dense solo LV alto) e servizi; `zoneTiles` inclusa landfill con capacità/decomposizione (WP-04); `BUILDINGS`/`types.ts`: nuove chiavi (jail, college, small_park, large_park, fountain, pond, playground, marina, zoo, sports_park); `CityStats` aggiunge `lifeExpectancy`, `eqYoung`, `eqAdult`, `eqOld`, `workforcePct`, `desirability`; `simulate`: land value con fattori (parchi, servizi, inquinamento, criminalità, NIMBY), `desire`, `aura` per quartiere (già `localValue`/aura), approvazione e regali (dialoghi); `scenarios.ts` obiettivi estesi (`clean`, `education`, `health`, `aura`).
+- Rendering: `sprites.ts` sprite originali per nuovi edifici; `iso.ts` anteprima della zona airport/seaport/landfill (misura minima, shoreline, collegamento al bordo mappa); particelle/animazioni per parco giochi/zoo/marina.
+- UI: palette Zones con sottomenu densità (click lungo), de-zone tool, zone airport/seaport/landfill; pannello “City Planning” con land value map (WP-06); pannello Structures & costs aggiornato con anni e requisiti.
+**T** — engine: ogni nuovo edificio piazzabile con requisiti; zone airport/seaport solo su dimensioni minime, shoreline/bordo; landfill zone blocca ruspa con rifiuti; land value alza densità; vita media cresce con ospedali; EQ sale con scuole e cala senza biblioteche/musei; aura e regali; `stats` nel salvataggio. scenecheck: sprite nuovi e anteprime zone. e2e: salvataggio e ricarica.
+**D** — test verdi, e2e, screenshot zone speciali e nuovi servizi; commit + push.
+**Dip.** — WP-04. **Effort** L.
+
+---
+
+### WP-06 — Interfaccia stile SC3000: info bar, query, layer, mappe, grafici, snapshot
+
+**R** — Information Bar pp. 37-40 (incluso Query Tool); Navigation Panel/View City Layers pp. 40-43; Main Toolbar pp. 43-44; Adjust & Review snapshots pp. 63-65; View Data pp. 66-67.
+**A** — regole da estrarre:
+- **News Ticker**: 4 colori (arancione = informazione, verde sottolineato = advisor/petitioner cliccabile, giallo = stato/pausa, rosso sottolineato = emergenza cliccabile che centra la vista); priorità; max ripetizioni (scenario).
+- **Query Tool/Window**: nome, dati edificio (capacità, uso, energia/acqua, valore, densità), stato abbandonato con motivo, “Make Historical” (protezione da demolizione, può comunque andare in abbandono), “Replace” verso custom (WP-08).
+- **View City Layers**: Above ground (transportation, power lines, flora, zoned buildings, other buildings, zones), Underground (subways, water pipes), City Data Views (Aura, Crime, Density, Electric Power, Flammability, Land Value, Pollution, Traffic), Apply, Default View, Terrain Grid, Checkmark; **Use As Map** per la mini-mappa.
+- **Snapshots**: piccolo/medio/grande, cursore, Spazio per cambiare misura, click per scattare, didascalia, album per città, cronologia, elimina, + ingrandisci, salva.
+- **Hide toolbars**: toggle barre; hotkey visibili.
+- **Main toolbar**: drop shadow blu/rosso, costo vivo, annulla con Shift.
+**G** — `CityGame.tsx`: info bar con Pop/volume/data/RCI ma niente news ticker scorrevole colorato; `queryTile`/`describeTile` pannello laterale (non finestra), senza storico/motivo abbandono/replace; overlay solo `none/pol/lv/tr/rci/rciR/rciC/rciI/aura/net` (mancano crime, density, power, flammability, water, zones); nessun toggle layer, nessun “use as map”, nessuna griglia terreno oltre `G`; nessuno snapshot; nessun hide bars; annullamento drag con Shift assente.
+**S** —
+- `GridSnapshot`/`City.overlay` esteso con new maps (crime, density, power, flammability, water, zones) calcolate in `city.overlayData()` (nuovo metodo) e salvate nel `GridSnapshot` (retrocompatibile con campi opzionali).
+- UI: barra inferiore con ticker scorrevole e classi colore (`newsTicker` in `city.ts`/`CityGame`), click su verde/rosso apre Meet o centra il disastro; pannello “View City Layers” con checkbox/radio e Apply; “Use As Map” imposta la mappa di navigazione (`miniMap` layer); “Hide toolbars” (nasconde barre, icona per ripristinare); pannello snapshot: modalità scatto con dimensioni, cattura canvas (`toDataURL`), album persistito in DB (`snapshots` table: id, city_id, user_id, data bytea, caption, created_at, size) o locale se offline, vista cronologica con descrizione e zoom; “Terrain Grid” toggle (già tasto G).
+- Rendering: `iso.ts` overlay nuovi colori (crime rosso, density blu, power blu/bianco, flammability rosso, water blu, zones colori zona), mini-map con layer scelto.
+- Motore: `describeTile`/`queryDetails(city,row,col)` ampliato; `City.overlays` per mappe; `ticker` priority/colors.
+**T** — engine: nuovi overlay presenti e non NaN; query details (capacità, uso, abbandono); ticker priorità/colore; storico; salvataggio snapshot/city state. scenecheck: overlay nuovi disegnati. e2e: upload/lista/eliminazione snapshot (nuova route `api/cities/[id]/snapshots`).
+**D** — test verdi, e2e, screenshot info bar/layer/snapshot; commit + push.
+**Dip.** — WP-05. **Effort** L.
+
+---
+
+### WP-07 — Pubblica sicurezza ed emergenze
+
+**R** — Emergency pp. 56-58; Public Safety Dept pp. 106-110; Police/Jail/Fire pp. 54; Disasters.
+**A** — regole: distretto di polizia (raggio funzione del budget, efficacia decrescente con distanza, additiva in sovrapposizione), carceri (se poche, i criminali tornano liberi), dispatch (unità = stazioni + 1, sempre ≥ 1, pylon blu), incendio (copertura, efficacia, propagazione/flammabilità, firebreak, dispatch rosso); disastri: fire, tornado, earthquake, riot, UFO, toxic cloud/meltdown, whirlpool, plague of locusts, space junk; sirena (false allarmi); crop duster (max 3 per locuste); blocco velocità in disastro; disastri off; edifici storici protetti dal fuoco.
+**G** — `city.ts`: `coverageOf` a raggio da edifici; `crime`/`fire` non hanno distretto/efficacia/sovrapposizione additiva né scioperi; `dispatch(kind)` con costi 800/600/900 e decremento giorni; `disaster(kind)` con 6 tipi; nessun jail; nessun incendio persistente con propagazione; nessuna sirena/crop duster; `activeDisaster` con giorni; `dialogs` con `disaster_*`.
+**S** —
+- Motore: `City` con `precincts` polizia/fuoco (raggio = base × budget, efficacia = f(distanza, budget), sovrapposizione additiva), `criminals`/jail; `fire` persistente su tile (y) con probabilità da `flammability` (industria, rifiuti, densità), propagazione ai vicini, estinzione automatica se coperto, firebreak via bulldoze; dispatch: unità = stazioni + 1, costo e riduzione giorni; `disaster` tipi mancanti (toxic cloud, whirlpool, locusts, space junk) con effetti su edifici/zone/terreni; `warningSiren` con false alarm; `cropDust` max 3; `disastersEnabled`; blocco velocità in `CityGame` quando `activeDisaster`.
+- Rendering (`iso.ts`/`anim.ts`): fiamme animate, fumo, idranti; recinzione/distruzione; pylon polizia/fuoco; nube tossica/vortice/locuste/detriti; sirena (onda sonora); aereo crop duster con spruzzo.
+- UI: palette Emergency con Go to Disaster, Warning Siren, Dispatch Police/Fire/Crop Dusters (costo), Start Disaster (selettore tipo), Toggle disastri in City Options; Budget con Police/Fire budgets (optimum, sciopero); Structures & costs per jail.
+**T** — engine: raggio distretto cresce col budget; efficacia additiva; carceri; sciopero; dispatch (n+1); incendio si propaga/estingue; firebreak; disastri nuovi e toggle; siren/crop dusters; blocco velocità. scenecheck: rendering fiamme/fumo/nube/pylon. e2e: salvataggio stato disastri.
+**D** — test verdi, e2e, screenshot incendio e disastro; commit + push.
+**Dip.** — WP-05. **Effort** M.
+
+---
+
+### WP-08 — Building Architect Plus e sostituzione edifici
+
+**R** — Building Architect Plus pp. 127-154 (tutorial pp. 129-138, reference pp. 139-154); Building Replacement pp. 72-84.
+**A** — regole: workspace in 5 modalità (Construct, Paint, Detail, Props, File Options & Exit), 4 aree (workspace, toolbar, palette, navigation panel); Construct: 3 piani di edit (Left, Right, Bottom), 14 tipi di blocco × 4 rotazioni, strumenti Single Block/Line/Plane, block selection/highlight, plane widget colorati; Paint: Fill (contiguo), Paintbrush (singolo/trascina), palette texture/tinte; Detail: decal per categoria (finestre, porte, cornici, …), applicazione ritagliata; Props: posizionamento su blocchi; Edit tools (copia/incolla/ruota/elimina/undo); File: New Building (tile size), Save/Save As (nome architetto, descrizione), Load, Render to Building List (controlli), Exit; Replacement: Query → Replace (tutte le istanze), finestra replacement con lista filtrata per tile size, preview/descrizione, Replace/Revert/Peek-a-boo; sostituzione multipla via City Options “User-Made Buildings” (lista attiva, look in, replace/revert); selezione in New City Options.
+**G** — `city.ts`: `CustomBuilding` è un modello piatto (nome, size 1-3, height, color, accent, cost, upkeep, jobs, power, water, pollution, landmark), `getCustomBuildingSprite` genera uno sprite procedurale, max 10 progetti, condivisione `M3K1-B-…`; niente editor a blocchi, paint/detail/props, file/render, sostituzione per tile size, sostituzione automatica, revert, peek-a-boo, lista attiva pre-città.
+**S** —
+- Nuovo formato progetto: `BuildingDesign` (size 1..4, layers per piano: blocchi/rotazioni/materiali, paints, decals, props, metadati architetto/descrizione, nome) serializzato in JSON compatto e codificato in `M3K1-B2-…`; `CustomBuilding` retrocompatibile (i progetti vecchi restano leggibili come design 1 blocco colorato).
+- Editor UI (`src/components/Architect.tsx` nuovo componente): griglia 2.5D con 3 piani (Left/Right/Bottom), palette 14 blocchi × 4 rotazioni, strumenti Single/Line/Plane, Paint fill/pennello con texture procedurali, Detail decal originali, Props (alberi/auto/lampioni), copy/paste/rotate/undo, navigazione, Salva/Carica/Nuovo/Render; rendering sprite del design via `sprites.ts` (blocchi + paint + decal + props → cache sprite, usato da `iso.ts`).
+- Sostituzione: `City` con `replacements: Map<number, number>` (tipo edificio → custom id) e `activeCustom: number[]`; Query → Replace apre finestra con lista filtrata per tile size (dimensione uguale), Replace/Revert/Peek-a-boo; City Options “User-Made Buildings” per sostituzione multipla (per chiave/tipo) e lista attiva pre-città; salvataggio in `CityState`.
+- Persistenza: `CustomBuilding` design in `CityState.customBuildings` (già); per lista globale utente: futura tabella `designs` (WP-11); DB salvataggio progetti nel blob di stato.
+**T** — engine: round-trip design, sprite generato, piazzamento con footprint, sostituzione singola/multipla stesso tile size (4×4 solo con 4×4), revert, peek-a-boo flag, condivisione/import validato. scenecheck: sprite del design disegnato, sostituzione visibile. e2e: salva/ricarica progetto e sostituzione.
+**D** — test verdi, e2e, screenshot editor e sostituzione; commit + push.
+**Dip.** — WP-05. **Effort** XL (spezzare in 3 sotto-commit: modello+render, editor UI, sostituzione).
+
+---
+
+### WP-09 — Vicini, accordi, petizioni e advisor
+
+**R** — Neighbors pp. 62, 65; Deals p. 90; Meet/Advisors/Petitioners pp. 59-62; Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
+**A** — regole: connessione per risorsa (energia → linea elettrica; acqua → tubo; rifiuti → strada/superstrada/rotaia/porto), seaport/airport sono connessioni per tutti (porto richiede collegamento dal bordo mappa); condizioni per proporre deal (eccesso/carenza), aggiornamento periodico termini; finestra Neighbors (popolazione, nome, posizione, deal attivi), Meet With Neighbor, Discuss Deal/terminate con penale; petizioni con Impact Analysis (7 advisor) e accetta/rifiuta/dismiss; rewards & opportunities finestra con descrizione; news topics/briefing/ordinanze per advisor.
+**G** — `city.ts`: `CityConnection` (dir/kind/tiles), `receiveConnection`, `deals` (power/water/garbage buy/sell con importi fissi), `contracts` (sell/buy 2 anni, max 6, penale 300), `connect`, `cancelDeal`, `signDeal`; `CityGame` Budget panel ha buy/sell power/water/garbage + business deals con i vicini; `dialogs` (gift, offer, casino, prison, petition, deal_renegotiate, garbage); advisor text sintetico; mancano: requisiti connessione per risorsa, seaport/airport come connessioni, Neighbors window (popolazione/nome/posizione), Meet with Neighbor, Discuss Deal, Impact Analysis, Dismiss Petitioner, Rewards & Opportunities window, news topics/briefings/ordinanze per advisor.
+**S** —
+- Motore: `City.connectionFor(resource)` verifica connessione al bordo (wire per power, pipe per water, road/highway/rail/seaport per garbage; seaport/airport connessione globale se collegati al bordo); `City.dealTerms(resource, neighbor)` calcola prezzo/quantità in base a surplus/carenza e aggiorna ogni N giorni; `City.signDeal` richiede connessione; `terminationFee` in `BALANCE`; `impactAnalysis(dialog)` restituisce stime per i 7 advisor; `dismissPetitioner`; `rewards` (lista premi disponibili con descrizione) e `City.pendingRewards`.
+- API: `GET /api/cities/[id]` neighbors con connessioni per risorsa e stato; `POST /api/cities/[id]/deals` opzionale per firmare/chiudere deal validati; condivisione vicini via DB (`neighbors` calcolati come oggi).
+- UI: finestra “Neighbors” (lista con popolazione/nome/posizione, deal attivi, Meet with Neighbor, Discuss Deal/Terminate con costo), “Meet” con 3 tab (News Topics, Briefings, Ordinances) per ogni advisor, sezione Petitioners con Impact Analysis/Accept/Reject/Dismiss, finestra Rewards & Opportunities nel menu Civic/Special, news ticker con voci advisor ordinarie/brevi.
+**T** — engine: deal power richiede wire, water pipe, garbage strada/rotaia/porto; seaport collega tutti; penale; Impact Analysis; petizione accetta/rifiuta; rewards. e2e: deal via API con connessione presente/assente.
+**D** — test verdi, e2e, screenshot finestra Neighbors e Meet; commit + push.
+**Dip.** — WP-05. **Effort** M.
+
+---
+
+### WP-10 — Scenario Creator completo
+
+**R** — Scenario Creator tutorial pp. 157-169; reference pp. 170-197 (Opening/New Scenario pp. 171-174; Script Editor pp. 175-177; Manager pp. 178-185; Comandi pp. 185-193; preparazione pp. 193; FAQ pp. 195-197).
+**A** — regole: scenario = nome, presentatore (advisor o petitioner), città di partenza, script (Main, Add Goals, Add Ranks + script utente), editor con: codice, menu script, comandi, descrizione, argomenti, giorni/ore/minuti, goal, news ticker, variabili, rank, dialog text, presentatori, opzioni (allineamento, errori, sintassi), checkmark; manager: Goal (nome, aggiungi all'avvio, commenti, testo, inserisci variabile, rimuovi), News Ticker (colore, priorità Critical/Notable/Trivial, max ripetizioni, testo), Variable (nome, commenti, testo, rimuovi), Rank (nome, testo, commenti), Dialog Text (testo, presentatore), Presenters; comandi: aritmetica (Add/Subtract/Multiply/Divide/Increment/Decrement/Compute Percentage/Generate Random Number/Set Variable/Assign), logica (If/IfElse/And/EndAnd/Or/EndOr/Begin Block/End Block/Equal/Greater Than/Not Equal/All Goals Met), goal (Add Goal/Mark Goal Status/Goal Status Is), dati città (Get Aura, Get Crime, Get Land Value, Get Months Elapsed, Get Pollution (air/water/garbage), Get Population, Get RCI Tax Rates, Get Surplus Power/Water, Get Total Debt, Get Traffic Density, Get Funds Available, Get Current Date), strutture (Count Generic/Specific, Near, Unpowered/Unwatered), vicini (Business Deal Status Is, Neighbor Connection/Deal Status Is, Enable/Disable Neighbor Deal, Enable/Disable Business Deals, Offer Business Deal), ordinanze (Ordinance Status Is), disastri (Start an Earthquake/Fire/Tornado/UFO/Locusts/Space Junk/Toxic Cloud/Whirlpool/Riot, Enable Disable Disasters, Dispatch Crop Dusters?), presentazione (Make Dialog Text, Pop Up Message, Show a Newsticker, Move And Zoom City View, Play Sound, Set Scenario Speed), esiti (Set Results Dialog, End Scenario, Offer Reward); preparazione per il caricamento (salva città + scenario, libreria); FAQ su variabili e script.
+**G** — `scenarios.ts`: `ScenarioDef` semplice (id, name, brief, goal tra 6, target, months, reward, medal); 6 scenari; `CityState.scenario.custom`; `CityGame` Scenario panel (scegli scenario, avvia, abbandona, crea scenario personalizzato con goal/target/mesi/medaglia/premio, copia/importa codice `M3K1-S-…`). Mancano: script a comandi, goal multipli, condizioni, variabili, rank, testi dialog, news ticker, presentatori, disastri programmati, eventi a tempo, risultati, libreria e import/export preparato.
+**S** —
+- Nuovo modulo `src/game/scenarioScript.ts`: tipo `ScenarioScript` (script list, istruzioni tipizzate, validazione statica, compilazione in bytecode/JSON, esecuzione su `ScenarioContext` con stats città, variabili, save/load in `CityState.scenario`), parser/serializer compatto e `M3K1-S2-…`; aggiungere campi opzionali a `CityState.scenario`.
+- Nuovo `src/game/scenarioRuntime.ts`: esecuzione giornaliera/mensile: trigger `Repeat Regular`, esecuzione script Main/Add Goals/Add Ranks, condizioni (If/And/Or/Block), eventi a tempo (giorni/ore/minuti), disastri programmati, `Set Scenario Speed`, `Move And Zoom City View` (callback UI), `Offer Reward`/`Offer Business Deal`, `End Scenario` con rank → `resultsDialog`.
+- Nuovo `ScenarioDef` esteso (compatibile con i 6 esistenti: un `scenarioDef` semplice si converte in script base con un goal); libreria `SCENARIOS` con altri 6 scenari originali + “Roadless Paradise”-like originale.
+- UI: `src/components/ScenarioCreator.tsx` con Overview, Script Editor (menu script, comandi, argomenti, giorni/ore/minuti, errori/sintassi), manager (Goals, News Tickers con color/priority/max repeat, Variables, Ranks, Dialog Text, Presenters, Options), libreria, import/export codice, “Prepara per il caricamento” (salva scenario + città di partenza).
+- API: `POST /api/cities/[id]/scenario` o `PUT state` esistente; condivisione con codice; futuro DB `scenarios` in WP-11.
+**T** — engine: validazione script (comando sconosciuto, argomenti mancanti, tipi), esecuzione (goal aggiunto a metà partita, variabili, condizione If, rank, disastro a tempo, reward, results dialog), round-trip `M3K1-S2`, conversione vecchi `M3K1-S`, determinismo; scenecheck non coinvolto; e2e: salva/ricarica scenario script nella città.
+**D** — test verdi, e2e, screenshot Scenario Creator con script e risultati; commit + push (spezzare: motore script, runtime, UI, libreria/condivisione).
+**Dip.** — WP-05, WP-06. **Effort** XL.
+
+---
+
+### WP-11 — SimCity Exchange, tutorial, glossario e rifiniture
+
+**R** — SimCity Exchange pp. 198-200; SimLanguage glossary pp. 201-211; Advisor Q&A pp. 121-126; Tutorial pp. 9-23; Scenario tutorials pp. 24-26.
+**A** — regole: Exchange = condividere città, scenari, edifici (registrazione, upload, elenco file, ricerca, download); tutorial = 11 passi (launch/load, select area, roads, zoning RCI, power, city life, water & garbage, protecting cities, finances, data maps/charts/graphs, disaster) + tutorial scenari; glossario = termini (Simoleons, RCI, Aura, Land Value, NIMBY, EQ, Life Expectancy, Precinct, Flammability, Desirability, ecc.) con nostre definizioni originali; FAQ strategiche.
+**G** — `share.ts` codici `M3K1-B-…`/`M3K1-S-…`; niente Exchange (liste/upload/download), niente tutorial, niente glossario/help, niente FAQ.
+**S** —
+- DB/API: nuove tabelle `designs`, `scenarios_share`, `cities_share` (id, user_id, name, kind, payload bytea/json, visibility, downloads, created_at) con indici e limiti; API `/api/exchange` (lista con ricerca/pagina), `/api/exchange/[id]` (download), `POST /api/exchange` (upload validato con `decodeShare`/`decodeCity`), moderazione/rimozione (solo proprietario), rate limit; privacy: di default privato, pubblicare solo su richiesta esplicita.
+- UI: nuova finestra “Exchange” in `CityGame.tsx`/`Workspace.tsx` (tab Città/Scenari/Edifici, upload del proprio contenuto, ricerca, download con import, contatore download); caricamento città condivisa come città? le città condivise si importano come scenari/città di partenza in un lotto? decidere: una città condivisa si importa solo come scenario/terreno (non nel DB regioni per privacy), oppure come città in una regione dell'utente (nuova rotta `POST /api/regions/[id]/cities/import`); definire nel WP.
+- Tutorial in-game: overlay `src/components/Tutorial.tsx` con 11 passi guidati che evidenziano i controlli reali (evidenzia pulsante, testo, “Next/Skip”), stato in localStorage/prefs, tutorial scenari come scenari guidati con obiettivi script; “Show tips at startup” (WP-01).
+- Glossario/FAQ: `docs`/pagina `/glossary` o pannello “Help” con termini (nostri testi) e FAQ; ricerca; link contestuali.
+**T** — engine: validazione Exchange payload, import round-trip; e2e: upload/lista/download/delete contenuto Exchange, tutorial flag non rompe salvataggi; verifica accessibilità/hotkey.
+**D** — test verdi, e2e, screenshot Exchange/tutorial/glossario; commit + push.
+**Dip.** — WP-01…WP-10. **Effort** L.
+
+---
+
+## 4. Protocollo di verifica e rilascio (per ogni WP)
+
+1. **Analisi**: aggiornare `docs/spec/<area>.md` con regole, numeri e casi limite prima di scrivere codice.
+2. **Motore**: aggiungere test in `tests/engine.test.ts` (casi positivi, negativi, limiti, determinismo, round-trip di salvataggio). Eseguire `./tests/run.sh` (compila in `/tmp/sc3js` e lancia i test).
+3. **Rendering**: aggiornare `scratchpad/scenecheck.js` con almeno un controllo nuovo per ogni elemento grafico (sprite, overlay, animazione) e lanciare `npx tsc -p /tmp/scenecheck.tsconfig.json` + `node scenecheck.js`.
+4. **Tipi/lint**: `npx tsc --noEmit` e `npx eslint src tests` puliti.
+5. **E2E**: aggiornare `tests/e2e.mjs` per ogni nuova API o campo di stato; dopo ogni push attendere il deploy Vercel (~55 s) e lanciare `BASE_URL=https://lolledsimcity.vercel.app node --test tests/e2e.mjs`.
+6. **Verifica visiva**: aprire il sito, percorso reale (regione → città → strumento), screenshot delle modifiche; per funzioni senza UI visibile, verifica con scenecheck e query dal vivo.
+7. **Commit e push**: messaggi in inglese, un commit per WP (o per sotto-passo), `GIT_TERMINAL_PROMPT=0 git push origin main`, mai committare il PDF del manuale né `.env`.
+8. **Risposta**: in italiano, breve, con commit, esito test ed eventuali screenshot.
+
+---
+
+## 5. Rischi e decisioni da confermare
+
+- **Dimensione città**: il lotto viene dal layout della regione; il manuale chiede una “City Size” sceglibile. Proposta: mostrare la misura del lotto nel wizard e non contraddire il layout della regione (oppure permettere di scegliere il lotto, non la misura). Da confermare.
+- **Superstrade elevate e on-ramp**: richiedono stato del piano stradale sopraelevato e rendering con pilastri; impatto su `City.roadStep`, `roadSet`, traffico e salvataggio. Stima inclusa in WP-03; in alternativa si può iniziare con on-ramp a raso e passaggio a livello.
+- **Subway layer**: introduce un nuovo layer in `types` (codice 54) o un array dedicato; richiede codec v7 e migrazione. Da confermare il codice (54 libero? 50-53 sono le varianti strada).
+- **Snapshot e Exchange**: richiedono tabelle DB e storage; limite dimensione blob (max 2 MB per contenuto) e moderazione. Da confermare se gli snapshot restano locali o vanno nel DB.
+- **Suoni/musica**: nessun asset esterno; proposta WebAudio procedurale (toggles di volume). Da confermare se serve davvero.
+- **Testi**: nomi di edifici, advisor, scenari, tutorial e glossario devono restare **originali**; non copiare nomi/celebrità/testi del manuale né usare asset del gioco originale.
+- **Compatibilità**: ogni WP mantiene la lettura di salvataggi e codici di condivisione precedenti (`M3K1-B-…`, `M3K1-S-…`, `CityState` campi opzionali) e test di regressione.
+
+---
+
+## 6. Ordine consigliato di esecuzione (riassunto)
+
+1. WP-00 → WP-01 (fondamenta e nuova città/preferenze).
+2. WP-02 (terreno e modelli).
+3. WP-03 (trasporti).
+4. WP-04 (utilities, finanze, ambiente).
+5. WP-05 (pianificazione, servizi, HEA).
+6. WP-06 (interfaccia).
+7. WP-07 (sicurezza/emergenze).
+8. WP-09 (vicini/advisor).
+9. WP-08 (Building Architect Plus e sostituzione).
+10. WP-10 (Scenario Creator).
+11. WP-11 (Exchange, tutorial, glossario).
+
+Dopo ogni WP: test motore, scenecheck, e2e live, verifica visiva, commit e push; aggiornare `docs/sc3000-analysis.md` con la voce della revisione corrispondente.

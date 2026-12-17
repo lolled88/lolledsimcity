@@ -1,6 +1,7 @@
 import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import { freshCityState } from '@/game/persist';
+import type { CityOptions } from '@/game/balance';
 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,7 +14,15 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     if (!user) return unauthorized();
     const id = (await params).id;
     if (!UUID_RE.test(id)) return Response.json({ error: 'Invalid city.' }, { status: 400 });
-    const state = freshCityState();
+    // le opzioni della città (sindaco, difficoltà, anno, grafica) restano dopo il reset
+    const cur = await query<{ options: unknown }>(
+      `SELECT c.state->'options' AS options FROM cities c JOIN regions r ON r.id = c.region_id
+       WHERE c.id = $1 AND r.user_id = $2`,
+      [id, user.id],
+    );
+    if (!cur.rows.length) return Response.json({ error: 'City not found.' }, { status: 404 });
+    const prev = cur.rows[0].options;
+    const state = freshCityState(prev && typeof prev === 'object' ? (prev as Partial<CityOptions>) : undefined);
     const r = await query<{ id: string }>(
       `UPDATE cities c SET data = NULL, state = $1::jsonb, updated_at = now()
        FROM regions r

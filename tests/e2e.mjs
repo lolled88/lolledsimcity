@@ -208,6 +208,8 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const data = Buffer.from('salvataggio di prova').toString('base64');
   const linkedState = {
     ...baseFlow,
+    version: 7,
+    options: { mayor: 'Tester', difficulty: 'hard', startYear: 1960, disasters: false, autoBudget: false, look: 'frost' },
     connections: [{ dir: bd.dirA, kind: 'road', neighborX: B.x, neighborY: B.y, neighborId: city2Id, neighborName: 'Beta', tiles: [bd.tileA] }],
     scenario: { id: 'balanced', started: 10, status: 'active' },
     seenEvents: ['3001:new_year'],
@@ -221,6 +223,13 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const reloaded = await c.get(`/api/cities/${cityId}`);
   assert.equal(reloaded.json.data, data);
   assert.equal(reloaded.json.state.funds, 12345);
+  assert.equal(reloaded.json.state.version, 7);
+  assert.equal(reloaded.json.state.options.mayor, 'Tester');
+  assert.equal(reloaded.json.state.options.difficulty, 'hard');
+  assert.equal(reloaded.json.state.options.startYear, 1960);
+  assert.equal(reloaded.json.state.options.disasters, false);
+  assert.equal(reloaded.json.state.options.autoBudget, false);
+  assert.equal(reloaded.json.state.options.look, 'frost');
   assert.deepEqual(reloaded.json.state.deals, { power: 1, water: -1, garbage: 0 });
   assert.equal(reloaded.json.state.dealsSince, 7);
   assert.equal(reloaded.json.state.connections.length, 1);
@@ -338,4 +347,114 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal((await relog.del(`/api/regions/${regionId}`)).status, 200);
   assert.equal((await relog.get(`/api/regions/${regionId}`)).status, 404);
   void city2Id;
+});
+
+test('opzioni della città: difficoltà, anno, grafica, disastri e auto budget', async () => {
+  const c = new Client();
+  const email = `e2e-opt-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Opzioni E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Opzioni E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  assert.equal(geom.status, 200);
+  const lots = geom.json.lots;
+  assert.ok(lots.length > 2);
+  const lot = lots[0];
+
+  // opzioni non valide → 400 e nessuna città fondata
+  const badCases = [
+    [{ difficulty: 5 }, /difficulty/i],
+    [{ difficulty: 'facile' }, /difficulty/i],
+    [{ startYear: 1700 }, /Start year/],
+    [{ startYear: 3001 }, /Start year/],
+    [{ look: 9 }, /look/i],
+    [{ look: 'neon' }, /look/i],
+    [{ mayor: '' }, /Mayor name/],
+    [{ mayor: 'x'.repeat(50) }, /Mayor name/],
+    [{ disasters: 'off' }, /Disasters/],
+    [{ autoBudget: 1 }, /Auto budget/],
+  ];
+  for (const [options, re] of badCases) {
+    const bad = await c.post(`/api/regions/${regionId}/cities`, {
+      name: 'Opzioni errate', sector_x: lot.x, sector_y: lot.y, options,
+    });
+    assert.equal(bad.status, 400, JSON.stringify(options));
+    assert.match(bad.json.error, re);
+  }
+  const badType = await c.post(`/api/regions/${regionId}/cities`, {
+    name: 'Opzioni errate', sector_x: lot.x, sector_y: lot.y, options: 'tante',
+  });
+  assert.equal(badType.status, 400);
+  const stillEmpty = await c.get(`/api/regions/${regionId}`);
+  assert.equal(stillEmpty.json.cities.length, 0);
+
+  // opzioni valide: difficoltà 2 (hard), anno 1950, niente disastri, grafica 3 (desert)
+  const created = await c.post(`/api/regions/${regionId}/cities`, {
+    name: 'Opzioni', sector_x: lot.x, sector_y: lot.y,
+    options: { mayor: 'Ada Lovelace', difficulty: 2, startYear: 1950, disasters: false, autoBudget: false, look: 3 },
+  });
+  assert.equal(created.status, 200);
+  assert.equal(created.json.city.options.mayor, 'Ada Lovelace');
+  assert.equal(created.json.city.options.difficulty, 'hard');
+  const cityId = created.json.city.id;
+  const city = await c.get(`/api/cities/${cityId}`);
+  assert.equal(city.status, 200);
+  const st = city.json.state;
+  assert.equal(st.version, 7);
+  assert.equal(st.options.mayor, 'Ada Lovelace');
+  assert.equal(st.options.difficulty, 'hard');
+  assert.equal(st.options.startYear, 1950);
+  assert.equal(st.options.disasters, false);
+  assert.equal(st.options.autoBudget, false);
+  assert.equal(st.options.look, 'desert');
+  assert.equal(st.funds, 20000);
+  assert.equal(st.year, 1950);
+
+  // il reset tiene le opzioni della città ma riazzera fondi e anno secondo la difficoltà
+  const reset = await c.post(`/api/cities/${cityId}/reset`);
+  assert.equal(reset.status, 200);
+  const afterReset = await c.get(`/api/cities/${cityId}`);
+  assert.equal(afterReset.json.data, null);
+  assert.equal(afterReset.json.state.funds, 20000);
+  assert.equal(afterReset.json.state.year, 1950);
+  assert.equal(afterReset.json.state.options.mayor, 'Ada Lovelace');
+  assert.equal(afterReset.json.state.options.difficulty, 'hard');
+  assert.equal(afterReset.json.state.options.look, 'desert');
+  assert.equal(afterReset.json.state.options.disasters, false);
+  assert.equal(afterReset.json.state.options.autoBudget, false);
+
+  // senza opzioni: valori di riserva (normal, 30000 §, anno 3000, disastri e auto budget attivi, classica)
+  const lot2 = lots[1];
+  const plain = await c.post(`/api/regions/${regionId}/cities`, {
+    name: 'Senza opzioni', sector_x: lot2.x, sector_y: lot2.y,
+  });
+  assert.equal(plain.status, 200);
+  const plainCity = await c.get(`/api/cities/${plain.json.city.id}`);
+  const pst = plainCity.json.state;
+  assert.equal(pst.version, 7);
+  assert.equal(pst.options.mayor, 'Mayor');
+  assert.equal(pst.options.difficulty, 'normal');
+  assert.equal(pst.options.startYear, 3000);
+  assert.equal(pst.options.look, 'classic');
+  assert.equal(pst.options.disasters, true);
+  assert.equal(pst.options.autoBudget, true);
+  assert.equal(pst.funds, 30000);
+  assert.equal(pst.year, 3000);
+
+  // difficoltà facile: fondi 50000 e anno scelto
+  const lot3 = lots[2];
+  const easy = await c.post(`/api/regions/${regionId}/cities`, {
+    name: 'Facile', sector_x: lot3.x, sector_y: lot3.y,
+    options: { difficulty: 'easy', startYear: 1990, look: 'golden' },
+  });
+  assert.equal(easy.status, 200);
+  const easyCity = await c.get(`/api/cities/${easy.json.city.id}`);
+  assert.equal(easyCity.json.state.options.difficulty, 'easy');
+  assert.equal(easyCity.json.state.options.startYear, 1990);
+  assert.equal(easyCity.json.state.options.look, 'golden');
+  assert.equal(easyCity.json.state.funds, 50000);
+  assert.equal(easyCity.json.state.year, 1990);
+
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });

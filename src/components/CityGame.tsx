@@ -445,6 +445,7 @@ function toolDetails(tool: Tool) {
   if (bt.pollution) lines.push(`Pollution: ${Math.round(bt.pollution * 100)}%`);
   if (bt.radius) lines.push(`Coverage radius: ${bt.radius} tiles`);
   if (bt.capacity) lines.push(`Capacity: ${bt.capacity}`);
+  if (bt.year) lines.push(`Invention year: ${bt.year} (not available before)`);
   if (bt.landmark) lines.push('Landmark: max 10 per city');
   return { title: bt.label, desc: bt.desc, lines };
 }
@@ -852,13 +853,21 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       c.funds += (c.stats.income - c.stats.expenses) / 24;
       if (c.generated % 4 === 0) {
         c.month = (c.month + 1) % 12;
-        if (c.month === 0) c.year++;
+        if (c.month === 0) {
+          c.year++;
+          // Auto budget (cap. 19): il consulente tiene i budget e apre il bilancio
+          // solo se il tesoro è in rosso
+          if (c.endYear().openBudget) {
+            setBudgetOpen(true);
+            showNotice('Budget review: the treasury is in the red. Adjust taxes or services.');
+          }
+        }
       }
       dirtyRef.current = true;
       setVersion((v) => v + 1);
     }, ms);
     return () => clearInterval(id);
-  }, [city, speed]);
+  }, [city, speed, showNotice]);
 
   // ------------------------------------------------- rotazione della vista di 90°
   const rotateView = (dir: 1 | -1) => {

@@ -1,8 +1,13 @@
 import {
-  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, borderDir, dirDelta, isDriveCode,
-  isRoadCode, isZoneCode, roadKindOf, type Op,
+  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, borderDir, capacityFor, dirDelta,
+  isDriveCode, isRoadCode, isZoneCode, roadKindOf, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
+import {
+  BALANCE, DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOKS, LOOK_ORDER,
+  MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventionYear, lookOf,
+  parseCityOptions,
+} from '../src/game/balance';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
@@ -10,7 +15,7 @@ import {
   regionRiverPaths, regionRoutes, sectorTerrainKind, tileElevation,
 } from '../src/game/terrain';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
-import { applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
+import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { SCENARIOS } from '../src/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
@@ -1679,6 +1684,294 @@ async function main() {
         const vals = p.map((q) => (vert ? q.x : q.y));
         return Math.max(...vals) - Math.min(...vals) > 0.01;
       }));
+  }
+
+  // ------------------------------------------- bilanciamento e opzioni della città (WP-00)
+  {
+    const keys = Object.keys(BUILDINGS) as Exclude<BuildingKey, ZoneType>[];
+    const balKeys = Object.keys(BALANCE.buildings);
+    check('bilancio: ogni edificio del catalogo ha i suoi numeri in BALANCE',
+      balKeys.length === keys.length && keys.every((k) => balKeys.includes(k)),
+      [keys.length, balKeys.length]);
+    const badBal = keys.filter((k) => {
+      const b = BALANCE.buildings[k];
+      const t = BUILDINGS[k];
+      return !(Number.isFinite(b.cost) && b.cost >= 0) || !(Number.isFinite(b.upkeep) && b.upkeep >= 0) ||
+        !Number.isFinite(b.power) || !Number.isFinite(b.water) || !(b.pollution >= 0 && b.pollution <= 1) ||
+        !(b.radius >= 0) || (b.jobs !== undefined && !(b.jobs >= 0)) || !t.label || !t.desc ||
+        t.cost !== b.cost || t.upkeep !== b.upkeep || t.power !== b.power || t.water !== b.water ||
+        t.pollution !== b.pollution || t.radius !== b.radius || t.jobs !== b.jobs || t.capacity !== b.capacity ||
+        t.year !== b.year;
+    });
+    check('bilancio: il catalogo legge costi, uscite, raggi, capacità e anni da BALANCE', badBal.length === 0, badBal);
+    const plants = Object.entries(BALANCE.plants);
+    check('bilancio: le centrali hanno anno di invenzione, vita e produzione coerenti',
+      plants.length >= 9 && plants.every(([k, p]) => p.life !== undefined && p.life >= 20 && p.life <= 220 &&
+        (p.power > 0 || k === 'tower') && (p.year === undefined || (p.year >= 1900 && p.year <= 2050)) &&
+        (k === 'tower' || k === 'fusion_plant' || p.year === INVENTIONS[k as keyof typeof INVENTIONS])) &&
+      BALANCE.plants.coal.year === 1900 && BALANCE.plants.gas.year === 1955 && BALANCE.plants.nuclear.year === 1965 &&
+      BALANCE.plants.wind.year === 1980 && BALANCE.plants.solar.year === 1990 && BALANCE.plants.fusion.year === 2050,
+      plants.map(([k, p]) => [k, p.year, p.life, p.power]));
+    check('bilancio: gli anni di invenzione crescono nell\'ordine giusto',
+      INVENTIONS.coal <= INVENTIONS.oil && INVENTIONS.oil < INVENTIONS.subway && INVENTIONS.subway < INVENTIONS.airport &&
+      INVENTIONS.airport < INVENTIONS.incinerator && INVENTIONS.incinerator < INVENTIONS.gas &&
+      INVENTIONS.gas < INVENTIONS.desalination && INVENTIONS.desalination < INVENTIONS.nuclear &&
+      INVENTIONS.nuclear < INVENTIONS.recycling && INVENTIONS.recycling < INVENTIONS.wind &&
+      INVENTIONS.wind < INVENTIONS.solar && INVENTIONS.solar < INVENTIONS.waste_to_energy &&
+      INVENTIONS.waste_to_energy < INVENTIONS.microwave && INVENTIONS.microwave < INVENTIONS.fusion,
+      INVENTIONS);
+    check('bilancio: servizi, acqua e trasporti hanno raggio, capacità, costo e manutenzione',
+      Object.values(BALANCE.services).every((s) => s.radius > 0 && s.cost >= 0 && s.upkeep >= 0) &&
+      BALANCE.services.police.capacity === 400 && BALANCE.services.hospital.capacity === 900 &&
+      BALANCE.services.university.radius > BALANCE.services.school.radius &&
+      BALANCE.utilities.water.water > 0 && BALANCE.utilities.pump.water > BALANCE.utilities.water.water &&
+      BALANCE.utilities.incinerator.year === INVENTIONS.incinerator && BALANCE.utilities.recycling.year === INVENTIONS.recycling &&
+      BALANCE.transport.subway.year === INVENTIONS.subway && BALANCE.transport.airport.year === INVENTIONS.airport &&
+      BALANCE.transport.seaport.jobs! > BALANCE.transport.rail.jobs!);
+    const roads = BALANCE.roads;
+    check('bilancio: strade, viali e superstrade hanno capacità, costo e manutenzione crescenti',
+      roads.street.capacity < roads.road.capacity && roads.road.capacity < roads.avenue.capacity &&
+      roads.avenue.capacity < roads.highway.capacity && roads.street.cost < roads.road.cost &&
+      roads.road.cost < roads.avenue.cost && roads.avenue.cost < roads.highway.cost &&
+      Object.values(roads).every((r) => r.upkeep > 0 && r.wearYears > 0 && r.bridge > r.cost && r.tunnel > r.cost) &&
+      ROAD_INFO.street.cost === roads.street.cost && ROAD_INFO.highway.capacity === roads.highway.capacity &&
+      ROAD_INFO.railtrack.tunnel === roads.railtrack.tunnel);
+    check('bilancio: le zone hanno costo e capacità per livello crescenti',
+      BALANCE.zones.cost === 10 && capacityFor('r', 0) === 0 && capacityFor('r', 4) === 240 &&
+      capacityFor('c', 3) === 95 && capacityFor('i', 2) === 85 && capacityFor('i', 9) === 210 &&
+      capacityFor('r', 2) < capacityFor('r', 3) && capacityFor('c', 3) < capacityFor('c', 4));
+    check('bilancio: soglie di RCI, valore del terreno, aura e approvazione sono sensate',
+      BALANCE.thresholds.rci.base.r > 0 && BALANCE.thresholds.rci.base.c > 0 && BALANCE.thresholds.rci.min.i < 0 &&
+      BALANCE.thresholds.landValue.min === 0 && BALANCE.thresholds.landValue.max === 1 &&
+      BALANCE.thresholds.aura.min === 0 && BALANCE.thresholds.aura.max === 1 &&
+      BALANCE.thresholds.approval.base > 0 && BALANCE.thresholds.approval.base < 1 &&
+      BALANCE.thresholds.rci.tax.r > 0 && BALANCE.finance.tax.base > 0 && BALANCE.finance.knobRange > 0);
+
+    // opzioni della città: valori predefiniti, difficoltà, grafica e invenzioni
+    check('opzioni: i valori predefiniti sono normali, anno 3000, grafica classica',
+      DEFAULT_CITY_OPTIONS.difficulty === 'normal' && DEFAULT_CITY_OPTIONS.startYear === 3000 &&
+      DEFAULT_CITY_OPTIONS.disasters === true && DEFAULT_CITY_OPTIONS.autoBudget === true &&
+      DEFAULT_CITY_OPTIONS.look === 'classic' && DEFAULT_CITY_OPTIONS.mayor.length >= MAYOR_MIN &&
+      DEFAULT_CITY_OPTIONS.mayor.length <= MAYOR_MAX && YEAR_MIN === 1800 && YEAR_MAX === 3000);
+    check('opzioni: le tre difficoltà hanno fondi, domanda, approvazione ed eventi diversi',
+      DIFFICULTY_ORDER.length === 3 && DIFFICULTY_INFO.easy.funds === 50000 &&
+      DIFFICULTY_INFO.normal.funds === 30000 && DIFFICULTY_INFO.hard.funds === 20000 &&
+      DIFFICULTY_INFO.easy.demandMul > DIFFICULTY_INFO.normal.demandMul &&
+      DIFFICULTY_INFO.normal.demandMul > DIFFICULTY_INFO.hard.demandMul &&
+      DIFFICULTY_INFO.easy.approvalBias > 0 && DIFFICULTY_INFO.hard.approvalBias < 0 &&
+      DIFFICULTY_INFO.easy.eventRate < DIFFICULTY_INFO.normal.eventRate &&
+      DIFFICULTY_INFO.normal.eventRate < DIFFICULTY_INFO.hard.eventRate &&
+      difficultyOf(0) === 'easy' && difficultyOf(1) === 'normal' && difficultyOf(2) === 'hard' &&
+      difficultyOf('hard') === 'hard' && difficultyOf('facile', 'easy') === 'easy' && difficultyOf(5, 'hard') === 'hard');
+    check('opzioni: ci sono sei grafiche con toni diversi e la classica non cambia i colori',
+      LOOK_ORDER.length === 6 && Object.keys(LOOKS).length === 6 &&
+      LOOKS.classic.tint.every((v) => v === 0) &&
+      new Set(LOOK_ORDER.map((l) => LOOKS[l].tint.join(','))).size === LOOK_ORDER.length &&
+      LOOK_ORDER.every((l) => LOOKS[l].label.length > 0 && LOOKS[l].desc.length > 0) &&
+      lookOf(0) === 'classic' && lookOf('desert') === 'desert' && lookOf(3) === LOOK_ORDER[3] &&
+      lookOf('sconosciuta', 'frost') === 'frost' && lookOf(99, 'golden') === 'golden');
+    const parsedBad = [
+      parseCityOptions(null), parseCityOptions('tante'), parseCityOptions([]),
+      parseCityOptions({ difficulty: 5 }), parseCityOptions({ difficulty: 'facile' }),
+      parseCityOptions({ startYear: 1700 }), parseCityOptions({ startYear: 3001 }), parseCityOptions({ startYear: 1950.5 }),
+      parseCityOptions({ mayor: '' }), parseCityOptions({ mayor: 'x'.repeat(MAYOR_MAX + 1) }), parseCityOptions({ mayor: 7 }),
+      parseCityOptions({ disasters: 'yes' }), parseCityOptions({ autoBudget: 1 }), parseCityOptions({ look: 6 }),
+      parseCityOptions({ look: 'neon' }),
+    ];
+    check('opzioni: i valori fuori regola vengono rifiutati con un messaggio',
+      parsedBad.every((p) => !p.ok && (p.error?.length ?? 0) > 0), parsedBad.filter((p) => p.ok));
+    const parsed = parseCityOptions({
+      mayor: 'Ada Lovelace', difficulty: 2, startYear: 1950, disasters: false, autoBudget: false, look: 3,
+    });
+    check('opzioni: un corpo valido viene letto per intero (difficoltà e grafica anche per indice)',
+      parsed.ok && parsed.options.mayor === 'Ada Lovelace' && parsed.options.difficulty === 'hard' &&
+      parsed.options.startYear === 1950 && parsed.options.disasters === false && parsed.options.autoBudget === false &&
+      parsed.options.look === LOOK_ORDER[3], parsed);
+    const empty = parseCityOptions({});
+    check('opzioni: i campi mancanti prendono i valori predefiniti',
+      empty.ok && empty.options.mayor === DEFAULT_CITY_OPTIONS.mayor &&
+      empty.options.difficulty === 'normal' && empty.options.startYear === 3000 &&
+      empty.options.disasters === true && empty.options.autoBudget === true &&
+      empty.options.look === 'classic', empty);
+    const cleaned = cleanCityOptions({ mayor: '   ', difficulty: 'boh', startYear: 99999, disasters: 'no', look: 77 });
+    check('opzioni: la lettura dai salvataggi ripara i valori rotti con la riserva',
+      cleaned.mayor === DEFAULT_CITY_OPTIONS.mayor && cleaned.difficulty === 'normal' &&
+      cleaned.startYear === YEAR_MAX && cleaned.disasters === true && cleaned.look === 'classic', cleaned);
+    check('invenzioni: edifici con anno e edifici sempre disponibili',
+      inventionYear('gas') === 1955 && inventionYear('coal') === 1900 && inventionYear('subway') === 1912 &&
+      inventionYear('airport') === 1915 && inventionYear('fusion') === 2050 && inventionYear('park') === null &&
+      inventionYear('police') === null && inventionYear('desalination') === 1960 && inventionYear('waste_to_energy') === 2000 &&
+      inventionYear('microwave') === 2020);
+
+    // nuove città: fondi, anno e opzioni
+    const easyCity = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { difficulty: 'easy' });
+    const hardCity = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { difficulty: 'hard' });
+    const oldCity = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { startYear: 1950, mayor: 'Grace Hopper', look: 'frost' });
+    easyCity.simulate([], []);
+    hardCity.simulate([], []);
+    check('città: la difficoltà decide fondi, domanda e approvazione',
+      easyCity.funds === 50000 && hardCity.funds === 20000 && oldCity.funds === 30000 &&
+      easyCity.options.difficulty === 'easy' && hardCity.options.difficulty === 'hard' &&
+      easyCity.stats.approval > hardCity.stats.approval && easyCity.rci[0] > hardCity.rci[0] &&
+      easyCity.stats.income === hardCity.stats.income,
+      [easyCity.funds, hardCity.funds, easyCity.stats.approval, hardCity.stats.approval, easyCity.rci[0], hardCity.rci[0]]);
+    check('città: nome del sindaco, anno iniziale e grafica si applicano subito',
+      oldCity.year === 1950 && oldCity.options.mayor === 'Grace Hopper' && oldCity.options.look === 'frost' &&
+      oldCity.stats.date.year === 1950 && new City('regione-test', 0, 0).year === 3000);
+
+    // invenzioni: prima dell'anno non si costruisce
+    const early = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { startYear: 1900 });
+    early.funds = 200000;
+    const sp1900 = findBuildable(early, 12, 12);
+    const gasEarly = early.canPlaceBuilding('gas', sp1900.r, sp1900.c);
+    const windEarly = early.apply([{ type: 'wind', row: sp1900.r, col: sp1900.c }]);
+    const coalEarly = early.apply([{ type: 'coal', row: snap(sp1900.r, 3), col: snap(sp1900.c, 3) }]);
+    const coal1900 = BALANCE.plants.coal.year!;
+    const late = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { startYear: 2000 });
+    late.funds = 200000;
+    const sp2000 = findBuildable(late, 12, 12);
+    const gasLate = late.apply([{ type: 'gas', row: snap(sp2000.r, 2), col: snap(sp2000.c, 2) }]);
+    check('invenzioni: nel 1900 il gas non esiste, nel 2000 sì',
+      !gasEarly.ok && gasEarly.message === `Not invented yet (available in ${INVENTIONS.gas})` &&
+      coal1900 === 1900 && coalEarly.changed && !windEarly.changed &&
+      windEarly.message === `Not invented yet (available in ${INVENTIONS.wind})` &&
+      gasLate.changed && late.findBuildings('gas').length === 1,
+      [gasEarly, coalEarly, windEarly, gasLate]);
+    const y1955 = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { startYear: 1955 });
+    y1955.funds = 200000;
+    const sp1955 = findBuildable(y1955, 12, 12);
+    const beforeYear = y1955.canPlaceBuilding('solar', sp1955.r, sp1955.c);
+    const placedEarly = y1955.apply([{ type: 'solar', row: snap(sp1955.r, 3), col: snap(sp1955.c, 3) }]);
+    y1955.year = INVENTIONS.solar;
+    const afterYear = y1955.canPlaceBuilding('solar', sp1955.r, sp1955.c);
+    const placedLate = y1955.apply([{ type: 'solar', row: snap(sp1955.r, 3), col: snap(sp1955.c, 3) }]);
+    check('invenzioni: l\'anno della città sblocca l\'edificio (solare 1990)',
+      !beforeYear.ok && beforeYear.message === `Not invented yet (available in ${INVENTIONS.solar})` &&
+      !placedEarly.changed && afterYear.ok && placedLate.changed && y1955.findBuildings('solar').length === 1 &&
+      late.options.startYear === 2000 && late.year === 2000,
+      [beforeYear, placedEarly, afterYear, placedLate]);
+  }
+
+  // disastri casuali spenti con l'opzione "Disasters"
+  {
+    const runCity = (disasters: boolean, days: number) => {
+      const c = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { disasters });
+      c.funds = 100000;
+      const found: string[] = [];
+      for (let d = 0; d < days; d++) {
+        c.simulate([], []);
+        c.funds += (c.stats.income - c.stats.expenses) / 24;
+        if (d % 4 === 3) {
+          c.month = (c.month + 1) % 12;
+          if (c.month === 0) c.year++;
+        }
+        for (const k of [...c.dialogs]) {
+          if (k.startsWith('disaster_')) found.push(k);
+          c.resolveDialog(k, false);
+        }
+      }
+      return { c, found };
+    };
+    const on = runCity(true, 1500);
+    const off = runCity(false, 1500);
+    check('disastri: con l\'opzione attiva arriva un disastro casuale',
+      on.found.length > 0 && on.found.every((k) => k.startsWith('disaster_')), on.found);
+    check('disastri: con l\'opzione spenta nessun disastro casuale',
+      off.found.length === 0 && off.c.activeDisaster === null, off.found);
+    // il disastro chiesto a mano (scenario o comando) funziona anche con l'opzione spenta
+    const manual = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { disasters: false });
+    manual.disaster('disaster_fire');
+    check('disastri: quelli avviati a mano restano attivi anche con l\'opzione spenta',
+      manual.activeDisaster !== null && manual.activeDisaster.kind === 'disaster_fire');
+  }
+
+  // auto budget a fine anno (cap. 19)
+  {
+    const c = new City('regione-test', 0, 0);
+    c.knobs[0] = 42;
+    c.knobs[3] = 77;
+    const knobsBefore = c.knobs.slice();
+    c.funds = 5000;
+    const rich = c.endYear();
+    c.funds = -250;
+    const broke = c.endYear();
+    c.options = { ...c.options, autoBudget: false };
+    const manualBroke = c.endYear();
+    check('auto budget: il bilancio si apre solo se i fondi sono negativi',
+      rich.openBudget === false && broke.openBudget === true && manualBroke.openBudget === false &&
+      c.knobs.every((v, i) => v === knobsBefore[i]), [rich, broke, manualBroke]);
+    c.options = { ...c.options, autoBudget: true };
+    c.funds = 0;
+    check('auto budget: con fondi a zero (non negativi) il bilancio non si apre', c.endYear().openBudget === false);
+  }
+
+  // grafica: il tono dei colori stagionali dipende dalla grafica scelta
+  {
+    const classic = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { look: 'classic' });
+    const desert = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { look: 'desert' });
+    classic.month = 3;
+    desert.month = 3;
+    const cc = classic.seasonColor();
+    const dc = desert.seasonColor();
+    const classicAgain = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { look: 'classic' });
+    classicAgain.month = 3;
+    check('grafica: la classica lascia i colori di sempre e il deserto è più caldo',
+      cc[0] === 232 && cc[1] === 250 && cc[2] === 220 &&
+      dc[0] > cc[0] && dc[2] < cc[2] &&
+      classicAgain.seasonColor().every((v, i) => v === cc[i]) &&
+      LOOK_ORDER.every((l) => {
+        const x = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { look: l });
+        x.month = 9;
+        const y = x.seasonColor();
+        return y.every((v) => v >= 0 && v <= 255);
+      }), [cc, dc]);
+    check('grafica: il colore d\'autunno cambia con la grafica',
+      (() => {
+        const a = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { look: 'lush' });
+        const b = new City('regione-test', 0, 0, undefined, undefined, 1, 1, { look: 'ember' });
+        a.month = 9; b.month = 9;
+        const ca = a.seasonColor(), cb = b.seasonColor();
+        return ca[0] !== cb[0] || ca[1] !== cb[1] || ca[2] !== cb[2];
+      })());
+  }
+
+  // salvataggio v7: opzioni round-trip e vecchi salvataggi senza opzioni
+  {
+    const c = new City('regione-test', 2, 2, undefined, undefined, 1, 1, {
+      mayor: 'Ada Lovelace', difficulty: 'hard', startYear: 1950, disasters: false, autoBudget: false, look: 'desert',
+    });
+    c.funds = 4321.5;
+    const st = JSON.parse(JSON.stringify(stateOf(c)));
+    check('salvataggio: lo stato è versione 7 e porta le opzioni',
+      st.version === CITY_STATE_VERSION && CITY_STATE_VERSION === 7 &&
+      st.options.mayor === 'Ada Lovelace' && st.options.difficulty === 'hard' &&
+      st.options.startYear === 1950 && st.options.disasters === false && st.options.autoBudget === false &&
+      st.options.look === 'desert', st.options);
+    const copy = new City('regione-test', 2, 2);
+    applyState(copy, st);
+    check('salvataggio: le opzioni tornano uguali dopo il round-trip',
+      copy.options.mayor === 'Ada Lovelace' && copy.options.difficulty === 'hard' &&
+      copy.options.startYear === 1950 && copy.options.disasters === false && copy.options.autoBudget === false &&
+      copy.options.look === 'desert' && copy.year === 1950 && copy.funds === 4321.5 &&
+      JSON.stringify(stateOf(copy).options) === JSON.stringify(st.options) &&
+      stateOf(copy).version === CITY_STATE_VERSION,
+      [copy.options, copy.year, copy.funds]);
+    const oldState = { ...st };
+    delete oldState.options;
+    delete oldState.version;
+    oldState.funds = 7777;
+    oldState.year = 3000;
+    const old = new City('regione-test', 2, 2);
+    applyState(old, JSON.parse(JSON.stringify(oldState)));
+    check('salvataggio: un vecchio stato senza opzioni resta leggibile con la riserva',
+      old.funds === 7777 && old.year === 3000 && old.options.difficulty === 'normal' &&
+      old.options.disasters === true && old.options.autoBudget === true &&
+      old.options.look === 'classic' && old.options.mayor === DEFAULT_CITY_OPTIONS.mayor, old.options);
+    const broken = new City('regione-test', 2, 2);
+    applyState(broken, { funds: 100, options: { mayor: '', difficulty: 'boh', startYear: 9999, look: 42 } as never });
+    check('salvataggio: opzioni rotte nel salvataggio non rompono la città',
+      broken.funds === 100 && broken.options.difficulty === 'normal' && broken.options.startYear === YEAR_MAX &&
+      broken.options.mayor === DEFAULT_CITY_OPTIONS.mayor);
   }
 
   if (failures) {

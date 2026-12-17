@@ -1,0 +1,72 @@
+# Interfaccia: barra info, ticker, query, layer, mappe dati, snapshot
+
+## R — Riferimento
+Information Bar pp. 37-40 (Query Tool incluso); Navigation Panel / View City
+Layers pp. 40-43; Main Toolbar pp. 43-44; Adjust & Review / snapshots
+pp. 63-65; View Data pp. 65-67.
+
+## Regole del manuale (riscritte con parole nostre)
+- **Barra informazioni**: nome della città, popolazione, fondi, data, domanda
+  RCI, velocità di simulazione e **news ticker** scorrevole con colori:
+  arancione = informazione, verde sottolineato = advisor/petitioner cliccabile,
+  giallo = stato/pausa, rosso sottolineato = emergenza cliccabile che centra
+  la vista sul disastro.
+- **Query Tool**: clic su un tile → finestra con terreno, quota, zona o
+  edificio, capacità, uso, energia/acqua, valore, densità; edificio abbandonato
+  con il motivo; “Make Historical” e “Replace” (WP-08).
+- **View City Layers**: sopra terra (trasporti, linee elettriche, alberi,
+  edifici, zone), sotto terra (metropolitana, tubi), mappe dati (aura,
+  criminalità, densità, energia, infiammabilità, valore del terreno,
+  inquinamento, traffico), Apply, Default View, Terrain Grid, “Use As Map”.
+- **Snapshot**: piccolo/medio/grande, didascalia, album per città, cronologia,
+  elimina, ingrandisci.
+- **Hide toolbars**: nasconde le barre con un tasto o un'icona.
+- **Toolbar principale**: anteprima blu/rossa, costo vivo, annulla con Shift.
+
+## Cosa c'è oggi
+- `CityGame.tsx`: barra in alto con nome, settore, popolazione, fondi, data,
+  RCI e velocità; palette a destra (View, Landscape, Zones, Transport,
+  Utilities, Civic, Specials, Dispatch, Demolish) con sottosezioni; pannello
+  Budget/Ordinances (32 knob in Taxes, Services, Subsidies, Ordinances);
+  pannelli City data, Structures & costs, Advisors, News, Help, Scenario,
+  Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
+  `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
+  anteprima dell'impronta con costo e motivo del divieto, notifiche in alto.
+- Overlay disponibili: `none`, `net`, `lv`, `pol` (inquinamento), `tr` (traffico),
+  `rci`, `rciR`, `rciC`, `rciI`, `aura`.
+- `City.dataGrid()`: griglia 64×64 con sole/acqua, RCI totale e per area,
+  inquinamento, valore, traffico, aura.
+- **Auto budget** (WP-00): a fine anno, con l'opzione attiva, il pannello
+  Budget si apre da solo se i fondi sono negativi, con un avviso.
+- **Anno di invenzione** nel pannello dello strumento: riga
+  `Invention year: YYYY (not available before)`.
+- **Ticker**: `cityNews` sceglie la notizia in base allo stato della città;
+  le notizie del calendario restano visibili 16 giorni; il pannello News apre
+  la lista.
+
+## Numeri e regole di interfaccia
+- Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
+- Ticker: priorità a emergenze (rifiuti > 65, blackout < 60%, inquinamento >
+  60, traffico > 70) poi notizie di colore.
+- Overlay: scala di trasparenza 0,08–0,70 in 8 passi (`ovAlpha`).
+- Mappa dati: 64×64 celle su qualunque misura di lotto (256×256 … 768×512 tile).
+- Pannello Budget: 4 sezioni; `BUDGET_KNOBS` = 9 (tasse, servizi, sussidi).
+- Preferenze (WP-01): `src/game/prefs.ts` in localStorage, non nel DB.
+
+## Casi limite
+- Città senza zone: RCI ferro, overlay vuoti, minimappa senza attività.
+- Pack di lotti rettangolari: griglia 64×64 schiacciata in larghezza o altezza.
+- Finestra stretta: palette in colonna, pannelli sovrapposti al canvas.
+- Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
+  solo stato e calendario.
+- Snapshot oltre il limite e condivisione Exchange: WP-06 e WP-11.
+
+## Test
+`tests/engine.test.ts`: «RCI: la griglia distingue residenziale, commerciale e
+industriale», «RCI: i valori delle tre aree restano dentro il totale», «aura:
+griglia dati con valori di aura», «popolazione: lo storico giornaliero cresce e
+resta negli ultimi 48 giorni», «prestazioni: tick sotto i 15ms» (overlay e
+pannelli non rallentano il motore).
+`scratchpad/scenecheck.js` verifica il disegno degli overlay e delle viste.
+In WP-06 si aggiungono i test di ticker (priorità e colori), query estesa,
+nuove mappe dati, snapshot e hide toolbars.

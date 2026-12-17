@@ -25,14 +25,17 @@ La crescita della città parte da sola nel tempo: servono energia, acqua e acces
 ## Architettura
 
 - **Motore** (`src/game/`): TypeScript puro, deterministico, senza dipendenze dal browser.
+  - `balance.ts`: **tutti i numeri del gioco** in un solo modulo — `BALANCE` (centrali con anno di invenzione, costi, uscita, inquinamento e usura; servizi con raggio, capacità, costo e manutenzione; trasporti con capacità e manutenzione; strade; zone; soglie di RCI, valore del terreno, aura, copertura e approvazione; finanze e regole), `DIFFICULTY_INFO` (Easy/Normal/Hard), `LOOKS` (6 grafiche con tono stagionale), `INVENTIONS` (anno di invenzione di ogni edificio), `CityOptions`/`DEFAULT_CITY_OPTIONS`, `parseCityOptions`/`cleanCityOptions`. Le schede in `docs/spec/` spiegano ogni numero con casi limite e test.
   - `terrain.ts`: terreno regionale continuo (rumore + fiumi in coordinate mondo), autostrade e ferrovie curve (`regionRoutes`), opzioni del wizard (`encodeRegionSeed`/`regionOptions`, preset e clima) e anteprime antialiasate per mappa, rilievo 3D e miniature.
-  - `city.ts`: stato città (tipi, livelli RCI, edifici, reti, bilancio, advisor) e simulazione giornaliera; `simulate(imported, exported)` riceve i flussi dei vicini.
+  - `city.ts`: stato città (tipi, livelli RCI, edifici, reti, bilancio, advisor) e simulazione giornaliera; `simulate(imported, exported)` riceve i flussi dei vicini; `options` (sindaco, difficoltà, anno iniziale, disastri, auto budget, grafica) con fondi dalla difficoltà, invenzioni bloccate prima dell'anno (`Not invented yet`), disastri casuali spegnibili, `endYear()` per l'auto budget e colori stagionali per grafica.
+  - `buildingTypes.ts`: catalogo di etichette, colori e misure; costi, uscite, produzione, raggi, capacità e anni si leggono da `BALANCE`.
   - `codec.ts`: salvataggio `SC3W` v2 — RLE dei tile, 4 array di livelli completi, knob opzionali — compresso con DEFLATE.
-  - `persist.ts`: stato JSON della città (`CityState`) + encode/decode del blob.
+  - `persist.ts`: stato JSON della città (`CityState`, versione 7 con `options`) + encode/decode del blob; gli stati vecchi senza opzioni restano leggibili con i valori di riserva.
+- **Schede di specifica** (`docs/spec/`): una scheda per area (opzioni città, finanze, trasporti, pianificazione, ambiente, sicurezza, salute e istruzione, utilities, interfaccia, architetto, scenari) con regole del manuale, numeri nostri, casi limite e test.
 - **API Next.js** (`src/app/api/`): route handlers Node (`pg`, `node:crypto`).
   - `auth`: `register`, `login`, `logout`, `me` (password con `scrypt`, sessione con token casuale hashata in DB, cookie `sc_session` httpOnly, 30 giorni).
-  - `regions`: elenco/creazione/eliminazione; `regions/[id]` dettaglio con città e flussi; `regions/[id]/cities` fondazione città.
-  - `cities/[id]`: GET della città (blob base64 + stato + flussi dei 4 vicini), PUT del salvataggio.
+  - `regions`: elenco/creazione/eliminazione; `regions/[id]` dettaglio con città e flussi; `regions/[id]/cities` fondazione città (accetta `options`: sindaco, difficoltà 0–2, anno 1800–3000, disastri, auto budget, grafica 0–5; valori fuori regola → 400).
+  - `cities/[id]`: GET della città (blob base64 + stato + flussi dei 4 vicini), PUT del salvataggio; `cities/[id]/reset` azzera mappa e stato tenendo nome, lotto e opzioni.
   - Tutte le route verificano la sessione e la proprietà della regione; senza login rispondono `401`.
 - **Database** (`src/lib/db.ts`): Postgres (Neon/Supabase, piano gratuito). Lo schema (`users`, `sessions`, `regions`, `cities`) viene creato automaticamente al primo uso con `CREATE TABLE IF NOT EXISTS`: nessuna migrazione manuale.
   - `cities.data bytea`: mappa RLE+DEFLATE (il terreno non si salva: è rigenerato dal seed e dal settore).

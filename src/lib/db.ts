@@ -98,6 +98,14 @@ async function createSchema() {
   await getPool().query(SCHEMA);
 }
 
+/**
+ * Frammento SQL idempotente per aggiungere una colonna se manca: serve ai WP
+ * successivi (exchange, snapshot, salvataggi) e allo schema già creato.
+ */
+export function addColumnIfMissing(table: string, column: string, type: string): string {
+  return `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type};`;
+}
+
 export function ready(): Promise<void> {
   if (!g.__scSchema) {
     g.__scSchema = createSchema().catch((e) => {

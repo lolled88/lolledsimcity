@@ -13,15 +13,24 @@ import { decodeCity, deflate, encodeCity, inflate } from './codec';
 import type { ScenarioDef, ScenarioGoal } from './scenarios';
 import { SECTOR_W, SECTOR_H, setCitySize } from './constants';
 import { generateTerrainArea } from './terrain';
+import { DIFFICULTY_INFO, cleanCityOptions, type CityOptions } from './balance';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 
 // ---------------------------------------------------------------------------
 // Stato di una città salvato in JSON (colonna `state jsonb`) + mappa compressa
 // in `data bytea`. Il terreno si rigenera dal seed + settore, salvo le modifiche
 // del paesaggio (alzare/abbassare/livellare, alberi piantati).
+// Versione dello stato: 7 = opzioni della città (sindaco, difficoltà, anno
+// iniziale, disastri, auto budget, grafica). I salvataggi senza `options`
+// restano leggibili con i valori di riserva.
 // ---------------------------------------------------------------------------
 
+export const CITY_STATE_VERSION = 7;
+
 export interface CityState {
+  version?: number;
+  /** opzioni della città (pp. 28-30, 68-71); assenti nei salvataggi vecchi */
+  options?: CityOptions;
   funds: number;
   garbage: number;
   business: number;
@@ -53,9 +62,12 @@ export interface CityState {
   stats: CityStats | null;
 }
 
-export function freshCityState(): CityState {
+export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
+  const options = cleanCityOptions(rawOptions);
   return {
-    funds: 30000,
+    version: CITY_STATE_VERSION,
+    options,
+    funds: DIFFICULTY_INFO[options.difficulty].funds,
     garbage: 0,
     business: 0,
     deals: { power: 0, water: 0, garbage: 0 },
@@ -69,7 +81,7 @@ export function freshCityState(): CityState {
     rebuildQueue: [],
     ages: {},
     activeDisaster: null,
-    year: 3000,
+    year: options.startYear,
     month: 0,
     generated: 0,
     knobs: DEFAULT_KNOBS.slice(),
@@ -83,6 +95,8 @@ export function freshCityState(): CityState {
 
 export function stateOf(city: City): CityState {
   return {
+    version: CITY_STATE_VERSION,
+    options: { ...city.options },
     funds: Math.round(city.funds * 100) / 100,
     garbage: city.garbage,
     business: city.business,
@@ -148,6 +162,10 @@ function flowOf(raw: unknown): CityFlows {
 /** Applica lo stato JSON a una città appena caricata (o nuova). */
 export function applyState(city: City, state: Partial<CityState> | null | undefined) {
   if (!state || typeof state !== 'object') return;
+  // le opzioni della città si leggono prima di fondi e anno (valori vecchi → riserva)
+  if (state.options && typeof state.options === 'object') {
+    city.options = cleanCityOptions(state.options, city.options);
+  }
   city.funds = finite(state.funds, city.funds);
   city.garbage = Math.max(0, Math.min(100, finite(state.garbage, city.garbage)));
   city.business = Math.max(0, Math.round(finite(state.business, city.business)));

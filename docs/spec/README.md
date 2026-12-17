@@ -1,0 +1,38 @@
+# Schede di specifica (docs/spec)
+
+Ogni scheda descrive un'area del gioco Metropolis 3000: cosa dice il manuale di
+riferimento (`SIMCITY3UN Manual.pdf`, citato per pagine), i numeri scelti da noi,
+i casi limite e i test che li verificano. I numeri stanno tutti in
+`src/game/balance.ts` (`BALANCE`, `DIFFICULTY_INFO`, `INVENTIONS`, `LOOKS`,
+`DEFAULT_CITY_OPTIONS`): se cambia un numero, si aggiorna la scheda e il test.
+
+Regole comuni:
+
+- Tutto il testo di gioco è in inglese; README, commenti e schede sono in italiano.
+- Nessun asset esterno: grafica procedurale, nessun nome, edificio o testo copiato.
+- I salvataggi restano leggibili: `CityState` ha campi opzionali e `version`
+  (oggi 7); un campo mancante prende il valore di riserva
+  (`cleanCityOptions`), uno rotto viene riparato senza errori.
+- Un work package per volta, con test del motore, scenecheck, e2e live, commit e
+  push.
+
+| Scheda | Area | WP | Stato |
+| --- | --- | --- | --- |
+| [city-options.md](city-options.md) | Nuova città, difficoltà, anno, grafica, stato v7 | WP-00, WP-01 | Fondamenta fatte (WP-00) |
+| [finance.md](finance.md) | Tasse, bilancio, sussidi, prestiti, accordi vicini | WP-04 | Parziale |
+| [transport.md](transport.md) | Strade, ponti, gallerie, treni, metro, bus, porto, aereo | WP-03 | Parziale |
+| [planning.md](planning.md) | Zone R/C/I, densità, valore del terreno, domanda | WP-05 | Parziale |
+| [environment.md](environment.md) | Inquinamento, rifiuti, discarica, riciclaggio | WP-04 | Parziale |
+| [safety.md](safety.md) | Polizia, vigili del fuoco, carceri, disastri, soccorsi | WP-07 | Parziale |
+| [hea.md](hea.md) | Salute, istruzione, aspettativa di vita, aura, approvazione | WP-05 | Parziale |
+| [utilities.md](utilities.md) | Energia, acqua, tubi, pompe, centrali e usura | WP-04 | Parziale |
+| [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot | WP-06 | Parziale |
+| [architect.md](architect.md) | Edifici personalizzati, editor a blocchi, sostituzione | WP-08 | Parziale |
+| [scenario-script.md](scenario-script.md) | Scenari, obiettivi, script a comandi, contenuti | WP-10 | Parziale |
+
+## Come si verifica
+
+1. Motore: `./tests/run.sh` (compila in `/tmp/sc3js` e lancia `tests/engine.test.js`).
+2. Rendering: `npx tsc -p /tmp/scenecheck.tsconfig.json` e `node <scratchpad>/scenecheck.js`.
+3. Tipi e lint: `npx tsc --noEmit`, `npx eslint src tests`.
+4. E2E live: dopo il deploy, `BASE_URL=https://lolledsimcity.vercel.app node --test tests/e2e.mjs`.

@@ -1,0 +1,423 @@
+// ---------------------------------------------------------------------------
+// Bilanciamento (WP-00): un solo posto per i numeri del gioco.
+// Le schede in docs/spec/ spiegano ogni numero (regole del manuale, scelte
+// nostre, casi limite e test). Nessun dato del gioco originale.
+// ---------------------------------------------------------------------------
+import type { BuildingKey, ZoneType } from './types';
+
+export type BuildingBalanceKey = Exclude<BuildingKey, ZoneType>;
+
+// --- difficoltà (pp. 28-30, 68-71) -----------------------------------------
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'normal', 'hard'];
+
+export interface DifficultyInfo {
+  label: string;
+  /** fondi iniziali del tesoro */
+  funds: number;
+  /** moltiplicatore della domanda R/C/I */
+  demandMul: number;
+  /** punti di approvazione in più o in meno (0..100) */
+  approvalBias: number;
+  /** frequenza di eventi e disastri casuali (1 = normale) */
+  eventRate: number;
+}
+
+export const DIFFICULTY_INFO: Record<Difficulty, DifficultyInfo> = {
+  easy: { label: 'Easy', funds: 50000, demandMul: 1.15, approvalBias: 6, eventRate: 0.7 },
+  normal: { label: 'Normal', funds: 30000, demandMul: 1, approvalBias: 0, eventRate: 1 },
+  hard: { label: 'Hard', funds: 20000, demandMul: 0.85, approvalBias: -6, eventRate: 1.3 },
+};
+
+export function isDifficulty(v: unknown): v is Difficulty {
+  return typeof v === 'string' && (DIFFICULTY_ORDER as string[]).includes(v);
+}
+
+/** Difficoltà da indice 0..2 o dal nome; altrimenti il valore di riserva. */
+export function difficultyOf(v: unknown, fallback: Difficulty = 'normal'): Difficulty {
+  if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < DIFFICULTY_ORDER.length) return DIFFICULTY_ORDER[v];
+  if (isDifficulty(v)) return v;
+  return fallback;
+}
+
+// --- grafica (Graphics preference, pp. 35-36, 68-71) ------------------------
+
+export type GraphicsLook = 'classic' | 'lush' | 'golden' | 'desert' | 'frost' | 'ember';
+export const LOOK_ORDER: GraphicsLook[] = ['classic', 'lush', 'golden', 'desert', 'frost', 'ember'];
+
+export interface LookInfo {
+  label: string;
+  desc: string;
+  /** RGB aggiunto ai colori stagionali di prato e alberi (-60..60) */
+  tint: [number, number, number];
+}
+
+export const LOOKS: Record<GraphicsLook, LookInfo> = {
+  classic: { label: 'Classic', desc: 'The original temperate palette: soft greens and clear skies.', tint: [0, 0, 0] },
+  lush: { label: 'Lush', desc: 'Deeper greens and cooler air, as after a long spring.', tint: [-8, 12, -8] },
+  golden: { label: 'Golden', desc: 'Warm afternoon light over grass and trees.', tint: [16, 8, -12] },
+  desert: { label: 'Desert', desc: 'Dry sand tones and a pale, hot sky.', tint: [26, 4, -24] },
+  frost: { label: 'Frost', desc: 'Cold blue-white light on the land.', tint: [-10, 0, 16] },
+  ember: { label: 'Ember', desc: 'Red sunset tones over the whole map.', tint: [24, -10, -14] },
+};
+
+export function isLook(v: unknown): v is GraphicsLook {
+  return typeof v === 'string' && (LOOK_ORDER as string[]).includes(v);
+}
+
+/** Grafica da indice 0..5 o dal nome; altrimenti il valore di riserva. */
+export function lookOf(v: unknown, fallback: GraphicsLook = 'classic'): GraphicsLook {
+  if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < LOOK_ORDER.length) return LOOK_ORDER[v];
+  if (isLook(v)) return v;
+  return fallback;
+}
+
+// --- invenzioni (pp. 50-53, 114-120, 185-193) -------------------------------
+
+export type InventionKey =
+  | 'coal' | 'oil' | 'subway' | 'airport' | 'incinerator' | 'gas' | 'desalination' | 'nuclear'
+  | 'recycling' | 'wind' | 'solar' | 'waste_to_energy' | 'microwave' | 'fusion';
+
+/** Anno in cui l'edificio diventa disponibile (prima non si costruisce). */
+export const INVENTIONS: Record<InventionKey, number> = {
+  coal: 1900,
+  oil: 1900,
+  subway: 1912,
+  airport: 1915,
+  incinerator: 1920,
+  gas: 1955,
+  desalination: 1960,
+  nuclear: 1965,
+  recycling: 1970,
+  wind: 1980,
+  solar: 1990,
+  waste_to_energy: 2000,
+  microwave: 2020,
+  fusion: 2050,
+};
+
+/** Anno di invenzione di un edificio (null se è sempre disponibile). */
+export function inventionYear(key: string): number | null {
+  return Object.prototype.hasOwnProperty.call(INVENTIONS, key) ? INVENTIONS[key as InventionKey] : null;
+}
+
+// --- opzioni della città (pp. 28-30, 68-71) ----------------------------------
+
+export const MAYOR_MIN = 1;
+export const MAYOR_MAX = 49;
+/** Anno iniziale: 1800 (città storica) … 3000 (Metropolis 3000, tutte le invenzioni). */
+export const YEAR_MIN = 1800;
+export const YEAR_MAX = 3000;
+
+export interface CityOptions {
+  /** nome del sindaco, 1-49 caratteri */
+  mayor: string;
+  difficulty: Difficulty;
+  startYear: number;
+  /** disastri casuali attivi (quelli avviati da uno scenario restano) */
+  disasters: boolean;
+  /** il consulente finanziario tiene i budget e apre il bilancio solo se i fondi sono negativi */
+  autoBudget: boolean;
+  look: GraphicsLook;
+}
+
+export const DEFAULT_CITY_OPTIONS: CityOptions = {
+  mayor: 'Mayor',
+  difficulty: 'normal',
+  startYear: 3000,
+  disasters: true,
+  autoBudget: true,
+  look: 'classic',
+};
+
+/** Opzioni lette da un salvataggio o da un corpo JSON: valori non validi → riserva. */
+export function cleanCityOptions(raw: unknown, base: CityOptions = DEFAULT_CITY_OPTIONS): CityOptions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...base };
+  const r = raw as Record<string, unknown>;
+  const out: CityOptions = { ...base };
+  if (typeof r.mayor === 'string') {
+    const m = r.mayor.trim().slice(0, MAYOR_MAX);
+    if (m.length >= MAYOR_MIN) out.mayor = m;
+  }
+  out.difficulty = difficultyOf(r.difficulty, base.difficulty);
+  if (typeof r.startYear === 'number' && Number.isFinite(r.startYear)) {
+    out.startYear = Math.max(YEAR_MIN, Math.min(YEAR_MAX, Math.round(r.startYear)));
+  }
+  if (typeof r.disasters === 'boolean') out.disasters = r.disasters;
+  if (typeof r.autoBudget === 'boolean') out.autoBudget = r.autoBudget;
+  out.look = lookOf(r.look, base.look);
+  return out;
+}
+
+/** Opzioni della nuova città validate per l'API: valori fuori regola → errore 400. */
+export function parseCityOptions(raw: unknown): { ok: true; options: CityOptions } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Invalid city options.' };
+  const r = raw as Record<string, unknown>;
+  const out: CityOptions = { ...DEFAULT_CITY_OPTIONS };
+  if (r.mayor !== undefined) {
+    const m = typeof r.mayor === 'string' ? r.mayor.trim() : '';
+    if (m.length < MAYOR_MIN || m.length > MAYOR_MAX) {
+      return { ok: false, error: `Mayor name must be ${MAYOR_MIN}-${MAYOR_MAX} characters.` };
+    }
+    out.mayor = m;
+  }
+  if (r.difficulty !== undefined) {
+    const okNum = typeof r.difficulty === 'number' && Number.isInteger(r.difficulty) &&
+      r.difficulty >= 0 && r.difficulty < DIFFICULTY_ORDER.length;
+    if (!okNum && !isDifficulty(r.difficulty)) {
+      return { ok: false, error: 'Invalid difficulty: use easy, normal or hard.' };
+    }
+    out.difficulty = difficultyOf(r.difficulty);
+  }
+  if (r.startYear !== undefined) {
+    if (typeof r.startYear !== 'number' || !Number.isInteger(r.startYear) ||
+        r.startYear < YEAR_MIN || r.startYear > YEAR_MAX) {
+      return { ok: false, error: `Start year must be ${YEAR_MIN}-${YEAR_MAX}.` };
+    }
+    out.startYear = r.startYear;
+  }
+  if (r.disasters !== undefined) {
+    if (typeof r.disasters !== 'boolean') return { ok: false, error: 'Disasters must be true or false.' };
+    out.disasters = r.disasters;
+  }
+  if (r.autoBudget !== undefined) {
+    if (typeof r.autoBudget !== 'boolean') return { ok: false, error: 'Auto budget must be true or false.' };
+    out.autoBudget = r.autoBudget;
+  }
+  if (r.look !== undefined) {
+    const okNum = typeof r.look === 'number' && Number.isInteger(r.look) && r.look >= 0 && r.look < LOOK_ORDER.length;
+    if (!okNum && !isLook(r.look)) {
+      return { ok: false, error: `Invalid graphics look: use 0-${LOOK_ORDER.length - 1} or a look name.` };
+    }
+    out.look = lookOf(r.look);
+  }
+  return { ok: true, options: out };
+}
+
+// --- edifici: costi, uscite, produzione, inquinamento, raggi, capacità ------
+
+export interface StructureBalance {
+  cost: number;
+  upkeep: number;
+  /** positivo = produce energia, negativo = consuma */
+  power: number;
+  /** positivo = produce acqua, negativo = consuma */
+  water: number;
+  pollution: number;
+  /** raggio di copertura in tile */
+  radius: number;
+  jobs?: number;
+  /** capacità di servizio mostrata nella scheda (posti letto, alunni, …) */
+  capacity?: number;
+  /** anno di invenzione (prima non si costruisce) */
+  year?: number;
+  /** anni di vita di una centrale prima che la produzione cali al 25% */
+  life?: number;
+}
+export interface RoadBalance {
+  cost: number;
+  /** costo per tile di ponte e galleria */
+  bridge: number;
+  tunnel: number;
+  /** capacità di traffico per tile */
+  capacity: number;
+  /** manutenzione mensile per tile (usata dal budget trasporti, WP-03) */
+  upkeep: number;
+  /** anni prima che la strada si consumi (WP-03) */
+  wearYears: number;
+}
+
+/** Centrali elettriche (pp. 50-53, 114-120): anno, costi, uscita, inquinamento, usura. */
+export type PlantKey = 'coal' | 'oil' | 'gas' | 'nuclear' | 'wind' | 'solar' | 'fusion' | 'fusion_plant' | 'tower';
+export interface PlantBalance extends StructureBalance {
+  /** anni di vita prima che la produzione cali al 25% */
+  life: number;
+}
+const PLANTS: Record<PlantKey, PlantBalance> = {
+  coal: { cost: 4000, upkeep: 120, power: 1200, water: 0, pollution: 0.75, radius: 96, year: INVENTIONS.coal, life: 45 },
+  oil: { cost: 6500, upkeep: 210, power: 900, water: 0, pollution: 0.5, radius: 96, year: INVENTIONS.oil, life: 45 },
+  gas: { cost: 9000, upkeep: 260, power: 800, water: 0, pollution: 0.3, radius: 96, year: INVENTIONS.gas, life: 45 },
+  nuclear: { cost: 20000, upkeep: 500, power: 2500, water: 0, pollution: 0.18, radius: 96, year: INVENTIONS.nuclear, life: 50 },
+  wind: { cost: 4500, upkeep: 45, power: 450, water: 0, pollution: 0, radius: 60, year: INVENTIONS.wind, life: 40 },
+  solar: { cost: 11000, upkeep: 70, power: 700, water: 0, pollution: 0, radius: 80, year: INVENTIONS.solar, life: 40 },
+  fusion: { cost: 45000, upkeep: 900, power: 5000, water: 0, pollution: 0, radius: 96, year: INVENTIONS.fusion, life: 80 },
+  fusion_plant: { cost: 60000, upkeep: 0, power: 8000, water: 0, pollution: 0, radius: 120, life: 200 },
+  tower: { cost: 120, upkeep: 2, power: 0, water: 0, pollution: 0, radius: 42, life: 45 },
+};
+
+/** Servizi civici e monumenti (pp. 53-56, 106-113): raggio, capacità, costo, manutenzione. */
+const SERVICES = {
+  police: { cost: 800, upkeep: 55, power: -12, water: -10, pollution: 0, radius: 34, capacity: 400 },
+  fire: { cost: 800, upkeep: 55, power: -12, water: -10, pollution: 0, radius: 34, capacity: 400 },
+  hospital: { cost: 3500, upkeep: 160, power: -45, water: -35, pollution: 0, radius: 46, capacity: 900 },
+  school: { cost: 1800, upkeep: 90, power: -20, water: -15, pollution: 0, radius: 38, capacity: 700 },
+  university: { cost: 12000, upkeep: 300, power: -70, water: -50, pollution: 0, radius: 64, capacity: 2000 },
+  park: { cost: 400, upkeep: 12, power: 0, water: 0, pollution: 0, radius: 18 },
+  plaza: { cost: 700, upkeep: 16, power: 0, water: 0, pollution: 0, radius: 22 },
+  library: { cost: 2400, upkeep: 85, power: -10, water: -6, pollution: 0, radius: 38, jobs: 30 },
+  museum: { cost: 0, upkeep: 160, power: -18, water: -12, pollution: 0, radius: 48, jobs: 90 },
+  theater: { cost: 5200, upkeep: 130, power: -12, water: -8, pollution: 0, radius: 44, jobs: 60 },
+  stadium: { cost: 16000, upkeep: 320, power: -30, water: -25, pollution: 0.1, radius: 80, jobs: 250 },
+  cathedral: { cost: 0, upkeep: 110, power: -10, water: -8, pollution: 0, radius: 60 },
+  tv_tower: { cost: 0, upkeep: 180, power: -25, water: -10, pollution: 0, radius: 70, jobs: 70 },
+  arco: { cost: 0, upkeep: 0, power: -30, water: -20, pollution: 0, radius: 40 },
+  ferris: { cost: 0, upkeep: 140, power: -18, water: -8, pollution: 0, radius: 45, jobs: 35 },
+  pyramid: { cost: 0, upkeep: 120, power: -12, water: -6, pollution: 0, radius: 40, jobs: 25 },
+} satisfies Record<string, StructureBalance>;
+
+/** Acqua e rifiuti (pp. 50-53, 114-120): tubi a 7 tile, pompe, discarica, inceneritore, riciclaggio. */
+const UTILITIES = {
+  water: { cost: 250, upkeep: 8, power: 0, water: 500, pollution: 0, radius: 40 },
+  pump: { cost: 1600, upkeep: 60, power: -25, water: 2200, pollution: 0, radius: 54 },
+  landfill: { cost: 1500, upkeep: 80, power: 0, water: 0, pollution: 0.9, radius: 6 },
+  incinerator: { cost: 9000, upkeep: 190, power: 320, water: 0, pollution: 0.35, radius: 60, year: INVENTIONS.incinerator, life: 45 },
+  recycling: { cost: 2500, upkeep: 95, power: -8, water: -6, pollution: 0, radius: 40, jobs: 40, year: INVENTIONS.recycling },
+} satisfies Record<string, StructureBalance>;
+
+/** Trasporti (pp. 48-50, 93-96): stazione, metropolitana, porto e aeroporto. */
+const TRANSPORT_BUILDINGS = {
+  seaport: { cost: 6000, upkeep: 180, power: -20, water: 0, pollution: 0.25, radius: 6, jobs: 300 },
+  airport: { cost: 15000, upkeep: 450, power: -40, water: 0, pollution: 0.5, radius: 6, jobs: 500, year: INVENTIONS.airport },
+  rail: { cost: 2200, upkeep: 70, power: -5, water: 0, pollution: 0, radius: 0, jobs: 120 },
+  subway: { cost: 3000, upkeep: 90, power: -10, water: 0, pollution: 0, radius: 0, jobs: 80, year: INVENTIONS.subway },
+} satisfies Record<string, StructureBalance>;
+
+/** Strade, viali, superstrade e binari: costo, ponte, galleria, capacità, manutenzione. */
+const ROADS = {
+  street: { cost: 6, bridge: 15, tunnel: 18, capacity: 5, upkeep: 0.2, wearYears: 30 },
+  road: { cost: 10, bridge: 25, tunnel: 30, capacity: 10, upkeep: 0.4, wearYears: 25 },
+  avenue: { cost: 25, bridge: 45, tunnel: 75, capacity: 30, upkeep: 1.2, wearYears: 20 },
+  highway: { cost: 40, bridge: 70, tunnel: 120, capacity: 60, upkeep: 2.5, wearYears: 15 },
+  railtrack: { cost: 15, bridge: 22, tunnel: 45, capacity: 12, upkeep: 0.8, wearYears: 20 },
+} satisfies Record<string, RoadBalance>;
+
+/** Tutte le strutture non-zona: il catalogo di buildingTypes legge i numeri qui. */
+const BUILDINGS_BALANCE: Record<BuildingBalanceKey, StructureBalance> = {
+  ...PLANTS, ...SERVICES, ...UTILITIES, ...TRANSPORT_BUILDINGS,
+};
+
+export const BALANCE = {
+  buildings: BUILDINGS_BALANCE,
+  plants: PLANTS,
+  services: SERVICES,
+  utilities: UTILITIES,
+  transport: TRANSPORT_BUILDINGS,
+  roads: ROADS,
+  /** zone (pp. 45-49): costo per tile e capacità (abitanti o posti di lavoro) per livello */
+  zones: {
+    cost: 10,
+    capacity: {
+      r: [0, 18, 42, 110, 240],
+      c: [0, 12, 34, 95, 210],
+      i: [0, 26, 85, 210],
+    },
+  },
+  difficulty: DIFFICULTY_INFO,
+  /** soglie di domanda RCI, valore del terreno, aura, copertura e approvazione */
+  thresholds: {
+    rci: {
+      /** quota della popolazione che lavora (e che cerca lavoro) */
+      laborShare: 0.6,
+      /** domanda di base per R, C e I */
+      base: { r: 0.42, c: 0.34, i: 0.34 },
+      /** peso delle tasse sulla domanda */
+      tax: { r: 0.6, c: 0.5, i: 0.5 },
+      /** peso dei sussidi (knob 10, 11, 12) */
+      subsidy: { r: 0.25, c: 0.25, i: 0.35 },
+      /** turismo dell'aeroporto e merci del porto: per edificio e tetto massimo */
+      tourism: 0.05, tourismMax: 0.25,
+      freight: 0.06, freightMax: 0.25,
+      /** domanda industriale portata dalle città vicine */
+      extIndustry: 0.004,
+      /** lavoro esterno: minimo e moltiplicatore del divisore */
+      laborMin: { r: 80, c: 6000 },
+      laborMul: 0.6,
+      /** quota della popolazione per l'indicatore RCI mostrato in barra */
+      gaugeLaborMin: 60, gaugeLaborMul: 0.8,
+      /** limiti della domanda (R e C, I) e crescita giornaliera delle zone */
+      min: { r: -0.4, c: -0.4, i: -0.3 },
+      max: 1,
+      growthPerDay: { min: 1, max: 28, scale: 16 },
+      /** sotto questa domanda la zona non cresce */
+      growAbove: 0.05,
+    },
+    landValue: {
+      base: 0.28, parkBonus: 0.025, parkCap: 0.22, utilities: 0.16, pollution: 0.45, traffic: 0.12,
+      tourismAds: 0.1, tax: 0.05, plaza: 0.03, cathedral: 0.04, museum: 0.02, tvTower: 0.08,
+      ferris: 0.05, pyramid: 0.06, customLandmark: 0.03, garbage: 0.4, business: 0.03,
+      aura: 0.12, clean: 0.07, centerRadius: 160, centerMax: 0.16, min: 0, max: 1,
+    },
+    aura: {
+      base: 0.35, park: 0.022, plaza: 0.03, cathedral: 0.04, museum: 0.025, library: 0.02, theater: 0.02,
+      tvTower: 0.03, ferris: 0.02, pyramid: 0.03, customLandmark: 0.03, pollution: 0.4, garbage: 0.6,
+      awareness: 0.08, green: 0.06, business: 0.02, min: 0, max: 1,
+    },
+    clean: {
+      base: 0.25, wind: 0.08, solar: 0.12, fusion: 0.12, fusionPlant: 0.2, recycling: 0.07, incinerator: 0.03,
+      pollution: 0.65, green: 0.18, awareness: 0.1, business: 0.02, education: 0.2, educationBase: 0.4, min: 0, max: 1,
+    },
+    coverage: {
+      crimeBase: 0.6, police: 0.5, policeBudget: 0.08, business: 0.08,
+      educationBase: 0.25, school: 0.45, university: 0.3, library: 0.22, museum: 0.22,
+      healthBase: 0.35, hospital: 0.6, min: 0, max: 1,
+    },
+    culture: {
+      stadium: 0.5, museum: 0.4, theater: 0.35, library: 0.3, cathedral: 0.3, plaza: 0.25, tvTower: 0.2,
+    },
+    auraCoverage: {
+      park: 0.18, plaza: 0.12, library: 0.1, museum: 0.1, theater: 0.08, cathedral: 0.12, stadium: 0.08,
+      crime: 0.2, education: 0.1, educationBase: 0.4, clean: 0.06,
+    },
+    approval: {
+      base: 0.52, health: 0.25, healthBase: 0.5, education: 0.2, educationBase: 0.4, crime: 0.3, tax: 0.15,
+      traffic: 0.1, landValue: 0.12, pollution: 0.1, culture: 0.09, garbage: 1, bonus: 0.05, aura: 0.08,
+      clean: 0.03, min: 0, max: 1,
+    },
+  },
+  /** finanze (pp. 65-67, 86-92): formula tasse, spese, accordi, prestiti e budget ottimale */
+  finance: {
+    /** tasse = abitanti × pop × aliquota + posti C × jobsC × aliquota + posti I × jobsI × aliquota + base */
+    tax: { pop: 0.55, popMul: 2, jobsC: 0.9, jobsCMul: 1.4, jobsI: 0.7, jobsIMul: 1.2, base: 60 },
+    /** spese di servizio: costo × (knobMin + knob/100 × knobRange) */
+    knobMin: 0.4, knobRange: 1.2,
+    powerUpkeep: 0.04, waterUpkeep: 0.12, populationUpkeep: 0.02, welfare: 0.02,
+    dealSell: { power: { cap: 300, rate: 0.12 }, water: { rate: 0.08 }, garbage: 85 },
+    dealBuy: { power: 160, water: 70, garbage: 95 },
+    contractSell: { power: { cap: 240, rate: 0.1 }, water: { cap: 220, rate: 0.07 }, garbage: 45 },
+    contractBuy: { power: 90, water: 55, garbage: 40 },
+    cancelDealFee: 300,
+    /** prestiti (WP-04): tasso annuo, mesi, rata massima sui ricavi, prestiti attivi massimi */
+    loans: { rateAnnual: 0.06, months: 120, maxShareOfIncome: 0.25, maxLoans: 3 },
+    /** livello di budget ottimale per dipartimento (0..100): il marcatore azzurro del Budget */
+    optimum: { police: 50, fire: 50, health: 50, education: 50, parks: 50, transport: 50, utilities: 50 },
+  },
+  /** regole generali (raggi, costi degli strumenti, soccorsi, rifiuti, disastri) */
+  rules: {
+    /** energia: catena entro 5 tile; acqua: tubi entro 7 tile; accesso stradale: 3 tile */
+    powerRadius: 5, waterRadius: 7, roadAccessRadius: 3,
+    wireCost: 5, pipeCost: 5,
+    terrain: { raise: 6, lower: 6, level: 7, tree: 12 },
+    maxLandmarks: 10, maxCustomBuildings: 10,
+    /** squadre di soccorso (cap. 24): costo e giorni di intervento */
+    dispatch: {
+      fire: { cost: 800, days: 4 }, police: { cost: 600, days: 3 },
+      repair: { cost: 900, days: 2 }, weather: { cost: 900, days: 2 }, repairQueueDays: 3,
+    },
+    /** disastri casuali: primo giorno, periodo di controllo e usura dello scudo */
+    disaster: { firstDay: 120, every: 600, period: 600 },
+    /** declassamento delle zone senza servizi: ogni quanti giorni e con quale probabilità */
+    decayEvery: 5, decayChance: 0.25,
+    /** offerte e rinnovo degli accordi con i vicini */
+    offerEvery: 300, offerFrom: 30,
+    dealRenegotiateDays: 730, dealRenegotiateEvery: 240, dealRenegotiateDay: 30,
+    /** rifiuti: ingresso per abitante e posti di lavoro, uscita per impianto */
+    garbage: {
+      inPop: 0.016, inJobsC: 0.008, inJobsI: 0.018,
+      outLandfill: 16, outIncinerator: 30, outRecycling: 14,
+      knobBase: 0.55, knobScale: 0.9, days: 60,
+      penaltyFrom: 50, penaltyScale: 0.18, alert: 70,
+      dealSell: 10, dealBuy: 12,
+    },
+  },
+} as const;
