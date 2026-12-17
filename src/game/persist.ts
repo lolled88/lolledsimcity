@@ -363,7 +363,7 @@ export async function encodeCitySave(city: City): Promise<Uint8Array> {
     if (gen.tiles[i] !== city.terrain.tiles[i]) changed = true;
     else if (Math.round(gen.height[i] * 255) !== Math.round(city.terrain.height[i] * 255)) changed = true;
   }
-  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, undefined, changed ? city.terrain : undefined, city.pipes);
+  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, undefined, changed ? city.terrain : undefined, city.pipes, city.wires);
   return deflate(raw);
 }
 
@@ -373,7 +373,8 @@ export async function decodeCitySave(seed: string, sx: number, sy: number, bytes
   const city = new City(seed, sx, sy, dec, dec.terrain);
   city.types = dec.types;
   if (dec.pipes) city.pipes = dec.pipes;
-  else city.migrateLegacyPipes();
+  if (dec.wires) city.wires = dec.wires;
+  if (!dec.pipes || !dec.wires) city.migrateLegacyPipes();
   city.rebuild();
   return city;
 }

@@ -5,8 +5,10 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, CODE, CODE_BUILDING, KNOB_NAMES, borderDir, dirDelta, isZoneCode, zoneOfCode,
+  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, borderDir, dirDelta, isRoadCode,
+  isZoneCode, roadKindOf, zoneOfCode,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
+  type RoadVariant,
 } from '@/game/city';
 import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
@@ -27,7 +29,13 @@ import {
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
 type TerrainTool = 'raise' | 'lower' | 'level' | 'tree';
-type Tool = 'pan' | 'query' | 'bulldoze' | 'road' | 'wire' | 'pipe' | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
+type RoadTool = RoadVariant;
+type Tool = 'pan' | 'query' | 'bulldoze' | 'wire' | 'pipe' | RoadTool | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
+
+/** Varianti di trasporto: strada stretta, strada, viale, superstrada e binari. */
+const ROAD_TOOLS: RoadTool[] = ['road', 'street', 'avenue', 'highway', 'railtrack'];
+const isRoadTool = (t: Tool | string): t is RoadTool => (ROAD_TOOLS as string[]).includes(t);
+const isDriveTool = (t: Tool | string): boolean => t === 'road' || t === 'street' || t === 'avenue' || t === 'highway';
 
 const ZONE_TOOLS: Record<ZoneTool, { zone: ZoneType; density: 0 | 1 | 2; label: string }> = {
   rL: { zone: 'r', density: 0, label: 'Residential, low density' },
@@ -44,7 +52,7 @@ const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
-const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, 'road', 'wire', 'pipe', 'bulldoze', 'raise', 'lower', 'level', 'tree'];
+const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'bulldoze', 'raise', 'lower', 'level', 'tree'];
 
 const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'pan') return '🖐️';
@@ -63,6 +71,10 @@ const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'iM') return '🏭';
   if (tool === 'iH') return '🏭';
   if (tool === 'road') return '🛣️';
+  if (tool === 'street') return '🚸';
+  if (tool === 'avenue') return '🌆';
+  if (tool === 'highway') return '🛤️';
+  if (tool === 'railtrack') return '🚆';
   if (tool === 'wire') return '⚡';
   if (tool === 'pipe') return '💧';
   if (tool === 'bulldoze') return '🚜';
@@ -149,8 +161,13 @@ const PALETTE: PaletteGroup[] = [
   {
     id: 'transport', label: 'Transport', icon: '🛣️', kind: 'tools', columns: 2,
     items: [
-      ...withSection('Roads', [{ tool: 'road', label: 'Road', key: 'R' }]),
-      ...withSection('Rail & Transit', keysOf('rail', 'subway')),
+      ...withSection('Roads', [
+        { tool: 'road', label: 'Road', key: 'R' },
+        { tool: 'street', label: 'Street' },
+        { tool: 'avenue', label: 'Avenue' },
+        { tool: 'highway', label: 'Highway' },
+      ]),
+      ...withSection('Rail & Transit', [{ tool: 'railtrack', label: 'Rail Track' }, ...keysOf('rail', 'subway')]),
       ...withSection('Air & Sea', keysOf('airport', 'seaport')),
     ],
   },
@@ -188,7 +205,7 @@ const SECTION_ICON: Record<string, string> = {
 const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { title: 'View', desc: 'Pan, query tiles, zoom, center the map and toggle the block grid.' },
   land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Greenery: plant trees.' },
   zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
-  transport: { title: 'Transport', desc: 'Roads, rail and transit (train and subway), air and sea (airport and seaport).' },
+  transport: { title: 'Transport', desc: 'Street, road, avenue, highway and rail track; trains and subway, airport and seaport.' },
   utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station), Power (line and plants, wind, solar) and Waste (landfill, incinerator, recycling).' },
   civic: { title: 'Civic', desc: 'Safety, Health, Education and Parks & Culture services of the city.' },
   specials: { title: 'Specials', desc: 'Landmarks: City Arch, Ferris Wheel, Crystal Pyramid, TV Tower, Cathedral, Museum and the S.C. 3000 Reactor.' },
@@ -202,7 +219,7 @@ function paletteOf(tool: Tool): string {
   if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree') return 'land';
   if (tool in ZONE_TOOLS) return 'zones';
   if (tool === 'bulldoze') return 'demolish';
-  if (tool === 'road') return 'transport';
+  if (isRoadTool(tool)) return 'transport';
   if (tool === 'wire' || tool === 'pipe') return 'utilities';
   const cat = BUILDINGS[tool as Exclude<BuildingKey, ZoneType>]?.category;
   if (cat === 'power' || cat === 'water' || cat === 'utility') return 'utilities';
@@ -313,6 +330,8 @@ function nearestWater(city: City): { row: number; col: number } | null {
   return best;
 }
 
+const connWhat = (kind: ConnectionKind) => (kind === 'road' ? 'road' : kind === 'wire' ? 'power line' : 'water pipe');
+
 function describeTile(city: City, row: number, col: number): { title: string; lines: string[] } {
   const i = row * MAP_W + col;
   const t = city.terrain.tiles[i];
@@ -325,9 +344,10 @@ function describeTile(city: City, row: number, col: number): { title: string; li
     const z = zoneOfCode(c);
     lines.push(`Zone: ${z === 'r' ? 'Residential' : z === 'c' ? 'Commercial' : 'Industrial'}`);
     lines.push(`Development level: ${city.levelOf(i)}`);
-  } else if (c === CODE.road) lines.push('Road');
-  else if (c === CODE.wire) lines.push('Power line');
-  else if (c >= 7) {
+  } else if (isRoadCode(c)) {
+    const rk = roadKindOf(c);
+    lines.push(rk && rk !== 'road' ? ROAD_INFO[rk].label : 'Road');
+  } else if (c >= 7) {
     if (c >= 100) {
       const cb = city.customBuildings[c - 100];
       if (cb) lines.push(`Building: ${cb.name} (Architect)`);
@@ -336,7 +356,8 @@ function describeTile(city: City, row: number, col: number): { title: string; li
       if (key) lines.push(`Building: ${buildingType(key).label}`);
     }
   }
-  if (city.pipes[i] === 1) lines.push('Water pipe (underground)');
+  if (city.wires[i] === 1) lines.push('Power line (overhead layer)');
+  if (city.pipes[i] === 1) lines.push('Water pipe (underground layer)');
   return { title: `Tile (${row}, ${col})`, lines };
 }
 
@@ -348,6 +369,8 @@ const CONTROLS: [string, string][] = [
   ['A / S / D', 'Commercial zone: low / medium / high density'],
   ['Z / X / C', 'Industrial zone: low / medium / high density'],
   ['R', 'Road · L power line · I water pipe'],
+  ['Transport palette', 'Street, Road, Avenue, Highway and Rail Track'],
+  ['Networks', 'Power lines and water pipes are layers: they pass under roads, zones and buildings'],
   ['Drag on the map', 'Hold and release: line (roads, networks, landscape) or rectangle (zones, demolish)'],
   ['Bridges', 'Drag a road across water: straight bridge deck on pillars, land at both ends'],
   ['H / F / P', 'Hospital · Fire station · Police station'],
@@ -371,7 +394,7 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
     const z = ZONE_TOOLS[tool as ZoneTool];
     return { type: 'zone', zone: z.zone, density: z.density, row, col };
   }
-  if (tool === 'road' || tool === 'wire' || tool === 'pipe' || tool === 'bulldoze'
+  if (isRoadTool(tool) || tool === 'wire' || tool === 'pipe' || tool === 'bulldoze'
     || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree') return { type: tool, row, col };
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
 }
@@ -380,9 +403,14 @@ function toolDetails(tool: Tool) {
   if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
   if (tool === 'query') return { title: 'Query', desc: 'Click a tile to inspect its terrain, zone, building and networks.', lines: [] as string[] };
   if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks, buildings and planted trees.', lines: ['Cost: 1-25 §'] };
-  if (tool === 'road') return { title: 'Road', desc: 'Connects zones and neighborhoods. Drag across water: a bridge is built straight, joining land on both sides.', lines: ['Cost: 10 § per tile · 25 § bridge'] };
-  if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings.', lines: ['Cost: 5 § per tile'] };
-  if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings.', lines: ['Cost: 5 § per tile'] };
+  if (isRoadTool(tool)) {
+    const info = ROAD_INFO[tool];
+    const bridge = tool === 'railtrack' ? '' : ` Drag across water: a bridge is built straight, joining land on both sides (${info.bridge} §).`;
+    const lines = [`Cost: ${info.cost} § per tile${tool === 'railtrack' ? '' : ` · ${info.bridge} § bridge`}`, `Traffic capacity: ${info.capacity}`];
+    return { title: info.label, desc: `${info.desc}${bridge}`, lines };
+  }
+  if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings. It is an overhead layer: it crosses roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
+  if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings. It is an underground layer on land: it runs under roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'raise') return { title: 'Raise land', desc: 'Lifts the terrain by one contour step (burgers, terraces and hills).', lines: ['Cost: 6 § per tile'] };
   if (tool === 'lower') return { title: 'Lower land', desc: 'Digs the terrain down by one contour step.', lines: ['Cost: 6 § per tile'] };
   if (tool === 'level') return { title: 'Level land', desc: 'Flattens the tile to the average height of its neighbours.', lines: ['Cost: 7 § per tile'] };
@@ -421,7 +449,7 @@ function paintShape(tool: Tool): 'line' | 'rect' {
 function paintPath(city: City, tool: Tool, a: TileCoord, b: TileCoord): [number, number][] {
   const shape = paintShape(tool);
   const raw = dragTiles(shape, a.row, a.col, b.row, b.col);
-  if (shape !== 'line' || tool !== 'road') return raw;
+  if (shape !== 'line' || !isDriveTool(tool)) return raw;
   const isWater = (r: number, c: number) => {
     if (r < 0 || c < 0 || r >= MAP_H || c >= MAP_W) return false;
     const t = city.terrain.tiles[r * MAP_W + c];
@@ -566,6 +594,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     kind: ConnectionKind;
     neighbor: { id?: string; name?: string; sx: number; sy: number };
     tiles: { row: number; col: number }[];
+    pending?: boolean;
   } | null>(null);
   const savingRef = useRef(false);
   const dirtyRef = useRef(false);
@@ -601,6 +630,19 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         setNeighbors(neighbors);
         neighborFlowsRef.current = neighbors.map((n) => n.lastFlow).filter((f): f is CityFlows => !!f);
         neighborExportRef.current = neighbors.filter((n) => n.lastFlow).map((n) => ({ lastFlow: n.lastFlow as CityFlows }));
+        // collega i nomi delle città vicine ai collegamenti accettati o in attesa
+        let enriched = false;
+        for (const cn of c.connections) {
+          if (cn.incoming) continue;
+          const nb = neighbors.find((n) => n.sector_x === cn.neighborX && n.sector_y === cn.neighborY);
+          if (!nb) continue;
+          if (cn.neighborId !== nb.id || cn.neighborName !== nb.name) {
+            cn.neighborId = nb.id;
+            cn.neighborName = nb.name;
+            enriched = true;
+          }
+        }
+        if (enriched) dirtyRef.current = true;
         // collegamenti in arrivo: entra un pezzo di rete dal confine e il cartello
         if (data.incoming && data.incoming.length > 0) {
           let got = false;
@@ -846,43 +888,47 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
    * oltre il confine lo dice.
    */
   const offerConnections = useCallback((tiles: [number, number][], t: Tool) => {
-    if (t !== 'road' && t !== 'wire' && t !== 'pipe') return;
+    if (!isRoadTool(t) && t !== 'wire' && t !== 'pipe') return;
     const c = cityRef.current;
     if (!c || !meta) return;
-    const kind = t as ConnectionKind;
+    const kind: ConnectionKind = t === 'wire' ? 'wire' : t === 'pipe' ? 'pipe' : 'road';
     const borderTiles: { row: number; col: number; dir: ConnectionDir }[] = [];
     for (const [row, col] of tiles) {
       if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) continue;
-      const placed = kind === 'pipe'
-        ? c.pipes[row * MAP_W + col] === 1
-        : c.types[row * MAP_W + col] === (kind === 'road' ? CODE.road : CODE.wire);
+      const i = row * MAP_W + col;
+      const placed = kind === 'pipe' ? c.pipes[i] === 1
+        : kind === 'wire' ? c.wires[i] === 1
+        : isRoadCode(c.types[i]);
       if (!placed) continue;
       const dir = borderDir(row, col);
       if (dir) borderTiles.push({ row, col, dir });
     }
     if (!borderTiles.length) return;
+    type AskGroup = {
+      dir: ConnectionDir;
+      kind: ConnectionKind;
+      neighbor: { id?: string; name?: string; sx: number; sy: number };
+      tiles: { row: number; col: number }[];
+      pending: boolean;
+    };
     const ask = (neighbors: CityNeighbor[]) => {
-      const groups = new Map<string, { dir: ConnectionDir; neighbor: CityNeighbor; tiles: { row: number; col: number }[] }>();
+      const groups = new Map<string, AskGroup>();
       for (const bt of borderTiles) {
         const [dx, dy] = dirDelta(bt.dir);
         const nx = meta.sx + dx;
         const ny = meta.sy + dy;
-        const n = neighbors.find((nb) => nb.sector_x === nx && nb.sector_y === ny);
-        if (!n) continue;
         if (c.connections.some((cn) => !cn.incoming && cn.dir === bt.dir && cn.kind === kind && cn.neighborX === nx && cn.neighborY === ny)) continue;
+        const n = neighbors.find((nb) => nb.sector_x === nx && nb.sector_y === ny);
         const key = `${bt.dir}:${kind}:${nx}:${ny}`;
-        const g = groups.get(key) ?? { dir: bt.dir, neighbor: n, tiles: [] };
+        const g = groups.get(key) ?? (n
+          ? { dir: bt.dir, kind, neighbor: { id: n.id, name: n.name, sx: n.sector_x, sy: n.sector_y }, tiles: [], pending: false }
+          : { dir: bt.dir, kind, neighbor: { sx: nx, sy: ny }, tiles: [], pending: true });
         g.tiles.push({ row: bt.row, col: bt.col });
         groups.set(key, g);
       }
       const first = Array.from(groups.values())[0];
       if (!first) return false;
-      setConnectAsk({
-        dir: first.dir,
-        kind,
-        neighbor: { id: first.neighbor.id, name: first.neighbor.name, sx: first.neighbor.sector_x, sy: first.neighbor.sector_y },
-        tiles: first.tiles,
-      });
+      setConnectAsk(first);
       return true;
     };
     if (ask(neighborCitiesRef.current)) return;
@@ -890,20 +936,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     void (async () => {
       try {
         const res = await fetch(`/api/cities/${cityId}`);
+        if (!res.ok) throw new Error('fetch failed');
         const data = (await res.json().catch(() => ({}))) as Partial<CityPayload>;
         const neighbors = data.neighbors ?? [];
         neighborCitiesRef.current = neighbors;
         setNeighbors(neighbors);
         neighborFlowsRef.current = neighbors.map((n) => n.lastFlow).filter((f): f is CityFlows => !!f);
         neighborExportRef.current = neighbors.filter((n) => n.lastFlow).map((n) => ({ lastFlow: n.lastFlow as CityFlows }));
-        if (!ask(neighbors)) {
-          showNotice('City limit reached: no neighboring city across this border. Found one in the adjacent sector to connect.');
-        }
+        // senza una città oltre il confine si può collegare lo stesso, in attesa
+        ask(neighbors);
       } catch {
-        showNotice('City limit reached: could not check the neighboring cities.');
+        ask([]);
       }
     })();
-  }, [meta, cityId, showNotice]);
+  }, [meta, cityId]);
 
   const acceptConnection = useCallback(() => {
     const ask = connectAsk;
@@ -913,9 +959,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!c.connect(ask.dir, ask.kind, ask.neighbor, ask.tiles)) return;
     dirtyRef.current = true;
     bump();
-    const name = ask.neighbor.name ?? 'the neighboring city';
-    const what = ask.kind === 'road' ? 'road' : ask.kind === 'wire' ? 'power line' : 'water pipe';
-    showNotice(`Connected to ${name}: a sign with the city name goes up at the border and the ${what} now enters ${name}.`);
+    const what = connWhat(ask.kind);
+    if (ask.pending) {
+      showNotice(`Connection pending at sector (${ask.neighbor.sx}, ${ask.neighbor.sy}): a sign goes up at the border and your ${what} will enter the new city founded there.`);
+    } else {
+      const name = ask.neighbor.name ?? 'the neighboring city';
+      showNotice(`Connected to ${name}: a sign with the city name goes up at the border and the ${what} now enters ${name}.`);
+    }
     void save();
   }, [connectAsk, bump, showNotice, save]);
 
@@ -1048,7 +1098,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (preview) {
       ghost = paintPath(city, preview.tool, preview.a, preview.b).map(([row, col]) => ({ row, col }));
     }
-    drawScene(sctx, { city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot, showPipes, neighbors });
+    drawScene(sctx, {
+      city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot, showPipes, neighbors,
+      ghostKind: preview ? (preview.tool === 'pipe' ? 'pipe' : preview.tool === 'wire' ? 'wire' : 'other') : undefined,
+    });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1104,21 +1157,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       else ctx.fillStyle = '#6fa060';
       ctx.fillRect(x * cell, y * cell, cell, cell);
       const c = city.types[i];
-      if (c === 4) ctx.fillStyle = '#4a4f58';
-      else if (c === 5) ctx.fillStyle = '#d8b050';
+      const rk = roadKindOf(c);
+      let filled = true;
+      if (rk) ctx.fillStyle = rk === 'street' ? '#6b7280' : rk === 'road' ? '#474c55' : rk === 'avenue' ? '#8a6a3a' : rk === 'highway' ? '#d08a2e' : '#7a5aa8';
       else if (c >= 1 && c <= 3) ctx.fillStyle = c === 1 ? '#8ee07a' : c === 2 ? '#6ac8f0' : '#f0c84a';
       else if (c >= 7) ctx.fillStyle = '#c8d0d8';
-      else {
-        if (city.pipes[i] === 1) {
-          ctx.fillStyle = '#56b6e8';
-          ctx.fillRect(x * cell + cell * 0.3, y * cell + cell * 0.3, cell * 0.4, cell * 0.4);
-        }
-        continue;
-      }
-      ctx.fillRect(x * cell, y * cell, cell, cell);
+      else filled = false;
+      if (filled) ctx.fillRect(x * cell, y * cell, cell, cell);
       if (city.pipes[i] === 1) {
         ctx.fillStyle = '#56b6e8';
         ctx.fillRect(x * cell + cell * 0.35, y * cell + cell * 0.35, cell * 0.3, cell * 0.3);
+      }
+      if (city.wires[i] === 1) {
+        ctx.fillStyle = '#ffd45c';
+        ctx.fillRect(x * cell + cell * 0.42, y * cell + cell * 0.42, cell * 0.16, cell * 0.16);
       }
     }
     // finestra della camera
@@ -2495,11 +2547,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 </span>
               </div>
               <h3 className="mt-2 text-base font-bold text-[#142040]">
-                Connect to {connectAsk.neighbor.name ?? 'the neighboring city'}?
+                {connectAsk.pending
+                  ? <>Connect to sector ({connectAsk.neighbor.sx}, {connectAsk.neighbor.sy})?</>
+                  : <>Connect to {connectAsk.neighbor.name ?? 'the neighboring city'}?</>}
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-[#3a4a78]">
-                Your {connectAsk.kind === 'road' ? 'road' : connectAsk.kind === 'wire' ? 'power line' : 'water pipe'} reaches the border of sector ({connectAsk.neighbor.sx}, {connectAsk.neighbor.sy}).
-                If you connect, a sign with the city name goes up here and {connectAsk.neighbor.name ?? 'the neighboring city'} sees the {connectAsk.kind === 'road' ? 'road' : connectAsk.kind === 'wire' ? 'power line' : 'water pipe'} enter its city from this border.
+                Your {connWhat(connectAsk.kind)} reaches the border of sector ({connectAsk.neighbor.sx}, {connectAsk.neighbor.sy}).
+                {connectAsk.pending
+                  ? ` No city has been founded there yet: if you connect, a sign goes up at the border and the ${connWhat(connectAsk.kind)} will enter the new city as soon as it is founded.`
+                  : ` If you connect, a sign with the city name goes up here and ${connectAsk.neighbor.name ?? 'the neighboring city'} sees the ${connWhat(connectAsk.kind)} enter its city from this border.`}
               </p>
               <div className="mt-4 flex justify-end gap-2">
                 <button
@@ -2512,7 +2568,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   onClick={acceptConnection}
                   className="max-w-[60%] truncate rounded-lg border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] px-3 py-1.5 text-xs font-bold text-[#3a2808] shadow transition hover:from-[#ffec9e]"
                 >
-                  Connect to {connectAsk.neighbor.name ?? 'city'}
+                  {connectAsk.pending ? 'Connect anyway' : `Connect to ${connectAsk.neighbor.name ?? 'city'}`}
                 </button>
               </div>
             </div>

@@ -1,4 +1,4 @@
-import { CODE, zoneOfCode, type City } from '@/game/city';
+import { isDriveCode, zoneOfCode, type City } from '@/game/city';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
@@ -177,13 +177,13 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
-      if (types[i] !== CODE.road) continue;
+      if (!isDriveCode(types[i])) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn >= MAP_W || Cn >= MAP_W) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (types[nr * MAP_W + nc] !== CODE.road) continue;
+        if (!isDriveCode(types[nr * MAP_W + nc])) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = carShare(city, act);
         if (share <= 0) continue;
@@ -218,13 +218,13 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
-      if (types[i] !== CODE.road) continue;
+      if (!isDriveCode(types[i])) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn >= MAP_W || Cn >= MAP_W) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (types[nr * MAP_W + nc] !== CODE.road) continue;
+        if (!isDriveCode(types[nr * MAP_W + nc])) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = pedShare(city, act);
         if (share <= 0) continue;

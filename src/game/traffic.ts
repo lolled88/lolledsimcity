@@ -1,5 +1,5 @@
 import { MAP_H, MAP_W } from './constants';
-import { CODE, CODE_BUILDING, capacityFor, isZoneCode, zoneOfCode, type City } from './city';
+import { CODE_BUILDING, capacityFor, isRoadCode, isZoneCode, zoneOfCode, type City } from './city';
 import { buildingType } from './buildingTypes';
 import type { ZoneType } from './types';
 
@@ -38,7 +38,7 @@ export function localActivity(city: City, r: number, c: number, radius = 3): num
       if (cc < 0 || cc >= MAP_W) continue;
       const i = rr * MAP_W + cc;
       const code = city.types[i];
-      if (code === 0 || code === CODE.road || code === CODE.wire || code === CODE.pipe) continue;
+      if (code === 0 || isRoadCode(code)) continue;
       const w = tileActivity(city, i);
       if (w > 0) total += w * (1 - Math.max(Math.abs(dy), Math.abs(dx)) / (radius + 1));
     }

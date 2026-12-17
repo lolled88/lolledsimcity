@@ -12,6 +12,58 @@ import {
 // Codici salvati in types[] (1..6 riservati al codec, 7+ = edifici)
 // ---------------------------------------------------------------------------
 export const CODE = { r: 1, c: 2, i: 3, road: 4, wire: 5, pipe: 6 } as const;
+/** Varianti di trasporto: strada stretta, viale, superstrada e binari. */
+export const ROAD_CODES = { street: 50, avenue: 51, highway: 52, railtrack: 53 } as const;
+export type RoadVariant = 'road' | 'street' | 'avenue' | 'highway' | 'railtrack';
+export const ROAD_INFO: Record<RoadVariant, { label: string; cost: number; bridge: number; capacity: number; desc: string }> = {
+  street: {
+    label: 'Street', cost: 6, bridge: 15, capacity: 5,
+    desc: 'Narrow local street: cheap, low traffic, ideal inside neighborhoods.',
+  },
+  road: {
+    label: 'Road', cost: 10, bridge: 25, capacity: 10,
+    desc: 'Two-lane road for neighborhoods and shops; carries the usual traffic.',
+  },
+  avenue: {
+    label: 'Avenue', cost: 25, bridge: 45, capacity: 30,
+    desc: 'Boulevard with median and trees: three times the capacity of a road.',
+  },
+  highway: {
+    label: 'Highway', cost: 40, bridge: 70, capacity: 60,
+    desc: 'High-speed highway for heavy traffic: zones need a street, road or avenue beside it.',
+  },
+  railtrack: {
+    label: 'Rail Track', cost: 15, bridge: 15, capacity: 12,
+    desc: 'Rail line for trains: adds transit capacity along its length; cannot cross water.',
+  },
+};
+export function roadKindOf(code: number): RoadVariant | null {
+  if (code === CODE.road) return 'road';
+  if (code === ROAD_CODES.street) return 'street';
+  if (code === ROAD_CODES.avenue) return 'avenue';
+  if (code === ROAD_CODES.highway) return 'highway';
+  if (code === ROAD_CODES.railtrack) return 'railtrack';
+  return null;
+}
+export function roadCodeOf(kind: RoadVariant): number {
+  if (kind === 'street') return ROAD_CODES.street;
+  if (kind === 'avenue') return ROAD_CODES.avenue;
+  if (kind === 'highway') return ROAD_CODES.highway;
+  if (kind === 'railtrack') return ROAD_CODES.railtrack;
+  return CODE.road;
+}
+export function isRoadCode(code: number): boolean {
+  return roadKindOf(code) !== null;
+}
+export function isDriveCode(code: number): boolean {
+  const k = roadKindOf(code);
+  return k !== null && k !== 'railtrack';
+}
+/** Strade che danno accesso alle zone (strada, via e viale; non la superstrada). */
+export function isAccessRoad(code: number): boolean {
+  const k = roadKindOf(code);
+  return k === 'road' || k === 'street' || k === 'avenue';
+}
 /** Zona per densità: [bassa, media, alta]. I codici medi/alti stanno fuori dal range edifici. */
 export const ZONE_CODES: Record<ZoneType, [number, number, number]> = { r: [1, 40, 41], c: [2, 42, 43], i: [3, 44, 45] };
 const CODE_ZONE = new Map<number, { zone: ZoneType; density: 0 | 1 | 2 }>();
@@ -42,6 +94,7 @@ export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
 export const NON_OP_KEYWORDS: Record<string, true> = {
   zone: true, road: true, wire: true, pipe: true, bulldoze: true,
   raise: true, lower: true, level: true, tree: true,
+  street: true, avenue: true, highway: true, railtrack: true,
 };
 
 /** Scompatthezza un nome di categoria usato come op */
@@ -190,7 +243,7 @@ export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree';
 
 export type Op = (
   | { type: 'zone'; zone: ZoneType; density?: 0 | 1 | 2 }
-  | { type: 'road' | 'wire' | 'pipe' | 'bulldoze' }
+  | { type: 'road' | 'wire' | 'pipe' | 'bulldoze' | 'street' | 'avenue' | 'highway' | 'railtrack' }
   | { type: TerrainOp }
   | { type: 'build'; key: Exclude<BuildingKey, ZoneType> }
   | { type: Exclude<BuildingKey, ZoneType>; key?: undefined }
@@ -207,10 +260,10 @@ export function clamp(v: number, a: number, b: number) {
 function hasRoadNeighbor(types: Uint8Array, i: number) {
   const row = Math.floor(i / MAP_W);
   const col = i % MAP_W;
-  if (col > 0 && types[i - 1] === CODE.road) return true;
-  if (col < MAP_W - 1 && types[i + 1] === CODE.road) return true;
-  if (row > 0 && types[i - MAP_W] === CODE.road) return true;
-  if (row < MAP_H - 1 && types[i + MAP_W] === CODE.road) return true;
+  if (col > 0 && isAccessRoad(types[i - 1])) return true;
+  if (col < MAP_W - 1 && isAccessRoad(types[i + 1])) return true;
+  if (row > 0 && isAccessRoad(types[i - MAP_W])) return true;
+  if (row < MAP_H - 1 && isAccessRoad(types[i + MAP_W])) return true;
   return false;
 }
 
@@ -239,6 +292,8 @@ export class City {
   levC: Uint8Array;
   /** condutture dell'acqua sotterranee: 1 = tubo, indipendenti dalla superficie */
   pipes: Uint8Array = new Uint8Array(TILE);
+  /** linee elettriche: 1 = palo/linea, indipendenti dalla superficie */
+  wires: Uint8Array = new Uint8Array(TILE);
   /** giorno dell'ultima crescita di ogni zona (per le fasi di costruzione) */
   zoneStamps: Map<number, number> = new Map();
 
@@ -349,14 +404,21 @@ export class City {
         if (ter === T.WATER || ter === T.RIVER) break;
         const cur = this.types[i];
         if (conn.kind === 'pipe') {
-          // la conduttura entra dal confine sotto terra: passa su terreno libero o sotto una strada
-          if (cur !== 0 && cur !== CODE.road) break;
+          // la conduttura entra dal confine sotto terra
+          if (ter === T.ROCK) break;
           this.pipes[i] = 1;
+          if (cur === 0) this.clearTrees(i);
+        } else if (conn.kind === 'wire') {
+          // la linea elettrica entra dal confine sopra qualunque superficie
+          if (ter === T.ROCK) break;
+          this.wires[i] = 1;
           if (cur === 0) this.clearTrees(i);
         } else if (cur === 0) {
           this.removeEmpty(i);
           this.types[i] = code;
           this.clearTrees(i);
+        } else if (isDriveCode(cur)) {
+          // la strada vicina entra già su una strada esistente: si prosegue
         } else if (cur !== code) {
           break;
         }
@@ -476,7 +538,6 @@ export class City {
       if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
       const i = this.idx(rows + dy, cols + dx);
       if (this.types[i] !== 0) return { changed: false, cost: 0, message: 'Needs empty tiles' };
-      if (this.pipes[i] === 1) return { changed: false, cost: 0, message: 'Cannot build over a water pipe' };
       const ter = this.terrain.tiles[i];
       if (ter === T.WATER || ter === T.RIVER) return { changed: false, cost: 0, message: 'You cannot build on water' };
       if (ter === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
@@ -663,11 +724,14 @@ export class City {
     return { levA: this.levA, levB: this.levB, levR: this.levR, levC: this.levC };
   }
 
-  /** Migra i vecchi salvataggi: i tubi erano salvati come tipo di tile 6. */
+  /** Migra i vecchi salvataggi: tubi e linee erano salvati come tipi di tile 6 e 5. */
   migrateLegacyPipes() {
     for (let i = 0; i < TILE; i++) {
       if (this.types[i] === CODE.pipe) {
         this.pipes[i] = 1;
+        this.types[i] = 0;
+      } else if (this.types[i] === CODE.wire) {
+        this.wires[i] = 1;
         this.types[i] = 0;
       }
     }
@@ -785,13 +849,15 @@ export class City {
     const seen = new Set<string>();
     // strade del lotto (esistenti + in arrivo): per capire se un ponte è dritto e ha terra ai due capi
     let roadSet: Set<number> | undefined;
-    if (ops.some((op) => op.type === 'road')) {
+    const isRoadOp = (t: string) => t === 'road' || t === 'street' || t === 'avenue' || t === 'highway';
+    if (ops.some((op) => isRoadOp(op.type))) {
       roadSet = new Set<number>();
-      for (let i = 0; i < TILE; i++) if (this.types[i] === CODE.road) roadSet.add(i);
-      for (const op of ops) if (op.type === 'road' && this.inBounds(op.row, op.col)) roadSet.add(this.idx(op.row, op.col));
+      for (let i = 0; i < TILE; i++) if (isDriveCode(this.types[i])) roadSet.add(i);
+      for (const op of ops) if (isRoadOp(op.type) && this.inBounds(op.row, op.col)) roadSet.add(this.idx(op.row, op.col));
     }
     for (const op of ops) {
       if (op.type === 'zone' || op.type === 'road' || op.type === 'wire' || op.type === 'pipe' || op.type === 'bulldoze'
+        || op.type === 'street' || op.type === 'avenue' || op.type === 'highway' || op.type === 'railtrack'
         || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree') {
         const k = `${op.type}:${op.row}:${op.col}`;
         if (seen.has(k)) continue;
@@ -938,8 +1004,7 @@ export class City {
           if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
           const i = this.idx(rows + dy, cols + dx);
           const t = this.types[i];
-          if (t >= 7 && !isZoneCode(t)) return { changed: false, cost: 0 };
-          if (this.pipes[i] === 1) return { changed: false, cost: 0, message: 'Cannot build over a water pipe' };
+          if (isRoadCode(t) || (t >= 7 && !isZoneCode(t))) return { changed: false, cost: 0 };
           const onWater = isWater(this.terrain.tiles[i]);
           if (onWater && key !== 'seaport' && key !== 'pump') return { changed: false, cost: 0, message: 'You cannot build on water' };
           if (this.terrain.tiles[i] === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
@@ -983,13 +1048,30 @@ export class City {
       return this.editTerrain(op.type, i);
     }
     const cur = this.types[i];
-    if (cur >= 7 && !isZoneCode(cur)) {
+    // reti indipendenti dalla superficie: elettricità e condutture sotterranee
+    if (op.type === 'wire') {
+      if (this.wires[i] === 1) return { changed: false, cost: 0 };
+      const tt = this.terrain.tiles[i];
+      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Power lines cannot cross rock' };
+      this.wires[i] = 1;
+      if (cur === 0) this.clearTrees(i);
+      return { changed: true, cost: 5 };
+    }
+    if (op.type === 'pipe') {
+      if (this.pipes[i] === 1) return { changed: false, cost: 0 };
+      const tt = this.terrain.tiles[i];
+      if (tt === T.WATER || tt === T.RIVER) return { changed: false, cost: 0, message: 'Water pipes must be laid on land' };
+      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Water pipes cannot run through rock' };
+      this.pipes[i] = 1;
+      if (cur === 0) this.clearTrees(i);
+      return { changed: true, cost: 5 };
+    }
+    if (cur >= 7 && !isZoneCode(cur) && !isRoadCode(cur)) {
       if (op.type === 'bulldoze') return this.bulldoze(i);
       return { changed: false, cost: 0 };
     }
     if (op.type === 'zone') {
       if (cur !== 0) return { changed: false, cost: 0 };
-      if (this.pipes[i] === 1) return { changed: false, cost: 0, message: 'Cannot zone over a water pipe' };
       if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
@@ -998,41 +1080,32 @@ export class City {
       this.stats.buildings++;
       return { changed: true, cost: 10 };
     }
-    if (op.type === 'road') {
+    if (op.type === 'road' || op.type === 'street' || op.type === 'avenue' || op.type === 'highway' || op.type === 'railtrack') {
+      const kind = op.type as RoadVariant;
+      const targetCode = roadCodeOf(kind);
+      const info = ROAD_INFO[kind];
       const tt = this.terrain.tiles[i];
       const water = !this.isLand(row, col);
+      if (cur === targetCode) return { changed: false, cost: 0 };
+      if (kind === 'railtrack') {
+        if (water) return { changed: false, cost: 0, message: 'Rail tracks need land' };
+        if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build rail tracks on rock' };
+        if (cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
+        this.removeEmpty(i);
+        this.types[i] = targetCode;
+        this.clearTrees(i);
+        return { changed: true, cost: info.cost };
+      }
       if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build roads on rock' };
-      if (cur === CODE.road) return { changed: false, cost: 0 };
       // ponti: solo dritti e con la terraferma (strada) ai due capi
       if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
         return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
       }
       if (cur === 0) this.removeEmpty(i);
-      else this.dropZone(i);
-      this.types[i] = CODE.road;
+      else if (isZoneCode(cur)) this.dropZone(i);
+      this.types[i] = targetCode;
       this.clearTrees(i);
-      return { changed: true, cost: water ? 25 : 10 };
-    }
-    if (op.type === 'wire') {
-      if (cur === CODE.wire) return { changed: false, cost: 0 };
-      if (cur === 0) this.removeEmpty(i);
-      else this.dropZone(i);
-      this.types[i] = CODE.wire;
-      this.clearTrees(i);
-      return { changed: true, cost: 5 };
-    }
-    if (op.type === 'pipe') {
-      if (this.pipes[i] === 1) return { changed: false, cost: 0 };
-      // la conduttura sotterranea passa su terreno libero o sotto una strada
-      if (cur !== 0 && cur !== CODE.road) {
-        return { changed: false, cost: 0, message: 'Water pipes can only run under roads or open land' };
-      }
-      const tt = this.terrain.tiles[i];
-      if (tt === T.WATER || tt === T.RIVER) return { changed: false, cost: 0, message: 'Water pipes must be laid on land' };
-      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Water pipes cannot run through rock' };
-      this.pipes[i] = 1;
-      if (cur === 0) this.clearTrees(i);
-      return { changed: true, cost: 5 };
+      return { changed: true, cost: water ? info.bridge : info.cost };
     }
     if (cur === 0) {
       // alberi piantati dal sindaco: si abbattono con la ruspa
@@ -1040,9 +1113,13 @@ export class City {
         this.terrain.tiles[i] = T.GRASS;
         return { changed: true, cost: 4 };
       }
-      // conduttura sotterranea rimasta su un tile vuoto: la ruspa la rimuove
+      // reti sotterranee/lignee rimaste su un tile vuoto: la ruspa le rimuove
       if (this.pipes[i] === 1) {
         this.pipes[i] = 0;
+        return { changed: true, cost: 2 };
+      }
+      if (this.wires[i] === 1) {
+        this.wires[i] = 0;
         return { changed: true, cost: 2 };
       }
       return { changed: false, cost: 0, message: 'Nothing to demolish here' };
@@ -1122,20 +1199,20 @@ export class City {
     const i = row * MAP_W + col;
     const tt = this.terrain.tiles[i];
     if (tt !== T.WATER && tt !== T.RIVER) return Math.round(tileElevation(this.terrain.height[i], tt) * 10);
-    if (this.types[i] !== CODE.road) return 0;
+    if (!isDriveCode(this.types[i])) return 0;
     const hit = this.deckCache.get(i);
     if (hit !== undefined) return hit;
     const waterRoad = (r: number, c: number) => {
       if (!this.inBounds(r, c)) return false;
       const j = r * MAP_W + c;
       const t2 = this.terrain.tiles[j];
-      return this.types[j] === CODE.road && (t2 === T.WATER || t2 === T.RIVER);
+      return isDriveCode(this.types[j]) && (t2 === T.WATER || t2 === T.RIVER);
     };
     const bankStep = (r: number, c: number) => {
       if (!this.inBounds(r, c)) return 0;
       const j = r * MAP_W + c;
       const t2 = this.terrain.tiles[j];
-      if (this.types[j] !== CODE.road || t2 === T.WATER || t2 === T.RIVER) return 0;
+      if (!isDriveCode(this.types[j]) || t2 === T.WATER || t2 === T.RIVER) return 0;
       return Math.round(tileElevation(this.terrain.height[j], t2) * 10);
     };
     const span = (dr: number, dc: number) => {
@@ -1266,8 +1343,9 @@ export class City {
     for (const b of buildings) if (b.bt.power > 0 || b.key === 'tower') powerNodes.push(b.o);
     const powerRaw = this.flood(powerNodes, (i) => {
       const c = this.types[i];
+      if (this.wires[i] === 1) return true;
       if (isZoneCode(c)) return true;
-      if (c === CODE.wire || c === CODE.road) return true;
+      if (isRoadCode(c)) return true;
       if (c >= CUSTOM_CODE_BASE) return true;
       if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway'; }
       return false;
@@ -1278,7 +1356,7 @@ export class City {
       const c = this.types[i];
       if (this.pipes[i] === 1) return true;
       if (isZoneCode(c)) return true;
-      if (c === CODE.road) return true;
+      if (isRoadCode(c)) return true;
       if (c >= CUSTOM_CODE_BASE) return true;
       if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway' && k !== 'landfill'; }
       return false;
@@ -1295,13 +1373,13 @@ export class City {
       return served;
     };
     const roadSeeds: number[] = [];
-    for (let i = 0; i < TILE; i++) if (this.types[i] === CODE.road) roadSeeds.push(i);
-    const roads = this.flood(roadSeeds, (i) => this.types[i] === CODE.road);
+    for (let i = 0; i < TILE; i++) if (isAccessRoad(this.types[i])) roadSeeds.push(i);
+    const roads = this.flood(roadSeeds, (i) => isAccessRoad(this.types[i]));
     return {
       powered: zoneServed(powerRaw),
       watered: zoneServed(waterRaw),
       roads,
-      roadNode: (i: number) => this.types[i] === CODE.road,
+      roadNode: (i: number) => isAccessRoad(this.types[i]),
     };
   }
 
@@ -1468,9 +1546,12 @@ export class City {
 
     // --- traffico e inquinamento
     const subway = this.countBuildings('subway');
-    let roadTiles = 0;
-    for (let i = 0; i < TILE; i++) if (this.types[i] === CODE.road) roadTiles++;
-    const capacity = 200 + roadTiles * 10 + subway * 1800;
+    let roadCapacity = 0;
+    for (let i = 0; i < TILE; i++) {
+      const k = roadKindOf(this.types[i]);
+      if (k) roadCapacity += ROAD_INFO[k].capacity;
+    }
+    const capacity = 200 + roadCapacity + subway * 1800;
     const cars = Math.min(labor, jobs + extJobs) * 0.6 + pop * 0.15 + jobsI * 0.1;
     const traffic = clamp(cars / Math.max(160, capacity), 0, 1);
     let pollSrc = 0;
@@ -1623,7 +1704,7 @@ export class City {
           let ok = true;
           for (let dy = 0; dy < bt.size && ok; dy++) for (let dx = 0; dx < bt.size; dx++) {
             const i = (rows + dy) * MAP_W + cols + dx;
-            if (this.types[i] >= 7 && !isZoneCode(this.types[i])) { ok = false; break; }
+            if (this.types[i] >= 7 && !isZoneCode(this.types[i]) && !isRoadCode(this.types[i])) { ok = false; break; }
           }
           if (!ok) continue;
           for (let dy = 0; dy < bt.size; dy++) for (let dx = 0; dx < bt.size; dx++) {

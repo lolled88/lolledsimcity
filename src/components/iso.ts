@@ -1,4 +1,7 @@
-import { CODE, CODE_BUILDING, isZoneCode, zoneOfCode, type City } from '@/game/city';
+import {
+  CODE_BUILDING, ROAD_CODES, isDriveCode, isRoadCode, isZoneCode, roadKindOf, zoneOfCode,
+  type City,
+} from '@/game/city';
 import { buildingType } from '@/game/buildingTypes';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T, tileElevation } from '@/game/terrain';
@@ -7,6 +10,7 @@ import {
   surfacePoint, surfaceRect, wallFace,
 } from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
+import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
@@ -64,6 +68,8 @@ export interface DrawInput {
   rot?: number;
   /** vista sotterranea: condutture dell'acqua, linee elettriche e copertura */
   showPipes?: boolean;
+  /** tipo di tile dell'anteprima: decide l'alone mostrato nella vista sotterranea */
+  ghostKind?: 'pipe' | 'wire' | 'other';
   /** città vicine nel settore adiacente (per i marcatori sul confine) */
   neighbors?: { sector_x: number; sector_y: number; name?: string }[];
 }
@@ -205,27 +211,6 @@ function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number,
  * dalla più grande possibile e si prende la prima che entra nel terreno della
  * zona, così i lotti occupano sempre il massimo spazio disponibile.
  */
-function lotCandidates(lvl: number, rnd: number): [number, number][] {
-  const maxDim = lvl >= 3 ? 4 : lvl === 2 ? 3 : 2;
-  const maxArea = lvl >= 4 ? 16 : lvl === 3 ? 12 : lvl === 2 ? 9 : 4;
-  const shapes: [number, number][] = [];
-  for (let w = 1; w <= maxDim; w++) {
-    for (let h = 1; h <= maxDim; h++) {
-      const area = w * h;
-      if (area > 1 && area <= maxArea) shapes.push([w, h]);
-    }
-  }
-  const flip = Math.floor(rnd * 7);
-  shapes.sort((a, b) => {
-    const d = b[0] * b[1] - a[0] * a[1];
-    if (d !== 0) return d;
-    const ao = (a[0] * 13 + a[1] * 7 + flip * 5) % 7;
-    const bo = (b[0] * 13 + b[1] * 7 + flip * 5) % 7;
-    return ao - bo;
-  });
-  return shapes;
-}
-
 /** Altezza indicativa delle case di un lotto per zona e livello (fasi di costruzione). */
 function zoneRise(zone: ZoneType, lvl: number): number {
   const base = zone === 'r' ? [0, 18, 28, 44, 62] : zone === 'c' ? [0, 20, 32, 52, 70] : [0, 14, 22, 32, 34];
@@ -457,7 +442,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   };
   const isRoadR = (R: number, C: number) => {
     const j = worldAt(R, C);
-    return j >= 0 && types[j] === CODE.road;
+    return j >= 0 && isDriveCode(types[j]);
+  };
+  const isRailR = (R: number, C: number) => {
+    const j = worldAt(R, C);
+    return j >= 0 && types[j] === ROAD_CODES.railtrack;
   };
   const terrainR = (R: number, C: number) => {
     const j = worldAt(R, C);
@@ -468,7 +457,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     if (j < 0) return fallback;
     const tt = tiles[j];
     if (tt === T.WATER || tt === T.RIVER) {
-      return types[j] === CODE.road ? city.roadStep(Math.floor(j / MAP_W), j % MAP_W) : 0;
+      return isDriveCode(types[j]) ? city.roadStep(Math.floor(j / MAP_W), j % MAP_W) : 0;
     }
     return Math.round(tileElevation(city.terrain.height[j], tt) * ELEV_LEVELS);
   };
@@ -525,7 +514,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       const frontC = stepR(R, C + 1, step);
       const dropL = Math.max(0, step - frontR) * ELEV_STEP * zoom;
       const dropR = Math.max(0, step - frontC) * ELEV_STEP * zoom;
-      if (!isW && code !== CODE.road && (dropL > 0.2 || dropR > 0.2)) {
+      if (!isW && !isDriveCode(code) && (dropL > 0.2 || dropR > 0.2)) {
         // 5 classi di pendenza: prato, prato ripido, terra, roccia, parete
         const slopeCol = (cls: number, right: boolean) => {
           if (t === T.ROCK || t === T.SNOW || cls >= 4) {
@@ -722,7 +711,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       }
 
       // --- urban roads: inclined ramps/bridges, sidewalks, asphalt, markings
-      if (code === CODE.road) {
+      if (isDriveCode(code)) {
+        const rk = roadKindOf(code) ?? 'road';
+        // larghezza della carreggiata e colore: strada stretta, strada, viale, superstrada
+        const laneW = rk === 'street' ? 0.68 : rk === 'highway' ? 1.1 : 1;
+        const asphaltCol = rk === 'street' ? '#5f6369' : rk === 'highway' ? '#3e4249' : pal.asphalt;
         const conn = [isRoadR(R - 1, C), isRoadR(R, C + 1), isRoadR(R + 1, C), isRoadR(R, C - 1)];
         const degree = conn.filter(Boolean).length;
         const bridge = t === T.WATER || t === T.RIVER;
@@ -846,14 +839,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         }
 
         if (degree === 0) {
-          ctx.fillStyle = pal.asphalt;
-          rect(0.29, 0.29, 0.71, 0.71);
+          ctx.fillStyle = asphaltCol;
+          const dhw = 0.21 * laneW;
+          rect(0.5 - dhw, 0.5 - dhw, 0.5 + dhw, 0.5 + dhw);
           ctx.fill();
         } else {
           // bracci dell'asfalto verso gli archi collegati
-          for (const arm of laneArms(conn)) {
+          for (const arm of laneArms(conn, laneW)) {
             const { k, a0, b0, a1, b1 } = arm;
-            ctx.fillStyle = pal.asphalt;
+            ctx.fillStyle = asphaltCol;
             rect(a0, b0, a1, b1);
             ctx.fill();
             // bordi scuri tra asfalto e marciapiede (solo i lati lunghi)
@@ -871,46 +865,182 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             if (degree >= 3) {
               ctx.strokeStyle = 'rgba(240, 240, 236, 0.82)';
               ctx.lineWidth = Math.max(1.1, 2.2 * zoom);
-              for (const [p0, p1] of crosswalk(stamp, lift, k, 4)) line(ctx, p0.x, p0.y, p1.x, p1.y);
+              for (const [p0, p1] of crosswalk(stamp, lift, k, 4, laneW)) line(ctx, p0.x, p0.y, p1.x, p1.y);
             }
           }
           // incrocio al centro e segnaletica di mezzeria
-          ctx.fillStyle = pal.asphalt;
-          rect(0.39, 0.39, 0.61, 0.61);
+          ctx.fillStyle = asphaltCol;
+          const ihw = 0.11 * laneW;
+          rect(0.5 - ihw, 0.5 - ihw, 0.5 + ihw, 0.5 + ihw);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(244, 226, 150, 0.82)';
+          // segnaletica secondo il tipo di strada
           ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
           const opposite = (conn[0] && conn[2]) || (conn[1] && conn[3]);
-          if (degree === 2 && opposite) {
-            // strada dritta: mezzeria da un arco all'altro passando per il centro
-            const alongC = conn[1] && conn[3];
-            const p1 = alongC ? sp(0.5, 0) : sp(0, 0.5);
-            const p2 = alongC ? sp(0.5, 1) : sp(1, 0.5);
-            ctx.setLineDash([5 * zoom, 4 * zoom]);
-            line(ctx, p1.x, p1.y, p2.x, p2.y);
-            ctx.setLineDash([]);
-          } else if (degree === 2) {
-            // angolo: mezzeria curva tra i due archi aperti
-            const open: number[] = [];
-            for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
-            const p1 = armPoint(stamp, lift, open[0], 0, 0);
-            const p2 = armPoint(stamp, lift, open[1], 0, 0);
-            const pc = sp(0.5, 0.5);
-            ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y);
-            ctx.quadraticCurveTo(pc.x, pc.y, p2.x, p2.y);
-            ctx.stroke();
-            ctx.setLineDash([]);
-          } else if (degree === 1) {
-            // vicolo cieco: mezzeria dal bordo al centro
-            const k = conn.findIndex(Boolean);
-            const p1 = armPoint(stamp, lift, k, 0, 0);
-            const pc = sp(0.5, 0.5);
-            ctx.setLineDash([5 * zoom, 4 * zoom]);
-            line(ctx, p1.x, p1.y, pc.x, pc.y);
+          const alongC = conn[1] && conn[3];
+          if (rk === 'avenue' && degree === 2 && opposite) {
+            // viale: spartitraffico verde con alberi al centro
+            const m0 = 0.5 - 0.05;
+            const m1 = 0.5 + 0.05;
+            ctx.fillStyle = '#4d8a56';
+            if (alongC) rect(m0, 0.04, m1, 0.96);
+            else rect(0.04, m0, 0.96, m1);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(30, 70, 40, 0.5)';
+            ctx.lineWidth = Math.max(0.6, 0.8 * zoom);
+            if (alongC) {
+              const q0 = sp(m0, 0.04), q1 = sp(m0, 0.96), q2 = sp(m1, 0.96), q3 = sp(m1, 0.04);
+              line(ctx, q0.x, q0.y, q1.x, q1.y);
+              line(ctx, q2.x, q2.y, q3.x, q3.y);
+            } else {
+              const q0 = sp(0.04, m0), q1 = sp(0.96, m0), q2 = sp(0.96, m1), q3 = sp(0.04, m1);
+              line(ctx, q0.x, q0.y, q1.x, q1.y);
+              line(ctx, q2.x, q2.y, q3.x, q3.y);
+            }
+            for (const t of [0.25, 0.75]) {
+              const tp = alongC ? sp(0.5, t) : sp(t, 0.5);
+              ctx.fillStyle = 'rgba(26, 62, 40, 0.35)';
+              ctx.beginPath();
+              ctx.ellipse(tp.x + 1.5 * zoom, tp.y + 1.5 * zoom, Math.max(2, 5 * zoom), Math.max(1, 2.4 * zoom), 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#2f6b3c';
+              ctx.beginPath();
+              ctx.arc(tp.x, tp.y - 3 * zoom, Math.max(2.4, 5.2 * zoom), 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#4f9257';
+              ctx.beginPath();
+              ctx.arc(tp.x - 1.2 * zoom, tp.y - 4.6 * zoom, Math.max(1.6, 3.2 * zoom), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          if (rk === 'avenue' || rk === 'highway') {
+            // linee di corsia lungo i bracci
+            for (const k of [0, 1, 2, 3]) {
+              if (!conn[k]) continue;
+              if (rk === 'avenue') {
+                ctx.strokeStyle = 'rgba(238, 238, 228, 0.7)';
+                ctx.setLineDash([4 * zoom, 4 * zoom]);
+                for (const w of [-0.16, 0.16]) {
+                  const p1 = armPoint(stamp, lift, k, 0.12, w);
+                  const p2 = armPoint(stamp, lift, k, 0.88, w);
+                  line(ctx, p1.x, p1.y, p2.x, p2.y);
+                }
+              } else {
+                for (const w of [-0.035, 0.035]) {
+                  ctx.strokeStyle = 'rgba(244, 220, 120, 0.9)';
+                  const p1 = armPoint(stamp, lift, k, 0.04, w);
+                  const p2 = armPoint(stamp, lift, k, 0.96, w);
+                  line(ctx, p1.x, p1.y, p2.x, p2.y);
+                }
+                ctx.strokeStyle = 'rgba(240, 240, 236, 0.78)';
+                for (const w of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
+                  const p1 = armPoint(stamp, lift, k, 0.06, w);
+                  const p2 = armPoint(stamp, lift, k, 0.94, w);
+                  line(ctx, p1.x, p1.y, p2.x, p2.y);
+                }
+              }
+            }
             ctx.setLineDash([]);
           }
+          if (rk === 'highway' && degree === 2 && opposite) {
+            // superstrada: doppia linea gialla continua al centro
+            ctx.strokeStyle = 'rgba(244, 220, 120, 0.92)';
+            ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+            for (const off of [-0.022, 0.022]) {
+              const p1 = alongC ? sp(0.5 + off, 0) : sp(0, 0.5 + off);
+              const p2 = alongC ? sp(0.5 + off, 1) : sp(1, 0.5 + off);
+              line(ctx, p1.x, p1.y, p2.x, p2.y);
+            }
+          } else if (rk === 'road') {
+            ctx.strokeStyle = 'rgba(244, 226, 150, 0.82)';
+            ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+            if (degree === 2 && opposite) {
+              // strada dritta: mezzeria da un arco all'altro passando per il centro
+              const p1 = alongC ? sp(0.5, 0) : sp(0, 0.5);
+              const p2 = alongC ? sp(0.5, 1) : sp(1, 0.5);
+              ctx.setLineDash([5 * zoom, 4 * zoom]);
+              line(ctx, p1.x, p1.y, p2.x, p2.y);
+              ctx.setLineDash([]);
+            } else if (degree === 2) {
+              // angolo: mezzeria curva tra i due archi aperti
+              const open: number[] = [];
+              for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
+              const p1 = armPoint(stamp, lift, open[0], 0, 0);
+              const p2 = armPoint(stamp, lift, open[1], 0, 0);
+              const pc = sp(0.5, 0.5);
+              ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
+              ctx.beginPath();
+              ctx.moveTo(p1.x, p1.y);
+              ctx.quadraticCurveTo(pc.x, pc.y, p2.x, p2.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            } else if (degree === 1) {
+              // vicolo cieco: mezzeria dal bordo al centro
+              const k = conn.findIndex(Boolean);
+              const p1 = armPoint(stamp, lift, k, 0, 0);
+              const pc = sp(0.5, 0.5);
+              ctx.setLineDash([5 * zoom, 4 * zoom]);
+              line(ctx, p1.x, p1.y, pc.x, pc.y);
+              ctx.setLineDash([]);
+            }
+          }
+        }
+      }
+
+      // --- binari: massicciata, traversine e rotaie
+      if (code === ROAD_CODES.railtrack) {
+        const conn = [isRailR(R - 1, C), isRailR(R, C + 1), isRailR(R + 1, C), isRailR(R, C - 1)];
+        const degree = conn.filter(Boolean).length;
+        const nSteps: [number, number, number, number] = [
+          stepR(R - 1, C, step), stepR(R, C + 1, step),
+          stepR(R + 1, C, step), stepR(R, C - 1, step),
+        ];
+        const lift = cornerLifts(step, conn, nSteps, ELEV_STEP * zoom);
+        const stamp = { sx, sy, ha, hb };
+        const rp = (a: number, b: number) => surfacePoint(stamp, lift, a, b);
+        const rrect = (a0: number, b0: number, a1: number, b1: number) => {
+          const pts = surfaceRect(stamp, lift, a0, b0, a1, b1);
+          quad(ctx, pts.map((p) => [p.x, p.y] as P));
+        };
+        // massicciata di ghiaia
+        ctx.fillStyle = pal.railBallast;
+        rrect(-0.03, -0.03, 1.03, 1.03);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(70, 56, 40, 0.55)';
+        ctx.lineWidth = Math.max(1, 1.4 * zoom);
+        const corners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+        for (let k = 0; k < 4; k++) {
+          if (conn[k]) continue;
+          const c1 = corners[k];
+          const c2 = corners[(k + 1) % 4];
+          const p1 = rp(c1[0], c1[1]);
+          const p2 = rp(c2[0], c2[1]);
+          line(ctx, p1.x, p1.y, p2.x, p2.y);
+        }
+        const drawRail = (k: number) => {
+          ctx.strokeStyle = 'rgba(46, 34, 22, 0.85)';
+          ctx.lineWidth = Math.max(1.2, 1.8 * zoom);
+          for (let sIdx = 1; sIdx < 8; sIdx++) {
+            const s = sIdx / 8;
+            const p0 = armPoint(stamp, lift, k, s, -0.2);
+            const p1 = armPoint(stamp, lift, k, s, 0.2);
+            line(ctx, p0.x, p0.y, p1.x, p1.y);
+          }
+          for (const w of [-0.12, 0.12]) {
+            const r0 = armPoint(stamp, lift, k, 0, w);
+            const r1 = armPoint(stamp, lift, k, 1, w);
+            ctx.strokeStyle = 'rgba(40, 46, 54, 0.95)';
+            ctx.lineWidth = Math.max(1.6, 2.4 * zoom);
+            line(ctx, r0.x, r0.y, r1.x, r1.y);
+            ctx.strokeStyle = 'rgba(200, 212, 224, 0.95)';
+            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+            line(ctx, r0.x, r0.y, r1.x, r1.y);
+          }
+        };
+        if (degree === 0) {
+          drawRail(1);
+          drawRail(3);
+        } else {
+          for (let k = 0; k < 4; k++) if (conn[k]) drawRail(k);
         }
       }
 
@@ -950,30 +1080,27 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         }
       }
 
-      // --- overlay reti (acqua e cavi)
+      // --- overlay reti (acqua e cavi, indipendenti dalla superficie)
       if (overlay === 'net') {
-        if (city.pipes[i] === 1) {
-          ctx.strokeStyle = 'rgba(86, 190, 255, 0.95)';
-          ctx.lineWidth = Math.max(2, 4 * zoom);
+        const netLink = (isWater: boolean, style: string, width: number, node: string, rNode: number) => {
+          ctx.strokeStyle = style;
+          ctx.lineWidth = width;
           for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as const) {
             const RR = R + dR, CC = C + dC;
             const j = worldAt(RR, CC);
-            if (j < 0 || city.pipes[j] !== 1) continue;
+            if (j < 0 || (isWater ? city.pipes[j] !== 1 : city.wires[j] !== 1)) continue;
             const [wr, wc] = unrotateTile(rot, RR, CC);
             const nx = w / 2 + ((CC - cam.cx) - (RR - cam.cy)) * ha;
             const ny = h / 2 + ((CC - cam.cx) + (RR - cam.cy)) * hb - tileElevationPx(city, wr, wc, zoom);
             line(ctx, sx, sy, nx, ny);
           }
-          ctx.fillStyle = 'rgba(160, 224, 255, 0.95)';
+          ctx.fillStyle = node;
           ctx.beginPath();
-          ctx.arc(sx, sy, Math.max(2, 3.6 * zoom), 0, Math.PI * 2);
+          ctx.arc(sx, sy, Math.max(2, rNode * zoom), 0, Math.PI * 2);
           ctx.fill();
-        } else if (code === CODE.wire) {
-          ctx.fillStyle = 'rgba(255, 213, 92, 0.95)';
-          ctx.beginPath();
-          ctx.arc(sx, sy, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);
-          ctx.fill();
-        }
+        };
+        if (city.pipes[i] === 1) netLink(true, 'rgba(86, 190, 255, 0.95)', Math.max(2, 4 * zoom), 'rgba(160, 224, 255, 0.95)', 3.6);
+        if (city.wires[i] === 1) netLink(false, 'rgba(255, 213, 92, 0.9)', Math.max(1.4, 2.4 * zoom), 'rgba(255, 226, 140, 0.95)', 3.2);
       }
 
       // --- raccolta strutture
@@ -993,7 +1120,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           } else {
             // lotti di superficie variabile: si cerca sempre la forma più
             // grande che entra nel terreno della zona (fino a 4×4 per livello)
-            const candidates = lotCandidates(lvl, hash2i(c, r, 79));
+            const candidates = lotCandidates(lvl, hash2i(c, r, 79), zone);
             const trySize = (ww: number, hh: number) => {
               if (ww < 1 || hh < 1 || r + hh > MAP_H || c + ww > MAP_W) return false;
               for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < ww; dx++) {
@@ -1021,9 +1148,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             }
           }
         }
-      } else if (code === CODE.wire) {
-        structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'wire' });
-      } else if (code >= 7) {
+      } else if (code >= 7 && !isRoadCode(code)) {
         const bld = city.buildings.get(i);
         if (bld) {
           const size = bld.bt.size;
@@ -1032,6 +1157,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           structs.push({ r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + (size - 1) * 2, kind: 'building', key: bld.key, size, customId: bld.customId });
         }
       }
+      // palo della linea elettrica: layer indipendente dalla superficie
+      if (city.wires[i] === 1) structs.push({ r, c, R, C, ar: r, ac: c, depth: s + 0.25, kind: 'wire' });
     }
   }
 
@@ -1212,7 +1339,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const code = types[i];
         const key = code >= 7 ? CODE_BUILDING.get(code) : undefined;
         const isPipe = city.pipes[i] === 1;
-        const isWire = code === CODE.wire;
+        const isWire = city.wires[i] === 1;
         const isWaterB = key === 'water' || key === 'pump';
         const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar';
         if (!isPipe && !isWire && !isWaterB && !isPowerB) continue;
@@ -1247,11 +1374,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.stroke();
           ctx.restore();
         } else if (isPipe || isWire) {
-          // alone locale: la conduttura copre i tile adiacenti
-          ctx.fillStyle = isPipe ? 'rgba(72, 190, 255, 0.12)' : 'rgba(255, 208, 92, 0.10)';
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
-          ctx.fill();
+          // alone locale: la rete copre i tile adiacenti
+          for (const [on, col] of [[isPipe, 'rgba(72, 190, 255, 0.12)'], [isWire, 'rgba(255, 208, 92, 0.10)']] as const) {
+            if (!on) continue;
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
           // collegamenti ai 4 vicini della stessa rete
           for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as const) {
             const RR = R + dR;
@@ -1259,9 +1389,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             if (RR < 0 || CC < 0 || RR >= MAP_W || CC >= MAP_W) continue;
             const [nr, nc] = unrotateTile(rot, RR, CC);
             const nj = nr * MAP_W + nc;
-            if (isPipe ? city.pipes[nj] !== 1 : types[nj] !== code) continue;
             const q = screenAt(RR, CC, nr, nc);
-            (isPipe ? pipeLinks : wireLinks).push([p.x, p.y, q.x, q.y]);
+            if (isPipe && city.pipes[nj] === 1) pipeLinks.push([p.x, p.y, q.x, q.y]);
+            if (isWire && city.wires[nj] === 1) wireLinks.push([p.x, p.y, q.x, q.y]);
           }
         }
       }
@@ -1286,38 +1416,43 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
         const [r, c] = unrotateTile(rot, R, C);
         const i = r * MAP_W + c;
-        const code = types[i];
         const isPipe = city.pipes[i] === 1;
-        const isWire = code === CODE.wire;
+        const isWire = city.wires[i] === 1;
         if (!isPipe && !isWire) continue;
         const p = screenAt(R, C, r, c);
         if (p.x < -ha || p.x > w + ha || p.y < -hb || p.y > h + hb * 2) continue;
-        ctx.fillStyle = isPipe ? '#8ee0ff' : '#ffe08a';
-        ctx.strokeStyle = isPipe ? '#1a6fa8' : '#a06c1a';
-        ctx.lineWidth = Math.max(1, 1.2 * zoom);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(2, 3.2 * zoom), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        for (const [on, fill, stroke] of [[isPipe, '#8ee0ff', '#1a6fa8'], [isWire, '#ffe08a', '#a06c1a']] as const) {
+          if (!on) continue;
+          ctx.fillStyle = fill;
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(1, 1.2 * zoom);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(2, 3.2 * zoom), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
       }
     }
-    // anteprima delle condutture in posa: alone di copertura e tratto
+    // anteprima delle reti in posa: alone di copertura e nodo
     if (input.ghost && input.ghost.length > 0) {
-      for (const g of input.ghost) {
-        if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
-        const [gR, gC] = rotateTile(rot, g.row, g.col);
-        const p = screenAt(gR, gC, g.row, g.col);
-        ctx.fillStyle = 'rgba(72, 190, 255, 0.16)';
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(126, 222, 255, 0.95)';
-        ctx.strokeStyle = '#1a6fa8';
-        ctx.lineWidth = Math.max(1, 1.2 * zoom);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+      const gk = input.ghostKind ?? 'other';
+      if (gk === 'pipe' || gk === 'wire') {
+        for (const g of input.ghost) {
+          if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+          const [gR, gC] = rotateTile(rot, g.row, g.col);
+          const p = screenAt(gR, gC, g.row, g.col);
+          ctx.fillStyle = gk === 'pipe' ? 'rgba(72, 190, 255, 0.16)' : 'rgba(255, 208, 92, 0.14)';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = gk === 'pipe' ? 'rgba(126, 222, 255, 0.95)' : 'rgba(255, 226, 140, 0.95)';
+          ctx.strokeStyle = gk === 'pipe' ? '#1a6fa8' : '#a06c1a';
+          ctx.lineWidth = Math.max(1, 1.2 * zoom);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
       }
     }
     ctx.restore();

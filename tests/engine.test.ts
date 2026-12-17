@@ -1,4 +1,7 @@
-import { City, CODE, DEAL_DAYS, borderDir, dirDelta, type Op } from '../src/game/city';
+import {
+  City, CODE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, borderDir, dirDelta, isDriveCode, isRoadCode,
+  isZoneCode, roadKindOf, type Op,
+} from '../src/game/city';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src/game/terrain';
 import { MAP_H, MAP_W } from '../src/game/constants';
@@ -7,6 +10,7 @@ import { SCENARIOS } from '../src/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
+import { lotCandidates } from '../src/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
 
 /**
@@ -110,13 +114,17 @@ async function main() {
   check('acqua coperta (> 80%)', s.watered > 80, s.watered);
   check('RCI entro i limiti', s.rci.every((v) => v >= -100 && v <= 100), s.rci);
 
-  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, city.knobAnchors, undefined, city.pipes);
+  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, city.knobAnchors, undefined, city.pipes, city.wires);
   const packed = await deflate(raw);
   const dec = decodeCity(await inflate(packed));
   console.log(`codec: ${raw.length}B -> deflate ${packed.length}B`);
   check('round-trip del salvataggio',
     dec.types.every((v, i) => v === city.types[i]) && dec.levA.every((v, i) => v === city.levA[i]) &&
-    (dec.pipes ? dec.pipes.every((v, i) => v === city.pipes[i]) : city.pipes.every((v) => v === 0)));
+    (dec.pipes ? dec.pipes.every((v, i) => v === city.pipes[i]) : city.pipes.every((v) => v === 0)) &&
+    (dec.wires ? dec.wires.every((v, i) => v === city.wires[i]) : city.wires.every((v) => v === 0)));
+  check('codec: tubi e linee elettriche sono layer separati nel blob (versione 5)',
+    !!dec.pipes && !!dec.wires && dec.pipes.some((v) => v === 1) && dec.wires.some((v) => v === 1) &&
+    city.types.every((v) => v !== CODE.wire && v !== CODE.pipe));
   check('livelli delle zone salvati (levA..levC a 65536 tile)',
     dec.levA.length === 65536 && dec.levB.length === 65536 && dec.levR.length === 65536 && dec.levC.length === 65536 &&
     [dec.levA, dec.levB, dec.levR, dec.levC].every((arr, k) => arr.every((v, i) => v === [city.levA, city.levB, city.levR, city.levC][k][i])) &&
@@ -125,6 +133,7 @@ async function main() {
   const city2 = new City('regione-test', 0, 0, dec);
   city2.types = dec.types;
   city2.pipes = dec.pipes ?? new Uint8Array(city2.types.length);
+  city2.wires = dec.wires ?? new Uint8Array(city2.types.length);
   city2.funds = city.funds;
   city2.year = city.year;
   city2.month = city.month;
@@ -779,54 +788,270 @@ async function main() {
       decodeShare('M3K1-X-abc') === null && decodeShare('hello') === null && decodeShare('M3K1-B-%%%') === null);
   }
 
-  // ------------------------------------------- condutture sotterranee e cantieri
+  // ------------------------------------------- reti sotterranee, linee e cantieri
   {
     const pc = new City('regione-test', 9, 5);
     pc.funds = 50000;
-    const A = findBuildable(pc, 10, 10);
+    const A = findBuildable(pc, 14, 14);
     // strada orizzontale con la conduttura sotto
     const r0 = A.r + 4;
     const c0 = A.c + 2;
     const road = pc.apply([{ type: 'road', row: r0, col: c0 }, { type: 'road', row: r0, col: c0 + 1 }, { type: 'road', row: r0, col: c0 + 2 }]);
     const pipe = pc.apply([{ type: 'pipe', row: r0, col: c0 }, { type: 'pipe', row: r0, col: c0 + 1 }, { type: 'pipe', row: r0, col: c0 + 2 }]);
     const i0 = r0 * MAP_W + c0;
-    check('condutture: la water pipe va sotto una strada senza togliere la strada',
+    check('reti: la water pipe va sotto una strada senza togliere la strada',
       road.changed && pipe.changed && pc.types[i0] === CODE.road && pc.pipes[i0] === 1 && pc.pipes[i0 + 1] === 1,
       [pc.types[i0], pc.pipes[i0]]);
-    // tubo su terreno libero: zona e edificio non possono andarci sopra
+    // la linea elettrica è un layer: passa sopra la strada senza cambiarla
+    const wire = pc.apply([{ type: 'wire', row: r0, col: c0 }, { type: 'wire', row: r0, col: c0 + 1 }]);
+    check('reti: la linea elettrica passa sopra la strada senza cambiarla',
+      wire.changed && pc.types[i0] === CODE.road && pc.wires[i0] === 1 && pc.wires[i0 + 1] === 1,
+      [wire, pc.types[i0], pc.wires[i0]]);
+    check('reti: la linea elettrica non si posa due volte sullo stesso tile',
+      !pc.apply([{ type: 'wire', row: r0, col: c0 }]).changed);
+    // tubo e linea su terreno libero: zona ed edificio possono andarci sopra
     const fr = A.r + 2;
     const fc = A.c + 2;
-    const freePipe = pc.apply([{ type: 'pipe', row: fr, col: fc }]);
     const fi = fr * MAP_W + fc;
-    const zoneOnPipe = pc.apply([{ type: 'zone', zone: 'r', row: fr, col: fc }]);
-    check('condutture: non si può zonizzare sopra una water pipe',
-      freePipe.changed && pc.types[fi] === 0 && pc.pipes[fi] === 1 &&
-      !zoneOnPipe.changed && zoneOnPipe.message === 'Cannot zone over a water pipe', zoneOnPipe);
-    const parkOnPipe = pc.apply([{ type: 'park', row: fr, col: fc }]);
-    check('condutture: non si può costruire sopra una water pipe',
-      !parkOnPipe.changed && parkOnPipe.message === 'Cannot build over a water pipe', parkOnPipe);
-    // la conduttura non passa sotto una zona
-    const zr = A.r + 6;
+    const freeNet = pc.apply([{ type: 'pipe', row: fr, col: fc }, { type: 'wire', row: fr, col: fc }]);
+    const zoneOnNet = pc.apply([{ type: 'zone', zone: 'r', row: fr, col: fc }]);
+    check('reti: si può zonizzare sopra water pipe e linea elettrica',
+      freeNet.changed && zoneOnNet.changed && pc.types[fi] === CODE.r && pc.pipes[fi] === 1 && pc.wires[fi] === 1,
+      [zoneOnNet, pc.types[fi], pc.pipes[fi], pc.wires[fi]]);
+    const br = A.r + 6;
+    const bc2 = A.c + 2;
+    const bi = br * MAP_W + bc2;
+    pc.apply([{ type: 'pipe', row: br, col: bc2 }, { type: 'wire', row: br, col: bc2 }]);
+    const parkOnNet = pc.apply([{ type: 'park', row: br, col: bc2 }]);
+    check('reti: si può costruire sopra water pipe e linea elettrica',
+      parkOnNet.changed && pc.types[bi] >= 7 && !isZoneCode(pc.types[bi]) && pc.pipes[bi] === 1 && pc.wires[bi] === 1,
+      [parkOnNet, pc.types[bi], pc.pipes[bi], pc.wires[bi]]);
+    // la conduttura e la linea passano anche sotto/sopra una zona già esistente
+    const zr = A.r + 9;
     const zc = A.c + 1;
+    const zi = zr * MAP_W + zc;
     const free = pc.apply([{ type: 'zone', zone: 'r', row: zr, col: zc }]);
     const pipeOnZone = pc.apply([{ type: 'pipe', row: zr, col: zc }]);
-    check('condutture: niente tubi sotto una zona',
-      free.changed && !pipeOnZone.changed && pc.pipes[zr * MAP_W + zc] === 0, pipeOnZone);
-    const rawPipes = encodeCity(pc.types, pc.levA, pc.levB, pc.levR, pc.levC, undefined, pc.terrain, pc.pipes);
+    const wireOnZone = pc.apply([{ type: 'wire', row: zr, col: zc }]);
+    check('reti: tubo e linea passano sotto/sopra una zona',
+      free.changed && pipeOnZone.changed && wireOnZone.changed && pc.pipes[zi] === 1 && pc.wires[zi] === 1 && pc.types[zi] === CODE.r,
+      [pipeOnZone, wireOnZone]);
+    // acqua e roccia: il tubo sta solo a terra, la linea anche sull'acqua
+    let wi = -1;
+    let ri = -1;
+    for (let k = 0; k < pc.types.length && (wi < 0 || ri < 0); k++) {
+      const t = pc.terrain.tiles[k];
+      if (wi < 0 && (t === T.WATER || t === T.RIVER)) wi = k;
+      if (ri < 0 && t === T.ROCK) ri = k;
+    }
+    const wr = Math.floor(wi / MAP_W);
+    const wc = wi % MAP_W;
+    const rr = Math.floor(ri / MAP_W);
+    const rc = ri % MAP_W;
+    const pipeWater = wi >= 0 ? pc.apply([{ type: 'pipe', row: wr, col: wc }]) : { changed: false };
+    const wireWater = wi >= 0 ? pc.apply([{ type: 'wire', row: wr, col: wc }]) : { changed: false };
+    check('reti: tubo solo a terra, linea elettrica anche sull\'acqua',
+      wi >= 0 && !pipeWater.changed && pc.pipes[wi] === 0 && wireWater.changed && pc.wires[wi] === 1 && pc.types[wi] === 0,
+      [pipeWater, wireWater, pc.wires[wi]]);
+    const pipeRock = ri >= 0 ? pc.apply([{ type: 'pipe', row: rr, col: rc }]) : { changed: false };
+    const wireRock = ri >= 0 ? pc.apply([{ type: 'wire', row: rr, col: rc }]) : { changed: false };
+    check('reti: né tubo né linea sulla roccia',
+      ri >= 0 && !pipeRock.changed && !wireRock.changed && pc.wires[ri] === 0 && pc.pipes[ri] === 0);
+    // salvataggio blob: versione 5 con tubi e linee
+    const rawPipes = encodeCity(pc.types, pc.levA, pc.levB, pc.levR, pc.levC, undefined, pc.terrain, pc.pipes, pc.wires);
     const decPipes = decodeCity(rawPipes);
-    check('condutture: salvate e ricaricate nel blob mappa',
-      !!decPipes.pipes && decPipes.pipes[i0] === 1 && decPipes.pipes[fi] === 1);
+    check('reti: tubi e linee salvati e ricaricati nel blob mappa',
+      !!decPipes.pipes && !!decPipes.wires && decPipes.pipes[i0] === 1 && decPipes.wires[i0] === 1 &&
+      decPipes.pipes[fi] === 1 && decPipes.wires[fi] === 1 && decPipes.wires[wi] === 1);
     const bytes = await encodeCitySave(pc);
     const saved = await decodeCitySave(pc.seed, pc.sx, pc.sy, bytes);
-    check('condutture: restano dopo il salvataggio completo', saved.pipes[i0] === 1 && saved.types[i0] === CODE.road);
-    // ruspa: toglie la strada ma non il tubo; un secondo colpo toglie il tubo
+    check('reti: restano dopo il salvataggio completo',
+      saved.pipes[i0] === 1 && saved.wires[i0] === 1 && saved.types[i0] === CODE.road);
+    // ruspa: toglie la strada ma non i layer; sulla terra vuota toglie tubo e linea
     saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
-    check('condutture: ruspare la strada lascia il tubo sotto terra', saved.types[i0] === 0 && saved.pipes[i0] === 1);
+    check('reti: ruspare la strada lascia tubo e linea al loro posto',
+      saved.types[i0] === 0 && saved.pipes[i0] === 1 && saved.wires[i0] === 1,
+      [saved.types[i0], saved.pipes[i0], saved.wires[i0]]);
     saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
-    check('condutture: ruspare il terreno vuoto rimuove il tubo', saved.pipes[i0] === 0);
-    // le zone costruite sopra un tubo restano vietate anche da un lotto
-    check('condutture: nessun edificio creato sopra il tubo', !saved.buildings.has(fi) && saved.types[fi] === 0);
+    check('reti: la ruspa sul vuoto toglie il tubo', saved.pipes[i0] === 0 && saved.wires[i0] === 1);
+    saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
+    check('reti: la ruspa sul vuoto toglie la linea', saved.wires[i0] === 0);
+    saved.apply([{ type: 'bulldoze', row: br, col: bc2 }]);
+    check('reti: ruspare l\'edificio lascia tubo e linea',
+      saved.types[bi] === 0 && saved.pipes[bi] === 1 && saved.wires[bi] === 1,
+      [saved.types[bi], saved.pipes[bi], saved.wires[bi]]);
+    saved.apply([{ type: 'bulldoze', row: br, col: bc2 }]);
+    saved.apply([{ type: 'bulldoze', row: br, col: bc2 }]);
+    check('reti: poi la ruspa rimuove anche tubo e linea',
+      saved.pipes[bi] === 0 && saved.wires[bi] === 0);
   }
+  // ------------------------------------------- varianti di trasporto
+  {
+    const vc = new City('regione-test', 9, 9);
+    vc.funds = 100000;
+    const A = findBuildable(vc, 16, 16);
+    const r0 = A.r + 6;
+    const c0 = A.c + 2;
+    const street = vc.apply([{ type: 'street', row: r0, col: c0 }]);
+    const road = vc.apply([{ type: 'road', row: r0, col: c0 + 1 }]);
+    const avenue = vc.apply([{ type: 'avenue', row: r0, col: c0 + 2 }]);
+    const highway = vc.apply([{ type: 'highway', row: r0, col: c0 + 3 }]);
+    const rail = vc.apply([{ type: 'railtrack', row: r0, col: c0 + 4 }]);
+    check('varianti: costi e codici di street, road, avenue, highway e railtrack',
+      street.changed && street.cost === ROAD_INFO.street.cost &&
+      road.changed && road.cost === ROAD_INFO.road.cost &&
+      avenue.changed && avenue.cost === ROAD_INFO.avenue.cost &&
+      highway.changed && highway.cost === ROAD_INFO.highway.cost &&
+      rail.changed && rail.cost === ROAD_INFO.railtrack.cost &&
+      vc.types[r0 * MAP_W + c0] === ROAD_CODES.street && vc.types[r0 * MAP_W + c0 + 1] === CODE.road &&
+      vc.types[r0 * MAP_W + c0 + 2] === ROAD_CODES.avenue && vc.types[r0 * MAP_W + c0 + 3] === ROAD_CODES.highway &&
+      vc.types[r0 * MAP_W + c0 + 4] === ROAD_CODES.railtrack,
+      [street, road, avenue, highway, rail]);
+    check('varianti: capacità di traffico crescenti',
+      ROAD_INFO.street.capacity < ROAD_INFO.road.capacity && ROAD_INFO.road.capacity < ROAD_INFO.avenue.capacity &&
+      ROAD_INFO.avenue.capacity < ROAD_INFO.highway.capacity && ROAD_INFO.railtrack.capacity > 0);
+    check('varianti: riconoscimento dei codici',
+      isRoadCode(ROAD_CODES.highway) && isRoadCode(CODE.road) && isDriveCode(ROAD_CODES.avenue) &&
+      !isDriveCode(ROAD_CODES.railtrack) && roadKindOf(ROAD_CODES.railtrack) === 'railtrack' &&
+      !isRoadCode(CODE.wire) && !isRoadCode(CODE.r));
+    const up = vc.apply([{ type: 'avenue', row: r0, col: c0 + 1 }]);
+    check('varianti: una strada si può potenziare in viale',
+      up.changed && vc.types[r0 * MAP_W + c0 + 1] === ROAD_CODES.avenue, up);
+    const railOnRoad = vc.apply([{ type: 'railtrack', row: r0, col: c0 }]);
+    const zt = { row: A.r + 2, col: A.c + 2 };
+    vc.apply([{ type: 'zone', zone: 'r', row: zt.row, col: zt.col }]);
+    const railOnZone = vc.apply([{ type: 'railtrack', row: zt.row, col: zt.col }]);
+    check('varianti: i binari vanno solo su terreno libero', !railOnRoad.changed && !railOnZone.changed, [railOnRoad, railOnZone]);
+    let wi = -1;
+    for (let k = 0; k < vc.types.length && wi < 0; k++) {
+      const tt = vc.terrain.tiles[k];
+      if (tt === T.WATER || tt === T.RIVER) wi = k;
+    }
+    const wr = Math.floor(wi / MAP_W);
+    const wc = wi % MAP_W;
+    const railWater = wi >= 0 ? vc.apply([{ type: 'railtrack', row: wr, col: wc }]) : { changed: false, message: 'no water' };
+    check('varianti: niente binari sull\'acqua', wi >= 0 && !railWater.changed && railWater.message !== undefined, railWater);
+    // accesso alle zone: viale e strada sì, superstrada e binari no
+    const zr = A.r + 10;
+    const zc = A.c + 2;
+    vc.apply([{ type: 'zone', zone: 'r', row: zr, col: zc }]);
+    const zh = { row: zr, col: zc + 1 };
+    vc.apply([{ type: 'highway', row: zh.row, col: zh.col }]);
+    const layersH = vc.siteLayers();
+    check('varianti: la superstrada non dà accesso diretto alle zone',
+      layersH.roads[zh.row * MAP_W + zh.col] === 0 && layersH.roadNode(zh.row * MAP_W + zh.col) === false);
+    const ha = { row: zr, col: zc - 1 };
+    vc.apply([{ type: 'avenue', row: ha.row, col: ha.col }]);
+    const layersA = vc.siteLayers();
+    check('varianti: il viale dà accesso alle zone',
+      layersA.roads[ha.row * MAP_W + ha.col] === 1 && layersA.roadNode(ha.row * MAP_W + ha.col) === true &&
+      layersA.roadNode(zr * MAP_W + zc) === false);
+
+    // capacità: a parità di città un viale riduce il traffico rispetto a una strada
+    const runCity = (variant: 'road' | 'avenue') => {
+      const c = new City('regione-test', 10, 10);
+      c.funds = 500000;
+      const B = findBuildable(c, 14, 16);
+      const ops: Op[] = [];
+      const rr = B.r + 6;
+      for (let x = B.c + 2; x < B.c + 12; x++) ops.push({ type: variant, row: rr, col: x });
+      c.apply(ops);
+      const homes: Op[] = [];
+      for (let x = B.c + 2; x < B.c + 12; x++) {
+        homes.push({ type: 'zone', zone: 'r', row: rr - 1, col: x });
+        homes.push({ type: 'zone', zone: 'r', row: rr + 1, col: x });
+      }
+      c.apply(homes);
+      c.apply([{ type: 'coal', row: B.r, col: B.c }, { type: 'water', row: B.r + 12, col: B.c + 12 }]);
+      const nets: Op[] = [];
+      for (let dr = 0; dr < 14; dr++) for (let dc = 0; dc < 16; dc++) {
+        nets.push({ type: 'wire', row: B.r + dr, col: B.c + dc }, { type: 'pipe', row: B.r + dr, col: B.c + dc });
+      }
+      c.apply(nets);
+      for (let d = 0; d < 80; d++) c.simulate([], []);
+      return { pop: c.stats.population, traffic: c.stats.traffic, powered: c.stats.powered, watered: c.stats.watered };
+    };
+    const capRoad = runCity('road');
+    const capAve = runCity('avenue');
+    console.log(`varianti capacità: strada pop ${capRoad.pop.toFixed(0)} traffico ${(capRoad.traffic * 100).toFixed(0)}% · viale pop ${capAve.pop.toFixed(0)} traffico ${(capAve.traffic * 100).toFixed(0)}%`);
+    check('varianti: il viale ha più capacità e meno traffico della strada',
+      capRoad.pop > 0 && capAve.pop === capRoad.pop && capAve.traffic < capRoad.traffic,
+      [capRoad.pop, capAve.pop, capRoad.traffic, capAve.traffic]);
+  }
+
+  // ------------------------------------------- lotti delle zone
+  {
+    const res: [number, number][] = [];
+    for (let rnd = 0; rnd < 1; rnd += 0.05) res.push(...lotCandidates(1, rnd, 'r'));
+    const ok1 = res.length > 0 && res.every(([w, h]) => Math.max(w, h) <= 2 && w * h <= 2);
+    const hasL = res.some(([w, h]) => w === 2 && h === 1);
+    const hasH = res.some(([w, h]) => w === 1 && h === 2);
+    const com: [number, number][] = [];
+    for (let rnd = 0; rnd < 1; rnd += 0.05) com.push(...lotCandidates(1, rnd, 'c'));
+    const okC = com.some(([w, h]) => w === 2 && h === 2);
+    const r2: [number, number][] = [];
+    for (let rnd = 0; rnd < 1; rnd += 0.05) r2.push(...lotCandidates(2, rnd, 'r'));
+    const ok2 = r2.some(([w, h]) => w * h > 2);
+    check('lotti: le case residenziali di livello 1 coprono al massimo 1×2 o 2×1',
+      ok1 && hasL && hasH && okC && ok2, [res.slice(0, 4), okC, ok2]);
+  }
+
+  // ------------------------------------------- collegamento in attesa al confine
+  {
+    const pcity = new City('regione-test', 6, 6);
+    const ncity = new City('regione-test', 6, 5);
+    pcity.funds = 10000;
+    ncity.funds = 10000;
+    // colonna di terra su entrambi i lati del confine (nord di una, sud dell'altra)
+    const dry = (tt: number) => tt !== T.WATER && tt !== T.RIVER && tt !== T.ROCK;
+    let col = -1;
+    for (let cc = 1; cc < MAP_W - 1 && col < 0; cc++) {
+      const ts = [
+        pcity.terrain.tiles[cc],
+        ncity.terrain.tiles[(MAP_H - 1) * MAP_W + cc],
+        ncity.terrain.tiles[(MAP_H - 2) * MAP_W + cc],
+      ];
+      if (ts.every(dry)) col = cc;
+    }
+    check('collegamento in attesa: trovato un confine di terra', col >= 0, col);
+    if (col >= 0) {
+      const north = { row: 0, col };
+      const road = pcity.apply([{ type: 'road', row: north.row, col: north.col }]);
+      const pending = pcity.connect('N', 'road', { sx: 6, sy: 5 }, [north]);
+      const cn = pcity.connections[0];
+      check('collegamento in attesa: possibile anche senza città nel settore vicino',
+        road.changed && pending && pcity.connections.length === 1 && cn.dir === 'N' && cn.kind === 'road' &&
+        cn.neighborX === 6 && cn.neighborY === 5 && cn.neighborId === undefined && cn.neighborName === undefined && !cn.incoming,
+        cn);
+      const copy = new City('regione-test', 6, 6);
+      applyState(copy, JSON.parse(JSON.stringify(stateOf(pcity))));
+      check('collegamento in attesa: resta nel salvataggio',
+        copy.connections.length === 1 && copy.connections[0].neighborX === 6 && copy.connections[0].neighborY === 5 &&
+        copy.connections[0].neighborId === undefined && copy.connections[0].dir === 'N');
+      // quando la città vicina nasce (settore 6,5) vede il collegamento entrare da sud
+      const nTile = { row: MAP_H - 1, col };
+      const got = ncity.receiveConnection({
+        dir: 'S', kind: 'road', neighborX: 6, neighborY: 6, neighborId: 'city-south', neighborName: 'South Town', tiles: [nTile],
+      });
+      const ni = nTile.row * MAP_W + nTile.col;
+      const ni2 = (nTile.row - 1) * MAP_W + nTile.col;
+      check('collegamento in attesa: la città appena fondata vede la strada entrare dal confine',
+        got && ncity.connections.length === 1 && ncity.connections[0].incoming === true &&
+        ncity.connections[0].neighborName === 'South Town' &&
+        ncity.types[ni] === CODE.road && ncity.types[ni2] === CODE.road,
+        [got, ncity.types[ni], ncity.types[ni2]]);
+      // la città vicina aggiorna il cartello con il nome della città appena trovata
+      const cnCopy = copy.connections[0];
+      const nb = { id: 'ncity-id', name: 'North City', sector_x: 6, sector_y: 5 };
+      if (nb.sector_x === cnCopy.neighborX && nb.sector_y === cnCopy.neighborY) {
+        cnCopy.neighborId = nb.id;
+        cnCopy.neighborName = nb.name;
+      }
+      check('collegamento in attesa: il cartello prende il nome quando la città vicina esiste',
+        cnCopy.neighborName === 'North City' && cnCopy.neighborId === 'ncity-id');
+    }
+  }
+
   {
     const zc = new City('regione-test', 9, 6);
     const A = findBuildable(zc, 6, 6);

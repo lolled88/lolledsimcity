@@ -96,13 +96,19 @@ export interface LaneArm {
   b1: number;
 }
 
-/** Rami dell'asfalto verso gli archi collegati (dal bordo al centro del tile). */
-export function laneArms(conn: boolean[]): LaneArm[] {
+/**
+ * Rami dell'asfalto verso gli archi collegati (dal bordo al centro del tile).
+ * `width` scala la larghezza della carreggiata (1 = strada normale, <1 strada
+ * stretta, >1 superstrada) lasciando il centro della corsia fermo a 0.5.
+ */
+export function laneArms(conn: boolean[], width = 1): LaneArm[] {
+  const w0 = 0.5 - (0.5 - LANE_IN) * width;
+  const w1 = 0.5 + (LANE_OUT - 0.5) * width;
   const defs: [number, number, number, number][] = [
-    [0, LANE_IN, 0.5, LANE_OUT],
-    [LANE_IN, 0.5, LANE_OUT, 1],
-    [0.5, LANE_IN, 1, LANE_OUT],
-    [LANE_IN, 0, LANE_OUT, 0.5],
+    [0, w0, 0.5, w1],
+    [w0, 0.5, w1, 1],
+    [0.5, w0, 1, w1],
+    [w0, 0, w1, 0.5],
   ];
   const out: LaneArm[] = [];
   for (let k = 0; k < 4; k++) {
@@ -130,9 +136,9 @@ export function armPoint(st: TileStamp, lift: CornerLifts, k: number, s: number,
  * Strisce pedonali (zebra) sull'arco k: barre allungate lungo la direzione
  * della strada, ripetute lungo il bordo dentro la carreggiata.
  */
-export function crosswalk(st: TileStamp, lift: CornerLifts, k: number, count = 4): [Point, Point][] {
+export function crosswalk(st: TileStamp, lift: CornerLifts, k: number, count = 4, width = 1): [Point, Point][] {
   const out: [Point, Point][] = [];
-  const spread = 0.4;
+  const spread = 0.4 * width;
   const s0 = 0.14;
   const s1 = 0.44;
   for (let i = 0; i < count; i++) {
