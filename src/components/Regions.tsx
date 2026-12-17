@@ -543,24 +543,42 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
   const elevAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.elev[R * N + C]);
   const heightAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.heights[R * N + C]);
   const proj = (R: number, C: number, e: number) => ({ x: R3_CX + (C - R) * R3_HA, y: R3_CY + (C + R) * R3_HB - e });
+  const mix3 = (a: number[], b: number[], t: number): [number, number, number] => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+  const lowC = [96, 146, 84];
+  const hillC = [76, 124, 76];
+  const rockC = [132, 124, 110];
+  const snowC = [238, 244, 250];
   const colorAt = (R: number, C: number): string => {
     const i = R * N + C;
     const t = grid.tiles[i];
     const h = grid.heights[i];
-    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 26));
-    let r: number;
-    let g: number;
-    let b: number;
-    if (t === T.WATER) { r = 34 + h * 14; g = 86 + h * 22; b = 142 + h * 28; }
-    else if (t === T.RIVER) { r = 62; g = 130; b = 190; }
-    else if (t === T.SAND) { r = 208; g = 192; b = 148; }
-    else if (t === T.FOREST) { r = 48; g = 98; b = 64; }
-    else if (t === T.ROCK) { r = 132; g = 124; b = 110; }
-    else if (t === T.SNOW) { r = 238; g = 244; b = 250; }
-    else { r = 86 + h * 46; g = 140 + h * 38; b = 78 + h * 24; }
-    const m = t === T.WATER || t === T.RIVER ? 1 + lum * 0.12 : 1 + lum * 0.46;
-    r *= m; g *= m; b *= m;
-    return `rgb(${clampByte(r)},${clampByte(g)},${clampByte(b)})`;
+    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 14));
+    let col: [number, number, number];
+    if (t === T.WATER) {
+      col = [32 + h * 24, 84 + h * 34, 140 + h * 40];
+      const m = 1 + lum * 0.14;
+      col = [col[0] * m, col[1] * m, col[2] * m];
+    } else if (t === T.RIVER) {
+      col = [60 + h * 20, 128 + h * 26, 188 + h * 26];
+      const m = 1 + lum * 0.14;
+      col = [col[0] * m, col[1] * m, col[2] * m];
+    } else {
+      // colore continuo per quota: pianura, collina, roccia, neve (niente pixel casuali)
+      if (h < 0.32) col = mix3(lowC, hillC, h / 0.32);
+      else if (h < 0.58) col = [hillC[0], hillC[1], hillC[2]];
+      else if (h < 0.78) col = mix3(hillC, rockC, (h - 0.58) / 0.2);
+      else col = mix3(rockC, snowC, Math.min(1, (h - 0.78) / 0.16));
+      const m = 1 + lum * 0.4;
+      col = [col[0] * m, col[1] * m, col[2] * m];
+      // lieve variazione di colore a bassa frequenza
+      const g = (hash2i(C, R, 71) - 0.5) * 6;
+      col = [col[0] + g, col[1] + g, col[2] + g * 0.6];
+    }
+    return `rgb(${clampByte(col[0])},${clampByte(col[1])},${clampByte(col[2])})`;
   };
   // celle in ordine di profondità (R+C crescente)
   for (let s = 0; s <= 2 * N - 2; s++) {
@@ -574,7 +592,9 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
       const x = p.x;
       const y = p.y;
       const t = grid.tiles[i];
-      const side = t === T.SNOW ? '#b0bec8' : t === T.ROCK ? '#544e44' : t === T.SAND ? '#a2926e' : (t === T.WATER || t === T.RIVER) ? '#1a3e68' : '#4c4030';
+      const hRaw = grid.heights[i];
+      const side = (t === T.WATER || t === T.RIVER) ? '#1a3e68'
+        : hRaw > 0.78 ? '#b8c4d0' : hRaw > 0.58 ? '#5c564c' : '#5a4c36';
       const eR = elevAt(R + 1, C);
       const eC = elevAt(R, C + 1);
       if (e - eR > 0.6) {
@@ -613,8 +633,8 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
   ctx.lineCap = 'round';
   for (const lot of lots) {
     const big = lot.w * lot.h > 1;
-    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.42)' : 'rgba(255, 255, 255, 0.18)';
-    ctx.lineWidth = big ? 1.5 : 1;
+    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.34)' : 'rgba(255, 255, 255, 0.13)';
+    ctx.lineWidth = big ? 1.2 : 0.8;
     ctx.beginPath();
     const R0 = lot.y * R3_S;
     const R1 = (lot.y + lot.h) * R3_S;
