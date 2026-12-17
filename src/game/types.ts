@@ -134,4 +134,11 @@ export interface GridSnapshot {
   tr: number[];
   /** aura dei quartieri per blocchi 64×64 (opzionale per i salvataggi vecchi) */
   aura?: number[];
+  /** mappe dati (WP-06): criminalità, densità, corrente, infiammabilità, inquinamento acqua, zone */
+  crime?: number[];
+  dens?: number[];
+  power?: number[];
+  flam?: number[];
+  water?: number[];
+  zones?: number[];
 }

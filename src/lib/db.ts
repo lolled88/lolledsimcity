@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS cities (
   UNIQUE (region_id, sector_x, sector_y)
 );
 CREATE INDEX IF NOT EXISTS cities_region_idx ON cities(region_id);
+CREATE TABLE IF NOT EXISTS snapshots (
+  id uuid PRIMARY KEY,
+  city_id uuid NOT NULL REFERENCES cities(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  data bytea NOT NULL,
+  caption text NOT NULL DEFAULT '',
+  size text NOT NULL DEFAULT 'medium',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS snapshots_city_idx ON snapshots(city_id);
 DO $$
 BEGIN
   ALTER TABLE cities ADD COLUMN IF NOT EXISTS plot_w smallint NOT NULL DEFAULT 1;

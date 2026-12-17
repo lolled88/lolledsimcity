@@ -24,8 +24,9 @@ pp. 63-65; View Data pp. 65-67.
 - **Toolbar principale**: anteprima blu/rossa, costo vivo, annulla con Shift.
 
 ## Cosa c'è oggi
-- `CityGame.tsx`: barra in alto con nome, settore, popolazione, fondi, data,
-  RCI e velocità; palette a destra (View, Landscape, Zones, Transport,
+- `CityGame.tsx`: barra in basso con nome, settore, popolazione, fondi, data,
+  RCI, velocità, Budget, City options, Preferences, **Layers**, **📷 Snapshot**
+  e **▣ Hide UI**; palette a destra (View, Landscape, Zones, Transport,
   Utilities, Civic, Specials, Dispatch, Demolish) con sottosezioni; pannello
   **Budget & ordinances** a due facciate **Income** / **Expenditures**
   (`budgetTab`): Income con proiezione di fine anno (verde/rosso), tasse,
@@ -37,10 +38,52 @@ pp. 63-65; View Data pp. 65-67.
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
   `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
   anteprima dell'impronta con costo e motivo del divieto, notifiche in alto.
+- **News ticker** (WP-06): striscia scorrevole (`ticker-track`,
+  `@keyframes ticker-scroll`) in basso con quattro colori: **arancione** =
+  informazione (notizie del calendario o di colore), **verde sottolineato** =
+  advisor/petizione cliccabile (apre il dialogo), **giallo** = stato/pausa
+  (o servizi sotto il 60%), **rosso sottolineato** = emergenza cliccabile
+  (disastro, blackout, rifiuti, acqua sporca, sciopero) che centra la vista
+  sulla posizione o apre il disastro. `City.newsTicker(paused)` sceglie per
+  priorità: emergenza 4 > stato 3 > advisor 2 > informazione 1.
+- **Query window** (WP-06): finestra `🔍 Query · Tile (r, c)` con i dati di
+  `City.queryDetails(row, col)` — terreno e quota, zona (densità, livello,
+  capacità, corrente/acqua/strada), zona speciale (tile, attiva, rifiuti
+  stoccati), strada (variante, ponte, galleria, usura, buca), edificio
+  (nome, misura, capacità, posti, energia/acqua, inquinamento, anno di
+  invenzione, anno di costruzione, età, **storico**, **abbandonato** con
+  motivo), reti (linea viva, tubo bagnato, binario) e giorni dall'ultima
+  crescita; pulsanti **Make Historical** (la ruspa non demolisce più
+  l'edificio, che può comunque andare in abbandono) e **Replace…** (apre
+  l'Architect con nome e misura; WP-08 completa la sostituzione).
+- **View City Layers** (WP-06): pannello con Above ground (Transportation,
+  Power lines, Flora, Zoned buildings, Other buildings, Zones), Underground
+  (Subways, Water pipes), City data views (Aura, Crime, Density, Electric
+  Power, Flammability, Land Value, Pollution, Traffic, Water pollution,
+  Zones, RCI demand, Networks), **Terrain Grid** (`G`), **Use as mini-map**,
+  **Default View** e **Apply**; gli interruttori passano a `drawScene` come
+  `viewLayers` e la minimappa può sovrapporre la mappa dati scelta.
+- **Snapshot album** (WP-06): pannello `📷 Snapshot album` con misura
+  **small** 480 px, **medium** 800 px, **large** 1200 px, didascalia (max 80
+  caratteri), **Take snapshot** (`canvas.toDataURL('image/jpeg', 0.72)`),
+  album in ordine cronologico con didascalia, misura, data, click per
+  ingrandire e **Delete**; salvataggio in Postgres (`POST/GET
+  /api/cities/[id]/snapshots`, `DELETE /api/cities/[id]/snapshots/[snapId]`)
+  o in `localStorage` (`m3k-snapshots:<cityId>`) se offline.
+- **Hide UI** (WP-06): nasconde barre, palette, pannelli, minimappa, legenda
+  e ticker; il pulsante **▣ Show UI** in alto a destra li riporta.
 - Overlay disponibili: `none`, `net`, `lv`, `pol` (inquinamento), `tr` (traffico),
-  `rci`, `rciR`, `rciC`, `rciI`, `aura`.
-- `City.dataGrid()`: griglia 64×64 con sole/acqua, RCI totale e per area,
-  inquinamento, valore, traffico, aura.
+  `rci`, `rciR`, `rciC`, `rciI`, `aura`, `crime`, `dens` (densità), `power`
+  (corrente), `flam` (infiammabilità), `water` (inquinamento acqua), `zones`.
+- `City.overlayData()` (alias `dataGrid()`): griglia 64×64 con sole/acqua,
+  RCI totale e per area, inquinamento, valore, traffico, aura e le mappe di
+  WP-06: criminalità (rosso), densità (blu), corrente (azzurro), infiammabilità
+  (arancio), inquinamento dell'acqua (blu), zone (verde R, azzurro C, giallo
+  I, grigio aeroporto, turchese porto, marrone discarica).
+- **Stato edifici** (WP-06): `City.historical` e `City.abandoned`; un edificio
+  senza corrente o acqua per 45 giorni va in abbandono (`No power`/`No water`),
+  non dà più posti di lavoro, si riprende se torna servito e crolla dopo 90
+  giorni di abbandono (anche se storico).
 - **Auto budget** (WP-00): a fine anno, con l'opzione attiva, il pannello
   Budget si apre da solo se i fondi sono negativi, con un avviso.
 - **Anno di invenzione** nel pannello dello strumento: riga
@@ -81,9 +124,15 @@ pp. 63-65; View Data pp. 65-67.
 
 ## Numeri e regole di interfaccia
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
-- Ticker: priorità a emergenze (rifiuti > 65, blackout elettrico, blackout <
-  60%, inquinamento dell'acqua > 60, inquinamento > 60, traffico > 70) poi
-  notizie di colore.
+- Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
+  blackout, rifiuti > 70, inquinamento acqua > 65, sciopero), stato 3 (pausa,
+  corrente o acqua < 60% con zone), advisor 2 (altri dialoghi), informazione 1
+  (notizia del calendario o di colore).
+- Snapshot: small 480 px, medium 800 px, large 1200 px di larghezza (altezza in
+  proporzione), JPEG qualità 0,72, didascalia max 80 caratteri, massimo 40
+  per città, immagine max 900.000 caratteri base64; misura sconosciuta → medium.
+- Mappe dati: 15 array da 4096 celle (64×64), valori tra 0 e 1 tranne RCI e
+  zone (1 R, 2 C, 3 I, 4 aeroporto, 5 porto, 6 discarica).
 - Overlay: scala di trasparenza 0,08–0,70 in 8 passi (`ovAlpha`).
 - Mappa dati: 64×64 celle su qualunque misura di lotto (256×256 … 768×512 tile).
 - Pannello Budget: 4 sezioni; `BUDGET_KNOBS` = 9 (tasse, servizi, sussidi).
@@ -95,7 +144,18 @@ pp. 63-65; View Data pp. 65-67.
 - Finestra stretta: palette in colonna, pannelli sovrapposti al canvas.
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
-- Snapshot oltre il limite e condivisione Exchange: WP-06 e WP-11.
+- Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
+  immagine non base64 → 400; troppo grande → 413; città di un altro utente →
+  404; eliminazione di uno snapshot inesistente → 404.
+- Ticker: senza zone non mostra l'avviso di corrente/acqua; con pausa e
+  petizione vince lo stato (priorità 3); con disastro attivo vince l'emergenza
+  e il clic centra la vista o apre il dialogo.
+- Query: edificio storico → la ruspa è rifiutata (`Historical buildings cannot
+  be demolished`), ma può andare in abbandono e crollare; senza edificio i
+  pulsanti Make Historical/Replace non compaiono.
+- View layers: tutti attivi di default; Default View riporta overlay, layer e
+  mini-mappa normali; Use as mini-map richiede una mappa dati attiva.
+- Condivisione Exchange: WP-11.
 
 ## Test
 `tests/engine.test.ts`: «RCI: la griglia distingue residenziale, commerciale e
@@ -112,5 +172,16 @@ In WP-04 si aggiungono le verifiche di rendering degli impianti nuovi (4 sprite)
 della discarica disegnata nella scena e dell'alone dorato delle linee
 elettriche nella vista sotterranea; il pannello Budget è verificato da tipi,
 lint e test del motore su prestiti, ordinanze e proiezione di fine anno.
-In WP-06 si aggiungono i test di ticker (priorità e colori), query estesa,
-nuove mappe dati, snapshot e hide toolbars.
+In WP-06 si aggiungono 8 test nel motore: «mappe dati: 15 mappe 64×64 (anche
+criminalità, densità, corrente, infiammabilità, acqua e zone) senza NaN»,
+«mappa acqua: il trattamento acque abbassa i valori», «query: zona (capacità,
+corrente, acqua, strada, crescita) e strada (usura)», «query: edificio con uso,
+età e storico (la ruspa non lo demolisce)», «abbandono: dopo 45 giorni senza
+servizi l'edificio è abbandonato con il motivo (anche se storico)», «abbandono:
+l'edificio storico si riprende se torna servito e crolla dopo 90 giorni»,
+«salvataggio: edificio storico e motivo di abbandono restano dopo il reload»,
+«ticker: quattro categorie con priorità». In `scenecheck.js`: «mappe dati:
+criminalità, densità, corrente, infiammabilità, acqua e zone disegnate»,
+«Terrain Grid», «layer: togliendo i trasporti spariscono le strade, le zone e i
+pali elettrici». In e2e: «snapshot: carica, elenco con didascalia, elimina e
+permessi».

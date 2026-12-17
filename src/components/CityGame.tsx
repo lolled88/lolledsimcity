@@ -5,8 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode, isSpecialCode,
-  isZoneCode, roadKindOf, specialOfCode, zoneOfCode,
+  City, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode, roadKindOf,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
   type RoadVariant, type SpecialKind,
 } from '@/game/city';
@@ -21,18 +20,18 @@ import {
 } from '@/game/prefs';
 import { playEffect, stopAudio, syncAudio } from './audio';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
-import { T, tileElevation } from '@/game/terrain';
+import { T } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '@/game/share';
 import GameIcon from './GameIcon';
-import type { BuildingKey, CityStats, ZoneType } from '@/game/types';
+import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
 import { rotateTile, turnView, unrotateTile } from '@/game/view';
 import {
   clampCamera, drawPreview, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
-  type Camera, type OverlayKind, type OverlayMax, type TileCoord,
+  type Camera, type OverlayKind, type OverlayMax, type TileCoord, type ViewLayers,
 } from './iso';
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
@@ -387,41 +386,84 @@ function nearestWater(city: City): { row: number; col: number } | null {
 const connWhat = (kind: ConnectionKind) => (kind === 'road' ? 'road' : kind === 'wire' ? 'power line' : 'water pipe');
 
 function describeTile(city: City, row: number, col: number): { title: string; lines: string[] } {
-  const i = row * MAP_W + col;
-  const t = city.terrain.tiles[i];
-  const c = city.types[i];
+  const q = city.queryDetails(row, col);
   const lines = [
-    `Terrain: ${TERRAIN_NAMES[t] ?? 'terrain'}`,
-    `Elevation: step ${Math.round(tileElevation(city.terrain.height[i], t) * 10)} of 10`,
+    `Terrain: ${TERRAIN_NAMES[q.terrain] ?? 'terrain'}`,
+    `Elevation: step ${q.elevation} of 10`,
   ];
-  if (isZoneCode(c)) {
-    const z = zoneOfCode(c);
-    lines.push(`Zone: ${z === 'r' ? 'Residential' : z === 'c' ? 'Commercial' : 'Industrial'}`);
-    lines.push(`Development level: ${city.levelOf(i)}`);
-  } else if (isRoadCode(c)) {
-    const rk = roadKindOf(c);
-    lines.push(rk && rk !== 'road' ? ROAD_INFO[rk].label : 'Road');
-  } else if (isSpecialCode(c)) {
-    const sk = specialOfCode(c);
-    const area = city.specialAreaAt(i);
-    lines.push(`Special zone: ${sk === 'landfill' ? 'Landfill' : sk === 'airport' ? 'Airport' : 'Seaport'} (${area?.tiles.length ?? 1} tiles)`);
-    if (sk === 'landfill' && area) {
-      const fill = city.garbageFills.get(area.o) ?? 0;
-      lines.push(`Garbage stored: ${Math.round(fill).toLocaleString('en-US')} of ${(area.tiles.length * BALANCE.rules.garbage.landfillPerTile).toLocaleString('en-US')} units`);
+  if (q.zone) {
+    const zn = q.zone.kind === 'r' ? 'Residential' : q.zone.kind === 'c' ? 'Commercial' : 'Industrial';
+    const dens = q.zone.density === 0 ? 'low' : q.zone.density === 1 ? 'medium' : 'high';
+    lines.push(`Zone: ${zn} (${dens} density), level ${q.zone.level}, capacity ${q.zone.capacity.toLocaleString('en-US')}`);
+    lines.push(`Use: ${q.zone.powered ? 'powered' : 'no power'} · ${q.zone.watered ? 'watered' : 'no water'} · ${q.zone.road ? 'road access' : 'no road'}`);
+  } else if (q.special) {
+    const nm = q.special.kind === 'landfill' ? 'Landfill' : q.special.kind === 'airport' ? 'Airport' : 'Seaport';
+    lines.push(`Special zone: ${nm} (${q.special.tiles} tiles, ${q.special.active ? 'active' : 'inactive'})`);
+    if (q.special.stored !== undefined && q.special.capacity) {
+      lines.push(`Garbage stored: ${(q.special.stored ?? 0).toLocaleString('en-US')} of ${q.special.capacity.toLocaleString('en-US')} units`);
     }
-  } else if (c >= 7) {
-    if (c >= 100) {
-      const cb = city.customBuildings[c - 100];
-      if (cb) lines.push(`Building: ${cb.name} (Architect)`);
-    } else {
-      const key = CODE_BUILDING.get(c);
-      if (key) lines.push(`Building: ${buildingType(key).label}`);
-    }
+  } else if (q.road) {
+    const nm = q.road.variant === 'road' ? 'Road' : ROAD_INFO[q.road.variant].label;
+    lines.push(`Road: ${nm}${q.road.bridge ? ` (${q.road.bridge} bridge)` : ''}${q.road.tunnel ? ' (tunnel)' : ''} · wear ${Math.round(q.road.wear * 100)}%${q.road.hole ? ' · pothole' : ''}`);
   }
-  if (city.wires[i] === 1) lines.push('Power line (overhead layer)');
-  if (city.pipes[i] === 1) lines.push('Water pipe (underground layer)');
-  if (city.subway[i] === 1) lines.push('Subway rail (underground layer)');
+  if (q.building) {
+    const bd = q.building;
+    lines.push(`Building: ${bd.label}${bd.custom ? ' (Architect)' : ''} ${bd.size}×${bd.size} — built ${bd.builtYear} (${bd.ageYears} yrs)`);
+    const use = [
+      bd.capacity !== undefined ? `capacity ${bd.capacity.toLocaleString('en-US')}` : null,
+      bd.jobs !== undefined ? `jobs ${bd.jobs.toLocaleString('en-US')}` : null,
+      bd.power !== 0 ? `power ${bd.power > 0 ? '+' : '−'}${Math.abs(bd.power)}` : null,
+      bd.water !== 0 ? `water ${bd.water > 0 ? '+' : '−'}${Math.abs(bd.water)}` : null,
+      bd.pollution ? `pollution ${Math.round(bd.pollution * 100)}%` : null,
+      bd.year !== undefined ? `invented ${bd.year}` : null,
+    ].filter(Boolean);
+    if (use.length) lines.push(`Use: ${use.join(' · ')}`);
+    if (bd.historical) lines.push('Historical: protected from the bulldozer');
+    if (bd.abandoned) lines.push(`Abandoned: ${bd.abandonReason ?? 'neglected'}`);
+  }
+  if (q.wires) lines.push(`Power line (overhead layer)${q.wireLive ? ' · live' : ' · not energized'}`);
+  if (q.pipes) lines.push(`Water pipe (underground layer)${q.wetPipe ? ' · wet' : ' · dry'}`);
+  if (q.subway) lines.push('Subway rail (underground layer)');
+  if (q.history.growthDays !== null) lines.push(`Last zone growth: ${q.history.growthDays} days ago`);
   return { title: `Tile (${row}, ${col})`, lines };
+}
+
+interface SnapItem {
+  id: string;
+  caption: string;
+  size: string;
+  created_at: string;
+  data: string;
+}
+
+/** Colore di una cella della minimappa per la mappa dati scelta (Use as mini-map). */
+function overlaySwatch(kind: OverlayKind, grid: GridSnapshot, gi: number, mx: OverlayMax): string | null {
+  const a = (v: number) => Math.max(0.12, Math.min(0.85, 0.08 + Math.max(0, Math.min(1, v)) * 0.62)).toFixed(2);
+  if (kind === 'pol') return `rgba(239,68,68,${a(grid.pol[gi] / Math.max(1, mx.pol))})`;
+  if (kind === 'lv') return `rgba(34,197,94,${a(grid.lv[gi] / Math.max(1, mx.lv))})`;
+  if (kind === 'tr') return `rgba(168,85,247,${a(grid.tr[gi] / Math.max(1, mx.tr))})`;
+  if (kind === 'aura') {
+    const v = grid.aura?.[gi] ?? 0;
+    return `rgba(${v < 0 ? '244,63,94' : '244,114,182'},${a(Math.max(0, v) / Math.max(1, mx.aura ?? 1))})`;
+  }
+  if (kind === 'crime') return `rgba(239,68,68,${a((grid.crime?.[gi] ?? 0) / Math.max(1, mx.crime ?? 1))})`;
+  if (kind === 'dens') return `rgba(59,130,246,${a((grid.dens?.[gi] ?? 0) / Math.max(1, mx.dens ?? 1))})`;
+  if (kind === 'power') return `rgba(125,211,252,${a((grid.power?.[gi] ?? 0) / Math.max(1, mx.power ?? 1))})`;
+  if (kind === 'flam') return `rgba(249,115,22,${a((grid.flam?.[gi] ?? 0) / Math.max(1, mx.flam ?? 1))})`;
+  if (kind === 'water') return `rgba(37,99,235,${a((grid.water?.[gi] ?? 0) / Math.max(1, mx.water ?? 1))})`;
+  if (kind === 'zones') {
+    const zk = grid.zones?.[gi] ?? 0;
+    if (!zk) return null;
+    const col = zk === 1 ? '74,222,128' : zk === 2 ? '56,189,248' : zk === 3 ? '251,191,36' : zk === 4 ? '148,163,184' : zk === 5 ? '45,212,191' : '146,116,88';
+    return `rgba(${col},0.75)`;
+  }
+  if (kind === 'rci' || kind === 'rciR' || kind === 'rciC' || kind === 'rciI') {
+    const v = kind === 'rci' ? grid.rci[gi] : kind === 'rciR' ? grid.rciR?.[gi] ?? 0 : kind === 'rciC' ? grid.rciC?.[gi] ?? 0 : grid.rciI?.[gi] ?? 0;
+    if (v <= 0) return null;
+    const m = kind === 'rci' ? mx.rci : kind === 'rciR' ? mx.rciR ?? 1 : kind === 'rciC' ? mx.rciC ?? 1 : mx.rciI ?? 1;
+    return `rgba(56,189,248,${a(v / Math.max(1, m))})`;
+  }
+  return null;
 }
 
 const CONTROLS: [string, string][] = [
@@ -450,7 +492,11 @@ const CONTROLS: [string, string][] = [
   ['? / ÷ · < / >', 'Pause · game speed'],
   ['Arrows · Space', 'Pan view · center on cursor'],
   ['Shift + ← / →', 'Rotate the view by 90°'],
-  ['Query tool · Ctrl + click', 'Inspect terrain, zone, building and networks of a tile'],
+  ['Query tool · Ctrl + click', 'Inspect terrain, zone, building (capacity, use, age, historical, abandoned) and networks in the Query window; Make Historical protects a building from the bulldozer'],
+  ['View City Layers', 'Toggle above-ground layers (transport, power lines, flora, zoned buildings, other buildings, zones), underground layers (subways, pipes), city data views (aura, crime, density, power, flammability, land value, pollution, traffic, water, zones), terrain grid, use as mini-map, default view'],
+  ['News ticker', 'Orange = information, green underlined = advisor (click to open), yellow = status/pause, red underlined = emergency (click to center the view or open the disaster)'],
+  ['Snapshots', 'Snapshot album: small / medium / large, caption, take snapshot, zoom, delete; saved in the database or in this browser when offline'],
+  ['Hide toolbars', 'Footer → Hide UI hides the bars and panels; Show UI restores them'],
   ['F2 · Ctrl+S', 'Save city'],
   ['Esc', 'Close palettes and panels / back to hand'],
 ];
@@ -752,6 +798,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [budgetTab, setBudgetTab] = useState<'income' | 'expenses'>('income');
+  const [tickerDialog, setTickerDialog] = useState<DialogKind | null>(null);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [viewLayers, setViewLayers] = useState<ViewLayers>({ transport: true, wires: true, flora: true, zoned: true, buildings: true, zones: true, subway: true, pipes: true });
+  const [miniLayer, setMiniLayer] = useState<OverlayKind | 'normal'>('normal');
+  const [hideUi, setHideUi] = useState(false);
+  const [snapOpen, setSnapOpen] = useState(false);
+  const [snapSize, setSnapSize] = useState<'small' | 'medium' | 'large'>('medium');
+  const [snapCaption, setSnapCaption] = useState('');
+  const [snapshots, setSnapshots] = useState<SnapItem[]>([]);
+  const [snapBusy, setSnapBusy] = useState(false);
+  const [snapZoom, setSnapZoom] = useState<string | null>(null);
   const [loanAmount, setLoanAmount] = useState(10000);
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [customName, setCustomName] = useState('My Scenario');
@@ -1046,6 +1103,94 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       document.removeEventListener('visibilitychange', onHide);
     };
   }, [city, save]);
+  // ------------------------------------------------- album degli snapshot (cap. 63-65)
+  useEffect(() => {
+    if (!snapOpen) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/cities/${cityId}/snapshots`);
+        if (!res.ok) throw new Error('offline');
+        const j = (await res.json()) as { snapshots?: SnapItem[] };
+        if (alive) setSnapshots(j.snapshots ?? []);
+      } catch {
+        try {
+          const raw = window.localStorage.getItem(`m3k-snapshots:${cityId}`);
+          const arr = raw ? (JSON.parse(raw) as SnapItem[]) : [];
+          if (alive) setSnapshots(Array.isArray(arr) ? arr : []);
+        } catch { /* nessun album locale */ }
+      }
+    };
+    void load();
+    return () => { alive = false; };
+  }, [snapOpen, cityId]);
+  const takeSnapshot = useCallback(async () => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const wide = snapSize === 'small' ? 480 : snapSize === 'medium' ? 800 : 1200;
+    const tall = Math.max(1, Math.round(wide * (cv.height / Math.max(1, cv.width))));
+    const off = document.createElement('canvas');
+    off.width = wide;
+    off.height = tall;
+    const g = off.getContext('2d');
+    if (!g) return;
+    g.drawImage(cv, 0, 0, wide, tall);
+    const data = off.toDataURL('image/jpeg', 0.72);
+    const c = cityRef.current;
+    const caption = snapCaption.trim().slice(0, 80) || `${meta?.name ?? 'City'} — ${MONTHS[c?.month ?? 0]} ${c?.year ?? ''}`.trim();
+    setSnapBusy(true);
+    try {
+      let item: SnapItem | null = null;
+      try {
+        const res = await fetch(`/api/cities/${cityId}/snapshots`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data, caption, size: snapSize }),
+        });
+        if (!res.ok) throw new Error('offline');
+        const j = (await res.json()) as { snapshot?: SnapItem };
+        item = j.snapshot ?? null;
+      } catch {
+        item = { id: `local-${Date.now()}`, caption, size: snapSize, created_at: new Date().toISOString(), data };
+      }
+      if (item) {
+        const saved = item;
+        setSnapshots((list) => {
+          const next = [saved, ...list].slice(0, 40);
+          try {
+            const locals = next.filter((sn) => sn.id.startsWith('local-'));
+            if (locals.length) window.localStorage.setItem(`m3k-snapshots:${cityId}`, JSON.stringify(locals));
+          } catch { /* localStorage non disponibile */ }
+          return next;
+        });
+        setSnapCaption('');
+        playEffect('click');
+        showNotice(`Snapshot saved: ${caption}`);
+      }
+    } finally {
+      setSnapBusy(false);
+    }
+  }, [cityId, snapSize, snapCaption, meta, showNotice]);
+  const deleteSnapshot = useCallback(async (id: string) => {
+    if (!id.startsWith('local-')) {
+      try {
+        const res = await fetch(`/api/cities/${cityId}/snapshots/${id}`, { method: 'DELETE' });
+        if (!res.ok && res.status !== 404) throw new Error('offline');
+      } catch {
+        showNotice('Could not delete the snapshot on the server.');
+        return;
+      }
+    }
+    setSnapshots((list) => {
+      const next = list.filter((sn) => sn.id !== id);
+      try {
+        const locals = next.filter((sn) => sn.id.startsWith('local-'));
+        window.localStorage.setItem(`m3k-snapshots:${cityId}`, JSON.stringify(locals));
+      } catch { /* localStorage non disponibile */ }
+      return next;
+    });
+    setSnapZoom((z) => (z === id ? null : z));
+  }, [cityId, showNotice]);
 
   // ------------------------------------------- scorciatoie (stile SimCity 3000)
   useEffect(() => {
@@ -1119,6 +1264,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
         setArchitectPlace(null);
         setOptionsOpen(false); setPrefsOpen(false);
+        setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
       }
@@ -1262,6 +1408,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const c = cityRef.current;
     if (!c) return;
     c.resolveDialog(kind, accept);
+    setTickerDialog((t) => (t === kind ? null : t));
     dirtyRef.current = true;
     bump();
   }, [bump]);
@@ -1337,17 +1484,24 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   // griglia dati in cache: si ricalcola solo quando la città cambia
   const gridData = useMemo(() => {
-    if (!city || overlay === 'none') return null;
+    if (!city) return null;
+    if (overlay === 'none' && miniLayer === 'normal') return null;
     void version;
-    return city.dataGrid();
-  }, [city, overlay, version]);
+    return city.overlayData();
+  }, [city, overlay, miniLayer, version]);
   const overlayMaxData = useMemo<OverlayMax>(() => {
-    if (!gridData) return { pol: 1, lv: 1, tr: 1, rci: 1, rciR: 1, rciC: 1, rciI: 1, aura: 1 };
+    if (!gridData) return { pol: 1, lv: 1, tr: 1, rci: 1, rciR: 1, rciC: 1, rciI: 1, aura: 1, crime: 1, dens: 1, power: 1, flam: 1, water: 1, zones: 1 };
     let mPol = 0, mLv = 0, mTr = 0, mRci = 0, mRciR = 0, mRciC = 0, mRciI = 0, mAura = 0;
+    let mCrime = 0, mDens = 0, mPower = 0, mFlam = 0, mWater = 0;
     const auraArr = gridData.aura ?? [];
     const rArr = gridData.rciR ?? [];
     const cArr = gridData.rciC ?? [];
     const iArr = gridData.rciI ?? [];
+    const crArr = gridData.crime ?? [];
+    const dnArr = gridData.dens ?? [];
+    const pwArr = gridData.power ?? [];
+    const flArr = gridData.flam ?? [];
+    const wtArr = gridData.water ?? [];
     for (let i = 0; i < gridData.pol.length; i++) {
       if (gridData.pol[i] > mPol) mPol = gridData.pol[i];
       if (gridData.lv[i] > mLv) mLv = gridData.lv[i];
@@ -1357,10 +1511,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (cArr[i] > mRciC) mRciC = cArr[i];
       if (iArr[i] > mRciI) mRciI = iArr[i];
       if (auraArr[i] > mAura) mAura = auraArr[i];
+      if (crArr[i] > mCrime) mCrime = crArr[i];
+      if (dnArr[i] > mDens) mDens = dnArr[i];
+      if (pwArr[i] > mPower) mPower = pwArr[i];
+      if (flArr[i] > mFlam) mFlam = flArr[i];
+      if (wtArr[i] > mWater) mWater = wtArr[i];
     }
     return {
       pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1,
       rciR: mRciR || 1, rciC: mRciC || 1, rciI: mRciI || 1, aura: mAura || 1,
+      crime: mCrime || 1, dens: mDens || 1, power: mPower || 1, flam: mFlam || 1, water: mWater || 1, zones: 1,
     };
   }, [gridData]);
 
@@ -1389,7 +1549,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawScene(sctx, {
       city, cam, width: size.w, height: size.h, hover: null, overlay, grid: gridData, overlayMax: overlayMaxData,
-      gridLines, ghost: null, rot, showPipes, neighbors, skipPreview: true,
+      gridLines, ghost: null, rot, showPipes, neighbors, skipPreview: true, viewLayers,
     });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -1397,7 +1557,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
-  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData]);
+  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData, viewLayers]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -1527,13 +1687,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         ctx.fillStyle = '#ffd45c';
         ctx.fillRect(x * cell + cell * 0.42, y * cell + cell * 0.42, cell * 0.16, cell * 0.16);
       }
+      // Use as mini-map: la mappa dati scelta si sovrappone alla minimappa
+      if (miniLayer !== 'normal' && gridData) {
+        const gi = Math.floor(wr / (MAP_H / 64)) * 64 + Math.floor(wc / (MAP_W / 64));
+        const sw = overlaySwatch(miniLayer, gridData, gi, overlayMaxData);
+        if (sw) {
+          ctx.fillStyle = sw;
+          ctx.fillRect(x * cell, y * cell, cell, cell);
+        }
+      }
     }
     // finestra della camera
     ctx.strokeStyle = '#ffe36a';
     ctx.lineWidth = 1.5;
     const r0 = Math.max(0, cam.cy - 24), c0 = Math.max(0, cam.cx - 24);
     ctx.strokeRect((c0 / MAP_W) * cv.width, (r0 / MAP_H) * cv.height, (48 / MAP_W) * cv.width, (48 / MAP_H) * cv.height);
-  }, [city, version, cam, rot]);
+  }, [city, version, cam, rot, miniLayer, gridData, overlayMaxData]);
 
   // ----------------------------------------------------------- interazione
   const pointerPos = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -1728,7 +1897,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     : hoverGroup && GROUP_INFO[hoverGroup]
       ? { ...GROUP_INFO[hoverGroup], lines: [] as string[] }
       : toolDetails(tool);
-  const dialog = city.dialogs[0];
+  const ticker = city.newsTicker(speed === 0);
+  const dialog = tickerDialog && city.dialogs.includes(tickerDialog) ? tickerDialog : city.dialogs[0];
   const info = dialog ? DIALOG_TEXT[dialog] : null;
   const fundsColor = city.funds < 0 ? 'text-rose-300' : 'text-emerald-300';
   const activeGroup = paletteOf(tool);
@@ -1890,7 +2060,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
-      <div className="absolute bottom-14 right-1 z-30 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)]">
+      {hideUi && (
+        <button
+          onClick={() => setHideUi(false)}
+          title="Show toolbars"
+          className="absolute right-2 top-2 z-50 rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs font-semibold text-white shadow"
+        >
+          ▣ Show UI
+        </button>
+      )}
+      <div className={`absolute bottom-14 right-1 z-30 rounded-xl border-2 border-[#5f78b8] bg-gradient-to-b from-[#e3e9ff] to-[#a4b6ee] p-1 shadow-[0_4px_12px_rgba(20,30,60,0.5)] ${hideUi ? 'hidden' : ''}`}>
         <canvas
           ref={miniRef}
           width={128}
@@ -1947,7 +2126,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           Simulation Paused
         </div>
       )}
-      <footer className="absolute bottom-0 left-0 right-0 z-30 flex h-12 shrink-0 items-center gap-x-2.5 overflow-x-auto border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)]">
+      <footer className={`absolute bottom-0 left-0 right-0 z-30 flex h-12 shrink-0 items-center gap-x-2.5 overflow-x-auto border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)] ${hideUi ? 'hidden' : ''}`}>
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-base drop-shadow">🏙️</span>
           <span className="truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'City'}</span>
@@ -2037,6 +2216,27 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           >
             Preferences
           </button>
+          <button
+            onClick={() => { setLayersOpen((v) => !v); setSnapOpen(false); }}
+            title="View City Layers: above ground, underground, data views, terrain grid, use as mini-map"
+            className={`rounded border px-2.5 py-1 text-xs transition ${layersOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            Layers
+          </button>
+          <button
+            onClick={() => { setSnapOpen(true); setLayersOpen(false); }}
+            title="Snapshot album: capture the city view, caption and keep it"
+            className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
+          >
+            📷 Snapshot
+          </button>
+          <button
+            onClick={() => setHideUi(true)}
+            title="Hide toolbars"
+            className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
+          >
+            ▣ Hide UI
+          </button>
           <button onClick={() => void leave()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
             ← Region
           </button>
@@ -2047,7 +2247,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       </footer>
 
       <div className="relative min-h-0 flex-1">
-        {city.activeDisaster && (
+        {city.activeDisaster && !hideUi && (
           <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded border border-rose-300/50 bg-rose-950/90 px-3 py-1 text-[10px] font-semibold text-rose-100 shadow-xl">
             <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} days</span>
             {([['fire', 'Fire 800§'], ['police', 'Police 600§'], ['repair', 'Rescue 900§']] as const).map(([k, lbl]) => (
@@ -2066,7 +2266,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             🏗️ Rebuilding: {city.rebuildQueue.length} projects
           </div>
         )}
-        {showPipes && (
+        {showPipes && !hideUi && (
           <div className="pointer-events-none absolute left-2 top-2 z-20 flex max-w-[min(70%,34rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-sky-300/30 bg-slate-950/85 px-3 py-1.5 text-[10px] text-sky-100 shadow-lg backdrop-blur">
             <span className="font-bold uppercase tracking-wide text-sky-200">Underground view</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-4 rounded bg-cyan-300" /> Water pipe</span>
@@ -2100,7 +2300,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Barra strumenti in stile SC3000: colonna di categorie + sottopalette */}
-        <div className="absolute bottom-[10.75rem] right-0 top-2 z-30 flex w-[4.5rem] flex-col">
+        <div className={`absolute bottom-[10.75rem] right-0 top-2 z-30 flex w-[4.5rem] flex-col ${hideUi ? 'hidden' : ''}`}>
           <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden rounded-l-2xl border-2 border-r-0 border-[#5f78b8] bg-gradient-to-b from-[#dfe6ff]/95 via-[#b3c2f2]/95 to-[#879fdc]/95 p-1 shadow-[-4px_0_12px_rgba(20,30,70,0.4)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {PALETTE.map((g) => {
               const active = activeGroup === g.id;
@@ -2134,7 +2334,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         </div>
 
         {/* Sottopalette dello strumento aperto */}
-        {openPalette && (
+        {openPalette && !hideUi && (
           <div className="absolute right-[4.75rem] top-2 z-40 flex max-h-[calc(100%-14.5rem)] w-[20rem] flex-col rounded-xl border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.5)]">
             <div className="flex items-center justify-between rounded-t-[10px] border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-1.5">
               <span className="text-xs font-bold text-white">{openPalette.icon} {openPalette.label}</span>
@@ -2152,6 +2352,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     { icon: '▦', label: 'Block grid', hint: 'G', active: gridLines, run: () => setGridLines((v) => !v) },
                     { icon: '⟲', label: 'Rotate left', hint: 'Shift+←', active: false, run: () => rotateView(-1) },
                     { icon: '⟳', label: 'Rotate right', hint: 'Shift+→', active: false, run: () => rotateView(1) },
+                    { icon: '▤', label: 'View city layers', hint: '', active: layersOpen, run: () => { setLayersOpen(true); setSnapOpen(false); } },
+                    { icon: '📷', label: 'Snapshot album', hint: '', active: snapOpen, run: () => { setSnapOpen(true); setLayersOpen(false); } },
+                    { icon: '▣', label: 'Hide toolbars', hint: '', active: hideUi, run: () => setHideUi(true) },
                   ]).map((it) => (
                     <button
                       key={it.label}
@@ -2360,7 +2563,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
 
         {/* Info dello strumento attivo o sotto il cursore: a sinistra della barra, dentro lo schermo */}
-        <div className="pointer-events-none absolute bottom-14 right-[8.5rem] z-30 w-60 rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#f5f8ff]/96 to-[#d3dcfa]/96 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)]">
+        <div className={`pointer-events-none absolute bottom-14 right-[8.5rem] z-30 w-60 rounded-lg border-2 border-[#5f78b8] bg-gradient-to-b from-[#f5f8ff]/96 to-[#d3dcfa]/96 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.45)] ${hideUi ? 'hidden' : ''}`}>
           <div className="flex items-center justify-between gap-1 border-b border-[#9fb0e0] pb-1">
             <span className="truncate text-xs font-bold text-[#1b2852]">
               {hoverTool ? TOOL_ICON(hoverTool) : hoverGroup ? PALETTE.find((g) => g.id === hoverGroup)?.icon ?? TOOL_ICON(tool) : TOOL_ICON(tool)} {details.title}
@@ -2375,21 +2578,58 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           )}
         </div>
 
-        {/* Scheda Query: dati del tile ispezionato */}
-        {query && queryTile && (
-          <div className="absolute bottom-14 left-2 z-30 w-56 rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 p-2 text-[10px] text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
-            <div className="flex items-center justify-between gap-1 border-b border-[#9fb0e0] pb-1">
-              <span className="truncate text-xs font-bold text-[#1b2852]">🔍 {query.title}</span>
-              <button onClick={() => setQueryTile(null)} aria-label="Close query" className="text-[#4a5a84] hover:text-[#1b2852]">✕</button>
+        {/* Finestra Query (cap. 37-40): dati del tile, Make Historical e Replace */}
+        {query && queryTile && !hideUi && (
+          <div className="absolute bottom-14 left-2 z-30 w-80 rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 text-[10px] text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.55)]">
+            <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-1.5">
+              <span className="truncate text-xs font-semibold text-white">🔍 Query · {query.title}</span>
+              <button onClick={() => setQueryTile(null)} aria-label="Close query" className="text-[#cfe4f6] hover:text-white">✕</button>
             </div>
-            <div className="mt-1 space-y-0.5 font-semibold text-[#23305a]">
+            <div className="max-h-56 space-y-0.5 overflow-y-auto px-3 py-2 font-semibold text-[#23305a]">
               {query.lines.map((l) => <div key={l}>{l}</div>)}
             </div>
+            {(() => {
+              const qd = city.queryDetails(queryTile.row, queryTile.col);
+              const b = qd.building;
+              if (!b) return null;
+              return (
+                <div className="flex flex-wrap gap-1 border-t border-[#9fb0e0] px-3 py-1.5">
+                  {!b.historical && (
+                    <button
+                      onClick={() => {
+                        const c = cityRef.current;
+                        if (!c) return;
+                        if (c.makeHistorical(queryTile.row, queryTile.col)) {
+                          playEffect('build');
+                          dirtyRef.current = true;
+                          setVersion((v) => v + 1);
+                          showNotice(`${b.label} is now historical: the bulldozer will not remove it.`);
+                        }
+                      }}
+                      className="rounded border border-[#5f78b8]/50 bg-[#8ea5e8] px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-[#a7baf2]"
+                    >
+                      Make Historical
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setCbName(b.label.slice(0, 30));
+                      setCbSize(Math.max(1, Math.min(3, b.size)));
+                      setArchitectOpen(true);
+                      showNotice('Replace: customize the building in the Architect panel (WP-08 completes the swap).');
+                    }}
+                    className="rounded border border-[#5f78b8]/50 bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
+                  >
+                    Replace…
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         )}
 
         {/* Pannello dati / bilancio (nascosto mentre e' aperta una sottopalette) */}
-        {!openPalette && (
+        {!openPalette && !hideUi && (
         <div className="absolute right-[5.5rem] top-2 z-20 w-72">
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/96 to-[#cfd9f8]/96 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
@@ -2614,7 +2854,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <span className="font-semibold text-[#5b3f1c]">City data</span>
                 <select
                   value={overlay}
-                  onChange={(e) => setOverlay(e.target.value as OverlayKind)}
+                  onChange={(e) => {
+                    const v = e.target.value as OverlayKind;
+                    setOverlay(v);
+                    if (miniLayer !== 'normal' && v !== 'none') setMiniLayer(v);
+                  }}
                   className="rounded border border-[#5f78b8]/45 bg-white/60 px-1.5 py-0.5 text-[11px] text-[#18264f] outline-none"
                 >
                   <option value="none">Normal map</option>
@@ -2626,6 +2870,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   <option value="rciC">Commercial demand (C)</option>
                   <option value="rciI">Industrial demand (I)</option>
                   <option value="aura">Neighborhood aura</option>
+                  <option value="crime">Crime</option>
+                  <option value="dens">Density</option>
+                  <option value="power">Electric power</option>
+                  <option value="flam">Flammability</option>
+                  <option value="water">Water pollution</option>
+                  <option value="zones">Zones</option>
                   <option value="net">Networks (water & power)</option>
                 </select>
               </div>
@@ -2699,7 +2949,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
 
         {/* Anteprima dell'edificio: misura e validità del piazzamento */}
-        {hoverPlan && (
+        {hoverPlan && !hideUi && (
           <div className={`pointer-events-none absolute bottom-28 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-1 text-[11px] font-semibold shadow-lg backdrop-blur ${hoverPlan.ok ? 'border-emerald-300/50 bg-emerald-950/80 text-emerald-50' : 'border-rose-300/60 bg-rose-950/85 text-rose-50'}`}>
             <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">{hoverPlan.size}×{hoverPlan.size}</span>
             <span>{hoverPlan.label}</span>
@@ -2707,21 +2957,43 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </div>
         )}
         {/* Coordinate del cursore */}
-        {hover && (
+        {hover && !hideUi && (
           <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-[#2c3a60]">
             tile ({hover.row}, {hover.col})
           </div>
         )}
 
-        {/* Ticker */}
-        <div className="pointer-events-none absolute bottom-12 left-1/2 z-20 flex w-full max-w-lg -translate-x-1/2 justify-center px-3">
+        {/* News ticker (cap. 37-40): arancione informazione, verde advisor, giallo stato, rosso emergenza */}
+        {!hideUi && (
+        <div className="pointer-events-none absolute bottom-12 left-1/2 z-20 flex w-full max-w-xl -translate-x-1/2 justify-center px-3">
           <button
-            onClick={() => setNewsOpen(true)}
-            className="pointer-events-auto max-w-full truncate rounded border border-[#7fb2d8]/35 bg-gradient-to-b from-[#1f4a72] to-[#163654] px-4 py-1.5 text-[11px] text-[#e2f0fb] shadow-[0_3px_10px_rgba(0,0,0,0.5)] backdrop-blur transition hover:from-[#2a5a84]"
+            onClick={() => {
+              playEffect('click');
+              if (ticker.row !== undefined && ticker.col !== undefined) {
+                setCam((cv) => clampCamera({ ...cv, cx: ticker.col ?? cv.cx, cy: ticker.row ?? cv.cy }));
+              }
+              if (ticker.dialog && city.dialogs.includes(ticker.dialog)) setTickerDialog(ticker.dialog);
+              else setNewsOpen(true);
+            }}
+            title="News ticker: orange information, green advisor, yellow status, red emergency"
+            className={`pointer-events-auto max-w-full overflow-hidden rounded border px-3 py-1.5 text-[11px] shadow-[0_3px_10px_rgba(0,0,0,0.5)] backdrop-blur transition ${
+              ticker.kind === 'emergency' ? 'border-rose-300/60 bg-gradient-to-b from-[#8a1f1f] to-[#651414] text-[#ffe0e0] underline decoration-rose-300'
+                : ticker.kind === 'advisor' ? 'border-emerald-300/50 bg-gradient-to-b from-[#1f6a3c] to-[#154d2b] text-[#dcffe8] underline decoration-emerald-300'
+                  : ticker.kind === 'status' ? 'border-amber-300/50 bg-gradient-to-b from-[#8a6a10] to-[#6a5008] text-[#fff3b8]'
+                    : 'border-orange-300/50 bg-gradient-to-b from-[#a85f1e] to-[#7c4212] text-[#ffe9cc]'
+            }`}
           >
-            <span className="mr-1.5 text-[#ffe08a]">📰</span>{news.headline}
+            <span className="ticker-track">
+              {[0, 1].map((k) => (
+                <span key={k} className="px-6">
+                  {ticker.kind === 'emergency' ? '🚨 ' : ticker.kind === 'advisor' ? '🟢 ' : ticker.kind === 'status' ? '⏸ ' : '📰 '}
+                  {ticker.text}{ticker.dialog ? ' (click to open)' : ticker.row !== undefined ? ' (click to view)' : ''}
+                </span>
+              ))}
+            </span>
           </button>
         </div>
+        )}
 
         {/* Avviso temporaneo */}
         {notice && (
@@ -3515,6 +3787,172 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 >
                   {connectAsk.pending ? 'Connect anyway' : `Connect to ${connectAsk.neighbor.name ?? 'city'}`}
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* View City Layers (cap. 40-43): layer sopra/sotto terra, mappe dati, griglia, mini-mappa */}
+        {layersOpen && !hideUi && (
+          <div className="absolute right-[18rem] top-2 z-30 w-64 rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/97 to-[#cfd9f8]/97 text-[11px] text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.5)]">
+            <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+              <span className="font-semibold text-white">View City Layers</span>
+              <button onClick={() => setLayersOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
+            </div>
+            <div className="max-h-[calc(100vh-12rem)] space-y-2 overflow-y-auto p-2">
+              <div>
+                <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">Above ground</div>
+                {([['transport', 'Transportation'], ['wires', 'Power lines'], ['flora', 'Flora (trees)'], ['zoned', 'Zoned buildings'], ['buildings', 'Other buildings'], ['zones', 'Zones']] as const).map(([k, label]) => (
+                  <label key={k} className="flex items-center justify-between py-0.5">
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={viewLayers[k]}
+                      onChange={(e) => setViewLayers((v) => ({ ...v, [k]: e.target.checked }))}
+                      className="accent-sky-600"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div>
+                <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">Underground</div>
+                <label className="flex items-center justify-between py-0.5">
+                  <span>Subways</span>
+                  <input type="checkbox" checked={viewLayers.subway} onChange={(e) => setViewLayers((v) => ({ ...v, subway: e.target.checked }))} className="accent-sky-600" />
+                </label>
+                <label className="flex items-center justify-between py-0.5">
+                  <span>Water pipes</span>
+                  <input type="checkbox" checked={viewLayers.pipes} onChange={(e) => setViewLayers((v) => ({ ...v, pipes: e.target.checked }))} className="accent-sky-600" />
+                </label>
+              </div>
+              <div>
+                <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">City data views</div>
+                <div className="grid grid-cols-2 gap-1">
+                  {([
+                    ['aura', 'Aura'], ['crime', 'Crime'], ['dens', 'Density'], ['power', 'Electric Power'],
+                    ['flam', 'Flammability'], ['lv', 'Land Value'], ['pol', 'Pollution'], ['tr', 'Traffic'],
+                    ['water', 'Water pollution'], ['zones', 'Zones'], ['rci', 'RCI demand'], ['net', 'Networks'],
+                  ] as const).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => {
+                        setOverlay(k as OverlayKind);
+                        if (miniLayer !== 'normal') setMiniLayer(k as OverlayKind);
+                      }}
+                      className={`rounded border px-1 py-0.5 text-[10px] ${
+                        overlay === k ? 'border-[#d8a52a] bg-[#f3c75b] font-semibold text-[#1c3046]' : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="flex items-center justify-between">
+                <span>Terrain Grid (G)</span>
+                <input type="checkbox" checked={gridLines} onChange={(e) => setGridLines(e.target.checked)} className="accent-sky-600" />
+              </label>
+              <label className="flex items-center justify-between">
+                <span>Use as mini-map</span>
+                <input
+                  type="checkbox"
+                  checked={miniLayer !== 'normal' && miniLayer === overlay}
+                  disabled={overlay === 'none'}
+                  onChange={(e) => setMiniLayer(e.target.checked && overlay !== 'none' ? overlay : 'normal')}
+                  className="accent-sky-600"
+                />
+              </label>
+              <div className="flex gap-1">
+                <button
+                  onClick={() => {
+                    setOverlay('none');
+                    setViewLayers({ transport: true, wires: true, flora: true, zoned: true, buildings: true, zones: true, subway: true, pipes: true });
+                    setMiniLayer('normal');
+                  }}
+                  className="flex-1 rounded border border-[#5f78b8]/50 bg-white/65 px-2 py-1 text-[10px] font-semibold hover:bg-white"
+                >
+                  Default View
+                </button>
+                <button
+                  onClick={() => setLayersOpen(false)}
+                  className="flex-1 rounded border border-[#a27a30] bg-gradient-to-b from-[#e3b64f] to-[#c9962f] px-2 py-1 text-[10px] font-semibold text-[#2a1e10]"
+                >
+                  Apply
+                </button>
+              </div>
+              <p className="text-[10px] leading-snug text-[#4a5a84]">
+                Layers change what the city view draws; city data views paint the 64×64 overlay. Use as mini-map shows the same view in the minimap.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Snapshot album (cap. 63-65): misura, didascalia, scatto, cronologia, elimina */}
+        {snapOpen && !hideUi && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setSnapOpen(false)}>
+            <div
+              className="max-h-[90vh] w-[min(94%,36rem)] overflow-y-auto rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff] to-[#cfd9f8] p-3 text-xs text-[#17244c] shadow-2xl"
+              onClick={(ev) => ev.stopPropagation()}
+            >
+              <div className="mb-2 flex items-center justify-between border-b border-[#7fb2d8]/25 pb-1">
+                <span className="text-sm font-bold text-[#1b2852]">📷 Snapshot album</span>
+                <button onClick={() => setSnapOpen(false)} className="text-[#2b5f8f] hover:text-[#17244c]">✕</button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['small', 'medium', 'large'] as const).map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setSnapSize(s)}
+                    className={`rounded border px-2 py-1 text-[10px] font-semibold uppercase ${
+                      snapSize === s ? 'border-[#d8a52a] bg-[#f3c75b] text-[#1c3046]' : 'border-[#7f95d4] bg-white/65 hover:bg-white'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+                <input
+                  value={snapCaption}
+                  onChange={(e) => setSnapCaption(e.target.value)}
+                  maxLength={80}
+                  placeholder="Caption"
+                  className="min-w-0 flex-1 rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[11px] outline-none focus:border-sky-500"
+                />
+                <button
+                  onClick={() => void takeSnapshot()}
+                  disabled={snapBusy}
+                  className="rounded border border-[#a27a30] bg-gradient-to-b from-[#e3b64f] to-[#c9962f] px-3 py-1 text-[11px] font-semibold text-[#2a1e10] disabled:opacity-60"
+                >
+                  {snapBusy ? 'Saving…' : 'Take snapshot'}
+                </button>
+              </div>
+              <p className="mt-1 text-[10px] text-[#4a5a84]">
+                Small 480px, medium 800px, large 1200px wide. Captures the city view; the album is saved in the database (or in this browser when offline). Click a picture to zoom.
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {snapshots.length === 0 && (
+                  <p className="col-span-2 text-[11px] text-[#4a5a84]">No snapshots yet: choose a size, write a caption and take one.</p>
+                )}
+                {snapshots.map((sn) => (
+                  <figure key={sn.id} className="overflow-hidden rounded-lg border border-[#7f95d4] bg-white/70 p-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={sn.data}
+                      alt={sn.caption || 'City snapshot'}
+                      onClick={() => setSnapZoom((z) => (z === sn.id ? null : sn.id))}
+                      className={`w-full cursor-zoom-in rounded ${snapZoom === sn.id ? 'max-h-96 object-contain' : ''}`}
+                    />
+                    <figcaption className="mt-1 text-[10px] leading-tight text-[#23305a]">
+                      <span className="font-semibold">{sn.caption || 'Snapshot'}</span>
+                      <span className="ml-1 text-[#5a6890]">{sn.size} · {new Date(sn.created_at).toLocaleString()}</span>
+                    </figcaption>
+                    <button
+                      onClick={() => void deleteSnapshot(sn.id)}
+                      className="mt-1 rounded border border-[#c08080] bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      Delete
+                    </button>
+                  </figure>
+                ))}
               </div>
             </div>
           </div>

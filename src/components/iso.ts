@@ -28,7 +28,7 @@ export const MAX_ZOOM = 2.2;
 const ELEV_STEP = 7;
 const ELEV_LEVELS = 10;
 
-export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'rciR' | 'rciC' | 'rciI' | 'net' | 'aura';
+export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'rciR' | 'rciC' | 'rciI' | 'net' | 'aura' | 'crime' | 'dens' | 'power' | 'flam' | 'water' | 'zones';
 
 export interface Camera {
   cx: number;
@@ -50,6 +50,32 @@ export interface OverlayMax {
   rciC?: number;
   rciI?: number;
   aura?: number;
+  crime?: number;
+  dens?: number;
+  power?: number;
+  flam?: number;
+  water?: number;
+  zones?: number;
+}
+
+/** Layer visibili nella vista città (cap. 40-43, View City Layers). */
+export interface ViewLayers {
+  /** strade, superstrade e ferrovie */
+  transport: boolean;
+  /** linee elettriche */
+  wires: boolean;
+  /** alberi e foreste */
+  flora: boolean;
+  /** edifici di zona e lotti */
+  zoned: boolean;
+  /** edifici non di zona (servizi, impianti, monumenti) */
+  buildings: boolean;
+  /** zone colorate (anche speciali) */
+  zones: boolean;
+  /** binari della metropolitana (vista sotterranea) */
+  subway: boolean;
+  /** tubi dell'acqua (vista sotterranea) */
+  pipes: boolean;
 }
 
 export interface PreviewInput {
@@ -83,6 +109,8 @@ export interface DrawInput extends PreviewInput {
   neighbors?: { sector_x: number; sector_y: number; name?: string; plot_w?: number; plot_h?: number }[];
   /** true per non disegnare anteprima/cursore (la scena base resta in cache) */
   skipPreview?: boolean;
+  /** layer visibili (View City Layers); assente = tutti visibili */
+  viewLayers?: ViewLayers;
 }
 
 type RGB = [number, number, number];
@@ -630,6 +658,19 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const maxRciC = input.overlayMax.rciC || 1;
   const maxRciI = input.overlayMax.rciI || 1;
   const maxAura = input.overlayMax.aura || 1;
+  const maxCrime = input.overlayMax.crime || 1;
+  const maxDens = input.overlayMax.dens || 1;
+  const maxPower = input.overlayMax.power || 1;
+  const maxFlam = input.overlayMax.flam || 1;
+  const maxWater = input.overlayMax.water || 1;
+  // layer visibili (View City Layers): assenti = tutto visibile
+  const vl = input.viewLayers;
+  const showTransport = vl?.transport !== false;
+  const showWires = vl?.wires !== false;
+  const showFlora = vl?.flora !== false;
+  const showZoned = vl?.zoned !== false;
+  const showBuildings = vl?.buildings !== false;
+  const showZones = vl?.zones !== false;
   const ovAlpha = (v: number) => 0.08 + Math.min(0.62, Math.round(Math.max(0, Math.min(1, v)) * 7) * 0.088);
 
   // accessori in coordinate ruotate (schermo): il tile del mondo si ottiene con unrotateTile
@@ -890,7 +931,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.quadraticCurveTo(rx, ry - hb * 0.3, rx + ha * 0.26, ry);
             ctx.stroke();
           }
-        } else if (t === T.HIGHWAY) {
+        } else if (showTransport && t === T.HIGHWAY) {
           // autostrada regionale a 3 tile: due carreggiate, spartitraffico verde e guard-rail
           const hw = (rr: number, cc: number) => rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W && tiles[rr * MAP_W + cc] === T.HIGHWAY;
           // direzione a 3 tile: la fascia è larga 3, così il verso non si confonde con la larghezza
@@ -1014,7 +1055,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
             ctx.beginPath(); ctx.moveTo(sx - ha * 0.82, sy); ctx.lineTo(sx + ha * 0.82, sy); ctx.stroke();
           }
-        } else if (t === T.RAIL) {
+        } else if (showTransport && t === T.RAIL) {
           // ferrovia regionale: massicciata, traversine e due rotaie
           const rl = (rr: number, cc: number) => rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W && tiles[rr * MAP_W + cc] === T.RAIL;
           const hDir = rl(r, c - 1) || rl(r, c + 1);
@@ -1056,11 +1097,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           if (hDir) track(true);
           if (vDir) track(false);
           if (!hDir && !vDir) track(true);
-        } else if (t === T.GIANT_TREE) {
+        } else if (showFlora && t === T.GIANT_TREE) {
           const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.3;
           const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.25;
           drawGiantTree(ctx, tx, ty, 12.5 * zoom, hash2i(c, r, 57), zoom);
-        } else if (t === T.FOREST || t === T.TREES) {
+        } else if (showFlora && (t === T.FOREST || t === T.TREES)) {
           const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.7;
           const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.5;
           drawSpeciesTree(ctx, tx, ty, 7.5 * zoom, hash2i(c, r, 57), zoom);
@@ -1070,7 +1111,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           if (t === T.FOREST && hash2i(c, r, 69) > 0.5) {
             drawSpeciesTree(ctx, tx - ha * 0.36, ty + hb * 0.28, 5 * zoom, hash2i(c, r, 71), zoom);
           }
-        } else if (t === T.GRASS && hash2i(c, r, 73) > 0.975) {
+        } else if (showFlora && t === T.GRASS && hash2i(c, r, 73) > 0.975) {
           drawSpeciesTree(ctx, sx, sy, 6 * zoom, hash2i(c, r, 75), zoom);
         } else if (t === T.SNOW && hash2i(c, r, 77) > 0.8) {
           // scintillio della neve
@@ -1105,7 +1146,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       if ((isDriveCode(code) || code === ROAD_CODES.railtrack) && (t === T.ROCK || t === T.SNOW)) continue;
 
       // --- urban roads: inclined ramps/bridges, sidewalks, asphalt, markings
-      if (isDriveCode(code)) {
+      if (showTransport && isDriveCode(code)) {
         const rk = roadKindOf(code) ?? 'road';
         // larghezza della carreggiata e colore: strada stretta, strada, viale, superstrada
         const laneW = rk === 'street' ? 0.68 : rk === 'highway' ? 1.1 : 1;
@@ -1702,6 +1743,34 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           a = ovAlpha(Math.max(0, grid.aura?.[gi] ?? 0) / maxAura);
           col = (grid.aura?.[gi] ?? 0) < 0 ? 'rgba(244,63,94,' : 'rgba(244,114,182,';
         }
+        else if (overlay === 'crime') {
+          a = ovAlpha((grid.crime?.[gi] ?? 0) / maxCrime);
+          col = 'rgba(239,68,68,';
+        }
+        else if (overlay === 'dens') {
+          a = ovAlpha((grid.dens?.[gi] ?? 0) / maxDens);
+          col = 'rgba(59,130,246,';
+        }
+        else if (overlay === 'power') {
+          a = ovAlpha((grid.power?.[gi] ?? 0) / maxPower);
+          col = 'rgba(125,211,252,';
+        }
+        else if (overlay === 'flam') {
+          a = ovAlpha((grid.flam?.[gi] ?? 0) / maxFlam);
+          col = 'rgba(249,115,22,';
+        }
+        else if (overlay === 'water') {
+          a = ovAlpha((grid.water?.[gi] ?? 0) / maxWater);
+          col = 'rgba(37,99,235,';
+        }
+        else if (overlay === 'zones') {
+          const zk = grid.zones?.[gi] ?? 0;
+          if (zk > 0) {
+            a = 0.55;
+            col = zk === 1 ? 'rgba(74,222,128,' : zk === 2 ? 'rgba(56,189,248,' : zk === 3 ? 'rgba(251,191,36,' :
+              zk === 4 ? 'rgba(148,163,184,' : zk === 5 ? 'rgba(45,212,191,' : 'rgba(146,116,88,';
+          }
+        }
         if (a > 0.02) {
           ctx.fillStyle = `${col}${a.toFixed(2)})`;
           diamond(ctx, sx, sy, gha, ghb);
@@ -1737,11 +1806,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const zone = zoneOfCode(code) as ZoneType;
         const lvl = city.levelOf(i);
         if (lvl === 0) {
-          const tint = zone === 'r' ? 'rgba(116, 214, 120, 0.17)' : zone === 'c' ? 'rgba(92, 182, 238, 0.17)' : 'rgba(244, 206, 74, 0.17)';
-          ctx.fillStyle = tint;
-          diamond(ctx, sx, sy, gha, ghb);
-          ctx.fill();
-        } else if (!claimed.has(i)) {
+          if (showZones) {
+            const tint = zone === 'r' ? 'rgba(116, 214, 120, 0.17)' : zone === 'c' ? 'rgba(92, 182, 238, 0.17)' : 'rgba(244, 206, 74, 0.17)';
+            ctx.fillStyle = tint;
+            diamond(ctx, sx, sy, gha, ghb);
+            ctx.fill();
+          }
+        } else if (showZoned && !claimed.has(i)) {
           const farm = zone === 'i' && lvl <= 2 && hash2i(c, r, 77) < 0.6 && city.stats.landValue < 45 && city.stats.pollution < 35;
           if (farm) {
             claimed.add(i);
@@ -1779,11 +1850,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         }
       } else if (isSpecialCode(code)) {
         // zona speciale (discarica, aeroporto, porto): piastrella con dettagli
-        const sk = specialOfCode(code);
-        if (sk) structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'special', skind: sk });
+        if (showZoned) {
+          const sk = specialOfCode(code);
+          if (sk) structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'special', skind: sk });
+        }
       } else if (code >= 7 && !isRoadCode(code)) {
         const bld = city.buildings.get(i);
-        if (bld) {
+        if (bld && showBuildings) {
           const size = bld.bt.size;
           const [R0, C0] = blockOrigin(rot, r, c, size);
           const [ar, ac] = unrotateTile(rot, R0, C0);
@@ -1791,7 +1864,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         }
       }
       // palo della linea elettrica: layer indipendente dalla superficie
-      if (city.wires[i] === 1) structs.push({ r, c, R, C, ar: r, ac: c, depth: s + 0.25, kind: 'wire' });
+      if (showWires && city.wires[i] === 1) structs.push({ r, c, R, C, ar: r, ac: c, depth: s + 0.25, kind: 'wire' });
     }
   }
 

@@ -519,3 +519,47 @@ test('pianificazione e servizi civici: scenario aura e statistiche HEA nel salva
   assert.equal(st.stats.aura, 64);
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });
+
+test('snapshot: carica, elenco con didascalia, elimina e permessi', async () => {
+  const c = new Client();
+  const email = `e2e-snap-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Snap E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Snap E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const lot = geom.json.lots[0];
+  const created = await c.post(`/api/regions/${regionId}/cities`, { name: 'Snapville', sector_x: lot.x, sector_y: lot.y });
+  assert.equal(created.status, 200);
+  const cityId = created.json.city.id;
+  // immagine finta in base64 (PNG di 1 pixel)
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const bad = await c.post(`/api/cities/${cityId}/snapshots`, { data: 'not-base64!!', caption: 'x', size: 'small' });
+  assert.equal(bad.status, 400);
+  const badSize = await c.post(`/api/cities/${cityId}/snapshots`, { data: png, caption: 'x', size: 'giant' });
+  assert.equal(badSize.status, 200);
+  assert.equal(badSize.json.snapshot.size, 'medium');
+  const saved = await c.post(`/api/cities/${cityId}/snapshots`, { data: png, caption: 'First skyline', size: 'small' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.snapshot.caption, 'First skyline');
+  assert.equal(saved.json.snapshot.size, 'small');
+  const snapId = saved.json.snapshot.id;
+  assert.match(snapId, /^[0-9a-f-]{36}$/);
+  const list = await c.get(`/api/cities/${cityId}/snapshots`);
+  assert.equal(list.status, 200);
+  assert.equal(list.json.snapshots.length, 2);
+  assert.equal(list.json.snapshots[0].caption, 'First skyline');
+  assert.equal(list.json.snapshots[0].data, png);
+  assert.equal(list.json.snapshots[0].size, 'small');
+  // un altro utente non vede né elimina gli snapshot
+  const other = new Client();
+  assert.equal((await other.post('/api/auth/register', { name: 'Altro', email: `e2e-snap-alt-${uid}@example.com`, password: 'password123' })).status, 200);
+  assert.equal((await other.get(`/api/cities/${cityId}/snapshots`)).status, 404);
+  assert.equal((await other.del(`/api/cities/${cityId}/snapshots/${snapId}`)).status, 404);
+  // elimina lo snapshot
+  assert.equal((await c.del(`/api/cities/${cityId}/snapshots/${snapId}`)).status, 200);
+  const list2 = await c.get(`/api/cities/${cityId}/snapshots`);
+  assert.equal(list2.json.snapshots.length, 1);
+  assert.equal((await c.del(`/api/cities/${cityId}/snapshots/${snapId}`)).status, 404);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});

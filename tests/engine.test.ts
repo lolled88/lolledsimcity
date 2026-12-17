@@ -3363,6 +3363,179 @@ async function main() {
       [svArea, sbArea, sv.garbageFills.get(svArea?.o ?? -1), svBack.garbageFills.get(sbArea?.o ?? -1)]);
   }
 
+
+  // ------------------------------------------- WP-06: interfaccia, mappe dati, query, ticker e snapshot
+  {
+    // mappe dati: zone, densità, corrente, infiammabilità, criminalità, acqua, oltre alle mappe esistenti
+    const ov = new City('regione-test', 26, 1);
+    ov.funds = 500000;
+    const OA = findBuildable(ov, 34, 34);
+    const OR = snap(OA.r, 3) + 3, OC = snap(OA.c, 3) + 3;
+    const oOps: Op[] = [];
+    for (let dx = 0; dx <= 13; dx++) oOps.push({ type: 'road', row: OR + 2, col: OC + dx });
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dx = 0; dx <= 3; dx++) oOps.push({ type: 'zone', zone: 'r', row: OR + dy, col: OC + dx });
+      for (let dx = 4; dx <= 7; dx++) oOps.push({ type: 'zone', zone: 'c', row: OR + dy, col: OC + dx });
+      for (let dx = 8; dx <= 11; dx++) oOps.push({ type: 'zone', zone: 'i', row: OR + dy, col: OC + dx });
+    }
+    oOps.push({ type: 'tower', row: OR - 1, col: OC }, { type: 'water', row: OR, col: OC + 12 });
+    for (let dx = 0; dx <= 13; dx++) oOps.push({ type: 'wire', row: OR - 1, col: OC + dx });
+    for (let dx = 0; dx <= 13; dx++) oOps.push({ type: 'pipe', row: OR, col: OC + dx });
+    const ovRes = ov.apply(oOps);
+    for (const i of [...ov.zoneTiles]) ov.promote(i, ov.zoneOf(i) === 'c' ? 2 : ov.zoneOf(i) === 'i' ? 3 : 1);
+    for (let d = 0; d < 4; d++) ov.simulate([], []);
+    const g = ov.overlayData();
+    const allArrays: [string, number[]][] = [
+      ['solar', g.solar], ['rci', g.rci], ['rciR', g.rciR], ['rciC', g.rciC], ['rciI', g.rciI],
+      ['pol', g.pol], ['lv', g.lv], ['tr', g.tr], ['aura', g.aura],
+      ['crime', g.crime], ['dens', g.dens], ['power', g.power], ['flam', g.flam], ['water', g.water], ['zones', g.zones],
+    ];
+    const arraysOk = g.n === 64 && allArrays.every(([, arr]) => Array.isArray(arr) && arr.length === 4096 &&
+      arr.every((v) => typeof v === 'number' && Number.isFinite(v)));
+    const inRange = g.crime.every((v) => v >= 0 && v <= 1) && g.dens.every((v) => v >= 0 && v <= 1) &&
+      g.power.every((v) => v >= 0 && v <= 1) && g.flam.every((v) => v >= 0 && v <= 1) &&
+      g.water.every((v) => v >= 0 && v <= 1);
+    const kindOk = g.zones.some((v) => v === 1) && g.zones.some((v) => v === 2) && g.zones.some((v) => v === 3) &&
+      g.dens.some((v) => v > 0.2) && g.power.some((v) => v > 0.5) && g.flam.some((v) => v > 0.1) &&
+      g.crime.some((v) => v > 0) && g.water.some((v) => v > 0);
+    check('mappe dati: 15 mappe 64×64 (anche criminalità, densità, corrente, infiammabilità, acqua e zone) senza NaN',
+      ovRes.changed && arraysOk && inRange && kindOk &&
+      ov.dataGrid().crime.length === 4096,
+      [ovRes, arraysOk, inRange, kindOk]);
+
+    // trattamento acque: la mappa dell'acqua si abbassa vicino all'impianto
+    const waterSum = (city: City) => city.overlayData().water.reduce((a, v) => a + v, 0);
+    const wBefore = waterSum(ov);
+    const tb = findBuildable(ov, 6, 6);
+    const trOv = ov.apply([{ type: 'treatment', row: snap(tb.r, 2), col: snap(tb.c, 2) }]);
+    ov.simulate([], []);
+    const wAfter = waterSum(ov);
+    check('mappa acqua: il trattamento acque abbassa i valori dell\'inquinamento dell\'acqua',
+      trOv.changed && wBefore > 0 && wAfter < wBefore, [wBefore, wAfter]);
+
+    // Query: zona, strada, edificio, storico e abbandono
+    const qc = new City('regione-test', 26, 2);
+    qc.funds = 500000;
+    const QA = findBuildable(qc, 30, 30);
+    const QR = snap(QA.r, 3) + 3, QC = snap(QA.c, 3) + 3;
+    qc.apply([
+      { type: 'road', row: QR + 2, col: QC }, { type: 'road', row: QR + 2, col: QC + 1 },
+      { type: 'zone', zone: 'r', row: QR, col: QC }, { type: 'zone', zone: 'r', row: QR, col: QC + 1 },
+      { type: 'tower', row: QR - 1, col: QC }, { type: 'water', row: QR, col: QC + 2 },
+      { type: 'wire', row: QR - 1, col: QC + 1 }, { type: 'pipe', row: QR, col: QC + 1 },
+    ]);
+    const zq = qc.zoneTiles[0];
+    qc.promote(zq, 1);
+    const qz = qc.queryDetails(Math.floor(zq / MAP_W), zq % MAP_W);
+    const qSt = qc.queryDetails(QR + 2, QC);
+    // edificio: ospedale con capacità e consumi; storico (la ruspa non lo demolisce)
+    const hospSpot = findBuildable(qc, 8, 8);
+    const hospRes = qc.apply([{ type: 'hospital', row: hospSpot.r, col: hospSpot.c }]);
+    const hospB = qc.findBuildings('hospital')[0];
+    const hospR = hospB ? Math.floor(hospB.o / MAP_W) + 1 : 0, hospC = hospB ? (hospB.o % MAP_W) + 1 : 0;
+    const qb = hospB ? qc.queryDetails(hospR, hospC) : null;
+    const histRes = qb ? qc.makeHistorical(hospR, hospC) : false;
+    const qh = hospB ? qc.queryDetails(hospR, hospC) : null;
+    const histDemol = hospB ? qc.apply([{ type: 'bulldoze', row: Math.floor(hospB.o / MAP_W), col: hospB.o % MAP_W }]) : null;
+    check('query: zona (capacità, corrente, acqua, strada, crescita) e strada (usura)',
+      !!qz.zone && qz.zone.kind === 'r' && qz.zone.level === 1 && qz.zone.capacity === capacityFor('r', 1) &&
+      qz.zone.powered && qz.zone.watered && qz.zone.road &&
+      qz.history.growthDays === 0 &&
+      !!qSt.road && qSt.road.variant === 'road' && qSt.road.wear === 1 && !qSt.road.hole,
+      [qz, qSt]);
+    check('query: edificio con uso, età e storico (la ruspa non lo demolisce)',
+      hospRes.changed && !!qb && !!qb.building && qb.building.label === 'Hospital' && qb.building.size === 3 &&
+      qb.building.capacity === 900 && qb.building.power === -45 && qb.building.water === -35 &&
+      qb.building.jobs === undefined && qb.building.ageYears === 0 && qb.building.builtYear === qc.year &&
+      !qb.building.historical && histRes && !!qh && !!qh.building && qh.building.historical &&
+      !!histDemol && !histDemol.changed && histDemol.message === 'Historical buildings cannot be demolished' &&
+      !!hospB && qc.buildings.has(hospB.o),
+      [qb, qh, histDemol]);
+
+    // abbandono: edificio senza corrente o acqua per 45 giorni, motivo e crollo dopo 90
+    const ab = new City('regione-test', 26, 5);
+    ab.funds = 500000;
+    const AB = findBuildable(ab, 16, 16);
+    const AR = snap(AB.r, 3) + 3, AC = snap(AB.c, 3) + 3;
+    const abRes = ab.apply([{ type: 'hospital', row: AR, col: AC }]);
+    const abB = ab.findBuildings('hospital')[0];
+    const abR = abB ? Math.floor(abB.o / MAP_W) + 1 : 0, abC = abB ? (abB.o % MAP_W) + 1 : 0;
+    const abHist = abB ? ab.makeHistorical(abR, abC) : false;
+    if (abB) ab.unserved.set(abB.o, BALANCE.rules.abandon.days - 1);
+    ab.simulate([], []);
+    const ab1 = abB ? ab.abandoned.get(abB.o) : undefined;
+    const qa = abB ? ab.queryDetails(abR, abC) : null;
+    check('abbandono: dopo 45 giorni senza servizi l\'edificio è abbandonato con il motivo (anche se storico)',
+      abRes.changed && abHist && !!abB && ab.abandoned.has(abB.o) && ab1?.reason === 'No power' && ab1?.days === 1 &&
+      !!qa && !!qa.building && qa.building.abandoned && qa.building.abandonReason === 'No power' &&
+      qa.building.historical,
+      [ab1, qa?.building]);
+    if (abB) {
+      // alimentandolo di nuovo l'abbandono si azzera
+      ab.apply([{ type: 'tower', row: AR + 3, col: AC }, { type: 'water', row: AR + 3, col: AC + 1 }]);
+      ab.simulate([], []);
+      const recovered = !ab.abandoned.has(abB.o) && !ab.unserved.has(abB.o);
+      // tolta di nuovo la corrente e l'acqua: si abbandona e poi crolla dopo 90 giorni (anche se storico)
+      for (const bb of [...ab.buildings.values()]) if (bb.key === 'tower' || bb.key === 'water') ab.bulldoze(bb.o, true);
+      ab.unserved.set(abB.o, BALANCE.rules.abandon.days - 1);
+      ab.simulate([], []);
+      const ab2 = ab.abandoned.get(abB.o);
+      ab.unserved.set(abB.o, BALANCE.rules.abandon.days - 1);
+      ab.abandoned.set(abB.o, { reason: ab2?.reason ?? 'No power', days: BALANCE.rules.abandon.collapseDays - 1 });
+      ab.simulate([], []);
+      check('abbandono: l\'edificio storico si riprende se torna servito e crolla dopo 90 giorni',
+        recovered && !ab.buildings.has(abB.o) && ab.rebuildQueue.some((rq) => rq.o === abB.o && rq.key === 'hospital'),
+        [recovered, ab.buildings.has(abB.o), ab.rebuildQueue.slice(-2), ab2]);
+    }
+    // stato: storico e abbandono restano nel salvataggio
+    const sv6 = new City('regione-test', 26, 3);
+    sv6.funds = 100000;
+    const S6 = findBuildable(sv6, 8, 8);
+    sv6.apply([{ type: 'park', row: S6.r, col: S6.c }]);
+    const park6 = sv6.findBuildings('park')[0];
+    const h6 = park6 ? sv6.makeHistorical(S6.r, S6.c) : false;
+    if (park6) sv6.abandoned.set(park6.o, { reason: 'No water', days: 3 });
+    const st6 = JSON.parse(JSON.stringify(stateOf(sv6)));
+    const back6 = new City('regione-test', 26, 3);
+    applyState(back6, st6);
+    check('salvataggio: edificio storico e motivo di abbandono restano dopo il reload',
+      h6 && !!park6 && back6.historical.has(park6.o) && back6.abandoned.get(park6.o)?.reason === 'No water' &&
+      back6.abandoned.get(park6.o)?.days === 3,
+      [h6, [...back6.historical], [...back6.abandoned.entries()]]);
+
+    // news ticker: colori e priorità (emergenza > stato > advisor > informazione)
+    const ntc = new City('regione-test', 26, 4);
+    const tInfo = ntc.newsTicker();
+    const tPaused = ntc.newsTicker(true);
+    const tCal = ntc.newsTicker();
+    ntc.calendarNews = 'Festival in the city';
+    ntc.calendarNewsUntil = ntc.generated + 20;
+    const tCal2 = ntc.newsTicker();
+    ntc.dialogs.push('petition');
+    const tAdv = ntc.newsTicker();
+    const tPausedAdv = ntc.newsTicker(true);
+    ntc.disaster('disaster_fire');
+    const tEm = ntc.newsTicker();
+    ntc.activeDisaster = null;
+    ntc.dialogs = ['petition'];
+    ntc.dialogs.push('disaster_riot');
+    const tEmDialog = ntc.newsTicker();
+    ntc.dialogs = [];
+    ntc.stats.blackout = true;
+    const tBlack = ntc.newsTicker();
+    check('ticker: quattro categorie con priorità (emergenza 4 > stato 3 > advisor 2 > informazione 1)',
+      tInfo.kind === 'info' && tInfo.priority === 1 &&
+      tPaused.kind === 'status' && tPaused.priority === 3 && /paused/i.test(tPaused.text) &&
+      tCal.kind === 'info' && tCal2.kind === 'info' && tCal2.text === 'Festival in the city' &&
+      tAdv.kind === 'advisor' && tAdv.priority === 2 && tAdv.dialog === 'petition' &&
+      tPausedAdv.kind === 'status' &&
+      tEm.kind === 'emergency' && tEm.priority === 4 && tEm.dialog === 'disaster_fire' &&
+      tEm.row !== undefined && tEm.col !== undefined && /fire/i.test(tEm.text) &&
+      tEmDialog.kind === 'emergency' && tEmDialog.dialog === 'disaster_riot' &&
+      tBlack.kind === 'emergency' && /blackout/i.test(tBlack.text),
+      [tInfo, tPaused, tCal2, tAdv, tPausedAdv, tEm, tEmDialog, tBlack]);
+  }
+
   if (failures) {
     console.log(`\n${failures} test falliti`);
     throw new Error('test falliti');

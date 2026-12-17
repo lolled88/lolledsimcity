@@ -48,6 +48,10 @@ export interface CityState {
   garbageFills?: Record<string, number>;
   /** giorni di sovraccarico elettrico (blackout a 60, esplosione a 120) */
   powerStress?: number;
+  /** edifici storici (WP-06): la ruspa non li demolisce */
+  historical?: number[];
+  /** edifici abbandonati: motivo e giorni di abbandono */
+  abandoned?: Record<string, { reason: string; days: number }>;
   /** giorni di crescita recenti delle zone (fasi di costruzione) */
   zoneStamps?: Record<string, number>;
   /** scenario in corso o concluso (cap. 32), anche creato dal sindaco (cap. 33) */
@@ -84,6 +88,8 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     loans: [],
     garbageFills: {},
     powerStress: 0,
+    historical: [],
+    abandoned: {},
     zoneStamps: {},
     scenario: null,
     seenEvents: [],
@@ -117,6 +123,8 @@ export function stateOf(city: City): CityState {
     loans: city.loans.map((l) => ({ ...l })),
     garbageFills: Object.fromEntries(city.garbageFills),
     powerStress: city.powerStress,
+    historical: [...city.historical],
+    abandoned: Object.fromEntries([...city.abandoned].map(([o, v]) => [o, { ...v }])),
     zoneStamps: Object.fromEntries(
       [...city.zoneStamps.entries()]
         .filter(([, day]) => city.generated - day <= 64)
@@ -300,6 +308,29 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
     }
   }
   city.powerStress = Math.max(0, Math.min(1000, Math.round(finite(state.powerStress, 0))));
+  city.historical = new Set<number>();
+  if (Array.isArray(state.historical)) {
+    for (const v of state.historical) {
+      if (!Number.isInteger(v) || v < 0 || v >= 256 * 256) continue;
+      if (city.historical.size >= 2000) break;
+      city.historical.add(v);
+    }
+  }
+  city.abandoned = new Map<number, { reason: string; days: number }>();
+  if (state.abandoned && typeof state.abandoned === 'object') {
+    for (const [k, v] of Object.entries(state.abandoned)) {
+      const o = Number(k);
+      if (!Number.isInteger(o) || o < 0 || o >= 256 * 256) continue;
+      if (!v || typeof v !== 'object') continue;
+      const ab = v as Partial<{ reason: string; days: number }>;
+      if (typeof ab.days !== 'number' || !Number.isFinite(ab.days) || ab.days < 0) continue;
+      if (city.abandoned.size >= 2000) break;
+      city.abandoned.set(o, {
+        reason: typeof ab.reason === 'string' && ab.reason ? ab.reason.slice(0, 40) : 'Neglected',
+        days: Math.min(10000, Math.round(ab.days)),
+      });
+    }
+  }
   city.scenario = null;
   if (state.scenario && typeof state.scenario === 'object') {
     const sc = state.scenario as Partial<{ id: string; started: number; status: string; custom: Partial<ScenarioDef> }>;

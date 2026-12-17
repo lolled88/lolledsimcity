@@ -519,6 +519,8 @@ export const BALANCE = {
     disaster: { firstDay: 120, every: 600, period: 600 },
     /** declassamento delle zone senza servizi: ogni quanti giorni e con quale probabilità */
     decayEvery: 5, decayChance: 0.25,
+    /** abbandono degli edifici senza corrente o acqua (WP-06): giorni e crollo */
+    abandon: { days: 45, collapseDays: 90 },
     /** sovraccarico elettrico: blackout dopo giorni, esplosione dopo giorni, quota minima servita */
     powerStress: { blackoutDays: 60, explodeDays: 120, supplyMin: 0.35, approvalHit: 5, rebuildDays: 12 },
     /** offerte e rinnovo degli accordi con i vicini */
