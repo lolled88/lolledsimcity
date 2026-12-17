@@ -8,7 +8,7 @@ import {
   generateCityTerrain, previewTerrainDetail, REGION_PRESETS, regionRoutes, sectorTerrainKind, T,
   type CityTerrainOptions, type RegionOptions, type RegionRoutes, type TerrainPreview,
 } from '@/game/terrain';
-import { City, type TerrainOp } from '@/game/city';
+import { City, isRoadCode, isZoneCode, zoneOfCode, type TerrainOp } from '@/game/city';
 import { STARTER_TOWNS, type StarterTownKey } from '@/game/starterTowns';
 import { bytesToBase64, encodeCitySave, stateOf } from '@/game/persist';
 import { TERRAIN_PRESETS } from '@/game/terrainPresets';
@@ -1823,7 +1823,18 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     for (let y = 0; y < th; y++) {
       for (let x = 0; x < tw; x++) {
         const i = (y * scale) * dc.w + x * scale;
-        const [r, g, b] = draftTileRGB(dc.terrain.tiles[i], dc.terrain.height[i]);
+        let [r, g, b] = draftTileRGB(dc.terrain.tiles[i], dc.terrain.height[i]);
+        // strade, zone ed edifici della bozza (città di partenza e lavori) sopra il terreno
+        const ty = dc.types[i];
+        if (ty !== 0) {
+          if (isRoadCode(ty)) { r = 62; g = 66; b = 74; }
+          else if (isZoneCode(ty)) {
+            const z = zoneOfCode(ty);
+            if (z === 'r') { r = 126; g = 206; b = 96; }
+            else if (z === 'c') { r = 104; g = 180; b = 232; }
+            else { r = 232; g = 202; b = 92; }
+          } else if (ty >= 7) { r = 226; g = 228; b = 232; }
+        }
         const o = (y * tw + x) * 4;
         img.data[o] = r;
         img.data[o + 1] = g;
