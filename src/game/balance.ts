@@ -102,6 +102,22 @@ export function inventionYear(key: string): number | null {
   return Object.prototype.hasOwnProperty.call(INVENTIONS, key) ? INVENTIONS[key as InventionKey] : null;
 }
 
+/** Invenzioni già disponibili in un dato anno (per il wizard e le opzioni). */
+export function inventedBy(year: number): InventionKey[] {
+  return (Object.keys(INVENTIONS) as InventionKey[]).filter((k) => INVENTIONS[k] <= year);
+}
+
+/** Prossima invenzione dopo un dato anno (null se sono già tutte disponibili). */
+export function nextInvention(year: number): { key: InventionKey; year: number } | null {
+  let best: { key: InventionKey; year: number } | null = null;
+  for (const k of Object.keys(INVENTIONS) as InventionKey[]) {
+    const y = INVENTIONS[k];
+    if (y <= year) continue;
+    if (!best || y < best.year) best = { key: k, year: y };
+  }
+  return best;
+}
+
 // --- opzioni della città (pp. 28-30, 68-71) ----------------------------------
 
 export const MAYOR_MIN = 1;

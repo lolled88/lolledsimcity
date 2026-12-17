@@ -17,8 +17,8 @@ City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessu
 
 1. Registrati o accedi dalla pagina iniziale.
 2. Crea una regione (nome libero) e entra: vedrai la mappa 32×32 dei settori con l'anteprima del terreno; scegli il settore e la misura del lotto della città (1×1, 2×1, 1×2, 2×2).
-3. Clicca un settore libero e **fonda una città**; oppure apri una città esistente. Trascina la mappa per spostarti, rotella o `+`/`−` per lo zoom, `Fit` per l'intera regione.
-4. Nella città: barra a sinistra per zone (R/C/I), strade, cavi, tubi, edifici e demolitore; pannello a destra con i dati della città; rotella per lo zoom, trascina con la mano (o barra spaziatrice / tasto destro) per spostarti; `Bilancio` per tasse e regolamenti; `Salva` (e autosalvataggio ogni 15 s) per salvare su Postgres.
+3. Clicca un settore libero e **fonda una città** con il wizard *Found city* (nome, sindaco, difficoltà, anno iniziale, disastri, auto budget, grafica); oppure apri una città esistente. Trascina la mappa per spostarti, rotella o `+`/`−` per lo zoom, `Fit` per l'intera regione.
+4. Nella città: barra a sinistra per zone (R/C/I), strade, cavi, tubi, edifici e demolitore; pannello a destra con i dati della città; rotella per lo zoom, trascina con la mano (o barra spaziatrice / tasto destro) per spostarti; `Budget` per tasse e regolamenti; `City options` per sindaco, difficoltà, anno, disastri, auto budget e grafica; `Preferences` per performance, consigli e suono procedurale; `Save` (e autosalvataggio ogni 15 s) per salvare su Postgres.
 
 La crescita della città parte da sola nel tempo: servono energia, acqua e accesso stradale; R/C/I crescono in base a domanda, tasse e servizi.
 
@@ -31,6 +31,7 @@ La crescita della città parte da sola nel tempo: servono energia, acqua e acces
   - `buildingTypes.ts`: catalogo di etichette, colori e misure; costi, uscite, produzione, raggi, capacità e anni si leggono da `BALANCE`.
   - `codec.ts`: salvataggio `SC3W` v2 — RLE dei tile, 4 array di livelli completi, knob opzionali — compresso con DEFLATE.
   - `persist.ts`: stato JSON della città (`CityState`, versione 7 con `options`) + encode/decode del blob; gli stati vecchi senza opzioni restano leggibili con i valori di riserva.
+  - `prefs.ts`: preferenze del giocatore in `localStorage` (chiave `m3k-prefs`), non nel database: soglie di zoom per auto e pedoni (50%–220%), animazioni non essenziali, consiglio all'avvio, vista sul disastro, suono (musica, ambiente, effetti, volume); valori rotti riparati con la riserva.
 - **Schede di specifica** (`docs/spec/`): una scheda per area (opzioni città, finanze, trasporti, pianificazione, ambiente, sicurezza, salute e istruzione, utilities, interfaccia, architetto, scenari) con regole del manuale, numeri nostri, casi limite e test.
 - **API Next.js** (`src/app/api/`): route handlers Node (`pg`, `node:crypto`).
   - `auth`: `register`, `login`, `logout`, `me` (password con `scrypt`, sessione con token casuale hashata in DB, cookie `sc_session` httpOnly, 30 giorni).
@@ -40,7 +41,7 @@ La crescita della città parte da sola nel tempo: servono energia, acqua e acces
 - **Database** (`src/lib/db.ts`): Postgres (Neon/Supabase, piano gratuito). Lo schema (`users`, `sessions`, `regions`, `cities`) viene creato automaticamente al primo uso con `CREATE TABLE IF NOT EXISTS`: nessuna migrazione manuale.
   - `cities.data bytea`: mappa RLE+DEFLATE (il terreno non si salva: è rigenerato dal seed e dal settore).
   - `cities.state jsonb`: fondi, data, giorno, knob, RCI, dialoghi, statistiche, `lastFlow`.
-- **Interfaccia** (`src/components/`): `AppShell` → `AuthForm` / `Workspace` → `RegionsList`, `RegionView` (canvas regione) e `CityGame` (canvas isometrico + HUD + strumenti). Il renderer è in `iso.ts` (canvas 2D, 2:1, profondità ordinata, rilievo, stagioni, overlay).
+- **Interfaccia** (`src/components/`): `AppShell` → `AuthForm` / `Workspace` → `RegionsList`, `RegionView` (canvas regione, wizard regione e wizard *Found city*) e `CityGame` (canvas isometrico + HUD + strumenti, pannelli City options e Preferences). Il renderer è in `iso.ts` (canvas 2D, 2:1, profondità ordinata, rilievo, stagioni, overlay) e le animazioni in `anim.ts` (soglie di zoom e animazioni non essenziali dalle preferenze); `audio.ts` genera musica, ambiente ed effetti con WebAudio, senza file audio.
 
 La simulazione è **lazy**: il settore attivo viene simulato nel browser e salvato; i vicini avanzano quando qualcuno li apre e condividono l'ultimo `lastFlow` salvato. Questo evita di dover tenere un processo sempre acceso (non compatibile con le funzioni serverless di Vercel) e sfrutta il determinismo del motore.
 

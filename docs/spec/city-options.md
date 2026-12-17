@@ -77,6 +77,75 @@ nulla.
   si sblocca (controllo su `city.year`, non su `generated`).
 - Reset di una città con opzioni rotte: `freshCityState` ripara e riparte.
 
+## WP-01 — Wizard "Found city", pannello City options e Preferences
+
+### Wizard "Found city" (`Regions.tsx`)
+- Nel settore libero il pulsante **Found city…** apre il wizard in 7 passi
+  (`FOUND_STEPS`): *City name → Mayor → Difficulty → Start year → Disasters &
+  budget → Graphics → Confirm*.
+- Passo 1: nome città 1–40 caratteri (spazi ai bordi tolti) e riquadro del lotto
+  (misura in settori e tile, terreno, conflitto se il lotto è già usato: il
+  pulsante è spento).
+- Passo 2: nome del sindaco 1–49 (`MAYOR_MAX`), con contatore caratteri.
+- Passo 3: le tre difficoltà con fondi iniziali, domanda, approvazione ed eventi.
+- Passo 4: anno iniziale 1800–3000 con cursore e campo numerico; riquadro delle
+  invenzioni disponibili (`inventedBy`, `nextInvention`) e delle prossime
+  (`INVENTIONS`): «Inventions available: N of 14 · next: gas in 1955».
+- Passo 5: due caselle, *Random disasters* e *Auto budget*.
+- Passo 6: le sei grafiche con campione di colore e descrizione.
+- Passo 7: riepilogo (città, lotto, sindaco, difficoltà, anno, disastri, auto
+  budget, grafica) e pulsante **Found city**; `parseCityOptions` controlla tutto
+  prima della `POST /api/regions/[id]/cities` che invia anche `options`.
+- Errori mostrati nel riquadro rosso del wizard; *Back*, *Cancel*, *Close*
+  chiudono o tornano indietro senza fondare nulla.
+
+### Pannello City options (`CityGame.tsx`)
+- Pulsante **City options** nella barra in basso (chiuso con `Esc`, `Close` o
+  cliccando fuori): nome città e settore, sindaco, difficoltà (tre schede),
+  anno iniziale, invenzioni all'anno scelto, *Random disasters*, *Auto budget*,
+  le sei grafiche e il riepilogo dei fondi iniziali della difficoltà.
+- **Apply options** valida con `parseCityOptions`: se il valore non va bene
+  compare il messaggio nel pannello (e il suono d'errore); altrimenti
+  `city.options` viene aggiornata, `city.year` cambia solo se `generated === 0`
+  (città non ancora avviata, il campo è disattivato dopo), la città viene
+  segnata da salvare (autosalvataggio o **Save**) e arriva un avviso.
+- Effetto immediato: look (colori stagionali), disastri casuali, auto budget.
+  Dal giorno dopo: domanda, approvazione ed eventi (difficoltà).
+
+### Preferenze (`src/game/prefs.ts`) e pannello Preferences
+- Le preferenze stanno in `localStorage` con chiave `m3k-prefs`, non nel
+  database e non nel salvataggio della città; senza `localStorage` (test,
+  server) valgono i valori di riserva. `getPrefs()` legge una volta e tiene in
+  memoria, `savePrefs()` ripulisce e fonde con i valori correnti, `resetPrefs()`
+  riporta ai valori di riserva, `setPrefsStore()` serve ai test.
+- `cleanPrefs`: `trafficZoom` e `pedZoom` tra 0,5 e 2,2 (50%–220%, arrotondati
+  al 5%), booleani solo veri/falsi, volume 0–100 intero; un campo rotto o
+  mancante prende la riserva.
+- Valori di riserva (`DEFAULT_PREFS`): `trafficZoom` 0,5 (auto sempre visibili
+  come prima), `pedZoom` 0,75, `animations` true, `showTips` true,
+  `autoDisaster` false, suono: musica, ambiente ed effetti attivi, volume 60%.
+- **Performance**: *Traffic visible at zoom* e *Citizens visible at zoom*
+  (cursori 50%–220%), *Other animations* (ombre delle nuvole, uccelli, fumo,
+  cantieri, dirigibile).
+- **General**: *Show tips at startup* (consiglio breve all'apertura della
+  città), *Go to the disaster* (la vista si sposta sul disastro appena
+  comincia).
+- **Sound**: musica, ambiente, effetti e volume; audio procedurale WebAudio in
+  `src/components/audio.ts` (accordo lento con filtro e LFO per la musica,
+  rumore bruno filtrato per l'ambiente, bip brevi per clic/costruzione/avviso/
+  errore/disastro), nessun file audio; il contesto si sblocca al primo tocco
+  nella pagina. *Reset to defaults* rimette i valori di riserva.
+
+### Rendering (`anim.ts`)
+- `drawAnimations` legge `getPrefs()`: le auto si disegnano se
+  `zoom >= trafficZoom`, i pedoni se `zoom >= pedZoom`; con `animations` false
+  si saltano ombre delle nuvole, fumo delle industrie e degli edifici, cantieri
+  in corso, dirigibile e uccelli. Restano auto, pedoni, treni, navi, aerei,
+  semafori, fontane e luci lampeggianti.
+- Il look della città continua a passare da `City.seasonColor()` nella palette
+  del terreno (`terrainPalette`), quindi prato e foreste seguono la grafica
+  scelta; tetti e specie di alberi restano quelli del catalogo.
+
 ## Test
 `tests/engine.test.ts` (blocco «bilanciamento e opzioni della città (WP-00)»):
 valori del catalogo in `BALANCE`, anni delle invenzioni in ordine, opzioni
@@ -85,7 +154,13 @@ diversi, `parseCityOptions` (fuori regola e validi), `cleanCityOptions`, gas nel
 1900 rifiutato e nel 2000 no, solare sbloccato nel 1990, disastri spenti,
 `endYear`, colori stagionali per grafica, round-trip dello stato v7, vecchio
 stato senza opzioni, opzioni rotte.
+Blocco «preferenze del giocatore (pp. 35-36)»: valori di riserva, salvataggio e
+rilettura, aggiornamento parziale, valori rotti riparati, limiti di zoom 50%–
+220%, reset. Blocco «invenzioni»: `inventedBy` e `nextInvention` per anno.
 `tests/e2e.mjs`: creazione con opzioni valide (difficoltà 2, anno 1950, grafica
 3, disastri e auto budget spenti) e verifica di `state.version`, `state.options`,
 `funds` 20.000, `year` 1950; casi non validi → 400; reset che tiene le opzioni;
 città senza opzioni con i valori di riserva (normal, 30.000 §, 3000, classica).
+`scratchpad/scenecheck.js`: con zoom alto auto e pedoni non si disegnano; con le
+animazioni spente spariscono uccelli, dirigibile e ombre delle nuvole; i colori
+del prato seguono la grafica scelta.

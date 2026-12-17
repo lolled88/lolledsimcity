@@ -12,6 +12,14 @@ import {
 } from '@/game/city';
 import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
+import {
+  DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS, MAYOR_MAX, YEAR_MAX, YEAR_MIN,
+  inventedBy, nextInvention, parseCityOptions,
+} from '@/game/balance';
+import {
+  ZOOM_MAX_PREF, ZOOM_MIN_PREF, getPrefs, resetPrefs, savePrefs, type Prefs,
+} from '@/game/prefs';
+import { playEffect, stopAudio, syncAudio } from './audio';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T, tileElevation } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
@@ -639,6 +647,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
+    playEffect('notice');
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), 2600);
   }, []);
@@ -705,6 +714,41 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [popChartOpen, setPopChartOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // opzioni della città (pp. 28-30, 68-71) e preferenze locali (pp. 35-36)
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [optMayor, setOptMayor] = useState('');
+  const [optDiff, setOptDiff] = useState(1);
+  const [optYear, setOptYear] = useState(String(YEAR_MAX));
+  const [optDisasters, setOptDisasters] = useState(true);
+  const [optBudget, setOptBudget] = useState(true);
+  const [optLook, setOptLook] = useState(0);
+  const [optError, setOptError] = useState<string | null>(null);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs>(() => getPrefs());
+  const prefsRef = useRef(prefs);
+  useEffect(() => { prefsRef.current = prefs; }, [prefs]);
+  const disasterSeenRef = useRef(0);
+  const disasterCamRef = useRef<string | null>(null);
+  const tipsShownRef = useRef(false);
+  // preferenze salvate nel browser e audio procedurale (si sblocca al primo tocco)
+  useEffect(() => {
+    syncAudio(prefsRef.current);
+    const unlock = () => syncAudio(getPrefs());
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      stopAudio();
+    };
+  }, []);
+  // consiglio all'apertura della città (preferenza "Show tips at startup")
+  useEffect(() => {
+    if (!city || tipsShownRef.current) return;
+    tipsShownRef.current = true;
+    const id = setTimeout(() => {
+      if (getPrefs().showTips) showNotice('Tip: drag to pan, scroll to zoom, R lays a road and O opens the Budget.');
+    }, 600);
+    return () => clearTimeout(id);
+  }, [city, showNotice]);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [connectAsk, setConnectAsk] = useState<{
     dir: ConnectionDir;
@@ -851,6 +895,18 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (!c) return;
       c.simulate(neighborFlowsRef.current, neighborExportRef.current);
       c.funds += (c.stats.income - c.stats.expenses) / 24;
+      // disastri: suono per il nuovo avviso e, con la preferenza, la vista va sul disastro
+      const disCount = c.dialogs.filter((d) => d.startsWith('disaster_')).length;
+      if (disCount > disasterSeenRef.current) playEffect('disaster');
+      disasterSeenRef.current = disCount;
+      const ad = c.activeDisaster;
+      if (ad && prefsRef.current.autoDisaster) {
+        const key = `${ad.kind}:${ad.r}:${ad.c}`;
+        if (disasterCamRef.current !== key) {
+          disasterCamRef.current = key;
+          setCam((cv) => clampCamera({ ...cv, cx: ad.c, cy: ad.r }));
+        }
+      }
       if (c.generated % 4 === 0) {
         c.month = (c.month + 1) % 12;
         if (c.month === 0) {
@@ -991,6 +1047,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'escape') {
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
         setArchitectPlace(null);
+        setOptionsOpen(false); setPrefsOpen(false);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
       }
@@ -1023,6 +1080,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!c || !ops.length) return;
     const res = c.apply(ops);
     if (res.changed) {
+      playEffect('build');
       dirtyRef.current = true;
       setVersion((v) => v + 1);
     }
@@ -1596,6 +1654,58 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     setOpenGroup(null);
     setOverlay((o) => (o === 'rci' ? 'rciR' : o === 'rciR' ? 'rciC' : o === 'rciC' ? 'rciI' : o === 'rciI' ? 'none' : 'rci'));
   };
+  // opzioni della città: bozza del pannello, invenzioni all'anno scelto e fondi della difficoltà
+  const optYearNum = Number(optYear);
+  const optYearOk = Number.isFinite(optYearNum);
+  const optInventions = optYearOk ? inventedBy(optYearNum) : [];
+  const optNext = optYearOk ? nextInvention(optYearNum) : null;
+  const optUpcoming = optYearOk
+    ? (Object.keys(INVENTIONS) as (keyof typeof INVENTIONS)[])
+        .filter((k) => INVENTIONS[k] > optYearNum)
+        .sort((a, b) => INVENTIONS[a] - INVENTIONS[b])
+        .slice(0, 4)
+    : [];
+  const optFunds = DIFFICULTY_INFO[DIFFICULTY_ORDER[optDiff] ?? 'normal'].funds;
+  const openCityOptions = () => {
+    const c = cityRef.current;
+    if (!c) return;
+    setOptMayor(c.options.mayor);
+    setOptDiff(Math.max(0, DIFFICULTY_ORDER.indexOf(c.options.difficulty)));
+    setOptYear(String(c.options.startYear));
+    setOptDisasters(c.options.disasters);
+    setOptBudget(c.options.autoBudget);
+    setOptLook(Math.max(0, LOOK_ORDER.indexOf(c.options.look)));
+    setOptError(null);
+    setOptionsOpen(true);
+    setOpenGroup(null);
+  };
+  const applyCityOptions = () => {
+    const c = cityRef.current;
+    if (!c) return;
+    const parsed = parseCityOptions({
+      mayor: optMayor,
+      difficulty: optDiff,
+      startYear: Number(optYear),
+      disasters: optDisasters,
+      autoBudget: optBudget,
+      look: optLook,
+    });
+    if (!parsed.ok) { setOptError(parsed.error); playEffect('error'); return; }
+    c.options = parsed.options;
+    // l'anno iniziale cambia solo prima del primo giorno simulato
+    if (c.generated === 0) c.year = parsed.options.startYear;
+    dirtyRef.current = true;
+    setVersion((v) => v + 1);
+    setOptError(null);
+    setOptionsOpen(false);
+    showNotice('City options applied: save the city to keep them.');
+  };
+  const changePrefs = (next: Prefs) => {
+    const saved = savePrefs(next);
+    setPrefs(saved);
+    syncAudio(saved);
+    playEffect('click');
+  };
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
@@ -1731,6 +1841,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
             Budget
+          </button>
+          <button
+            onClick={openCityOptions}
+            title="City options: mayor, difficulty, start year, disasters, auto budget and graphics"
+            className={`rounded border px-2.5 py-1 text-xs transition ${optionsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            City options
+          </button>
+          <button
+            onClick={() => setPrefsOpen(true)}
+            title="Preferences: performance, general, sound"
+            className={`rounded border px-2.5 py-1 text-xs transition ${prefsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            Preferences
           </button>
           <button onClick={() => void leave()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
             ← Region
@@ -2488,6 +2612,176 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
 
         {/* Building Architect Plus (cap. 34): progetta e piazza edifici personalizzati */}
+        {/* Opzioni della città (pp. 28-30, 68-71): difficoltà, anno, disastri, auto budget, grafica */}
+        {optionsOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setOptionsOpen(false)}>
+            <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">⚙️ City options</span>
+                <button onClick={() => setOptionsOpen(false)} aria-label="Close city options" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-[11px]">
+                <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2.5 py-2">
+                  <div className="text-[10px] uppercase tracking-wide text-[#3a4a78]">City</div>
+                  <div className="text-sm font-bold text-[#142040]">{meta?.name ?? 'City'}</div>
+                  <div className="text-[10px] text-[#4a5a84]">
+                    Sector ({meta?.sx},{meta?.sy}) · lot {meta?.pw ?? 1}×{meta?.ph ?? 1} sectors{city.scenario?.status === 'active' ? ' · scenario in progress' : ''}
+                  </div>
+                </div>
+                <label className="block">
+                  <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Mayor name (1–{MAYOR_MAX} characters)</span>
+                  <input value={optMayor} onChange={(e) => setOptMayor(e.target.value)} maxLength={MAYOR_MAX} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                </label>
+                <div>
+                  <div className="mb-1 text-[10px] text-[#3a4a78]">Difficulty</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DIFFICULTY_ORDER.map((d, i) => {
+                      const info = DIFFICULTY_INFO[d];
+                      return (
+                        <button key={d} onClick={() => setOptDiff(i)} className={`rounded-lg border px-2 py-1.5 text-left transition ${optDiff === i ? 'border-sky-500 bg-sky-100' : 'border-[#9fb0e0] bg-white/60 hover:bg-white/90'}`}>
+                          <div className="text-[11px] font-bold text-[#142040]">{info.label}</div>
+                          <div className="text-[9px] leading-tight text-[#4a5a84]">§ {info.funds.toLocaleString('en-US')} at the start</div>
+                          <div className="text-[9px] leading-tight text-[#4a5a84]">Demand ×{info.demandMul.toFixed(2)} · events ×{info.eventRate.toFixed(1)}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <label className="block">
+                  <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Start year ({YEAR_MIN}–{YEAR_MAX})</span>
+                  <span className="flex items-center gap-2">
+                    <input type="number" min={YEAR_MIN} max={YEAR_MAX} value={optYear} onChange={(e) => setOptYear(e.target.value)} disabled={city.generated > 0} className="w-24 rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500 disabled:opacity-50" />
+                    <span className="text-[10px] text-[#4a5a84]">{city.generated > 0 ? 'The city has started: the start year is fixed.' : 'Sets the year of the city when it starts.'}</span>
+                  </span>
+                </label>
+                <p className="rounded-lg border border-[#9fb0e0] bg-white/50 px-2 py-1 text-[10px] leading-snug text-[#3a4a78]">
+                  Inventions available: {optInventions.length} of {Object.keys(INVENTIONS).length}
+                  {optNext ? ` · next: ${optNext.key.replace(/_/g, ' ')} in ${optNext.year}` : ' · every invention is available'}
+                  {optUpcoming.length > 0 ? ` · later: ${optUpcoming.map((k) => `${k.replace(/_/g, ' ')} ${INVENTIONS[k]}`).join(', ')}` : ''}
+                </p>
+                <label className="flex items-start gap-2 rounded-lg border border-[#9fb0e0] bg-white/50 px-2 py-1.5">
+                  <input type="checkbox" checked={optDisasters} onChange={(e) => setOptDisasters(e.target.checked)} className="mt-0.5 accent-sky-600" />
+                  <span>
+                    <span className="block font-semibold text-[#142040]">Random disasters</span>
+                    <span className="block text-[10px] text-[#4a5a84]">Tornadoes, fires, earthquakes, riots, UFOs and meltdowns. Disasters started by scenarios still run.</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 rounded-lg border border-[#9fb0e0] bg-white/50 px-2 py-1.5">
+                  <input type="checkbox" checked={optBudget} onChange={(e) => setOptBudget(e.target.checked)} className="mt-0.5 accent-sky-600" />
+                  <span>
+                    <span className="block font-semibold text-[#142040]">Auto budget</span>
+                    <span className="block text-[10px] text-[#4a5a84]">The financial advisor keeps the budgets and opens the Budget at the end of a year only when the treasury is in the red.</span>
+                  </span>
+                </label>
+                <div>
+                  <div className="mb-1 text-[10px] text-[#3a4a78]">Graphics look</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LOOK_ORDER.map((l, i) => {
+                      const info = LOOKS[l];
+                      const sw = `rgb(${Math.max(0, Math.min(255, 120 + info.tint[0]))}, ${Math.max(0, Math.min(255, 176 + info.tint[1]))}, ${Math.max(0, Math.min(255, 116 + info.tint[2]))})`;
+                      return (
+                        <button key={l} onClick={() => setOptLook(i)} className={`rounded-lg border px-2 py-1.5 text-left transition ${optLook === i ? 'border-sky-500 bg-sky-100' : 'border-[#9fb0e0] bg-white/60 hover:bg-white/90'}`}>
+                          <span className="flex items-center gap-1.5">
+                            <span className="inline-block h-3.5 w-3.5 rounded-sm border border-black/20" style={{ backgroundColor: sw }} />
+                            <span className="text-[11px] font-bold text-[#142040]">{info.label}</span>
+                          </span>
+                          <span className="mt-0.5 block text-[9px] leading-tight text-[#4a5a84]">{info.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <p className="text-[10px] leading-snug text-[#4a5a84]">
+                  A new city at this difficulty starts with § {optFunds.toLocaleString('en-US')}. Difficulty changes demand, approval and random events from the next simulated day; look, disasters and auto budget apply right away. Save the city to keep the new options.
+                </p>
+                {optError && (
+                  <div className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700">{optError}</div>
+                )}
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-[#9fb0e0] px-3 py-2">
+                <button onClick={() => setOptionsOpen(false)} className="rounded-lg border border-[#7f95d4] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#17244c] transition hover:bg-white">Cancel</button>
+                <button onClick={applyCityOptions} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500">Apply options</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Preferenze del giocatore (pp. 35-36): performance, generali, suono */}
+        {prefsOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setPrefsOpen(false)}>
+            <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">⚙️ Preferences</span>
+                <button onClick={() => setPrefsOpen(false)} aria-label="Close preferences" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-[11px]">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">Performance</div>
+                <label className="block rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <span className="flex items-center justify-between text-[11px] font-semibold text-[#142040]">
+                    <span>Traffic visible at zoom</span>
+                    <span className="tabular-nums text-[#3a4a78]">{Math.round(prefs.trafficZoom * 100)}%</span>
+                  </span>
+                  <input type="range" min={ZOOM_MIN_PREF} max={ZOOM_MAX_PREF} step={0.05} value={prefs.trafficZoom} onChange={(e) => changePrefs({ ...prefs, trafficZoom: Number(e.target.value) })} className="mt-1 w-full accent-sky-600" />
+                  <span className="mt-0.5 block text-[10px] text-[#4a5a84]">Cars are drawn at this zoom or closer (50%–220%).</span>
+                </label>
+                <label className="block rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <span className="flex items-center justify-between text-[11px] font-semibold text-[#142040]">
+                    <span>Citizens visible at zoom</span>
+                    <span className="tabular-nums text-[#3a4a78]">{Math.round(prefs.pedZoom * 100)}%</span>
+                  </span>
+                  <input type="range" min={ZOOM_MIN_PREF} max={ZOOM_MAX_PREF} step={0.05} value={prefs.pedZoom} onChange={(e) => changePrefs({ ...prefs, pedZoom: Number(e.target.value) })} className="mt-1 w-full accent-sky-600" />
+                  <span className="mt-0.5 block text-[10px] text-[#4a5a84]">Pedestrians are drawn at this zoom or closer (50%–220%).</span>
+                </label>
+                <label className="flex items-start gap-2 rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <input type="checkbox" checked={prefs.animations} onChange={(e) => changePrefs({ ...prefs, animations: e.target.checked })} className="mt-0.5 accent-sky-600" />
+                  <span>
+                    <span className="block font-semibold text-[#142040]">Other animations</span>
+                    <span className="block text-[10px] text-[#4a5a84]">Cloud shadows, birds, smoke, construction dust and the blimp.</span>
+                  </span>
+                </label>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">General</div>
+                <label className="flex items-start gap-2 rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <input type="checkbox" checked={prefs.showTips} onChange={(e) => changePrefs({ ...prefs, showTips: e.target.checked })} className="mt-0.5 accent-sky-600" />
+                  <span>
+                    <span className="block font-semibold text-[#142040]">Show tips at startup</span>
+                    <span className="block text-[10px] text-[#4a5a84]">A short controls tip when the city opens.</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <input type="checkbox" checked={prefs.autoDisaster} onChange={(e) => changePrefs({ ...prefs, autoDisaster: e.target.checked })} className="mt-0.5 accent-sky-600" />
+                  <span>
+                    <span className="block font-semibold text-[#142040]">Go to the disaster</span>
+                    <span className="block text-[10px] text-[#4a5a84]">The view moves to the emergency as soon as it starts.</span>
+                  </span>
+                </label>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">Sound</div>
+                <div className="rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {(['music', 'ambient', 'effects'] as const).map((k) => (
+                      <label key={k} className="flex items-center gap-1.5">
+                        <input type="checkbox" checked={prefs.sound[k]} onChange={(e) => changePrefs({ ...prefs, sound: { ...prefs.sound, [k]: e.target.checked } })} className="accent-sky-600" />
+                        <span className="font-semibold text-[#142040]">{k === 'music' ? 'Music' : k === 'ambient' ? 'Ambience' : 'Effects'}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="mt-1.5 block">
+                    <span className="flex items-center justify-between text-[10px] text-[#3a4a78]">
+                      <span>Volume</span><span className="tabular-nums">{prefs.sound.volume}%</span>
+                    </span>
+                    <input type="range" min={0} max={100} step={5} value={prefs.sound.volume} onChange={(e) => changePrefs({ ...prefs, sound: { ...prefs.sound, volume: Number(e.target.value) } })} className="mt-1 w-full accent-sky-600" />
+                  </label>
+                  <span className="mt-0.5 block text-[10px] text-[#4a5a84]">Procedural audio: music, air and effects are generated in the browser, no audio files.</span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[#9fb0e0] px-3 py-2">
+                <button onClick={() => changePrefs(resetPrefs())} className="rounded-lg border border-[#7f95d4] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#17244c] transition hover:bg-white">Reset to defaults</button>
+                <button onClick={() => setPrefsOpen(false)} className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500">Done</button>
+              </div>
+              <div className="px-3 pb-2 text-[10px] text-[#4a5a84]">Preferences stay in this browser, not in the city save.</div>
+            </div>
+          </div>
+        )}
+
         {architectOpen && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setArchitectOpen(false)}>
             <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>

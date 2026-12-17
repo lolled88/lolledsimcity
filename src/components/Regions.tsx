@@ -8,6 +8,10 @@ import {
   sectorTerrainKind, T, type RegionOptions, type RegionRoutes, type TerrainPreview,
 } from '@/game/terrain';
 import { lotAt, regionLots, type RegionLot } from '@/game/regionLots';
+import {
+  DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS,
+  MAYOR_MAX, YEAR_MAX, YEAR_MIN, inventedBy, nextInvention, parseCityOptions,
+} from '@/game/balance';
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
 
 // ---------------------------------------------------------------------------
@@ -39,6 +43,31 @@ interface RegionWizard {
   previewBase: string;
   preset: string | null;
 }
+
+/** Passi del wizard "Found city" (pp. 28-30, 68-71). */
+const FOUND_STEPS = ['City name', 'Mayor', 'Difficulty', 'Start year', 'Disasters & budget', 'Graphics', 'Confirm'] as const;
+
+interface FoundWizard {
+  step: number;
+  name: string;
+  mayor: string;
+  difficulty: number;
+  startYear: string;
+  disasters: boolean;
+  autoBudget: boolean;
+  look: number;
+}
+
+const NEW_FOUND: FoundWizard = {
+  step: 0,
+  name: 'New City',
+  mayor: DEFAULT_CITY_OPTIONS.mayor,
+  difficulty: Math.max(0, DIFFICULTY_ORDER.indexOf(DEFAULT_CITY_OPTIONS.difficulty)),
+  startYear: String(DEFAULT_CITY_OPTIONS.startYear),
+  disasters: DEFAULT_CITY_OPTIONS.disasters,
+  autoBudget: DEFAULT_CITY_OPTIONS.autoBudget,
+  look: Math.max(0, LOOK_ORDER.indexOf(DEFAULT_CITY_OPTIONS.look)),
+};
 
 const OPTION_SLIDERS: [keyof RegionOptions, string, string, string][] = [
   ['relief', 'Relief', 'Flat plains', 'Mountains'],
@@ -318,6 +347,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
           </div>
         </div>
       )}
+
     </div>
   );
 }
@@ -1423,7 +1453,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [detail, setDetail] = useState<RegionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ x: number; y: number } | null>(null);
-  const [cityName, setCityName] = useState('New City');
+  const [found, setFound] = useState<FoundWizard | null>(null);
   const [pending, setPending] = useState(false);
   const [viewMode, setViewMode] = useState<'map' | '3d'>('3d');
   const [view, setView] = useState<RegionViewState>({ zoom: 1, x: 0, y: 0 });
@@ -1483,23 +1513,75 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     return TERRAIN_LABEL[sectorTerrainKind(detail.region.seed, selected.x, selected.y)] ?? 'Land';
   }, [detail, selected]);
 
+  /** Apre il wizard "Found city" (nome, sindaco, difficoltà, anno, opzioni, grafica). */
+  function openFound() {
+    if (!selected) return;
+    setError(null);
+    setFound({ ...NEW_FOUND });
+  }
+
+  /** Passo avanti del wizard: controlla il campo del passo corrente. */
+  function foundNext() {
+    if (!found) return;
+    const w = found;
+    if (w.step === 0) {
+      const n = w.name.trim();
+      if (n.length < 1 || n.length > 40) { setError('Give the city a name (1-40 characters).'); return; }
+      setError(null);
+      setFound({ ...w, name: n, step: 1 });
+      return;
+    }
+    if (w.step === 1) {
+      const m = w.mayor.trim();
+      if (m.length < 1 || m.length > MAYOR_MAX) { setError(`Give the mayor a name (1-${MAYOR_MAX} characters).`); return; }
+      setError(null);
+      setFound({ ...w, mayor: m, step: 2 });
+      return;
+    }
+    if (w.step === 3) {
+      const y = Number(w.startYear);
+      if (!Number.isInteger(y) || y < YEAR_MIN || y > YEAR_MAX) {
+        setError(`Start year must be ${YEAR_MIN}-${YEAR_MAX}.`);
+        return;
+      }
+      setError(null);
+      setFound({ ...w, startYear: String(y), step: 4 });
+      return;
+    }
+    if (w.step < FOUND_STEPS.length - 1) {
+      setError(null);
+      setFound({ ...w, step: w.step + 1 });
+    }
+  }
+
   async function foundCity() {
-    if (!selected || pending) return;
-    const n = cityName.trim();
+    if (!found || !selected || pending) return;
     const lot = selectedLot ?? lotAt(lots, selected.x, selected.y);
-    if (n.length < 1) { setError('Give the city a name.'); return; }
     if (!lot) { setError('Choose a city lot on the map.'); return; }
     if (selectedLotConflict) {
       setError(`This lot is already used by ${selectedLotConflict.name}: choose another lot.`);
       return;
     }
+    const parsed = parseCityOptions({
+      mayor: found.mayor,
+      difficulty: found.difficulty,
+      startYear: Number(found.startYear),
+      disasters: found.disasters,
+      autoBudget: found.autoBudget,
+      look: found.look,
+    });
+    if (!parsed.ok) { setError(parsed.error); return; }
+    const n = found.name.trim();
+    if (n.length < 1 || n.length > 40) { setError('Give the city a name (1-40 characters).'); return; }
     setPending(true);
     setError(null);
     try {
       const res = await fetch(`/api/regions/${regionId}/cities`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: n, sector_x: lot.x, sector_y: lot.y, plot_w: lot.w, plot_h: lot.h }),
+        body: JSON.stringify({
+          name: n, sector_x: lot.x, sector_y: lot.y, plot_w: lot.w, plot_h: lot.h, options: parsed.options,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { city?: { id: string }; error?: string };
       if (!res.ok || !data.city) throw new Error(data.error ?? 'Founding failed.');
@@ -1561,6 +1643,20 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       setBusy(false);
     }
   }
+
+  // invenzioni disponibili all'anno scelto nel wizard
+  const fwYear = found ? Number(found.startYear) : 0;
+  const fwYearOk = found !== null && Number.isFinite(fwYear);
+  const fwInventions = fwYearOk ? inventedBy(fwYear) : [];
+  const fwNext = fwYearOk ? nextInvention(fwYear) : null;
+  const fwUpcoming = fwYearOk
+    ? (Object.keys(INVENTIONS) as (keyof typeof INVENTIONS)[])
+        .filter((k) => INVENTIONS[k] > fwYear)
+        .sort((a, b) => INVENTIONS[a] - INVENTIONS[b])
+        .slice(0, 5)
+    : [];
+  const fwDiff = DIFFICULTY_INFO[DIFFICULTY_ORDER[found?.difficulty ?? 1]];
+  const fwLook = LOOKS[LOOK_ORDER[found?.look ?? 0]];
 
   const legend: [string, string][] = [
     ['#58884e', 'Plains'], ['#2a5a3a', 'Forest'], ['#7e7868', 'Rocky hills'], ['#d3c397', 'Beach'],
@@ -1760,21 +1856,16 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                       </div>
                     </div>
                   )}
-                  <input
-                    value={cityName}
-                    onChange={(e) => setCityName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') foundCity(); }}
-                    maxLength={40}
-                    placeholder="City name"
-                    className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
-                  />
                   <button
-                    onClick={foundCity}
-                    disabled={pending}
+                    onClick={openFound}
+                    disabled={pending || !!selectedLotConflict}
                     className="w-full rounded-lg bg-sky-500 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
                   >
-                    {pending ? 'Founding…' : 'Found city'}
+                    Found city… →
                   </button>
+                  <p className="text-[10px] leading-snug text-slate-500">
+                    The wizard asks for the city name, the mayor, the difficulty, the start year, disasters &amp; auto budget and the graphics look.
+                  </p>
                 </div>
               )}
             </>
@@ -1804,6 +1895,303 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
           )}
         </div>
       </aside>
+
+      {found && selected && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs uppercase tracking-wide text-sky-300">
+                  Found city · {found.step + 1} of {FOUND_STEPS.length} · {FOUND_STEPS[found.step]}
+                </div>
+                <h3 className="mt-0.5 text-xl font-semibold text-white">{found.name.trim() || 'New city'}</h3>
+              </div>
+              <button
+                onClick={() => { if (!pending) setFound(null); }}
+                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-sm text-slate-300 transition hover:bg-white/10"
+              >
+                Close
+              </button>
+            </div>
+
+            {error && (
+              <div className="mb-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{error}</div>
+            )}
+
+            {found.step === 0 && (
+              <div>
+                <p className="text-sm text-slate-400">
+                  Name the city. The lot comes from the region layout: its size and the terrain decide where the city grows.
+                </p>
+                <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">City name</label>
+                <input
+                  value={found.name}
+                  onChange={(e) => setFound({ ...found, name: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') foundNext(); }}
+                  maxLength={40}
+                  autoFocus
+                  placeholder="City name"
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
+                />
+                {selectedLot && (
+                  <div className={`mt-3 rounded-lg border px-3 py-2 text-[11px] ${selectedLotConflict ? 'border-rose-400/30 bg-rose-500/10 text-rose-100' : 'border-sky-400/30 bg-sky-500/10 text-sky-100'}`}>
+                    <div className="font-semibold">
+                      Lot {selectedLot.w}×{selectedLot.h} sectors · {selectedLot.w * SECTOR_W}×{selectedLot.h * SECTOR_H} tiles
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-300">
+                      {selectedTerrain ? `Terrain: ${selectedTerrain}. ` : ''}
+                      {selectedLotConflict
+                        ? `This lot is already used by ${selectedLotConflict.name}. Choose another lot.`
+                        : 'The lot size comes from the region layout.'}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {found.step === 1 && (
+              <div>
+                <p className="text-sm text-slate-400">
+                  Who is the mayor? The name appears in dialogs, city news, snapshots and scenario results.
+                </p>
+                <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">Mayor name</label>
+                <input
+                  value={found.mayor}
+                  onChange={(e) => setFound({ ...found, mayor: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') foundNext(); }}
+                  maxLength={MAYOR_MAX}
+                  autoFocus
+                  placeholder="Mayor name"
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
+                />
+                <div className="mt-1 text-[10px] text-slate-500">{found.mayor.trim().length}/{MAYOR_MAX} characters</div>
+              </div>
+            )}
+
+            {found.step === 2 && (
+              <div>
+                <p className="text-sm text-slate-400">
+                  Difficulty sets the starting funds, the demand for land, the citizens&apos; approval and how often events happen.
+                </p>
+                <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                  {DIFFICULTY_ORDER.map((d, i) => {
+                    const info = DIFFICULTY_INFO[d];
+                    const sel = found.difficulty === i;
+                    return (
+                      <button
+                        key={d}
+                        onClick={() => setFound({ ...found, difficulty: i })}
+                        className={`rounded-xl border px-3 py-2.5 text-left transition ${sel ? 'border-sky-400 bg-sky-500/20' : 'border-white/10 bg-white/[0.04] hover:border-sky-400/40 hover:bg-white/[0.08]'}`}
+                      >
+                        <div className="text-sm font-semibold text-white">{info.label}</div>
+                        <div className="mt-1 text-[11px] text-slate-200">Starting funds: § {info.funds.toLocaleString('en-US')}</div>
+                        <div className="text-[11px] text-slate-400">Demand ×{info.demandMul.toFixed(2)}</div>
+                        <div className="text-[11px] text-slate-400">Approval {info.approvalBias > 0 ? '+' : ''}{info.approvalBias}</div>
+                        <div className="text-[11px] text-slate-400">Events ×{info.eventRate.toFixed(1)}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Changing difficulty later keeps the treasury and changes demand, approval and random events from the next day.
+                </p>
+              </div>
+            )}
+
+            {found.step === 3 && (
+              <div>
+                <p className="text-sm text-slate-400">
+                  The start year decides which buildings have already been invented: coal and oil plants arrive in 1900, the subway in 1912,
+                  gas in 1955, nuclear in 1965, wind in 1980, solar in 1990 and fusion in 2050.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <input
+                    type="number"
+                    min={YEAR_MIN}
+                    max={YEAR_MAX}
+                    value={found.startYear}
+                    onChange={(e) => setFound({ ...found, startYear: e.target.value })}
+                    className="w-28 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-sky-400"
+                  />
+                  <input
+                    type="range"
+                    min={YEAR_MIN}
+                    max={YEAR_MAX}
+                    step={1}
+                    value={Math.max(YEAR_MIN, Math.min(YEAR_MAX, Number.isFinite(fwYear) ? fwYear : YEAR_MIN))}
+                    onChange={(e) => setFound({ ...found, startYear: e.target.value })}
+                    className="min-w-[12rem] flex-1 accent-sky-400"
+                  />
+                  <span className="text-sm font-semibold tabular-nums text-white">{found.startYear}</span>
+                </div>
+                <div className="mt-1 flex justify-between text-[10px] text-slate-500">
+                  <span>{YEAR_MIN}</span><span>{YEAR_MAX}</span>
+                </div>
+                <div className="mt-3 rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-100">
+                  <div className="font-semibold">
+                    Inventions available: {fwInventions.length} of {Object.keys(INVENTIONS).length}
+                    {fwNext ? ` · next: ${fwNext.key.replace(/_/g, ' ')} in ${fwNext.year}` : ' · every invention is available'}
+                  </div>
+                  {fwInventions.length > 0 && (
+                    <div className="mt-1 text-[10px] text-sky-200">
+                      Available now: {fwInventions.map((k) => k.replace(/_/g, ' ')).join(', ')}
+                    </div>
+                  )}
+                  {fwUpcoming.length > 0 && (
+                    <div className="mt-0.5 text-[10px] text-slate-300">
+                      Later: {fwUpcoming.map((k) => `${k.replace(/_/g, ' ')} ${INVENTIONS[k]}`).join(' · ')}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {found.step === 4 && (
+              <div className="space-y-2">
+                <p className="text-sm text-slate-400">Two choices from City Options (pp. 68-71); you can change them in game later.</p>
+                <label className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={found.disasters}
+                    onChange={(e) => setFound({ ...found, disasters: e.target.checked })}
+                    className="mt-1 accent-sky-400"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-white">Random disasters</span>
+                    <span className="block text-[11px] text-slate-400">
+                      Tornadoes, fires, earthquakes, riots, UFOs and meltdowns. Disasters started by scenarios still run.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={found.autoBudget}
+                    onChange={(e) => setFound({ ...found, autoBudget: e.target.checked })}
+                    className="mt-1 accent-sky-400"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-white">Auto budget</span>
+                    <span className="block text-[11px] text-slate-400">
+                      The financial advisor keeps the budgets from year to year and opens the Budget window at the end of a year only when the treasury is in the red.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {found.step === 5 && (
+              <div>
+                <p className="text-sm text-slate-400">
+                  Graphics preference: the tone of grass and trees for every season. It can be changed in City options later.
+                </p>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  {LOOK_ORDER.map((l, i) => {
+                    const info = LOOKS[l];
+                    const sel = found.look === i;
+                    const sw = `rgb(${Math.max(0, Math.min(255, 120 + info.tint[0]))}, ${Math.max(0, Math.min(255, 176 + info.tint[1]))}, ${Math.max(0, Math.min(255, 116 + info.tint[2]))})`;
+                    return (
+                      <button
+                        key={l}
+                        onClick={() => setFound({ ...found, look: i })}
+                        className={`rounded-xl border px-3 py-2 text-left transition ${sel ? 'border-sky-400 bg-sky-500/20' : 'border-white/10 bg-white/[0.04] hover:border-sky-400/40 hover:bg-white/[0.08]'}`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="inline-block h-4 w-4 rounded border border-white/20" style={{ backgroundColor: sw }} />
+                          <span className="text-sm font-semibold text-white">{info.label}</span>
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-tight text-slate-400">{info.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {found.step === 6 && (
+              <div>
+                <p className="text-sm text-slate-400">Check the choices and found the city. The lot comes from the region layout.</p>
+                <dl className="mt-3 space-y-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">City</dt>
+                    <dd className="truncate font-semibold text-white">{found.name.trim() || 'New city'}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Lot</dt>
+                    <dd className="text-right text-slate-200">
+                      {selectedLot
+                        ? `${selectedLot.x},${selectedLot.y} · ${selectedLot.w}×${selectedLot.h} sectors · ${selectedLot.w * SECTOR_W}×${selectedLot.h * SECTOR_H} tiles`
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Mayor</dt>
+                    <dd className="truncate text-slate-200">{found.mayor}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Difficulty</dt>
+                    <dd className="text-right text-slate-200">
+                      {fwDiff.label} · § {fwDiff.funds.toLocaleString('en-US')} at the start · demand ×{fwDiff.demandMul.toFixed(2)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Start year</dt>
+                    <dd className="text-slate-200">{found.startYear} · {fwInventions.length} of {Object.keys(INVENTIONS).length} inventions</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Random disasters</dt>
+                    <dd className="text-slate-200">{found.disasters ? 'On' : 'Off'}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Auto budget</dt>
+                    <dd className="text-slate-200">{found.autoBudget ? 'On' : 'Off'}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Graphics</dt>
+                    <dd className="text-slate-200">{fwLook.label}</dd>
+                  </div>
+                </dl>
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-between gap-2">
+              <button
+                onClick={() => { setError(null); setFound({ ...found, step: Math.max(0, found.step - 1) }); }}
+                disabled={found.step === 0 || pending}
+                className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
+              >
+                ← Back
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setFound(null)}
+                  disabled={pending}
+                  className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                {found.step < FOUND_STEPS.length - 1 ? (
+                  <button
+                    onClick={foundNext}
+                    disabled={pending}
+                    className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
+                  >
+                    Next →
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void foundCity()}
+                    disabled={pending || !!selectedLotConflict}
+                    className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-amber-300 disabled:opacity-50"
+                  >
+                    {pending ? 'Founding…' : 'Found city'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

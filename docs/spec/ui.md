@@ -40,6 +40,10 @@ pp. 63-65; View Data pp. 65-67.
   Budget si apre da solo se i fondi sono negativi, con un avviso.
 - **Anno di invenzione** nel pannello dello strumento: riga
   `Invention year: YYYY (not available before)`.
+- **City options** e **Preferences** (WP-01): pulsanti nella barra in basso;
+  il primo apre il pannello delle opzioni della città (sindaco, difficoltà,
+  anno, disastri, auto budget, grafica), il secondo le preferenze locali
+  (performance, generali, suono). Vedi `city-options.md`.
 - **Ticker**: `cityNews` sceglie la notizia in base allo stato della città;
   le notizie del calendario restano visibili 16 giorni; il pannello News apre
   la lista.

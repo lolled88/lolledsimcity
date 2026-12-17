@@ -6,6 +6,7 @@ import { buildingRise, HA, HB } from './sprites';
 import { roadElevationPx, tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
+import { getPrefs } from '@/game/prefs';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -53,6 +54,11 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const { city, cam, width: w, height: h } = input;
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;
   const zoom = cam.zoom;
+  // preferenze (pp. 35-36): soglie di zoom per auto e pedoni, animazioni non essenziali
+  const prefs = getPrefs();
+  const fx = prefs.animations;
+  const showCars = zoom >= prefs.trafficZoom;
+  const showPeds = zoom >= prefs.pedZoom;
   const ha = HA * zoom;
   const hb = HB * zoom;
   const tiles = city.terrain.tiles;
@@ -94,7 +100,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   };
 
   // ============================================================== ombre delle nuvole
-  for (let k = 0; k < 5; k++) {
+  if (fx) for (let k = 0; k < 5; k++) {
     const seed = hash2i(k * 7 + 1, k * 13 + 3, 501);
     const cxsh = ((time * (0.008 + seed * 0.006) + seed) % 1.4 - 0.2) * w;
     const cysh = (0.12 + 0.76 * hash2i(k * 11 + 5, k * 3, 503)) * h + Math.sin(time * 0.07 + k) * h * 0.04;
@@ -220,7 +226,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     return { x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u, gx: bx - ax, gy: by - ay };
   };
 
-  for (let s = sMin; s <= sMax; s++) {
+  if (showCars) for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
@@ -302,7 +308,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== pedoni sui marciapiedi
-  for (let s = sMin; s <= sMax && zoom >= 0.75; s++) {
+  for (let s = sMin; s <= sMax && showPeds; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
@@ -470,7 +476,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== fumo delle zone industriali
-  for (let s = sMin; s <= sMax; s++) {
+  if (fx) for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
@@ -491,7 +497,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== fumo
-  for (const b of city.buildings.values()) {
+  if (fx) for (const b of city.buildings.values()) {
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
@@ -509,7 +515,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== cantieri in corso
-  if (zoom >= 0.6) for (const b of city.buildings.values()) {
+  if (fx && zoom >= 0.6) for (const b of city.buildings.values()) {
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
@@ -527,7 +533,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     constructionFx(ctx, sx, cyBase, bw, bh, maxH * prog, maxH, zoom, time, hash2i(c, r, 401));
   }
   // cantieri delle zone (lotti in crescita)
-  if (zoom >= 0.6) for (const [o, stamp] of city.zoneStamps) {
+  if (fx && zoom >= 0.6) for (const [o, stamp] of city.zoneStamps) {
     const r = Math.floor(o / MAP_W);
     const c = o % MAP_W;
     if (!inView(r, c)) continue;
@@ -652,12 +658,14 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== dirigibile
-  const blimpX = w * (0.12 + 0.76 * fract(time * 0.011 + 0.3));
-  const blimpY = h * 0.13 + Math.sin(time * 0.35) * 4;
-  drawBlimp(ctx, blimpX, blimpY, zoom * 0.9, time);
+  if (fx) {
+    const blimpX = w * (0.12 + 0.76 * fract(time * 0.011 + 0.3));
+    const blimpY = h * 0.13 + Math.sin(time * 0.35) * 4;
+    drawBlimp(ctx, blimpX, blimpY, zoom * 0.9, time);
+  }
 
   // ============================================================== uccelli
-  for (let k = 0; k < 6; k++) {
+  if (fx) for (let k = 0; k < 6; k++) {
     const seed = hash2i(k * 3 + 7, k * 5 + 1, 511);
     const bx = ((time * (0.018 + seed * 0.01) + seed * 3.7) % 1.3 - 0.15) * w;
     const by = (0.1 + 0.35 * hash2i(k + 2, k + 4, 513)) * h + Math.sin(time * 1.4 + k * 2.1) * 9 * zoom;

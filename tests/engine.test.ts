@@ -5,9 +5,12 @@ import {
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
   BALANCE, DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOKS, LOOK_ORDER,
-  MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventionYear, lookOf,
-  parseCityOptions,
+  MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventedBy, inventionYear,
+  lookOf, nextInvention, parseCityOptions,
 } from '../src/game/balance';
+import {
+  DEFAULT_PREFS, PREFS_KEY, ZOOM_MAX_PREF, ZOOM_MIN_PREF, cleanPrefs, getPrefs, resetPrefs, savePrefs, setPrefsStore,
+} from '../src/game/prefs';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
@@ -1972,6 +1975,73 @@ async function main() {
     check('salvataggio: opzioni rotte nel salvataggio non rompono la città',
       broken.funds === 100 && broken.options.difficulty === 'normal' && broken.options.startYear === YEAR_MAX &&
       broken.options.mayor === DEFAULT_CITY_OPTIONS.mayor);
+  }
+
+  // preferenze del giocatore (pp. 35-36): localStorage, valori di riserva e limiti
+  {
+    const mem: Record<string, string> = {};
+    const memStore = () => ({
+      getItem: (k: string) => (k in mem ? mem[k] : null),
+      setItem: (k: string, v: string) => { mem[k] = v; },
+    });
+    setPrefsStore(memStore());
+    const def = getPrefs();
+    check('preferenze: senza dati valgono i valori di riserva',
+      JSON.stringify(def) === JSON.stringify(DEFAULT_PREFS) &&
+      def.trafficZoom === ZOOM_MIN_PREF && def.pedZoom === 0.75 && def.animations === true &&
+      def.showTips === true && def.autoDisaster === false &&
+      def.sound.music && def.sound.ambient && def.sound.effects && def.sound.volume === 60, def);
+    const saved = savePrefs({
+      trafficZoom: 1.4, pedZoom: 0.9, animations: false, showTips: false, autoDisaster: true,
+      sound: { music: false, ambient: true, effects: false, volume: 35 },
+    });
+    check('preferenze: si salvano nel browser e si rileggono uguali',
+      saved.trafficZoom === 1.4 && saved.pedZoom === 0.9 && saved.animations === false &&
+      saved.showTips === false && saved.autoDisaster === true &&
+      saved.sound.music === false && saved.sound.ambient === true && saved.sound.effects === false &&
+      saved.sound.volume === 35 && !!mem[PREFS_KEY] &&
+      JSON.stringify(getPrefs()) === JSON.stringify(saved) &&
+      JSON.stringify(JSON.parse(mem[PREFS_KEY])) === JSON.stringify(saved), [saved, mem[PREFS_KEY]]);
+    check('preferenze: un aggiornamento parziale tiene gli altri campi',
+      savePrefs({ pedZoom: ZOOM_MAX_PREF }).pedZoom === ZOOM_MAX_PREF &&
+      getPrefs().trafficZoom === 1.4 && getPrefs().animations === false &&
+      getPrefs().sound.volume === 35 && getPrefs().sound.music === false, getPrefs());
+    // un salvataggio con valori rotti viene riparato
+    mem[PREFS_KEY] = JSON.stringify({
+      trafficZoom: 99, pedZoom: 'tanto', animations: 'sì', autoDisaster: 3,
+      sound: { music: 'no', volume: 500 },
+    });
+    setPrefsStore(memStore());
+    const fixed = getPrefs();
+    check('preferenze: i valori rotti o fuori misura prendono la riserva',
+      fixed.trafficZoom === ZOOM_MAX_PREF && fixed.pedZoom === DEFAULT_PREFS.pedZoom &&
+      fixed.animations === DEFAULT_PREFS.animations && fixed.showTips === DEFAULT_PREFS.showTips &&
+      fixed.autoDisaster === DEFAULT_PREFS.autoDisaster && fixed.sound.music === DEFAULT_PREFS.sound.music &&
+      fixed.sound.ambient === DEFAULT_PREFS.sound.ambient && fixed.sound.effects === DEFAULT_PREFS.sound.effects &&
+      fixed.sound.volume === 100, fixed);
+    check('preferenze: i limiti di zoom restano tra 50% e 220%',
+      cleanPrefs({ trafficZoom: 0.1, pedZoom: 9 }).trafficZoom === ZOOM_MIN_PREF &&
+      cleanPrefs({ trafficZoom: 0.1, pedZoom: 9 }).pedZoom === ZOOM_MAX_PREF &&
+      cleanPrefs(null).trafficZoom === DEFAULT_PREFS.trafficZoom &&
+      cleanPrefs({ sound: 'tanto' }).sound.volume === DEFAULT_PREFS.sound.volume &&
+      cleanPrefs({ volume: 50 }).sound.volume === DEFAULT_PREFS.sound.volume, cleanPrefs({ trafficZoom: 0.1, pedZoom: 9 }));
+    const reset = resetPrefs();
+    check('preferenze: il reset riporta ai valori di riserva e riscrive il salvataggio',
+      JSON.stringify(reset) === JSON.stringify(DEFAULT_PREFS) &&
+      JSON.stringify(getPrefs()) === JSON.stringify(DEFAULT_PREFS) &&
+      JSON.parse(mem[PREFS_KEY]).animations === true, mem[PREFS_KEY]);
+    setPrefsStore(null);
+  }
+
+  // invenzioni: elenco per anno e prossima invenzione (wizard e pannello opzioni)
+  {
+    check('invenzioni: inventedBy e nextInvention seguono gli anni',
+      inventedBy(1899).length === 0 && inventedBy(1900).length === 2 && inventedBy(1954).length === 5 &&
+      inventedBy(1959).length === 6 && inventedBy(1960).length === 7 && inventedBy(3000).length === Object.keys(INVENTIONS).length &&
+      nextInvention(1899)?.key === 'coal' && nextInvention(1899)?.year === 1900 &&
+      nextInvention(1950)?.key === 'gas' && nextInvention(1950)?.year === 1955 &&
+      nextInvention(2050) === null && nextInvention(3000) === null,
+      [inventedBy(1960), nextInvention(1950)]);
   }
 
   if (failures) {
