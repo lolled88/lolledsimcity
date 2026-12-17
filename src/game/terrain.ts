@@ -27,8 +27,8 @@ export interface Terrain {
 
 // Il fiume attraversa l'intera regione da nord a sud: il suo centro è in
 // coordinate MONDO, quindi passa da un settore all'altro senza scalini.
-const RIVER_WORLD_X = 16.5 * SECTOR_W;
-const RIVER_WORLD_Y = 16.5 * SECTOR_H;
+const RIVER_WORLD_X = (REGION_SECTORS / 2 + 0.5) * SECTOR_W;
+const RIVER_WORLD_Y = (REGION_SECTORS / 2 + 0.5) * SECTOR_H;
 
 // ---------------------------------------------------------------------------
 // Opzioni della regione (wizard di creazione in stile SimCity 3000): rilievo,
@@ -47,9 +47,11 @@ export interface RegionOptions {
   trees: number;
   /** 0 quasi mai neve → 1 cime innevate */
   snow: number;
+  /** 0 nessun mare → 1 costa con mare e isole a est/sud */
+  sea: number;
 }
 
-export const DEFAULT_REGION_OPTIONS: RegionOptions = { relief: 0.5, water: 0.5, river: 0.5, trees: 0.5, snow: 0.5 };
+export const DEFAULT_REGION_OPTIONS: RegionOptions = { relief: 0.5, water: 0.5, river: 0.5, trees: 0.5, snow: 0.5, sea: 0.15 };
 
 export interface RegionPreset {
   id: string;
@@ -59,17 +61,18 @@ export interface RegionPreset {
 }
 
 export const REGION_PRESETS: RegionPreset[] = [
-  { id: 'plains', name: 'Plains', hint: 'Flat farmland, a few small lakes', options: { relief: 0.12, water: 0.22, river: 0.45, trees: 0.28, snow: 0.04 } },
-  { id: 'hills', name: 'Rolling hills', hint: 'Gentle hills, woods and streams', options: { relief: 0.45, water: 0.45, river: 0.5, trees: 0.5, snow: 0.22 } },
-  { id: 'mountains', name: 'Mountain range', hint: 'High rocky peaks and snow', options: { relief: 0.95, water: 0.35, river: 0.55, trees: 0.42, snow: 0.88 } },
-  { id: 'lakes', name: 'Lake district', hint: 'Large lakes, islands and beaches', options: { relief: 0.3, water: 0.92, river: 0.55, trees: 0.55, snow: 0.12 } },
-  { id: 'valley', name: 'River valley', hint: 'Wide winding river, lush banks', options: { relief: 0.4, water: 0.45, river: 0.95, trees: 0.68, snow: 0.18 } },
-  { id: 'forest', name: 'Deep forest', hint: 'Dense woods, few clearings', options: { relief: 0.35, water: 0.38, river: 0.4, trees: 0.95, snow: 0.08 } },
+  { id: 'plains', name: 'Plains', hint: 'Flat farmland, a few small lakes', options: { relief: 0.12, water: 0.22, river: 0.45, trees: 0.28, snow: 0.04, sea: 0.08 } },
+  { id: 'hills', name: 'Rolling hills', hint: 'Gentle hills, woods and a coast', options: { relief: 0.45, water: 0.45, river: 0.5, trees: 0.5, snow: 0.22, sea: 0.24 } },
+  { id: 'mountains', name: 'Mountain range', hint: 'High rocky peaks and snow', options: { relief: 0.95, water: 0.35, river: 0.55, trees: 0.42, snow: 0.88, sea: 0.12 } },
+  { id: 'lakes', name: 'Lake district', hint: 'Large lakes, islands and beaches', options: { relief: 0.3, water: 0.92, river: 0.55, trees: 0.55, snow: 0.12, sea: 0.2 } },
+  { id: 'valley', name: 'River valley', hint: 'Wide winding river, lush banks', options: { relief: 0.4, water: 0.45, river: 0.95, trees: 0.68, snow: 0.18, sea: 0.4 } },
+  { id: 'forest', name: 'Deep forest', hint: 'Dense woods, few clearings', options: { relief: 0.35, water: 0.38, river: 0.4, trees: 0.95, snow: 0.08, sea: 0.14 } },
+  { id: 'coast', name: 'Coast & islands', hint: 'Open sea, bays and islands', options: { relief: 0.28, water: 0.6, river: 0.5, trees: 0.45, snow: 0.06, sea: 0.85 } },
 ];
 
-const OPTION_KEYS = ['relief', 'water', 'river', 'trees', 'snow'] as const;
+const OPTION_KEYS = ['relief', 'water', 'river', 'trees', 'snow', 'sea'] as const;
 
-/** Seed con le opzioni del wizard: `<base16>-<5 cifre base36>`. */
+/** Seed con le opzioni del wizard: `<base16>-<6 cifre base36>` (5 nei seed precedenti). */
 export function encodeRegionSeed(base: string, options?: Partial<RegionOptions> | null): string {
   if (!options) return base;
   const o = { ...DEFAULT_REGION_OPTIONS, ...options };
@@ -85,11 +88,11 @@ export function parseRegionSeed(seed: string): { base: string; options: RegionOp
   if (dash > 0) {
     const base = seed.slice(0, dash);
     const code = seed.slice(dash + 1);
-    if (base.length >= 16 && code.length === OPTION_KEYS.length && /^[0-9a-z]+$/.test(code)) {
+    if (base.length >= 16 && (code.length === 5 || code.length === 6) && /^[0-9a-z]+$/.test(code)) {
       const v = [...code].map((ch) => Math.min(1, parseInt(ch, 36) / 35));
       return {
         base,
-        options: { relief: v[0], water: v[1], river: v[2], trees: v[3], snow: v[4] },
+        options: { relief: v[0], water: v[1], river: v[2], trees: v[3], snow: v[4], sea: v[5] ?? 0 },
       };
     }
   }
@@ -138,6 +141,8 @@ interface Climate {
   rockShift: number;
   snowShift: number;
   riverScale: number;
+  /** 0 nessun mare → 1 mare profondo a est/sud */
+  sea: number;
 }
 
 export function climateFromOptions(o: RegionOptions): Climate {
@@ -154,6 +159,7 @@ export function climateFromOptions(o: RegionOptions): Climate {
     snowShift: 0.18 - o.snow * 0.42,
     // riverScale: 0 niente fiume, poi da 0.52 a 1.62
     riverScale: o.river <= 0.02 ? 0 : 0.5 + o.river * 1.1,
+    sea: o.sea,
   };
 }
 
@@ -169,51 +175,80 @@ function climateOf(seed: string): Climate | null {
     rockShift: (rng() - 0.5) * 0.14,
     snowShift: (rng() - 0.5) * 0.18,
     riverScale: 0.75 + rng() * 0.6,
+    sea: 0,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Autostrade e ferrovie regionali: poche curve morbide che attraversano tutto
-// il mondo (non più una griglia di linee dritte). Le basi sono i settori
-// 8, 24 (autostrade) e 4, 28 (ferrovie); la deviazione resta dentro il settore,
-// così ogni settore toccato dalla rotta la prosegue identica.
+// Autostrade e ferrovie regionali: poche curve, per lo più dritte con qualche
+// ampia curva ad angolo (niente serpentine frequenti). Le basi sono i settori
+// 16, 48 (autostrade) e 8, 56 (ferrovie) in una regione 64×64; la deviazione
+// resta dentro il settore, così ogni settore toccato dalla rotta la prosegue
+// identica.
 // ---------------------------------------------------------------------------
-const HW_BASES = [8, 24];
-const RAIL_BASES = [4, 28];
+const HW_BASES = [Math.max(1, REGION_SECTORS >> 2), Math.max(1, (REGION_SECTORS * 3) >> 2)];
+const RAIL_BASES = [Math.max(1, REGION_SECTORS >> 3), Math.max(1, (REGION_SECTORS * 7) >> 3)];
 const ROUTE_DEV = 120;
 const RAIL_DEV = 108;
 
+/** Onda triangolare morbida: tratti dritti con poche curve ad angolo. */
+function routeBend(t: number) {
+  const f = t - Math.floor(t);
+  return 4 * Math.abs(f - 0.5) - 1; // -1..1, vertici ad angolo
+}
+
 function hwRowCenter(seedNum: number, base: number, wx: number) {
-  const phase = ((seedNum % 6283) / 1000) + base * 1.37;
+  const W = REGION_SECTORS * SECTOR_W;
+  const phase = ((seedNum % 6283) / 1000) + base * 0.137;
   return (base + 0.5) * SECTOR_H +
-    Math.sin(wx * 0.0011 + phase) * ROUTE_DEV * 0.66 +
-    (fbm(wx / 760, base * 3.1 + 2.5, seedNum + 141, 2) - 0.5) * ROUTE_DEV * 0.62;
+    routeBend(wx / W + phase) * ROUTE_DEV * 0.62 +
+    (fbm(wx / (W * 0.7), base * 3.1 + 2.5, seedNum + 141, 2) - 0.5) * ROUTE_DEV * 0.5;
 }
 
 function hwColCenter(seedNum: number, base: number, wy: number) {
-  const phase = ((seedNum >> 5) % 6283) / 1000 + base * 2.11;
+  const H = REGION_SECTORS * SECTOR_H;
+  const phase = ((seedNum >> 5) % 6283) / 1000 + base * 0.211;
   return (base + 0.5) * SECTOR_W +
-    Math.sin(wy * 0.0012 + phase) * ROUTE_DEV * 0.66 +
-    (fbm(wy / 760, base * 4.3 + 5.5, seedNum + 151, 2) - 0.5) * ROUTE_DEV * 0.62;
+    routeBend(wy / H + phase) * ROUTE_DEV * 0.62 +
+    (fbm(wy / (H * 0.7), base * 4.3 + 5.5, seedNum + 151, 2) - 0.5) * ROUTE_DEV * 0.5;
 }
 
 function railRowCenter(seedNum: number, base: number, wx: number) {
-  const phase = ((seedNum >> 9) % 6283) / 1000 + base * 0.83;
+  const W = REGION_SECTORS * SECTOR_W;
+  const phase = ((seedNum >> 9) % 6283) / 1000 + base * 0.083;
   return (base + 0.5) * SECTOR_H +
-    Math.sin(wx * 0.0012 + phase) * RAIL_DEV * 0.7 +
-    (fbm(wx / 640, base * 2.9 + 1.1, seedNum + 161, 2) - 0.5) * RAIL_DEV * 0.56;
+    routeBend(wx / (W * 0.75) + phase) * RAIL_DEV * 0.56 +
+    (fbm(wx / (W * 0.6), base * 2.9 + 1.1, seedNum + 161, 2) - 0.5) * RAIL_DEV * 0.48;
 }
 
 function railColCenter(seedNum: number, base: number, wy: number) {
-  const phase = ((seedNum >> 13) % 6283) / 1000 + base * 1.29;
+  const H = REGION_SECTORS * SECTOR_H;
+  const phase = ((seedNum >> 13) % 6283) / 1000 + base * 0.129;
   return (base + 0.5) * SECTOR_W +
-    Math.sin(wy * 0.0013 + phase) * RAIL_DEV * 0.7 +
-    (fbm(wy / 640, base * 3.7 + 3.7, seedNum + 171, 2) - 0.5) * RAIL_DEV * 0.56;
+    routeBend(wy / (H * 0.75) + phase) * RAIL_DEV * 0.56 +
+    (fbm(wy / (H * 0.6), base * 3.7 + 3.7, seedNum + 171, 2) - 0.5) * RAIL_DEV * 0.48;
+}
+
+/**
+ * Mare (opzione del wizard): a est e a sud della regione la terra scende sotto
+ * il livello del mare con una costa frastagliata (baie, promontori e isole).
+ */
+function seaDrop(seedNum: number, wx: number, wy: number, sea: number): number {
+  if (sea <= 0) return 0;
+  const W = REGION_SECTORS * SECTOR_W;
+  const H = REGION_SECTORS * SECTOR_H;
+  const edge = Math.min(W - 1 - wx, H - 1 - wy);
+  const depth = sea * 0.34 * Math.min(W, H);
+  const jag = (fbm(wx / 300, wy / 300, seedNum + 71, 3) - 0.5) * 1500 +
+    (valueNoise2D(wx / 90, wy / 90, seedNum + 73) - 0.5) * 500;
+  const s = (depth + jag - edge) / (depth * 0.45 + 300);
+  return s <= 0 ? 0 : Math.min(0.62, s * 0.66);
 }
 
 function baseTileAt(seedNum: number, wx: number, wy: number, climate: Climate | null = null): { tile: number; height: number; raw: number } {
   // rilievo "coarse" per grandi laghi e altopiani; dettaglio fine e colline
-  const coarse = fbm(wx / 160, wy / 160, seedNum, 4);
+  const sea = seaDrop(seedNum, wx, wy, climate?.sea ?? 0);
+  const coarse = fbm(wx / 160, wy / 160, seedNum, 4) - sea;
   const fine = fbm(wx / 52, wy / 52, seedNum + 11, 3);
   const hills = valueNoise2D(wx / 14, wy / 14, seedNum + 31);
   const cs = climate?.waterShift ?? 0;

@@ -1,13 +1,13 @@
 // ---------------------------------------------------------------------------
 // Una "città" qui è un'area di tile di una REGIONE MOLTO GRANDE: fino a
-// 32x32 settori (1.024 città interconnettibili). Ogni settore è 256x256 tile;
+// 64x64 settori (4.096 città interconnettibili). Ogni settore è 256x256 tile;
 // una città può occupare un lotto di più settori (1x1, 2x1, 1x2, 2x2), anche
 // rettangolare: le dimensioni attive della mappa sono MAP_W x MAP_H e si
 // impostano con setCitySize prima di costruire/renderizzare una città.
 // ---------------------------------------------------------------------------
 
-/** Settori per lato della regione (32x32 = 1.024 città). */
-export const REGION_SECTORS = 32;
+/** Settori per lato della regione (64x64 = 4.096 città). */
+export const REGION_SECTORS = 64;
 /** Lato di un settore in tile (sempre 256x256). */
 export const SECTOR_W = 256;
 export const SECTOR_H = 256;

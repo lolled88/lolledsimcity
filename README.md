@@ -3,8 +3,10 @@
 City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessun asset, nome o dato del gioco originale: tutto è originale). Pensato per risolvere i due limiti delle mappe classiche: **mappe troppo piccole** e **città non collegate tra loro**.
 
 - Ogni città è un settore **256×256 tile** (≈ 2×2 km) generato in modo deterministico dal seed.
-- Una regione è una griglia **32×32 settori** (fino a **1.024 lotti di città**), con terreno continuo: laghi, altopiani e due **fiumi che attraversano i confini** dei settori; **poche autostrade e ferrovie regionali curve** (non una griglia di linee dritte) proseguono da un settore all'altro.
-- Il **wizard di creazione regione** (stile SimCity 3000) chiede nome e come si vuole il mondo: preset (Plains, Rolling hills, Mountain range, Lake district, River valley, Deep forest) e cursori per rilievo, acqua, fiume, alberi e neve, con **anteprima dal vivo** prima di creare la regione (le opzioni sono codificate nel seed).
+- Una regione è una griglia **64×64 settori** (fino a **4.096 lotti di città**), con terreno continuo: laghi, altopiani, due **fiumi che attraversano i confini** dei settori e, se scelto, il **mare con costa a est/sud**; **poche autostrade e ferrovie regionali** (tratti dritti con rare curve ad angolo, non una griglia) proseguono da un settore all'altro.
+- Il **wizard di creazione regione** (stile SimCity 3000) chiede nome e come si vuole il mondo: preset (Plains, Rolling hills, Mountain range, Lake district, River valley, Deep forest, Coast & islands) e cursori per rilievo, acqua, fiume, alberi, neve e mare, con **anteprima dal vivo** prima di creare la regione (le opzioni sono codificate nel seed).
+- La vista regione (mappa 2D e rilievo 3D) si **naviga**: trascina per spostarti, rotella o pulsanti `+`/`−` per lo zoom fino al 500%, `Fit` per rivedere tutta la regione.
+- **Trasporti**: strade, viali, superstrade e binari hanno **ponti** dritti sull'acqua (da riva a riva), **rampe** verso i tratti vicini più alti e **gallerie** sotto la montagna (roccia/neve, con arco di pietra agli imbocchi); le **autostrade e ferrovie regionali non si distruggono** né si costruiscono sopra, e le strade costruite si **collegano** ad esse. Gli incroci delle superstrade sono asfalto pieno con corsie che si fermano prima del riquadro giallo, e le curve hanno corsie morbide.
 - La regione è già divisa in **lotti di città** di dimensioni diverse (piccoli, grandi, quadrati e rettangolari, da 1×1 a 4×1 o 3×2 settori): il giocatore sceglie il lotto, non la misura. Ogni città usa il proprio lotto (fino a 768×512 tile) con terreno cucito dai settori vicini. Dalla vista regione si può **resettare una città** o **eliminare una città o l'intera regione**.
 - La vista regione è disponibile anche in **3D** (rilievo isometrico con fianchi, luce da nord-ovest, confini dei lotti e città) oltre alla mappa 2D; ogni nuova regione ha seed a 64 bit e clima/lotti randomizzati (laghi, foreste, rocce, neve, fiumi e rilievo diversi).
 - I settori confinanti si scambiano flussi (energia, acqua, inquinamento, traffico, domanda RCI) ad ogni salvataggio.
@@ -15,7 +17,7 @@ City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessu
 
 1. Registrati o accedi dalla pagina iniziale.
 2. Crea una regione (nome libero) e entra: vedrai la mappa 32×32 dei settori con l'anteprima del terreno; scegli il settore e la misura del lotto della città (1×1, 2×1, 1×2, 2×2).
-3. Clicca un settore libero e **fonda una città**; oppure apri una città esistente.
+3. Clicca un settore libero e **fonda una città**; oppure apri una città esistente. Trascina la mappa per spostarti, rotella o `+`/`−` per lo zoom, `Fit` per l'intera regione.
 4. Nella città: barra a sinistra per zone (R/C/I), strade, cavi, tubi, edifici e demolitore; pannello a destra con i dati della città; rotella per lo zoom, trascina con la mano (o barra spaziatrice / tasto destro) per spostarti; `Bilancio` per tasse e regolamenti; `Salva` (e autosalvataggio ogni 15 s) per salvare su Postgres.
 
 La crescita della città parte da sola nel tempo: servono energia, acqua e accesso stradale; R/C/I crescono in base a domanda, tasse e servizi.

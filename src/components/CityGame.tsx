@@ -418,9 +418,9 @@ function toolDetails(tool: Tool) {
   if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks, buildings and planted trees.', lines: ['Cost: 1-25 §'] };
   if (isRoadTool(tool)) {
     const info = ROAD_INFO[tool];
-    const bridge = tool === 'railtrack' ? '' : ` Drag across water: a bridge is built straight, joining land on both sides (${info.bridge} §).`;
-    const lines = [`Cost: ${info.cost} § per tile${tool === 'railtrack' ? '' : ` · ${info.bridge} § bridge`}`, `Traffic capacity: ${info.capacity}`];
-    return { title: info.label, desc: `${info.desc}${bridge}`, lines };
+    const works = ` Drag across water: bridges are built straight, joining land on both sides (${info.bridge} §). Drag across mountains: a tunnel runs through the rock (${info.tunnel} §).`;
+    const lines = [`Cost: ${info.cost} § per tile · ${info.bridge} § bridge · ${info.tunnel} § tunnel`, `Traffic capacity: ${info.capacity}`];
+    return { title: info.label, desc: `${info.desc}${works}`, lines };
   }
   if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings. It is an overhead layer: it crosses roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings. It is an underground layer on land: it runs under roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
@@ -432,7 +432,7 @@ function toolDetails(tool: Tool) {
     const zt = ZONE_TOOLS[tool as ZoneTool];
     const z = ZONE_TYPES[zt.zone];
     const dens = zt.density === 0 ? 'low density: houses and small shops' : zt.density === 1 ? 'medium density: apartments and offices' : 'high density: towers and big business';
-    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile · 25 § bridge'] };
+    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile'] };
   }
   const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
   const lines = [`Size: ${bt.size}×${bt.size} tiles · Cost: ${bt.cost.toLocaleString('en-US')} §`];

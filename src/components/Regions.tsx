@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
 import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
 import {
@@ -46,6 +46,7 @@ const OPTION_SLIDERS: [keyof RegionOptions, string, string, string][] = [
   ['river', 'River', 'No river', 'Wide river'],
   ['trees', 'Trees', 'Sparse', 'Dense forest'],
   ['snow', 'Snow', 'Rare', 'Snowy peaks'],
+  ['sea', 'Sea', 'No sea', 'Sea and islands'],
 ];
 
 export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
@@ -177,7 +178,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
 
       {wizard && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs uppercase tracking-wide text-sky-300">Region builder · {wizard.step + 1} of 2</div>
@@ -281,7 +282,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
                     <RegionThumb seed={encodeRegionSeed(wizard.previewBase, wizard.options)} />
                   </div>
                   <p className="mt-2 text-[11px] leading-snug text-slate-400">
-                    Rivers, curvy highways and railways are drawn on the preview. The same seed drives the region and its cities.
+                    Rivers, angular highways, railways and the sea are drawn on the preview. The same seed drives the region and its cities (64×64 sectors, drag to pan and scroll to zoom in the region view).
                   </p>
                   <button
                     onClick={() => setWizard({ ...wizard, options: { ...DEFAULT_REGION_OPTIONS }, preset: null })}
@@ -359,8 +360,13 @@ function smoothHeights(h: Float32Array, N: number, passes: number) {
  * Elimina i laghi di una sola cella e i buchi nell'acqua: l'anteprima della
  * regione (e il rilievo 3D) resta con laghi e coste morbide, senza puntini.
  */
-function cleanRegionTiles(tiles: Uint8Array, N: number) {
+function cleanRegionTiles(tiles: Uint8Array, N: number, S = 9) {
   const src = tiles.slice();
+  // soglie scalate con la risoluzione (area delle celle): a 64 settori le celle
+  // sono più grandi, così le miniature non perdono i laghi
+  const k = Math.max(0.12, (S * S) / 81);
+  const keep1 = Math.max(1, Math.round(5 * k));
+  const keep2 = Math.max(1, Math.round(12 * k));
   const around = (x: number, y: number, rad: number) => {
     let wet = 0;
     let total = 0;
@@ -386,9 +392,9 @@ function cleanRegionTiles(tiles: Uint8Array, N: number) {
       const c1 = around(x, y, 1);
       const c2 = around(x, y, 2);
       if (t === T.WATER) {
-        // laghi e coste morbide: via gli stagni di una o due celle
-        if (c1.wet <= 5 || c2.wet < 12) tiles[i] = T.GRASS;
-      } else if (c1.wet >= c1.total - 1 || c2.wet >= c2.total - 5) {
+        // laghi e coste morbide: via gli stagni piccoli e i buchi nell'acqua
+        if (c1.wet <= keep1 || c2.wet < keep2) tiles[i] = T.GRASS;
+      } else if (c1.wet >= c1.total - 1 || c2.wet >= c2.total - Math.max(1, Math.round(5 * k))) {
         tiles[i] = T.WATER;
       }
     }
@@ -410,7 +416,7 @@ function assembleRegionGrid(previews: TerrainPreview[], S: number): RegionGrid {
     }
   }
   smoothHeights(heights, N, 6);
-  cleanRegionTiles(tiles, N);
+  cleanRegionTiles(tiles, N, S);
   return { S, N, tiles, heights };
 }
 
@@ -579,14 +585,14 @@ function RegionThumb({ seed }: { seed: string }) {
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    const grid = buildRegionGrid(seed, 4);
+    const grid = buildRegionGrid(seed, THUMB_SAMPLES);
     const base = regionGridBitmap(grid);
     if (!base) return;
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base, 0, 0, cv.width, cv.height);
-    drawRegionRoutes(ctx, regionRoutes(seed, 128), cv.width, true);
+    drawRegionRoutes(ctx, regionRoutes(seed, 256), cv.width, true);
   }, [seed]);
 
   return (
@@ -670,7 +676,7 @@ function drawRegionOverlays(ctx: CanvasRenderingContext2D, routes: RegionRoutes,
 // terreno, confini dei lotti più grandi e città. La griglia è campionata 6
 // volte per settore (192×192 celle) e la base è in cache.
 // ---------------------------------------------------------------------------
-const R3_S = 6;
+const R3_S = Math.max(1, Math.round(192 / SECTORS)); // 3 a 64 settori (griglia 192×192)
 const R3_N = SECTORS * R3_S;
 const R3_CANVAS = 1024;
 const R3_HA = R3_CANVAS / (2 * R3_N);
@@ -952,10 +958,36 @@ function buildRegion3Base(seed: string, lots: RegionLot[], src: RegionGrid): { c
   return { canvas, grid, routes: buckets };
 }
 
-const MAP_SAMPLES = 12; // campioni per settore della mappa di sfondo (384×384 a 32 settori)
+const MAP_SAMPLES = Math.max(2, Math.round(576 / SECTORS)); // 9 a 64 settori (576×576)
 const MAP_CANVAS = 1024; // risoluzione interna del canvas della vista regione
+const THUMB_SAMPLES = Math.max(4, Math.round(256 / SECTORS)); // 4 a 64 settori (256×256)
 
-function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots, mode, onSelect }: {
+export interface RegionViewState {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+const MAX_REGION_ZOOM = 5;
+
+/** Limiti della vista: si può scorrire tutta la regione senza uscire dai bordi. */
+export function clampRegionView(v: RegionViewState, C = 1024): RegionViewState {
+  const zoom = Math.max(1, Math.min(MAX_REGION_ZOOM, v.zoom));
+  const lim = (C / 2) * (zoom - 1);
+  return {
+    zoom,
+    x: Math.max(-lim, Math.min(lim, v.x)),
+    y: Math.max(-lim, Math.min(lim, v.y)),
+  };
+}
+
+function applyCanvasView(ctx: CanvasRenderingContext2D, C: number, v: RegionViewState) {
+  ctx.translate(C / 2 + v.x, C / 2 + v.y);
+  ctx.scale(v.zoom, v.zoom);
+  ctx.translate(-C / 2, -C / 2);
+}
+
+function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots, mode, view, onView, onSelect }: {
   seed: string;
   cities: RegionCitySummary[];
   selected: { x: number; y: number } | null;
@@ -963,10 +995,15 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
   selectedCity: RegionCitySummary | null;
   lots: RegionLot[];
   mode: 'map' | '3d';
+  view: RegionViewState;
+  onView: (v: RegionViewState) => void;
   onSelect: (sx: number, sy: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
+  const viewRef = useRef(view);
+  useEffect(() => { viewRef.current = view; }, [view]);
+  const dragRef = useRef<{ id: number; mx: number; my: number; vx: number; vy: number; moved: boolean } | null>(null);
 
   const previews = useMemo(() => {
     const arr: TerrainPreview[] = [];
@@ -1027,6 +1064,8 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
         return [proj3(R0, C0, e), proj3(R0, C1, e), proj3(R1, C1, e), proj3(R1, C0, e)];
       };
       ctx.clearRect(0, 0, R3_CANVAS, R3_CANVAS);
+      ctx.save();
+      applyCanvasView(ctx, R3_CANVAS, view);
       ctx.drawImage(c3.canvas, 0, 0);
       const paintLot = (lot: RegionLot, fill: string, stroke: string, width: number, dash?: number[]) => {
         const pts = lotPoly(lot);
@@ -1106,6 +1145,7 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
         ctx.fillText(text, p.x, by + 8.5, tw - 8);
         ctx.restore();
       }
+      ctx.restore();
       return;
     }
     if (!baseRef.current || baseRef.current.key !== seed) {
@@ -1118,6 +1158,8 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     const SP = C / SECTORS;
 
     ctx.clearRect(0, 0, C, C);
+    ctx.save();
+    applyCanvasView(ctx, C, view);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base.canvas, 0, 0, C, C);
@@ -1220,13 +1262,25 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
       ctx.stroke();
       ctx.restore();
     }
-  }, [seed, grid2, cities, selected, selectedLot, selectedCity, lots, hover, mode]);
+    ctx.restore();
+  }, [seed, grid2, cities, selected, selectedLot, selectedCity, lots, hover, mode, view]);
 
-  function sectorAt(e: MouseEvent<HTMLCanvasElement>) {
-    const cv = e.currentTarget;
-    const rect = cv.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * SECTORS;
-    const y = ((e.clientY - rect.top) / rect.height) * SECTORS;
+  /** Punto del canvas (1024) sotto il puntatore, già tolto zoom e spostamento. */
+  function pointerCanvas(e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }, C: number) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * C;
+    const my = ((e.clientY - rect.top) / rect.height) * C;
+    const v = viewRef.current;
+    return {
+      x: (mx - C / 2 - v.x) / v.zoom + C / 2,
+      y: (my - C / 2 - v.y) / v.zoom + C / 2,
+    };
+  }
+
+  function sectorAt(e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) {
+    const p = pointerCanvas(e, MAP_CANVAS);
+    const x = (p.x / MAP_CANVAS) * SECTORS;
+    const y = (p.y / MAP_CANVAS) * SECTORS;
     return {
       x: Math.max(0, Math.min(SECTORS - 1, Math.floor(x))),
       y: Math.max(0, Math.min(SECTORS - 1, Math.floor(y))),
@@ -1234,11 +1288,10 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
   }
 
   /** Settore sotto il puntatore nella vista 3D (proiezione isometrica inversa). */
-  function sectorAt3D(e: MouseEvent<HTMLCanvasElement>) {
-    const cv = e.currentTarget;
-    const rect = cv.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * R3_CANVAS;
-    const y = ((e.clientY - rect.top) / rect.height) * R3_CANVAS;
+  function sectorAt3D(e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) {
+    const p = pointerCanvas(e, R3_CANVAS);
+    const x = p.x;
+    const y = p.y;
     const c3 = cache3Ref.current;
     if (!c3) return { x: 0, y: 0 };
     const grid = c3.grid;
@@ -1259,6 +1312,28 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     };
   }
 
+  /** Zoom con la rotella centrato sul puntatore (in basso a destra i pulsanti +/−/Fit). */
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const v = viewRef.current;
+      const rect = cv.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * MAP_CANVAS;
+      const my = ((e.clientY - rect.top) / rect.height) * MAP_CANVAS;
+      const z2 = Math.max(1, Math.min(MAX_REGION_ZOOM, v.zoom * (e.deltaY < 0 ? 1.18 : 1 / 1.18)));
+      if (Math.abs(z2 - v.zoom) < 1e-6) return;
+      const wx = (mx - MAP_CANVAS / 2 - v.x) / v.zoom + MAP_CANVAS / 2;
+      const wy = (my - MAP_CANVAS / 2 - v.y) / v.zoom + MAP_CANVAS / 2;
+      const nx = mx - MAP_CANVAS / 2 - (wx - MAP_CANVAS / 2) * z2;
+      const ny = my - MAP_CANVAS / 2 - (wy - MAP_CANVAS / 2) * z2;
+      onView(clampRegionView({ zoom: z2, x: nx, y: ny }, MAP_CANVAS));
+    };
+    cv.addEventListener('wheel', onWheel, { passive: false });
+    return () => cv.removeEventListener('wheel', onWheel);
+  }, [onView]);
+
   const hoverKind = hover ? sectorKinds[hover.y * SECTORS + hover.x] : null;
   const hoverPlot = hover ? cities.find((c) => plotContains(plotOf(c), hover.x, hover.y)) : undefined;
   const hoverCity = !!hoverPlot;
@@ -1270,13 +1345,45 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
         ref={canvasRef}
         width={MAP_CANVAS}
         height={MAP_CANVAS}
-        onMouseMove={(e) => {
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / rect.width) * MAP_CANVAS;
+          const my = ((e.clientY - rect.top) / rect.height) * MAP_CANVAS;
+          dragRef.current = { id: e.pointerId, mx, my, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const drag = dragRef.current;
+          if (drag && drag.id === e.pointerId) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const mx = ((e.clientX - rect.left) / rect.width) * MAP_CANVAS;
+            const my = ((e.clientY - rect.top) / rect.height) * MAP_CANVAS;
+            const dx = mx - drag.mx;
+            const dy = my - drag.my;
+            if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
+            if (drag.moved) {
+              onView(clampRegionView({ zoom: viewRef.current.zoom, x: drag.vx + dx, y: drag.vy + dy }, MAP_CANVAS));
+              setHover(null);
+            }
+            return;
+          }
           const s = mode === '3d' ? sectorAt3D(e) : sectorAt(e);
           setHover((h) => (h && h.x === s.x && h.y === s.y ? h : s));
         }}
-        onMouseLeave={() => setHover(null)}
-        onClick={(e) => { const s = mode === '3d' ? sectorAt3D(e) : sectorAt(e); onSelect(s.x, s.y); }}
-        className="aspect-square w-full cursor-pointer rounded-xl border border-white/10 shadow-2xl"
+        onPointerUp={(e) => {
+          const drag = dragRef.current;
+          if (!drag || drag.id !== e.pointerId) return;
+          dragRef.current = null;
+          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          if (!drag.moved) {
+            const s = mode === '3d' ? sectorAt3D(e) : sectorAt(e);
+            onSelect(s.x, s.y);
+          }
+        }}
+        onPointerCancel={() => { dragRef.current = null; }}
+        onPointerLeave={() => { if (!dragRef.current) setHover(null); }}
+        className="aspect-square w-full cursor-grab touch-none rounded-xl border border-white/10 shadow-2xl active:cursor-grabbing"
       />
       {hover && (
         <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
@@ -1317,9 +1424,18 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [cityName, setCityName] = useState('New City');
   const [pending, setPending] = useState(false);
   const [viewMode, setViewMode] = useState<'map' | '3d'>('3d');
+  const [view, setView] = useState<RegionViewState>({ zoom: 1, x: 0, y: 0 });
   const [localKey, setLocalKey] = useState(0);
   const [confirm, setConfirm] = useState<null | 'reset' | 'deleteCity' | 'deleteRegion'>(null);
   const [busy, setBusy] = useState(false);
+
+  const zoomView = useCallback((factor: number) => {
+    setView((v) => {
+      const zoom = Math.max(1, Math.min(MAX_REGION_ZOOM, v.zoom * factor));
+      const k = zoom / v.zoom;
+      return clampRegionView({ zoom, x: v.x * k, y: v.y * k }, MAP_CANVAS);
+    });
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -1510,8 +1626,15 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               selectedCity={selectedCity}
               lots={lots}
               mode={viewMode}
+              view={view}
+              onView={setView}
               onSelect={(x, y) => { setSelected({ x, y }); setError(null); setConfirm(null); }}
             />
+            <div className="absolute bottom-3 right-3 z-10 flex flex-col overflow-hidden rounded-lg border border-white/15 bg-slate-950/70 text-sm font-semibold text-slate-200 shadow-lg backdrop-blur">
+              <button onClick={() => zoomView(1.35)} title="Zoom in" aria-label="Zoom in" className="px-2.5 py-1.5 transition hover:bg-white/10">+</button>
+              <button onClick={() => zoomView(1 / 1.35)} title="Zoom out" aria-label="Zoom out" className="border-t border-white/10 px-2.5 py-1.5 transition hover:bg-white/10">−</button>
+              <button onClick={() => setView({ zoom: 1, x: 0, y: 0 })} title="Fit the whole region" aria-label="Reset view" className="border-t border-white/10 px-2.5 py-1.5 text-[10px] font-medium text-slate-300 transition hover:bg-white/10">Fit</button>
+            </div>
             {viewMode === 'map' && detail.cities.map((c) => (
               <div
                 key={c.id}
@@ -1544,6 +1667,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                 <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-amber-300 bg-slate-900" />
                 Founded cities
               </span>
+              <span className="inline-flex items-center gap-1.5">Drag to pan · scroll to zoom · {Math.round(view.zoom * 100)}%</span>
             </div>
           </div>
         ) : !error ? (

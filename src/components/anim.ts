@@ -179,6 +179,17 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   };
   // quota del piano stradale (per i ponti è l'impalcato alla quota della riva)
   const elevOf = (r: number, c: number) => roadElevationPx(city, r, c, zoom);
+  // galleria: la strada o il binario passa sotto la montagna (niente auto sopra)
+  const isTunnelAt = (r: number, c: number) => {
+    const i = r * MAP_W + c;
+    const tt = tiles[i];
+    return (tt === T.ROCK || tt === T.SNOW) && isDriveCode(types[i]);
+  };
+  // quota dei binari (per i ponti è l'impalcato sull'acqua)
+  const projRail = (R: number, C: number, wr: number, wc: number): P => [
+    w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha,
+    h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb - roadElevationPx(city, wr, wc, zoom),
+  ];
   // punto lungo la strada tra due tile ruotati: piano sul primo tile, verticale
   // sulla rampa se c'è dislivello, poi piano sul tile vicino
   const roadPoint = (
@@ -217,13 +228,13 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
-      if (!isDriveCode(types[i])) continue;
+      if (!isDriveCode(types[i]) || isTunnelAt(r, c)) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (!isDriveCode(types[nr * MAP_W + nc])) continue;
+        if (!isDriveCode(types[nr * MAP_W + nc]) || isTunnelAt(nr, nc)) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = carShare(city, act);
         if (share <= 0) continue;
@@ -261,7 +272,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
         const [r, c] = unrotateTile(rot, R, C);
         const i = r * MAP_W + c;
-        if (!isDriveCode(types[i])) continue;
+        if (!isDriveCode(types[i]) || isTunnelAt(r, c)) continue;
         if (hash2i(c, r, 331) < 0.45) continue;
         let deg = 0;
         for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as P[]) {
@@ -269,7 +280,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const Cn = C + dC;
           if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
           const [nr, nc] = unrotateTile(rot, Rn, Cn);
-          if (isDriveCode(types[nr * MAP_W + nc])) deg++;
+          if (isDriveCode(types[nr * MAP_W + nc]) && !isTunnelAt(nr, nc)) deg++;
         }
         if (deg < 3) continue;
         const [x, y] = projRC(R, C, r, c);
@@ -299,13 +310,13 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
-      if (!isDriveCode(types[i])) continue;
+      if (!isDriveCode(types[i]) || isTunnelAt(r, c)) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (!isDriveCode(types[nr * MAP_W + nc])) continue;
+        if (!isDriveCode(types[nr * MAP_W + nc]) || isTunnelAt(nr, nc)) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = pedShare(city, act);
         if (share <= 0) continue;
@@ -369,16 +380,19 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (types[i] !== ROAD_CODES.railtrack) continue;
+      // gallerie ferroviarie: sotto la montagna non si vedono i treni
+      if (tiles[i] === T.ROCK || tiles[i] === T.SNOW) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (types[nr * MAP_W + nc] !== ROAD_CODES.railtrack) continue;
+        if (tiles[nr * MAP_W + nc] === T.ROCK || tiles[nr * MAP_W + nc] === T.SNOW) continue;
         const roll = hash2i(c, r, 321 + dir[0] * 5 + dir[1] * 11);
         if (roll > 0.2) continue;
-        const [ax, ay] = projRC(R, C, r, c);
-        const [bx, by] = projRC(Rn, Cn, nr, nc);
+        const [ax, ay] = projRail(R, C, r, c);
+        const [bx, by] = projRail(Rn, Cn, nr, nc);
         const dx = bx - ax;
         const dy = by - ay;
         const angle = Math.atan2(dy, dx);

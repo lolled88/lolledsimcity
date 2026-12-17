@@ -18,26 +18,26 @@ export const CODE = { r: 1, c: 2, i: 3, road: 4, wire: 5, pipe: 6 } as const;
 /** Varianti di trasporto: strada stretta, viale, superstrada e binari. */
 export const ROAD_CODES = { street: 50, avenue: 51, highway: 52, railtrack: 53 } as const;
 export type RoadVariant = 'road' | 'street' | 'avenue' | 'highway' | 'railtrack';
-export const ROAD_INFO: Record<RoadVariant, { label: string; cost: number; bridge: number; capacity: number; desc: string }> = {
+export const ROAD_INFO: Record<RoadVariant, { label: string; cost: number; bridge: number; tunnel: number; capacity: number; desc: string }> = {
   street: {
-    label: 'Street', cost: 6, bridge: 15, capacity: 5,
+    label: 'Street', cost: 6, bridge: 15, tunnel: 18, capacity: 5,
     desc: 'Narrow local street: cheap, low traffic, ideal inside neighborhoods.',
   },
   road: {
-    label: 'Road', cost: 10, bridge: 25, capacity: 10,
+    label: 'Road', cost: 10, bridge: 25, tunnel: 30, capacity: 10,
     desc: 'Two-lane road for neighborhoods and shops; carries the usual traffic.',
   },
   avenue: {
-    label: 'Avenue', cost: 25, bridge: 45, capacity: 30,
+    label: 'Avenue', cost: 25, bridge: 45, tunnel: 75, capacity: 30,
     desc: 'Boulevard with median and trees: three times the capacity of a road.',
   },
   highway: {
-    label: 'Highway', cost: 40, bridge: 70, capacity: 60,
+    label: 'Highway', cost: 40, bridge: 70, tunnel: 120, capacity: 60,
     desc: 'High-speed highway for heavy traffic: zones need a street, road or avenue beside it.',
   },
   railtrack: {
-    label: 'Rail Track', cost: 15, bridge: 15, capacity: 12,
-    desc: 'Rail line for trains: adds transit capacity along its length; cannot cross water.',
+    label: 'Rail Track', cost: 15, bridge: 22, tunnel: 45, capacity: 12,
+    desc: 'Rail line for trains: crosses water on bridges and mountains through tunnels.',
   },
 };
 export function roadKindOf(code: number): RoadVariant | null {
@@ -260,28 +260,6 @@ export function clamp(v: number, a: number, b: number) {
   return v < a ? a : v > b ? b : v;
 }
 
-/**
- * Accesso stradale delle zone (stile SimCity 3000): una strada, via o viale
- * entro 3 tile in linea d'aria basta a far sviluppare il lotto, così anche le
- * file di zone dietro la prima strada possono crescere e usare lo spazio.
- */
-function hasRoadAccess(types: Uint8Array, i: number, radius = 3) {
-  const row = Math.floor(i / MAP_W);
-  const col = i % MAP_W;
-  for (let d = 1; d <= radius; d++) {
-    for (let dr = -d; dr <= d; dr++) {
-      const dc = d - Math.abs(dr);
-      for (const sx of dc === 0 ? [0] : [dc, -dc]) {
-        const rr = row + dr;
-        const cc = col + sx;
-        if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
-        if (isAccessRoad(types[rr * MAP_W + cc])) return true;
-      }
-    }
-  }
-  return false;
-}
-
 /** Capacità (residenti o posti di lavoro) di una zona per livello. */
 export function capacityFor(z: ZoneType, lvl: number): number {
   if (z === 'r') return [0, 18, 42, 110, 240][Math.min(4, lvl)];
@@ -442,16 +420,18 @@ export class City {
         const cur = this.types[i];
         if (conn.kind === 'pipe') {
           // la conduttura entra dal confine sotto terra
-          if (ter === T.ROCK) break;
+          if (ter === T.ROCK || ter === T.SNOW) break;
           this.pipes[i] = 1;
           if (cur === 0) this.clearTrees(i);
         } else if (conn.kind === 'wire') {
           // la linea elettrica entra dal confine su terreno/zone/edifici, non sulla strada
-          if (ter === T.ROCK || isRoadCode(cur)) break;
+          if (ter === T.ROCK || ter === T.HIGHWAY || ter === T.RAIL || isRoadCode(cur)) break;
           this.wires[i] = 1;
           if (cur === 0) this.clearTrees(i);
         } else if (cur === 0) {
           if (this.wires[i] === 1) break;
+          // le strade regionali e le montagne non si attraversano con una strada in arrivo
+          if (ter === T.HIGHWAY || ter === T.RAIL || ter === T.ROCK || ter === T.SNOW) break;
           this.removeEmpty(i);
           this.types[i] = code;
           this.clearTrees(i);
@@ -585,7 +565,8 @@ export class City {
         const tt = this.terrain.tiles[i];
         const onWater = isWater(tt);
         if (onWater && key !== 'seaport' && key !== 'pump') return fail('You cannot build on water');
-        if (tt === T.ROCK) return fail('Rock cannot be built on');
+        if (tt === T.ROCK || tt === T.SNOW) return fail('Rock cannot be built on');
+        if (tt === T.HIGHWAY || tt === T.RAIL) return fail('Regional routes cannot be built over');
       }
     }
     if (bt.landmark) {
@@ -743,6 +724,66 @@ export class City {
   /** Terra su cui si può costruire: né acqua né roccia. */
   isBuildable(row: number, col: number) {
     return this.isLand(row, col) && this.terrain.tiles[this.idx(row, col)] !== T.ROCK;
+  }
+  /** Infrastruttura regionale pre-costruita (autostrada o ferrovia): non si distrugge. */
+  isRegionalRoute(i: number): boolean {
+    const t = this.terrain.tiles[i];
+    return t === T.HIGHWAY || t === T.RAIL;
+  }
+  /** Galleria: strada o binario costruito sotto la montagna (roccia o neve). */
+  isTunnel(i: number): boolean {
+    if (!isRoadCode(this.types[i])) return false;
+    const t = this.terrain.tiles[i];
+    return t === T.ROCK || t === T.SNOW;
+  }
+  /** Ponte: strada o binario sull'acqua (impalcato alla quota della riva). */
+  isBridge(i: number): boolean {
+    if (!isRoadCode(this.types[i])) return false;
+    const t = this.terrain.tiles[i];
+    return t === T.WATER || t === T.RIVER;
+  }
+  /** Vero se il tile è percorribile da auto: strada costruita o autostrada regionale. */
+  isDriveAt(i: number): boolean {
+    if (isDriveCode(this.types[i])) return true;
+    return this.types[i] === 0 && this.terrain.tiles[i] === T.HIGHWAY;
+  }
+  /** Vero se il tile è una strada o ferrovia (costruita o regionale). */
+  isTransportAt(i: number): boolean {
+    if (isRoadCode(this.types[i])) return true;
+    if (this.types[i] !== 0) return false;
+    const t = this.terrain.tiles[i];
+    return t === T.HIGHWAY || t === T.RAIL;
+  }
+  /** Codice di trasporto del tile, anche per le infrastrutture regionali. */
+  roadKindAt(i: number): RoadVariant | null {
+    const k = roadKindOf(this.types[i]);
+    if (k) return k;
+    if (this.types[i] !== 0) return null;
+    const t = this.terrain.tiles[i];
+    if (t === T.HIGHWAY) return 'highway';
+    if (t === T.RAIL) return 'railtrack';
+    return null;
+  }
+  /**
+   * Accesso stradale delle zone (stile SimCity 3000): una strada, via o viale
+   * entro 3 tile in linea d'aria basta a far sviluppare il lotto; anche una
+   * strada costruita che si collega a un'autostrada regionale dà accesso.
+   */
+  hasRoadAccess(i: number, radius = 3): boolean {
+    const row = Math.floor(i / MAP_W);
+    const col = i % MAP_W;
+    for (let d = 1; d <= radius; d++) {
+      for (let dr = -d; dr <= d; dr++) {
+        const dc = d - Math.abs(dr);
+        for (const sx of dc === 0 ? [0] : [dc, -dc]) {
+          const rr = row + dr;
+          const cc = col + sx;
+          if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+          if (isAccessRoad(this.types[rr * MAP_W + cc])) return true;
+        }
+      }
+    }
+    return false;
   }
   zoneOf(i: number): ZoneType | null {
     return zoneOfCode(this.types[i]);
@@ -949,7 +990,7 @@ export class City {
     const seen = new Set<string>();
     // strade del lotto (esistenti + in arrivo): per capire se un ponte è dritto e ha terra ai due capi
     let roadSet: Set<number> | undefined;
-    const isRoadOp = (t: string) => t === 'road' || t === 'street' || t === 'avenue' || t === 'highway';
+    const isRoadOp = (t: string) => t === 'road' || t === 'street' || t === 'avenue' || t === 'highway' || t === 'railtrack';
     if (ops.some((op) => isRoadOp(op.type))) {
       roadSet = new Set<number>();
       for (let i = 0; i < TILE; i++) if (isDriveCode(this.types[i])) roadSet.add(i);
@@ -1122,25 +1163,30 @@ export class City {
       return this.editTerrain(op.type, i);
     }
     const cur = this.types[i];
+    const tt = this.terrain.tiles[i];
     // reti indipendenti dalla superficie: elettricità e condutture sotterranee
     if (op.type === 'wire') {
       if (this.wires[i] === 1) return { changed: false, cost: 0 };
-      const tt = this.terrain.tiles[i];
-      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Power lines cannot cross rock' };
+      if (tt === T.ROCK || tt === T.SNOW) return { changed: false, cost: 0, message: 'Power lines cannot cross rock' };
       // l'elettricità non può stare sulla strada: i pali vanno su terreno, zone o edifici
-      if (isRoadCode(cur)) return { changed: false, cost: 0, message: 'Power lines cannot be on roads' };
+      if (isRoadCode(cur) || tt === T.HIGHWAY || tt === T.RAIL) return { changed: false, cost: 0, message: 'Power lines cannot be on roads' };
       this.wires[i] = 1;
       if (cur === 0) this.clearTrees(i);
       return { changed: true, cost: 5 };
     }
     if (op.type === 'pipe') {
       if (this.pipes[i] === 1) return { changed: false, cost: 0 };
-      const tt = this.terrain.tiles[i];
       if (tt === T.WATER || tt === T.RIVER) return { changed: false, cost: 0, message: 'Water pipes must be laid on land' };
-      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Water pipes cannot run through rock' };
+      if (tt === T.ROCK || tt === T.SNOW) return { changed: false, cost: 0, message: 'Water pipes cannot run through rock' };
       this.pipes[i] = 1;
       if (cur === 0) this.clearTrees(i);
       return { changed: true, cost: 5 };
+    }
+    // le autostrade e le ferrovie regionali pre-costruite non si distruggono
+    if (tt === T.HIGHWAY || tt === T.RAIL) {
+      const what = tt === T.HIGHWAY ? 'Regional highways' : 'Regional rail tracks';
+      if (op.type === 'bulldoze') return { changed: false, cost: 0, message: `${what} cannot be destroyed` };
+      return { changed: false, cost: 0, message: `${what} cannot be changed` };
     }
     if (cur >= 7 && !isZoneCode(cur) && !isRoadCode(cur)) {
       if (op.type === 'bulldoze') return this.bulldoze(i);
@@ -1160,20 +1206,30 @@ export class City {
       const kind = op.type as RoadVariant;
       const targetCode = roadCodeOf(kind);
       const info = ROAD_INFO[kind];
-      const tt = this.terrain.tiles[i];
       const water = !this.isLand(row, col);
+      const mountain = tt === T.ROCK || tt === T.SNOW;
       if (cur === targetCode) return { changed: false, cost: 0 };
       if (this.wires[i] === 1) return { changed: false, cost: 0, message: 'Power lines cannot be on roads: remove the power line first' };
-      if (kind === 'railtrack') {
-        if (water) return { changed: false, cost: 0, message: 'Rail tracks need land' };
-        if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build rail tracks on rock' };
-        if (cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
+      // gallerie: strada o binari sotto la montagna (roccia o neve)
+      if (mountain) {
+        if (kind === 'railtrack' && cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
+        if (cur !== 0 && !isDriveCode(cur)) return { changed: false, cost: 0, message: 'A tunnel needs empty mountain tiles' };
         this.removeEmpty(i);
         this.types[i] = targetCode;
         this.clearTrees(i);
-        return { changed: true, cost: info.cost };
+        return { changed: true, cost: cur === 0 ? info.tunnel : info.cost };
       }
-      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build roads on rock' };
+      if (kind === 'railtrack') {
+        if (cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
+        // binari sull'acqua: ponte dritto da riva a riva, come le strade
+        if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
+          return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
+        }
+        this.removeEmpty(i);
+        this.types[i] = targetCode;
+        this.clearTrees(i);
+        return { changed: true, cost: water ? info.bridge : info.cost };
+      }
       // ponti: solo dritti e con la terraferma (strada) ai due capi
       if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
         return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
@@ -1275,21 +1331,44 @@ export class City {
     if (!this.inBounds(row, col)) return 0;
     const i = row * MAP_W + col;
     const tt = this.terrain.tiles[i];
+    // galleria: il piano resta alla quota della strada all'imbocco (non in cima)
+    if (isRoadCode(this.types[i]) && (tt === T.ROCK || tt === T.SNOW)) {
+      // imbocco: si cerca la prima strada aperta attraverso i tile della galleria
+      const seen = new Set<number>([i]);
+      const queue: [number, number][] = [[row, col]];
+      while (queue.length && seen.size < 64) {
+        const [r, c] = queue.shift()!;
+        for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const rr = r + dr;
+          const cc = c + dc;
+          if (!this.inBounds(rr, cc)) continue;
+          const j = rr * MAP_W + cc;
+          if (seen.has(j) || !isRoadCode(this.types[j])) continue;
+          seen.add(j);
+          const t2 = this.terrain.tiles[j];
+          if (t2 === T.ROCK || t2 === T.SNOW) { queue.push([rr, cc]); continue; }
+          if (t2 === T.WATER || t2 === T.RIVER) continue;
+          return Math.round(tileElevation(this.terrain.height[j], t2) * 10);
+        }
+      }
+      return 0;
+    }
     if (tt !== T.WATER && tt !== T.RIVER) return Math.round(tileElevation(this.terrain.height[i], tt) * 10);
-    if (!isDriveCode(this.types[i])) return 0;
+    if (!isRoadCode(this.types[i])) return 0;
     const hit = this.deckCache.get(i);
     if (hit !== undefined) return hit;
     const waterRoad = (r: number, c: number) => {
       if (!this.inBounds(r, c)) return false;
       const j = r * MAP_W + c;
       const t2 = this.terrain.tiles[j];
-      return isDriveCode(this.types[j]) && (t2 === T.WATER || t2 === T.RIVER);
+      return isRoadCode(this.types[j]) && (t2 === T.WATER || t2 === T.RIVER);
     };
     const bankStep = (r: number, c: number) => {
       if (!this.inBounds(r, c)) return 0;
       const j = r * MAP_W + c;
       const t2 = this.terrain.tiles[j];
-      if (!isDriveCode(this.types[j]) || t2 === T.WATER || t2 === T.RIVER) return 0;
+      if (!isRoadCode(this.types[j]) || t2 === T.WATER || t2 === T.RIVER) return 0;
+      if (t2 === T.ROCK || t2 === T.SNOW) return 0;
       return Math.round(tileElevation(this.terrain.height[j], t2) * 10);
     };
     const span = (dr: number, dc: number) => {
@@ -1305,7 +1384,7 @@ export class City {
     if (waterRoad(row, col - 1) || waterRoad(row, col + 1)) deck = Math.max(deck, span(0, 1));
     if (waterRoad(row - 1, col) || waterRoad(row + 1, col)) deck = Math.max(deck, span(1, 0));
     if (deck === 0) {
-      deck = Math.max(bankStep(row, col - 1), bankStep(row, col + 1), bankStep(row - 1, col), bankStep(row + 1, col));
+      deck = Math.max(bankStep(row, col - 1), bankStep(row, col + 1), bankStep(row - 1, col), bankStep(row, col + 1));
     }
     deck = Math.max(1, deck);
     this.deckCache.set(i, deck);
@@ -1320,6 +1399,7 @@ export class City {
   /**
    * Paesaggio: alza/abbassa di un gradino di quota (come i terrazzamenti),
    * livella alla media dei vicini e pianta alberi sull'erba libera.
+   * Le montagne e le infrastrutture regionali non si modificano.
    */
   private editTerrain(mode: TerrainOp, i: number): { changed: boolean; cost: number; message?: string } {
     const tiles = this.terrain.tiles;
@@ -1334,6 +1414,7 @@ export class City {
     }
     if (t === T.WATER || t === T.RIVER) return { changed: false, cost: 0, message: 'Cannot reshape water' };
     if (t === T.ROCK || t === T.SNOW) return { changed: false, cost: 0, message: 'Rock cannot be reshaped' };
+    if (t === T.HIGHWAY || t === T.RAIL) return { changed: false, cost: 0, message: 'Regional routes cannot be reshaped' };
     // quota visibile del tile (gradino 0..10) e sua inversione in altezza 0..1
     const stepOf = (h: number) => Math.round(tileElevation(h, t) * 10);
     const heightFor = (step: number) => {
@@ -1470,7 +1551,7 @@ export class City {
     const wateredZones = layers.watered;
     const roadReach = layers.roads;
     const buildings = [...this.buildings.values()];
-    const siteOk = (i: number) => poweredZones[i] === 1 && wateredZones[i] === 1 && (roadReach[i] === 1 || hasRoadAccess(this.types, i));
+    const siteOk = (i: number) => poweredZones[i] === 1 && wateredZones[i] === 1 && (roadReach[i] === 1 || this.hasRoadAccess(i));
 
     // --- crescita ed evoluzione delle zone
     let extJobs = 0, extPop = 0;
@@ -1551,7 +1632,7 @@ export class City {
     // --- copertura
     let connected = 0, poweredN = 0, wateredN = 0;
     for (const i of this.zoneTiles) {
-      if (roadReach[i] || hasRoadAccess(this.types, i)) connected++;
+      if (roadReach[i] || this.hasRoadAccess(i)) connected++;
       if (poweredZones[i]) poweredN++;
       if (wateredZones[i]) wateredN++;
     }
@@ -1630,7 +1711,7 @@ export class City {
     const subway = this.countBuildings('subway');
     let roadCapacity = 0;
     for (let i = 0; i < TILE; i++) {
-      const k = roadKindOf(this.types[i]);
+      const k = this.roadKindAt(i);
       if (k) roadCapacity += ROAD_INFO[k].capacity;
     }
     const capacity = 200 + roadCapacity + subway * 1800;

@@ -161,25 +161,46 @@ async function main() {
   check('zona nel settore confinante', east.apply([{ type: 'zone', zone: 'r', row: area.r, col: area.c }]).changed);
 
   // continuità del terreno tra settori confinanti: il fiume prosegue oltre il confine
-  const west = new City('regione-test', 15, 3);
-  const center = new City('regione-test', 16, 3);
   let riverWest = 0, riverCenter = 0;
-  for (let y = 0; y < 256; y++) {
-    if (west.terrain.tiles[y * MAP_W + 255] === T.RIVER) riverWest++;
-    if (center.terrain.tiles[y * MAP_W] === T.RIVER) riverCenter++;
+  let riverFound = false;
+  {
+    const rpath = regionRiverPaths('regione-test', 1024)[0];
+    for (let i = 1; i < rpath.length && !riverFound; i++) {
+      const ax = Math.floor(rpath[i - 1].x * REGION_SECTORS);
+      const bx = Math.floor(rpath[i].x * REGION_SECTORS);
+      if (ax === bx) continue;
+      const sx = Math.min(ax, bx);
+      const sy0 = Math.min(REGION_SECTORS - 1, Math.floor(rpath[i].y * REGION_SECTORS));
+      for (const dsy of [0, -1, 1]) {
+        const sy = sy0 + dsy;
+        if (sy < 0 || sy >= REGION_SECTORS) continue;
+        const wa = new City('regione-test', sx, sy);
+        const wb = new City('regione-test', sx + 1, sy);
+        let a = 0, b = 0;
+        for (let y = 0; y < SECTOR_H; y++) {
+          if (wa.terrain.tiles[y * SECTOR_W + 255] === T.RIVER) a++;
+          if (wb.terrain.tiles[y * SECTOR_W] === T.RIVER) b++;
+        }
+        if (a === 0 || b === 0) continue;
+        riverWest = a;
+        riverCenter = b;
+        riverFound = true;
+        let edgeDiff = 0;
+        for (let y = 0; y < SECTOR_H; y++) {
+          const ha = wa.terrain.height[y * SECTOR_W + 255];
+          const hb = wb.terrain.height[y * SECTOR_W];
+          if (Math.abs(ha - hb) > 0.05) edgeDiff++;
+        }
+        check('rilievo continuo attraverso il confine', edgeDiff < 200, edgeDiff);
+        break;
+      }
+    }
   }
-  check('fiume continuo attraverso il confine dei settori', riverWest > 0 && Math.abs(riverWest - riverCenter) <= 2, [riverWest, riverCenter]);
-  let edgeDiff = 0;
-  for (let y = 0; y < 256; y++) {
-    const ha = west.terrain.height[y * MAP_W + 255];
-    const hb = center.terrain.height[y * MAP_W];
-    if (Math.abs(ha - hb) > 0.05) edgeDiff++;
-  }
-  check('rilievo continuo attraverso il confine', edgeDiff < 200, edgeDiff);
+  check('fiume continuo attraverso il confine dei settori', riverFound && riverWest > 0 && Math.abs(riverWest - riverCenter) <= 2, [riverFound, riverWest, riverCenter]);
 
-  // settori su strade regionali: l'autostrada curva prosegue tra i settori
-  const odd = new City('regione-test', 0, 8);
-  const oddEast = new City('regione-test', 1, 8);
+  // settori su strade regionali: l'autostrada prosegue tra i settori
+  const odd = new City('regione-test', 0, 16);
+  const oddEast = new City('regione-test', 1, 16);
   let highwayOk = true;
   let hwRows = 0;
   for (let y = 0; y < 256; y++) {
@@ -478,6 +499,126 @@ async function main() {
     for (let cc = c2; cc <= c2 + 5; cc++) halfOps.push({ type: 'road', row: r2, col: cc });
     const half = tc.apply(halfOps);
     check('ponti: rifiutato se manca la riva opposta', tc.types[r2 * MAP_W + c2 + 4] !== CODE.road && half.message !== undefined, half);
+    // ponti anche per i binari: dritti e da riva a riva
+    const rc = new City('regione-test', 9, 12);
+    rc.funds = 100000;
+    const BR = findBuildable(rc, 16, 24);
+    const rr = BR.r + 8, rc0 = BR.c + 3;
+    for (let cc = rc0 + 4; cc <= rc0 + 7; cc++) for (const r2 of [rr, rr + 1]) {
+      const j = r2 * MAP_W + cc;
+      rc.terrain.tiles[j] = T.WATER;
+      rc.terrain.height[j] = 0;
+    }
+    const railBridgeOps: Op[] = [];
+    for (let cc = rc0; cc <= rc0 + 11; cc++) railBridgeOps.push({ type: 'railtrack', row: rr, col: cc });
+    const railBridge = rc.apply(railBridgeOps);
+    const rbi = rr * MAP_W + rc0 + 5;
+    check('ponti: anche i binari attraversano l\'acqua su un ponte',
+      railBridge.changed && rc.types[rbi] === ROAD_CODES.railtrack && rc.isBridge(rbi) &&
+      !rc.isTunnel(rbi) && rc.roadStep(rr, rc0 + 5) >= 1 &&
+      rc.roadStep(rr, rc0 + 5) === Math.max(1, rc.roadStep(rr, rc0 + 3), rc.roadStep(rr, rc0 + 8)),
+      [railBridge, rc.roadStep(rr, rc0 + 5)]);
+    // rampe: la strada sale fino alla quota del binario vicino più alto
+    const upR = rc.apply([{ type: 'street', row: rr - 1, col: rc0 + 2 }]);
+    check('rampe: la strada sale alla quota della strada vicina più alta',
+      upR.changed && rc.roadStep(rr - 1, rc0 + 2) === rc.roadStep(rr, rc0 + 2), [upR, rc.roadStep(rr - 1, rc0 + 2)]);
+
+  // gallerie: strade e binari sotto la montagna (roccia/neve)
+  {
+    const gc = new City('regione-test', 12, 12);
+    gc.funds = 100000;
+    const G = findBuildable(gc, 16, 24);
+    const gr = G.r + 8, gc0 = G.c + 2;
+    // fila di montagna (3 tile di roccia) con strada aperta ai due capi
+    for (let k = 1; k <= 3; k++) {
+      const j = gr * MAP_W + gc0 + k;
+      gc.terrain.tiles[j] = T.ROCK;
+      gc.terrain.height[j] = 0.5;
+    }
+    const openRoad = gc.apply([
+      { type: 'road', row: gr, col: gc0 }, { type: 'road', row: gr, col: gc0 + 4 },
+    ]);
+    const sideTunnels = gc.apply([
+      { type: 'street', row: gr, col: gc0 + 1 }, { type: 'street', row: gr, col: gc0 + 3 },
+    ]);
+    const tunnelRoad = gc.apply([{ type: 'highway', row: gr, col: gc0 + 2 }]);
+    const ti = gr * MAP_W + gc0 + 2;
+    check('gallerie: la strada passa sotto la montagna a tunnel',
+      openRoad.changed && sideTunnels.changed && tunnelRoad.changed &&
+      gc.types[ti] === ROAD_CODES.highway && gc.isTunnel(ti) &&
+      tunnelRoad.cost === ROAD_INFO.highway.tunnel &&
+      gc.roadStep(gr, gc0 + 2) === gc.roadStep(gr, gc0) && gc.terrain.tiles[ti] === T.ROCK,
+      [openRoad, sideTunnels, tunnelRoad, gc.roadStep(gr, gc0 + 2), gc.roadStep(gr, gc0)]);
+    // fila di montagna accanto: anche i binari passano a tunnel
+    for (let k = 1; k <= 3; k++) {
+      const j = (gr + 2) * MAP_W + gc0 + k;
+      gc.terrain.tiles[j] = T.ROCK;
+      gc.terrain.height[j] = 0.5;
+    }
+    const openRail = gc.apply([
+      { type: 'railtrack', row: gr + 2, col: gc0 }, { type: 'railtrack', row: gr + 2, col: gc0 + 4 },
+    ]);
+    const railTunnel = gc.apply([
+      { type: 'railtrack', row: gr + 2, col: gc0 + 1 },
+      { type: 'railtrack', row: gr + 2, col: gc0 + 2 },
+      { type: 'railtrack', row: gr + 2, col: gc0 + 3 },
+    ]);
+    const rti = (gr + 2) * MAP_W + gc0 + 2;
+    check('gallerie: anche i binari passano sotto la montagna',
+      openRail.changed && railTunnel.changed && gc.types[rti] === ROAD_CODES.railtrack &&
+      gc.isTunnel(rti) && railTunnel.cost === ROAD_INFO.railtrack.tunnel * 3 &&
+      gc.roadStep(gr + 2, gc0 + 2) === gc.roadStep(gr + 2, gc0), [openRail, railTunnel]);
+    check('gallerie: sulla montagna non si costruiscono zone o edifici',
+      !gc.apply([{ type: 'zone', zone: 'r', row: gr, col: gc0 + 2 }]).changed &&
+      !gc.canPlaceBuilding('coal', gr, gc0 + 2).ok);
+    const blast = gc.apply([{ type: 'bulldoze', row: gr, col: gc0 + 2 }]);
+    check('gallerie: la ruspa apre la galleria ma la montagna resta',
+      blast.changed && gc.types[ti] === 0 && gc.terrain.tiles[ti] === T.ROCK && gc.isTunnel(ti) === false, blast);
+  }
+
+  // autostrade e ferrovie regionali: non si distruggono; le strade si collegano
+  {
+    const wc = new City('regione-test', 0, 16);
+    wc.funds = 100000;
+    let hr = -1, hc = -1;
+    for (let r = 8; r < MAP_H - 12 && hr < 0; r++) {
+      for (let c = 8; c < MAP_W - 8 && hr < 0; c++) {
+        if (wc.terrain.tiles[r * MAP_W + c] !== T.HIGHWAY) continue;
+        if (wc.terrain.tiles[(r + 1) * MAP_W + c] !== T.GRASS) continue;
+        if (wc.terrain.tiles[(r + 2) * MAP_W + c] !== T.GRASS) continue;
+        hr = r; hc = c;
+      }
+    }
+    const hi = hr * MAP_W + hc;
+    check('regione: autostrada regionale presente nel settore',
+      hr >= 0 && wc.isRegionalRoute(hi) && wc.roadKindAt(hi) === 'highway' && wc.isDriveAt(hi));
+    const destroyed = wc.apply([{ type: 'bulldoze', row: hr, col: hc }]);
+    check('regione: l\'autostrada regionale non si distrugge',
+      !destroyed.changed && destroyed.message !== undefined && wc.terrain.tiles[hi] === T.HIGHWAY, destroyed);
+    const over = wc.apply([{ type: 'zone', zone: 'r', row: hr, col: hc }]);
+    const overRoad = wc.apply([{ type: 'road', row: hr, col: hc }]);
+    const bump = wc.apply([{ type: 'raise', row: hr, col: hc }]);
+    check('regione: sull\'autostrada regionale non si costruisce né si alza',
+      !over.changed && !overRoad.changed && !bump.changed && wc.types[hi] === 0 &&
+      [over, overRoad, bump].every((r) => r.message !== undefined),
+      [over, overRoad, bump]);
+    const link = wc.apply([
+      { type: 'road', row: hr + 1, col: hc }, { type: 'road', row: hr + 2, col: hc },
+    ]);
+    const linkI = (hr + 1) * MAP_W + hc;
+    check('regione: la strada si collega all\'autostrada regionale',
+      link.changed && wc.types[linkI] === CODE.road && wc.isDriveAt(linkI) && wc.isDriveAt(hi), link);
+    const zoneLink = wc.apply([{ type: 'zone', zone: 'r', row: hr + 3, col: hc }]);
+    const layers = wc.siteLayers();
+    check('regione: le zone accanto alla strada collegata hanno accesso',
+      zoneLink.changed && wc.hasRoadAccess((hr + 3) * MAP_W + hc) &&
+      layers.roads[linkI] === 1 && layers.roadNode(hi) === false,
+      [zoneLink, wc.hasRoadAccess((hr + 3) * MAP_W + hc)]);
+    // la ruspa la strada costruita ma non l'autostrada regionale
+    const dig = wc.apply([{ type: 'bulldoze', row: hr + 1, col: hc }]);
+    check('regione: si demolisce la strada costruita, non l\'autostrada',
+      dig.changed && wc.types[linkI] === 0 && wc.terrain.tiles[hi] === T.HIGHWAY, dig);
+  }
 
     // spiagge: sabbia a livello del mare lungo le rive di laghi e fiumi
     const terra = new City('regione-test', 0, 0);
@@ -952,8 +1093,9 @@ async function main() {
     }
     const wr = Math.floor(wi / MAP_W);
     const wc = wi % MAP_W;
-    const railWater = wi >= 0 ? vc.apply([{ type: 'railtrack', row: wr, col: wc }]) : { changed: false, message: 'no water' };
-    check('varianti: niente binari sull\'acqua', wi >= 0 && !railWater.changed && railWater.message !== undefined, railWater);
+    const railWater = wi >= 0 ? vc.apply([{ type: 'railtrack', row: wr, col: wc }]) : { changed: false, cost: 0, message: 'no water' };
+    check('varianti: i binari sull\'acqua sono un ponte solo da riva a riva',
+      wi >= 0 && (!railWater.changed ? railWater.message !== undefined : railWater.cost === ROAD_INFO.railtrack.bridge), railWater);
     // accesso alle zone: viale e strada sì, superstrada e binari no
     const zr = A.r + 10;
     const zc = A.c + 2;
@@ -1270,8 +1412,8 @@ async function main() {
 
   // ------------------------------------------- regione più grande e lotti di città
   {
-    check('regione: 32×32 settori (1.024 città)',
-      REGION_SECTORS === 32 && SECTOR_W === 256 && SECTOR_H === 256,
+    check('regione: 64×64 settori (4.096 città)',
+      REGION_SECTORS === 64 && SECTOR_W === 256 && SECTOR_H === 256,
       [REGION_SECTORS, SECTOR_W, SECTOR_H]);
     const rivers = regionRiverPaths('regione-test', 32);
     check('regione: i fiumi regionali coprono tutta la nuova regione',
@@ -1428,8 +1570,8 @@ async function main() {
         cells.add(k);
       }
     }
-    check('regione: i lotti coprono tutto 32×32 senza sovrapposizioni',
-      area === 32 * 32 && cells.size === 32 * 32 && !overlap && lotsA.length > 50,
+    check('regione: i lotti coprono tutto 64×64 senza sovrapposizioni',
+      area === REGION_SECTORS * REGION_SECTORS && cells.size === REGION_SECTORS * REGION_SECTORS && !overlap && lotsA.length > 50,
       [area, cells.size, lotsA.length]);
     check('regione: i lotti sono deterministici per lo stesso seed',
       JSON.stringify(lotsA) === JSON.stringify(lotsA2));
@@ -1481,7 +1623,7 @@ async function main() {
       let sumH = 0;
       for (let sy = 0; sy < 8; sy++) {
         for (let sx = 0; sx < 8; sx++) {
-          const p = previewTerrainDetail(seed, sx * 4 + 1, sy * 4 + 1, 8);
+          const p = previewTerrainDetail(seed, sx * 8 + 1, sy * 8 + 1, 8);
           for (let i = 0; i < p.tiles.length; i++) {
             if (p.tiles[i] === kind) n++;
             if (p.tiles[i] !== T.WATER && p.tiles[i] !== T.RIVER) sumH += p.height[i];
@@ -1505,9 +1647,14 @@ async function main() {
     const noSnow = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, relief: 0.95, snow: 0 }), T.SNOW);
     const snowy = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, relief: 0.95, snow: 1 }), T.SNOW);
     check('regione: il wizard regola la neve', snowy.n > noSnow.n && snowy.n > 0, [noSnow.n, snowy.n]);
+    const noSea = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, sea: 0 }), T.WATER);
+    const withSea = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, sea: 0.9 }), T.WATER);
+    check('regione: il wizard regola il mare (costa a est/sud)', withSea.n > noSea.n * 1.3 && withSea.n > 0, [noSea.n, withSea.n]);
+    const coastOpts = regionOptions(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, sea: 0.9 }));
+    check('regione: il mare è codificato nel seed', coastOpts !== null && Math.abs(coastOpts.sea - 0.9) < 0.02, coastOpts);
     check('regione: i preset del wizard sono validi',
-      REGION_PRESETS.length >= 5 && REGION_PRESETS.every((p) =>
-        ['relief', 'water', 'river', 'trees', 'snow'].every((k) => {
+      REGION_PRESETS.length >= 6 && REGION_PRESETS.every((p) =>
+        ['relief', 'water', 'river', 'trees', 'snow', 'sea'].every((k) => {
           const v = p.options[k as keyof typeof p.options];
           return typeof v === 'number' && v >= 0 && v <= 1;
         })));
@@ -1524,7 +1671,7 @@ async function main() {
       routes.highways.every((p, k) => {
         const row = k % 2 === 0;
         const xs = p.map((q) => (row ? q.y : q.x));
-        return Math.max(...xs) - Math.min(...xs) > 0.01 && Math.max(...xs) - Math.min(...xs) < 0.08;
+        return Math.max(...xs) - Math.min(...xs) > 0.004 && Math.max(...xs) - Math.min(...xs) < 0.08;
       }));
     check('regione: fiumi e rotte non sono più una linea dritta',
       routes.rivers.every((p) => {

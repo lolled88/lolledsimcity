@@ -123,7 +123,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(badOptType.status, 400);
   const built = await c.post('/api/regions', {
     name: `Regione builder ${uid}`,
-    options: { relief: 0.9, water: 0.1, river: 0.8, trees: 0.95, snow: 0.9 },
+    options: { relief: 0.9, water: 0.1, river: 0.8, trees: 0.95, snow: 0.9, sea: 0.6 },
   });
   assert.equal(built.status, 200);
   const builtSeed = built.json.region.seed;
@@ -138,7 +138,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(list.status, 200);
   assert.ok(list.json.regions.some((r) => r.id === regionId && r.cities === 0));
 
-  // i lotti sono già disegnati sulla regione: coprono tutto 32x32 senza sovrapposizioni
+  // i lotti sono già disegnati sulla regione: coprono tutto 64x64 senza sovrapposizioni
   const geom = await c.get(`/api/regions/${regionId}`);
   assert.equal(geom.status, 200);
   const lots = geom.json.lots;
@@ -147,7 +147,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const covered = new Set();
   for (const l of lots) {
     assert.ok(l.w >= 1 && l.h >= 1 && l.w <= 4 && l.h <= 4 && l.w * l.h <= 6);
-    assert.ok(l.x >= 0 && l.y >= 0 && l.x + l.w <= 32 && l.y + l.h <= 32);
+    assert.ok(l.x >= 0 && l.y >= 0 && l.x + l.w <= 64 && l.y + l.h <= 64);
     lotArea += l.w * l.h;
     for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) {
       const k = `${x},${y}`;
@@ -155,8 +155,8 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
       covered.add(k);
     }
   }
-  assert.equal(lotArea, 32 * 32);
-  assert.equal(covered.size, 32 * 32);
+  assert.equal(lotArea, 64 * 64);
+  assert.equal(covered.size, 64 * 64);
   assert.ok(lots.some((l) => l.w > 1 || l.h > 1), 'ci sono lotti grandi o rettangolari');
 
   const pair = adjPair(lots);
@@ -176,7 +176,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(c2.json.city.plot_h, B.h);
   const dup = await c.post(`/api/regions/${regionId}/cities`, { name: 'Doppia', sector_x: A.x, sector_y: A.y });
   assert.equal(dup.status, 409);
-  const oob = await c.post(`/api/regions/${regionId}/cities`, { name: 'Fuori', sector_x: 32, sector_y: 0 });
+  const oob = await c.post(`/api/regions/${regionId}/cities`, { name: 'Fuori', sector_x: 64, sector_y: 0 });
   assert.equal(oob.status, 400);
   // la misura del lotto viene dal disegno della regione, non si sceglie
   const otherLot = lots.find((l) => l !== A && l !== B);
