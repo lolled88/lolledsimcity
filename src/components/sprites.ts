@@ -3160,6 +3160,54 @@ function buildingSpec(key: string, _n: number): { rise: number; paint: Painter }
   }
 }
 
+/** Edificio disegnato con Building Architect Plus (cap. 34): colori, altezza e stile scelti dal sindaco. */
+export function getCustomBuildingSprite(color: string, accent: string, heightPx: number, size: number, variant: number): Sprite {
+  const n = Math.max(1, Math.min(3, Math.round(size)));
+  const h = Math.max(28, Math.min(130, Math.round(heightPx)));
+  const ck = `custom:${color}:${accent}:${h}:${n}:${variant % 16}`;
+  let sp = cache.get(ck);
+  if (!sp) {
+    const wall = hex(color);
+    const acc = hex(accent);
+    const v = ((variant % 16) + 16) % 16;
+    sp = makeSprite(n * HA, n * HB, h + 24, (g, ha, hb) => {
+      plinth(g, ha, hb, [196, 190, 176], 0.92);
+      const bha = ha * 0.62, bhb = hb * 0.62;
+      const bodyH = Math.max(18, h * 0.82);
+      g.fillStyle = 'rgba(8, 18, 32, 0.28)';
+      diamond(g, Math.min(bha * 0.5, bodyH * 0.22), bodyH * 0.08, bha * 1.1, bhb * 1.1);
+      g.fill();
+      const top = drawBox(g, 0, 0, bha, bhb, bodyH, wall, { top: shade(wall, 1.06) });
+      const floors = Math.max(2, Math.round(bodyH / 10));
+      const cols = Math.max(2, Math.round(bha / 9));
+      if (v % 2 === 0) {
+        windowGrid(g, 0, 0, bha, bhb, bodyH, cols, floors, {
+          dark: [76, 104, 132], lit: [255, 232, 160], litChance: 0.48, seed: v + 3, padT: 0.12, padV: 0.14,
+        });
+      } else {
+        glassWall(g, 0, 0, bha, bhb, bodyH, mixc(acc, [200, 230, 246], 0.35), mixc(acc, [30, 60, 90], 0.35), floors, cols, v + 5);
+      }
+      const crownH = Math.max(3, h * 0.08);
+      drawBox(g, 0, top, bha * 1.05, bhb * 1.05, crownH, acc, { top: shade(acc, 1.12) });
+      const crown = top - crownH;
+      if (v % 3 === 0) {
+        g.strokeStyle = css(acc); g.lineWidth = 2;
+        g.beginPath(); g.moveTo(0, crown); g.lineTo(0, crown - 22); g.stroke();
+        g.fillStyle = '#ffd35a'; g.beginPath(); g.arc(0, crown - 22, 2.2, 0, Math.PI * 2); g.fill();
+      } else if (v % 3 === 1) {
+        g.fillStyle = css(shade(acc, 1.28));
+        diamond(g, 0, crown, bha * 0.55, bhb * 0.55);
+        g.fill();
+      } else {
+        roofParts(g, crown, bha * 0.5, bhb * 0.5, v, true);
+      }
+      door(g, 0, 0, bha, bhb, bodyH, acc, 0.44);
+    }, 28, 22, 22, 36);
+    cache.set(ck, sp);
+  }
+  return sp;
+}
+
 export function getBuildingSprite(key: string, size: number): Sprite {
   const n = Math.max(1, Math.min(4, size));
   const ck = `b:${key}:${n}`;

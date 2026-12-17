@@ -120,6 +120,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
     scenario: { id: 'balanced', started: 10, status: 'active' },
     seenEvents: ['3001:new_year'],
     contracts: [{ neighborX: 8, neighborY: 7, neighborId: city2Id, neighborName: 'Beta', resource: 'power', mode: 'sell', daysLeft: 48, rate: 1 }],
+    customBuildings: [{ id: 0, name: 'E2E Tower', size: 1, height: 70, color: '#f0e0c0', accent: '#3f7fb0', cost: 800, upkeep: 20, jobs: 30, power: 0, water: 0, pollution: 0, landmark: true }],
   };
   const saved = await c.put(`/api/cities/${cityId}`, { data, state: linkedState });
   assert.equal(saved.status, 200);
@@ -137,6 +138,8 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(reloaded.json.state.contracts.length, 1);
   assert.equal(reloaded.json.state.contracts[0].resource, 'power');
   assert.equal(reloaded.json.state.contracts[0].mode, 'sell');
+  assert.equal(reloaded.json.state.customBuildings.length, 1);
+  assert.equal(reloaded.json.state.customBuildings[0].name, 'E2E Tower');
   assert.equal(reloaded.json.incoming.length, 0);
 
   // la città vicina vede il collegamento in arrivo e il pezzo di rete sul suo bordo

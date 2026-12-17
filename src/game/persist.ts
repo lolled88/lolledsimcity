@@ -6,6 +6,7 @@ import {
   type CityConnection,
   type CityDeal,
   type CityFlows,
+  type CustomBuilding,
   type DialogKind,
 } from './city';
 import { decodeCity, deflate, encodeCity, inflate } from './codec';
@@ -29,6 +30,8 @@ export interface CityState {
   connections?: CityConnection[];
   /** contratti commerciali con i vicini (cap. 25) */
   contracts?: CityDeal[];
+  /** progetti dell'architetto (cap. 34), fino a 10 */
+  customBuildings?: CustomBuilding[];
   /** scenario in corso o concluso (cap. 32), anche creato dal sindaco (cap. 33) */
   scenario?: { id: string; started: number; status: 'active' | 'won' | 'lost'; custom?: ScenarioDef } | null;
   /** eventi del calendario già visti (chiave anno:id) */
@@ -56,6 +59,7 @@ export function freshCityState(): CityState {
     deals: { power: 0, water: 0, garbage: 0 },
     connections: [],
     contracts: [],
+    customBuildings: [],
     scenario: null,
     seenEvents: [],
     dealsSince: 0,
@@ -82,6 +86,7 @@ export function stateOf(city: City): CityState {
     deals: { ...city.deals },
     connections: city.connections.map((c) => ({ ...c, tiles: c.tiles.map((t) => ({ ...t })) })),
     contracts: city.contracts.map((d) => ({ ...d })),
+    customBuildings: city.customBuildings.map((b) => ({ ...b })),
     scenario: city.scenario
       ? { ...city.scenario, ...(city.scenario.custom ? { custom: { ...city.scenario.custom } } : {}) }
       : null,
@@ -195,6 +200,36 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
         rate: finite(d.rate, 1),
       });
     }
+  }
+  city.customBuildings = [];
+  if (Array.isArray(state.customBuildings)) {
+    let rebuilt = false;
+    for (const raw of state.customBuildings) {
+      if (!raw || typeof raw !== 'object') continue;
+      const cb = raw as Partial<CustomBuilding>;
+      if (typeof cb.name !== 'string' || cb.name.trim().length < 2) continue;
+      if (!Number.isFinite(cb.id)) continue;
+      const id = Math.round(cb.id as number);
+      if (id < 0 || id >= 10 || city.customBuildings.some((b) => b.id === id)) continue;
+      city.customBuildings.push({
+        id,
+        name: cb.name.trim().slice(0, 30),
+        size: Math.max(1, Math.min(3, Math.round(finite(cb.size, 1)))),
+        height: Math.max(28, Math.min(130, Math.round(finite(cb.height, 60)))),
+        color: typeof cb.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(cb.color) ? cb.color : '#c8c0b0',
+        accent: typeof cb.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(cb.accent) ? cb.accent : '#5a6a7a',
+        cost: Math.max(0, Math.min(100000, Math.round(finite(cb.cost, 500)))),
+        upkeep: Math.max(0, Math.min(2000, Math.round(finite(cb.upkeep, 10)))),
+        jobs: Math.max(0, Math.min(1000, Math.round(finite(cb.jobs, 0)))),
+        power: Math.max(-500, Math.min(1000, Math.round(finite(cb.power, 0)))),
+        water: Math.max(-500, Math.min(1000, Math.round(finite(cb.water, 0)))),
+        pollution: Math.max(0, Math.min(0.9, finite(cb.pollution, 0))),
+        landmark: cb.landmark === true,
+      });
+      rebuilt = true;
+    }
+    city.customBuildings.sort((a, b) => a.id - b.id);
+    if (rebuilt) city.rebuild();
   }
   city.scenario = null;
   if (state.scenario && typeof state.scenario === 'object') {

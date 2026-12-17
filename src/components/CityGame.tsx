@@ -13,6 +13,7 @@ import { MAP_H, MAP_W } from '@/game/constants';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T, tileElevation } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
+import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '@/game/share';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
@@ -90,6 +91,8 @@ const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'tv_tower' || tool === 'tower') return '📡';
   return '🏗️';
 };
+
+const SECRET_CODES = ['goldenkey', 'greencity', 'boomtown', 'calmharbor'] as const;
 
 const KEY_HINT: Partial<Record<Tool, string>> = {
   rL: 'Q', rM: 'W', rH: 'E', cL: 'A', cM: 'S', cH: 'D', iL: 'Z', iM: 'X', iH: 'C',
@@ -320,8 +323,13 @@ function describeTile(city: City, row: number, col: number): { title: string; li
   else if (c === CODE.wire) lines.push('Power line');
   else if (c === CODE.pipe) lines.push('Water pipe');
   else if (c >= 7) {
-    const key = CODE_BUILDING.get(c);
-    if (key) lines.push(`Building: ${buildingType(key).label}`);
+    if (c >= 100) {
+      const cb = city.customBuildings[c - 100];
+      if (cb) lines.push(`Building: ${cb.name} (Architect)`);
+    } else {
+      const key = CODE_BUILDING.get(c);
+      if (key) lines.push(`Building: ${buildingType(key).label}`);
+    }
   }
   return { title: `Tile (${row}, ${col})`, lines };
 }
@@ -497,6 +505,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [customTarget, setCustomTarget] = useState(4000);
   const [customMonths, setCustomMonths] = useState(60);
   const [customReward, setCustomReward] = useState(15000);
+  const [architectOpen, setArchitectOpen] = useState(false);
+  const [architectPlace, setArchitectPlace] = useState<number | null>(null);
+  const cheatBufRef = useRef('');
+  const [cbName, setCbName] = useState('My Tower');
+  const [cbSize, setCbSize] = useState(1);
+  const [cbHeight, setCbHeight] = useState(60);
+  const [cbColor, setCbColor] = useState('#c8d6e2');
+  const [cbAccent, setCbAccent] = useState('#3f7fb0');
+  const [cbCost, setCbCost] = useState(500);
+  const [cbUpkeep, setCbUpkeep] = useState(10);
+  const [cbJobs, setCbJobs] = useState(0);
+  const [cbPower, setCbPower] = useState(0);
+  const [cbWater, setCbWater] = useState(0);
+  const [cbPollution, setCbPollution] = useState(0);
+  const [cbLandmark, setCbLandmark] = useState(false);
+  const [shareCode, setShareCode] = useState('');
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
@@ -684,6 +708,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      // Trucchi e segreti (App. A): si tiene premuto Shift e si digita il codice
+      if (e.shiftKey && /^[a-zA-Z]$/.test(e.key)) {
+        cheatBufRef.current = (cheatBufRef.current + key).slice(-24);
+        for (const code of SECRET_CODES) {
+          if (cheatBufRef.current.endsWith(code)) {
+            cheatBufRef.current = '';
+            const c = cityRef.current;
+            if (!c) return;
+            const res = c.applyCheat(code);
+            if (res.ok) { dirtyRef.current = true; bump(); }
+            showNotice(res.message);
+            return;
+          }
+        }
+        return;
+      }
       if (e.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
         e.preventDefault();
         const next = turnView(rot, key === 'arrowleft' ? -1 : 1);
@@ -724,7 +764,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
-        setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false);
+        setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
+        setArchitectPlace(null);
         setOpenGroup(null); setHoverTool(null); setTool('pan');
         return;
       }
@@ -749,7 +790,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [city, save, rot]);
+  }, [city, save, rot, bump, showNotice]);
 
 
   const applyOps = useCallback((ops: Op[]) => {
@@ -821,6 +862,65 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     dirtyRef.current = true;
     bump();
   }, [bump]);
+
+  // ------------------------------------------------- comunità (cap. 35): codici di condivisione
+  const copyShare = useCallback((code: string, what: string) => {
+    const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (clip && clip.writeText) {
+      void clip.writeText(code)
+        .then(() => showNotice(`${what} share code copied to the clipboard.`))
+        .catch(() => showNotice('Could not copy the share code.'));
+      return;
+    }
+    showNotice('Clipboard not available in this browser.');
+  }, [showNotice]);
+
+  const importShare = useCallback(() => {
+    const c = cityRef.current;
+    if (!c) return;
+    const item = decodeShare(shareCode);
+    if (!item) { showNotice('Invalid share code.'); return; }
+    if (item.kind === 'building') {
+      const d = item.data;
+      const res = c.addCustomBuilding({
+        name: typeof d.name === 'string' ? d.name : '',
+        size: Number(d.size ?? 1),
+        height: Number(d.height ?? 60),
+        color: typeof d.color === 'string' ? d.color : '#c8c0b0',
+        accent: typeof d.accent === 'string' ? d.accent : '#5a6a7a',
+        cost: Number(d.cost ?? 500),
+        upkeep: Number(d.upkeep ?? 10),
+        jobs: Number(d.jobs ?? 0),
+        power: Number(d.power ?? 0),
+        water: Number(d.water ?? 0),
+        pollution: Number(d.pollution ?? 0),
+        landmark: d.landmark === true,
+      });
+      if (!res.ok) { showNotice(res.message ?? 'Could not import the building.'); return; }
+      dirtyRef.current = true;
+      setVersion((v) => v + 1);
+      setShareCode('');
+      showNotice(`Building imported: ${d.name}.`);
+      return;
+    }
+    const d = item.data;
+    const ok = c.startCustomScenario({
+      id: 'custom',
+      name: typeof d.name === 'string' ? d.name : 'Shared scenario',
+      brief: typeof d.brief === 'string' ? d.brief : 'Reach the goal before the deadline.',
+      goal: (typeof d.goal === 'string' ? d.goal : 'population') as ScenarioGoal,
+      target: Number(d.target ?? 1000),
+      months: Number(d.months ?? 60),
+      reward: Number(d.reward ?? 5000),
+      medal: d.medal === 'gold' || d.medal === 'silver' ? d.medal : 'bronze',
+    });
+    if (!ok) { showNotice('Invalid scenario code.'); return; }
+    dirtyRef.current = true;
+    setVersion((v) => v + 1);
+    setShareCode('');
+    setArchitectOpen(false);
+    showNotice(`Scenario imported and started: ${d.name ?? 'Shared scenario'}.`);
+  }, [shareCode, showNotice]);
 
   const leave = useCallback(async () => {
     await save();
@@ -984,6 +1084,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     setOpenGroup(null);
     setHoverTool(null);
     setHoverGroup(null);
+    if (architectPlace !== null) {
+      const c = cityRef.current;
+      if (!c) return;
+      const res = c.placeCustomBuilding(architectPlace, t.row, t.col);
+      if (res.changed) {
+        dirtyRef.current = true;
+        bump();
+        const nm = c.customBuildings.find((b) => b.id === architectPlace)?.name ?? 'building';
+        showNotice(`Placed ${nm} (−${res.cost} §). Click another tile or press Esc to stop.`);
+      } else if (res.message) {
+        showNotice(res.message);
+      }
+      return;
+    }
     if (e.altKey) {
       applyOps([{ type: 'bulldoze', row: t.row, col: t.col }]);
       return;
@@ -1245,6 +1359,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             className={`rounded border px-2.5 py-1 text-xs transition ${advisorsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
             Advisors
+          </button>
+          <button
+            onClick={() => setArchitectOpen(true)}
+            className={`rounded border px-2.5 py-1 text-xs transition ${architectOpen || architectPlace !== null ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            🏗️ Architect
           </button>
           <button
             onClick={() => setScenarioOpen(true)}
@@ -1783,6 +1903,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </div>
                   ))}
                 </dl>
+                <p className="mt-2 rounded-lg border border-[#c8b58a] bg-[#fbf4e2] px-2.5 py-1.5 text-[11px] leading-snug text-[#4a3a26]">
+                  <b>Secrets (hold Shift and type):</b> goldenkey (+10,000 §) · greencity (green rules, trash cleared, approval) ·
+                  boomtown (RCI subsidies +5,000 §) · calmharbor (no disasters for 480 days).
+                </p>
               </div>
             </div>
           </div>
@@ -1824,6 +1948,180 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Building Architect Plus (cap. 34): progetta e piazza edifici personalizzati */}
+        {architectOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setArchitectOpen(false)}>
+            <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">🏗️ Building Architect Plus</span>
+                <button onClick={() => setArchitectOpen(false)} aria-label="Close architect" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <div className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                  <div className="text-xs font-bold text-[#142040]">Design a building</div>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
+                    <label className="col-span-2 block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Name</span>
+                      <input value={cbName} onChange={(e) => setCbName(e.target.value)} maxLength={30} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Size</span>
+                      <select value={cbSize} onChange={(e) => setCbSize(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-1.5 py-1 text-[#17244c] outline-none focus:border-sky-500">
+                        <option value={1}>1 × 1</option>
+                        <option value={2}>2 × 2</option>
+                        <option value={3}>3 × 3</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Height (px)</span>
+                      <input type="number" min={28} max={130} value={cbHeight} onChange={(e) => setCbHeight(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Wall colour</span>
+                      <input type="color" value={cbColor} onChange={(e) => setCbColor(e.target.value)} className="h-7 w-full rounded border border-[#7f95d4] bg-white/80 px-1" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Roof / accent colour</span>
+                      <input type="color" value={cbAccent} onChange={(e) => setCbAccent(e.target.value)} className="h-7 w-full rounded border border-[#7f95d4] bg-white/80 px-1" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Cost (§)</span>
+                      <input type="number" min={0} max={100000} value={cbCost} onChange={(e) => setCbCost(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Upkeep (§/day)</span>
+                      <input type="number" min={0} max={2000} value={cbUpkeep} onChange={(e) => setCbUpkeep(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Jobs</span>
+                      <input type="number" min={0} max={1000} value={cbJobs} onChange={(e) => setCbJobs(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Power (+ makes, − uses)</span>
+                      <input type="number" min={-500} max={1000} value={cbPower} onChange={(e) => setCbPower(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Water (+ makes, − uses)</span>
+                      <input type="number" min={-500} max={1000} value={cbWater} onChange={(e) => setCbWater(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Pollution (0–100%)</span>
+                      <input type="number" min={0} max={100} value={Math.round(cbPollution * 100)} onChange={(e) => setCbPollution(Math.max(0, Math.min(1, Number(e.target.value) / 100)))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
+                    </label>
+                    <label className="col-span-2 flex items-center gap-2 text-[11px] text-[#2c3a60]">
+                      <input type="checkbox" checked={cbLandmark} onChange={(e) => setCbLandmark(e.target.checked)} className="accent-sky-500" />
+                      Landmark: raises land value and aura, counts toward the 10 landmark limit
+                    </label>
+                  </div>
+                  <button
+                    onClick={() => {
+                      const c = cityRef.current;
+                      if (!c) return;
+                      const res = c.addCustomBuilding({
+                        name: cbName, size: cbSize, height: cbHeight, color: cbColor, accent: cbAccent,
+                        cost: cbCost, upkeep: cbUpkeep, jobs: cbJobs, power: cbPower, water: cbWater,
+                        pollution: cbPollution, landmark: cbLandmark,
+                      });
+                      if (!res.ok) {
+                        showNotice(res.message ?? 'Could not save the design.');
+                        return;
+                      }
+                      dirtyRef.current = true;
+                      setVersion((v) => v + 1);
+                      showNotice(`Design saved: ${cbName} (${cbSize}×${cbSize}).`);
+                    }}
+                    className="mt-2 w-full rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] py-1.5 text-[11px] font-bold text-[#3a2808] transition hover:from-[#ffec9e]"
+                  >
+                    Save design
+                  </button>
+                  <button
+                    onClick={() => copyShare(encodeBuildingShare({
+                      name: cbName, size: cbSize, height: cbHeight, color: cbColor, accent: cbAccent,
+                      cost: cbCost, upkeep: cbUpkeep, jobs: cbJobs, power: cbPower, water: cbWater,
+                      pollution: cbPollution, landmark: cbLandmark,
+                    }), 'Building')}
+                    className="mt-1 w-full rounded border border-[#7f95d4] bg-white/70 py-1 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
+                  >
+                    🔗 Copy design code
+                  </button>
+                </div>
+
+                <div className="mt-3 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                  <div className="mb-1 text-xs font-bold text-[#142040]">Community share codes</div>
+                  <p className="text-[10px] leading-snug text-[#4a5a84]">
+                    Share a building design or a scenario with other mayors: copy a code and send it, then paste it here to import it.
+                  </p>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      value={shareCode}
+                      onChange={(e) => setShareCode(e.target.value)}
+                      placeholder="M3K1-B-… or M3K1-S-…"
+                      className="min-w-0 flex-1 rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[11px] text-[#17244c] outline-none focus:border-sky-500"
+                    />
+                    <button
+                      onClick={importShare}
+                      className="shrink-0 rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] px-2.5 py-1 text-[10px] font-bold text-[#3a2808] transition hover:from-[#ffec9e]"
+                    >
+                      Import code
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-3 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                  <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-xs font-bold text-[#142040]">Saved designs ({city.customBuildings.length}/10)</div>
+                  {city.customBuildings.length === 0 ? (
+                    <p className="text-[11px] text-[#4a5a84]">No designs yet: build one above, then place it on the map like any other building.</p>
+                  ) : (
+                    city.customBuildings.map((cb) => (
+                      <div key={cb.id} className="mb-1.5 flex items-center gap-2 rounded border border-[#9fb0e0] bg-white/60 p-1.5 last:mb-0">
+                        <span className="inline-block h-5 w-5 shrink-0 rounded border border-white/40" style={{ background: `linear-gradient(135deg, ${cb.color} 55%, ${cb.accent} 55%)` }} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[11px] font-bold text-[#23305a]">{cb.name} {cb.landmark ? '· landmark' : ''}</div>
+                          <div className="truncate text-[9px] text-[#5a6890]">
+                            {cb.size}×{cb.size} · § {cb.cost} · jobs {cb.jobs} · power {cb.power} · water {cb.water} · pollution {Math.round(cb.pollution * 100)}%
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => copyShare(encodeBuildingShare(cb), 'Building')}
+                          className="rounded border border-[#7f95d4] bg-white/70 px-1.5 py-1 text-[10px] text-[#1b2852] transition hover:bg-white"
+                        >
+                          Copy
+                        </button>
+                        <button
+                          onClick={() => { setArchitectOpen(false); setArchitectPlace(cb.id); }}
+                          className="rounded border border-[#7f95d4] bg-gradient-to-b from-[#dfe8ff] to-[#a9bbf2] px-2 py-1 text-[10px] font-bold text-[#1b2852] transition hover:from-[#eef3ff]"
+                        >
+                          Place
+                        </button>
+                        <button
+                          onClick={() => {
+                            const c = cityRef.current;
+                            if (!c) return;
+                            if (!c.removeCustomBuilding(cb.id)) {
+                              showNotice('Bulldoze its buildings before removing the design.');
+                              return;
+                            }
+                            dirtyRef.current = true;
+                            setVersion((v) => v + 1);
+                            showNotice(`Design removed: ${cb.name}.`);
+                          }}
+                          className="rounded border border-[#c08a8a] bg-white/60 px-1.5 py-1 text-[10px] text-[#6a2a2a] transition hover:bg-white"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))
+                  )}
+                  <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
+                    Placing a building needs empty tiles on buildable land; its upkeep, jobs, power, water and pollution join the city simulation.
+                    Power or water producers feed the networks from custom buildings; demolition works with the bulldozer.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -1884,6 +2182,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                           }`}
                         >
                           {sc.status === 'active' ? 'Give up scenario' : 'Clear scenario'}
+                        </button>
+                        <button
+                          onClick={() => copyShare(encodeScenarioShare(info.def), 'Scenario')}
+                          className="mt-1.5 w-full rounded-lg border border-[#7f95d4] bg-white/70 py-1.5 text-xs font-semibold text-[#1b2852] transition hover:bg-white"
+                        >
+                          🔗 Copy scenario share code
                         </button>
                       </div>
                     );
@@ -2006,6 +2310,18 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                         >
                           Start custom scenario
                         </button>
+                        <button
+                          onClick={() => copyShare(encodeScenarioShare({
+                            id: 'custom', name: customName.trim() || 'Custom scenario',
+                            brief: `Reach ${Math.max(1, Math.round(customTarget))} before the deadline.`,
+                            goal: customGoal, target: Math.max(1, Math.round(customTarget)),
+                            months: Math.max(1, Math.min(240, Math.round(customMonths))),
+                            reward: Math.max(0, Math.min(100000, Math.round(customReward))), medal: 'bronze',
+                          }), 'Scenario')}
+                          className="mt-1 w-full rounded border border-[#7f95d4] bg-white/70 py-1 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
+                        >
+                          🔗 Copy scenario code
+                        </button>
                       </div>
                     </div>
                   );
@@ -2016,6 +2332,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
 
         {/* Collegamento alla città vicina al confine */}
+        {architectPlace !== null && (() => {
+          const cb = city.customBuildings.find((b) => b.id === architectPlace);
+          return (
+            <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-[#f3c75b]/50 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-100 shadow-xl">
+              <span>🏗️ Placing <b>{cb?.name ?? 'custom building'}</b> ({cb ? `${cb.size}×${cb.size}` : ''}) · § {cb?.cost ?? 0} — click a free tile</span>
+              <button
+                onClick={() => { setArchitectPlace(null); setArchitectOpen(true); }}
+                className="rounded border border-amber-200/30 bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-50 hover:bg-amber-400/35"
+              >
+                Done
+              </button>
+            </div>
+          );
+        })()}
         {connectAsk && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setConnectAsk(null)}>
             <div className="w-[min(92%,25rem)] rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] p-4 text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>

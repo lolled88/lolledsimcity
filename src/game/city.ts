@@ -74,6 +74,8 @@ export interface Building {
   o: number;
   key: Exclude<BuildingKey, ZoneType>;
   bt: BuildingType;
+  /** indice del progetto in customBuildings (Building Architect Plus) */
+  customId?: number;
 }
 
 export interface CityFlows {
@@ -160,6 +162,28 @@ export const DEAL_DAYS = 24 * DAYS_PER_MONTH;
 /** Numero massimo di contratti commerciali attivi in una città. */
 export const MAX_DEALS = 6;
 
+/** Building Architect Plus (cap. 34): progetto di edificio personalizzato. */
+export interface CustomBuilding {
+  /** indice 0..9; in types[] il codice è CUSTOM_CODE_BASE + id */
+  id: number;
+  name: string;
+  size: number;
+  /** altezza visiva dell'edificio in pixel */
+  height: number;
+  color: string;
+  accent: string;
+  cost: number;
+  upkeep: number;
+  jobs: number;
+  /** positivo = produce energia/acqua, negativo = consuma */
+  power: number;
+  water: number;
+  pollution: number;
+  landmark: boolean;
+}
+export const CUSTOM_CODE_BASE = 100;
+export const MAX_CUSTOM = 10;
+
 /** Operazione di gioco. Edifici: { type: 'coal' | 'tower' | 'park' | ... } */
 /** Strumenti di paesaggio: alza, abbassa, livella il terreno e pianta alberi. */
 export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree';
@@ -226,6 +250,10 @@ export class City {
   connections: CityConnection[] = [];
   /** contratti commerciali con le città vicine (cap. 25): durata e scadenza */
   contracts: CityDeal[] = [];
+  /** progetti personalizzati dell'architetto (cap. 34), fino a 10 */
+  customBuildings: CustomBuilding[] = [];
+  /** giorni di protezione dai disastri attivati da un codice segreto */
+  disasterShield = 0;
   /** scenario in corso (cap. 32): obiettivo a tempo con medaglia e premio */
   scenario: { id: string; started: number; status: 'active' | 'won' | 'lost'; custom?: ScenarioDef } | null = null;
   /** eventi del calendario già visti (chiave anno:id) */
@@ -364,6 +392,134 @@ export class City {
     if (this.contracts.length === before) return false;
     this.funds = Math.max(0, this.funds - 300);
     return true;
+  }
+
+  // --------------------------------------------- Building Architect Plus (cap. 34)
+  /** Tipo di edificio per un progetto personalizzato dell'architetto. */
+  customBuildingType(cb: CustomBuilding): BuildingType {
+    return {
+      key: 'custom' as Exclude<BuildingKey, ZoneType>,
+      label: cb.name,
+      short: cb.name.slice(0, 5).toUpperCase(),
+      category: 'gift',
+      size: cb.size,
+      cost: cb.cost,
+      upkeep: cb.upkeep,
+      power: cb.power,
+      water: cb.water,
+      pollution: cb.pollution,
+      radius: cb.landmark ? 60 : 24,
+      jobs: cb.jobs,
+      color: cb.color,
+      accent: cb.accent,
+      landmark: cb.landmark,
+      desc: 'Designed with Building Architect Plus.',
+    };
+  }
+
+  /** Salva un progetto dell'architetto: nome, misure, colori, costi e parametri. */
+  addCustomBuilding(def: Omit<CustomBuilding, 'id'>): { ok: boolean; id?: number; message?: string } {
+    const name = (def.name ?? '').trim();
+    if (name.length < 2 || name.length > 30) return { ok: false, message: 'Building name must be 2-30 characters' };
+    const clean: Omit<CustomBuilding, 'id'> = {
+      name,
+      size: Math.max(1, Math.min(3, Math.round(Number.isFinite(def.size) ? def.size : 1))),
+      height: Math.max(28, Math.min(130, Math.round(Number.isFinite(def.height) ? def.height : 60))),
+      color: /^#[0-9a-fA-F]{6}$/.test(def.color) ? def.color : '#c8c0b0',
+      accent: /^#[0-9a-fA-F]{6}$/.test(def.accent) ? def.accent : '#5a6a7a',
+      cost: Math.max(0, Math.min(100000, Math.round(Number.isFinite(def.cost) ? def.cost : 500))),
+      upkeep: Math.max(0, Math.min(2000, Math.round(Number.isFinite(def.upkeep) ? def.upkeep : 10))),
+      jobs: Math.max(0, Math.min(1000, Math.round(Number.isFinite(def.jobs) ? def.jobs : 0))),
+      power: Math.max(-500, Math.min(1000, Math.round(Number.isFinite(def.power) ? def.power : 0))),
+      water: Math.max(-500, Math.min(1000, Math.round(Number.isFinite(def.water) ? def.water : 0))),
+      pollution: Math.max(0, Math.min(0.9, Number.isFinite(def.pollution) ? def.pollution : 0)),
+      landmark: !!def.landmark,
+    };
+    let id = -1;
+    for (let k = 0; k < MAX_CUSTOM; k++) {
+      if (!this.customBuildings.some((b) => b.id === k)) { id = k; break; }
+    }
+    if (id < 0) return { ok: false, message: 'At most 10 custom buildings' };
+    this.customBuildings.push({ ...clean, id });
+    this.customBuildings.sort((a, b) => a.id - b.id);
+    return { ok: true, id };
+  }
+
+  /** Elimina un progetto personalizzato se non ci sono suoi edifici in città. */
+  removeCustomBuilding(id: number): boolean {
+    const code = CUSTOM_CODE_BASE + id;
+    for (let i = 0; i < TILE; i++) if (this.types[i] === code) return false;
+    const before = this.customBuildings.length;
+    this.customBuildings = this.customBuildings.filter((b) => b.id !== id);
+    return this.customBuildings.length < before;
+  }
+
+  /** Piazza un edificio personalizzato sulla griglia, pagando il costo del progetto. */
+  placeCustomBuilding(id: number, row: number, col: number): { changed: boolean; cost: number; message?: string } {
+    const cb = this.customBuildings.find((b) => b.id === id);
+    if (!cb) return { changed: false, cost: 0, message: 'Custom building not found' };
+    const n = cb.size;
+    if (!this.inBounds(row, col)) return { changed: false, cost: 0 };
+    const o = Math.floor(row / n) * n * MAP_W + Math.floor(col / n) * n;
+    const rows = Math.floor(o / MAP_W);
+    const cols = o % MAP_W;
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+      if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
+      const i = this.idx(rows + dy, cols + dx);
+      if (this.types[i] !== 0) return { changed: false, cost: 0, message: 'Needs empty tiles' };
+      const ter = this.terrain.tiles[i];
+      if (ter === T.WATER || ter === T.RIVER) return { changed: false, cost: 0, message: 'You cannot build on water' };
+      if (ter === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
+    }
+    if (cb.landmark) {
+      let nLand = 0;
+      for (const b of this.buildings.values()) if (bt_landmark(b.bt)) nLand++;
+      if (nLand >= 10) return { changed: false, cost: 0, message: 'Maximum 10 landmarks per city' };
+    }
+    if (this.funds < cb.cost) {
+      return { changed: false, cost: 0, message: 'Insufficient funds (' + cb.cost.toLocaleString('en-US') + ')' };
+    }
+    const code = CUSTOM_CODE_BASE + cb.id;
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+      const i = o + dy * MAP_W + dx;
+      this.removeEmpty(i);
+      this.types[i] = code;
+      this.clearTrees(i);
+    }
+    if (!this.ages.has(o)) this.ages.set(o, this.generated);
+    this.rebuild();
+    this.funds -= cb.cost;
+    return { changed: true, cost: cb.cost };
+  }
+
+  // ------------------------------------------------------ trucchi e segreti (App. A)
+  /** Applica un codice segreto digitato in gioco. */
+  applyCheat(code: string): { ok: boolean; message: string } {
+    const key = code.trim().toLowerCase();
+    if (key === 'goldenkey') {
+      this.funds += 10000;
+      return { ok: true, message: 'Secret accepted: the treasury receives 10,000 §.' };
+    }
+    if (key === 'greencity') {
+      this.garbage = 0;
+      this.knobs[23] = 100;
+      this.knobs[28] = 100;
+      this.stats.approval = Math.min(100, this.stats.approval + 10);
+      return { ok: true, message: 'Secret accepted: green rules at 100%, trash cleared and approval rises.' };
+    }
+    if (key === 'boomtown') {
+      this.knobs[10] = 100;
+      this.knobs[11] = 100;
+      this.knobs[12] = 100;
+      this.funds += 5000;
+      return { ok: true, message: 'Secret accepted: R, C and I subsidies at 100% and 5,000 §.' };
+    }
+    if (key === 'calmharbor') {
+      this.activeDisaster = null;
+      this.disasterShield = 480;
+      return { ok: true, message: 'Secret accepted: no disasters for 480 days.' };
+    }
+    return { ok: false, message: 'Unknown secret code.' };
   }
 
   /** Avvia uno scenario creato dal sindaco (cap. 33: Making Your Own Scenario). */
@@ -518,6 +674,18 @@ export class City {
         const row = Math.floor(i / MAP_W);
         const col = i % MAP_W;
         if (row % s === 0 && col % s === 0) this.buildings.set(i, { o: i, key, bt });
+      }
+      if (c >= CUSTOM_CODE_BASE) {
+        const cb = this.customBuildings[c - CUSTOM_CODE_BASE];
+        if (cb) {
+          const bt = this.customBuildingType(cb);
+          const s = bt.size;
+          const row = Math.floor(i / MAP_W);
+          const col = i % MAP_W;
+          if (row % s === 0 && col % s === 0) {
+            this.buildings.set(i, { o: i, key: bt.key as Exclude<BuildingKey, ZoneType>, bt, customId: cb.id });
+          }
+        }
       }
     }
     this.stats.buildings = this.zoneTiles.length + this.buildings.size;
@@ -1068,15 +1236,17 @@ export class City {
       const c = this.types[i];
       if (isZoneCode(c)) return true;
       if (c === CODE.wire || c === CODE.road) return true;
+      if (c >= CUSTOM_CODE_BASE) return true;
       if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway'; }
       return false;
     });
     const wNodes: number[] = [];
-    for (const b of buildings) if (b.key === 'water' || b.key === 'pump') for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) wNodes.push(b.o + dy * MAP_W + dx);
+    for (const b of buildings) if (b.bt.water > 0) for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) wNodes.push(b.o + dy * MAP_W + dx);
     const waterRaw = this.flood(wNodes, (i) => {
       const c = this.types[i];
       if (isZoneCode(c)) return true;
       if (c === CODE.pipe || c === CODE.road) return true;
+      if (c >= CUSTOM_CODE_BASE) return true;
       if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway' && k !== 'landfill'; }
       return false;
     });
@@ -1105,6 +1275,7 @@ export class City {
   /** Esegue un giorno di simulazione. `imported` = flussi dei vicini, `exported` = le loro città. */
   simulate(imported: CityFlows[], exported: NeighborFlow[]) {
     const s = this.stats;
+    if (this.disasterShield > 0) this.disasterShield--;
     const rng = makeRng(`${this.seed}:${this.sx}:${this.sy}:${this.generated}`);
     const layers = this.siteLayers();
     const poweredZones = layers.powered;
@@ -1289,11 +1460,13 @@ export class City {
     for (const i of this.zoneTiles) avgDist += Math.hypot(Math.floor(i / MAP_W) - 128, (i % MAP_W) - 128);
     avgDist = this.zoneTiles.length ? avgDist / this.zoneTiles.length : 181;
     const centerBonus = (1 - Math.min(1, avgDist / 160)) * 0.16;
+    const customLandmarks = buildings.reduce((a, b) => a + (b.customId !== undefined && b.bt.landmark ? 1 : 0), 0);
     // --- aura del quartiere (cap. 16): attrattiva di parchi, cultura e servizi
     const auraPre = clamp(
       0.35 + parks * 0.022 + this.countBuildings('plaza') * 0.03 + this.countBuildings('cathedral') * 0.04 +
       this.countBuildings('museum') * 0.025 + this.countBuildings('library') * 0.02 + this.countBuildings('theater') * 0.02 +
-      this.countBuildings('tv_tower') * 0.03 + this.countBuildings('ferris') * 0.02 + this.countBuildings('pyramid') * 0.03 -
+      this.countBuildings('tv_tower') * 0.03 + this.countBuildings('ferris') * 0.02 + this.countBuildings('pyramid') * 0.03 +
+      customLandmarks * 0.03 -
       pollution * 0.4 - garbagePenalty * 0.6 + this.knobs[23] / 100 * 0.08 + this.knobs[28] / 100 * 0.06 - this.business * 0.02,
       0, 1);
     // --- industria pulita (cap. 30): rinnovabili, riciclaggio e aria poco sporca
@@ -1306,7 +1479,7 @@ export class City {
       0.28 + Math.min(0.22, parks * 0.025) + (poweredRatio + wateredRatio) * 0.16 - pollution * 0.45 - traffic * 0.12 + this.knobs[19] / 100 * 0.1 + (1 - taxR) * 0.05 +
       this.countBuildings('plaza') * 0.03 + this.countBuildings('cathedral') * 0.04 + this.countBuildings('museum') * 0.02 + this.countBuildings('tv_tower') * 0.08 +
       this.countBuildings('ferris') * 0.05 + this.countBuildings('pyramid') * 0.06 + centerBonus -
-      garbagePenalty * 0.4 - this.business * 0.03 + auraPre * 0.12 + cleanPre * 0.07,
+      garbagePenalty * 0.4 - this.business * 0.03 + auraPre * 0.12 + cleanPre * 0.07 + customLandmarks * 0.03,
       0, 1);
     s.traffic = Math.round(traffic * 100);
     s.pollution = Math.round(pollution * 100);
@@ -1454,7 +1627,7 @@ export class City {
     if (this.dialogs.length === 0 && this.generated % 420 === 120 && this.business < 4 && pop > 2500) this.dialogs.push('casino');
     if (this.dialogs.length === 0 && this.generated % 520 === 220 && this.business < 4 && pop > 6000) this.dialogs.push('prison');
     if (this.dialogs.length === 0 && this.garbage > 70 && this.generated % 160 === 0) this.dialogs.push('garbage');
-    if (this.dialogs.length === 0 && this.generated > 120 && this.generated % 600 === 120) {
+    if (this.dialogs.length === 0 && this.generated > 120 && this.generated % 600 === 120 && this.disasterShield <= 0) {
       const roll = rng();
       if (s.approval < 22 && roll < 0.55) this.dialogs.push('disaster_riot');
       else if ((this.countBuildings('fusion') + this.countBuildings('nuclear')) > 0 && roll < 0.74) this.dialogs.push('disaster_meltdown');
@@ -1573,10 +1746,12 @@ export class City {
         else if (zt === 'c') { rci[g] += amt * 1.6; aura[g] += 0.04 + this.levelOf(i) * 0.02; }
         else { rci[g] += amt * 2.2; aura[g] -= 0.06 + this.levelOf(i) * 0.03; }
       }
-      if (CODE_BUILDING.has(c)) {
-        const k = CODE_BUILDING.get(c);
-        if (!k) continue;
-        const bt = buildingType(k);
+      const k = CODE_BUILDING.get(c);
+      const customBt = c >= CUSTOM_CODE_BASE && this.customBuildings[c - CUSTOM_CODE_BASE]
+        ? this.customBuildingType(this.customBuildings[c - CUSTOM_CODE_BASE])
+        : null;
+      if (k || customBt) {
+        const bt = customBt ?? buildingType(k!);
         for (let dy = 0; dy < bt.size; dy++) for (let dx = 0; dx < bt.size; dx++) {
           const rr = row + dy, cc = col + dx;
           if (rr >= MAP_H || cc >= MAP_W) continue;
@@ -1587,7 +1762,8 @@ export class City {
             const d2 = (x2 - cc) ** 2 + (y2 - rr) ** 2;
             if (d2 > r * r) continue;
             const goodAura = k === 'park' || k === 'plaza' || k === 'library' || k === 'museum' || k === 'theater' ||
-              k === 'cathedral' || k === 'stadium' || k === 'tv_tower' || k === 'ferris' || k === 'pyramid' || k === 'arco';
+              k === 'cathedral' || k === 'stadium' || k === 'tv_tower' || k === 'ferris' || k === 'pyramid' || k === 'arco' ||
+              (customBt?.landmark === true);
             const g2 = Math.floor(y2 / cell) * N + Math.floor(x2 / cell);
             pol[g2] += ((v * 3) / (1 + d2 / 30)) / (cell * cell);
             lv[g2] += ((1 - v) * 1.5) / (cell * cell);

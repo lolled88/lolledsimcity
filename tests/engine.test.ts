@@ -4,6 +4,7 @@ import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src
 import { MAP_H, MAP_W } from '../src/game/constants';
 import { applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { SCENARIOS } from '../src/game/scenarios';
+import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
@@ -666,6 +667,113 @@ async function main() {
     applyState(cp, JSON.parse(JSON.stringify(stateOf(cs))));
     check('scenari personalizzati: definizione e stato restano nel salvataggio',
       cp.scenario?.id === 'custom' && cp.scenario?.custom?.name === 'My Goal' && cp.scenario?.status === 'won');
+  }
+
+  // ------------------------------------ Building Architect Plus e trucchi
+  {
+    const ac = new City('regione-test', 8, 1);
+    ac.funds = 50000;
+    const design = {
+      name: 'Sun Tower', size: 2, height: 80, color: '#f0e0c0', accent: '#3f7fb0',
+      cost: 2000, upkeep: 40, jobs: 120, power: -30, water: -20, pollution: 0.1, landmark: true,
+    };
+    const added = ac.addCustomBuilding(design);
+    check('architetto: progetto salvato con valori validi',
+      added.ok && added.id === 0 && ac.customBuildings.length === 1 && ac.customBuildings[0].name === 'Sun Tower');
+    check('architetto: nome troppo corto rifiutato', !ac.addCustomBuilding({ ...design, name: 'A' }).ok);
+    const many = new City('regione-test', 8, 2);
+    let addedCount = 0;
+    for (let k = 0; k < 12; k++) {
+      if (many.addCustomBuilding({ ...design, name: `Tower ${k}`, size: 9, height: 999, cost: -5 }).ok) addedCount++;
+    }
+    check('architetto: massimo 10 progetti e valori corretti',
+      addedCount === 10 && many.customBuildings.every((b) => b.size === 3 && b.height === 130 && b.cost === 0));
+    const VA = findBuildable(ac, 8, 8);
+    const pr = ac.placeCustomBuilding(0, VA.r, VA.c);
+    const o = Math.floor(VA.r / 2) * 2 * MAP_W + Math.floor(VA.c / 2) * 2;
+    const bld = ac.buildings.get(o);
+    check('architetto: edificio piazzato e registrato nella simulazione',
+      pr.changed && ac.funds === 50000 - 2000 && !!bld && bld.customId === 0 && bld.bt.label === 'Sun Tower' &&
+      bld.bt.jobs === 120 && ac.types[o] >= 100,
+      [pr, bld && bld.customId, ac.funds]);
+    ac.simulate([], []);
+    check('architetto: l\'edificio personalizzato entra nei dati della città',
+      ac.stats.jobs >= 30 && ac.stats.expenses > 0, [ac.stats.jobs, ac.stats.expenses]);
+    const bytes = await encodeCitySave(ac);
+    const loaded = await decodeCitySave(ac.seed, ac.sx, ac.sy, bytes);
+    applyState(loaded, JSON.parse(JSON.stringify(stateOf(ac))));
+    const lb = loaded.buildings.get(o);
+    check('architetto: progetto ed edificio restano dopo il salvataggio',
+      loaded.customBuildings.length === 1 && loaded.customBuildings[0].name === 'Sun Tower' && !!lb && lb.customId === 0,
+      [loaded.customBuildings.length, lb && lb.customId]);
+    check('architetto: non si elimina un progetto con edifici in città', !loaded.removeCustomBuilding(0));
+    loaded.apply([{ type: 'bulldoze', row: VA.r, col: VA.c }]);
+    check('architetto: dopo la ruspa il progetto si può eliminare',
+      loaded.removeCustomBuilding(0) && loaded.customBuildings.length === 0);
+  }
+  {
+    const ch = new City('regione-test', 8, 3);
+    ch.funds = 1000;
+    const r1 = ch.applyCheat('goldenkey');
+    check('trucchi: goldenkey aggiunge 10.000 §', r1.ok && ch.funds === 11000, ch.funds);
+    const r2 = ch.applyCheat('greencity');
+    check('trucchi: greencity pulisce i rifiuti e alza i regolamenti verdi',
+      r2.ok && ch.garbage === 0 && ch.knobs[23] === 100 && ch.knobs[28] === 100);
+    const r3 = ch.applyCheat('boomtown');
+    check('trucchi: boomtown alza i sussidi RCI e aggiunge 5.000 §',
+      r3.ok && ch.knobs[10] === 100 && ch.knobs[11] === 100 && ch.knobs[12] === 100 && ch.funds === 16000);
+    ch.activeDisaster = { kind: 'disaster_fire', r: 100, c: 100, days: 5 };
+    const r4 = ch.applyCheat('calmharbor');
+    check('trucchi: calmharbor ferma il disastro e protegge per 480 giorni',
+      r4.ok && ch.activeDisaster === null && ch.disasterShield === 480);
+    ch.simulate([], []);
+    check('trucchi: lo scudo dei disastri cala di un giorno al giorno', ch.disasterShield === 479);
+    const bad = ch.applyCheat('nonesiste');
+    check('trucchi: codice sconosciuto rifiutato', !bad.ok);
+  }
+
+  // ------------------------------- comunità: codici di condivisione
+  {
+    const design = {
+      name: 'Share Tower', size: 2, height: 80, color: '#f0e0c0', accent: '#3f7fb0',
+      cost: 2000, upkeep: 40, jobs: 120, power: -30, water: -20, pollution: 0.1, landmark: true,
+    };
+    const bdec = decodeShare(encodeBuildingShare(design));
+    check('comunità: codice edificio codifica e decodifica',
+      !!bdec && bdec.kind === 'building' && bdec.data.name === 'Share Tower' &&
+      bdec.data.size === 2 && bdec.data.landmark === true);
+    const scDef = {
+      id: 'custom', name: 'Share Goal', brief: 'Reserve', goal: 'funds' as const,
+      target: 50000, months: 12, reward: 5000, medal: 'bronze' as const,
+    };
+    const sdec = decodeShare(encodeScenarioShare(scDef));
+    check('comunità: codice scenario codifica e decodifica',
+      !!sdec && sdec.kind === 'scenario' && sdec.data.name === 'Share Goal' &&
+      sdec.data.goal === 'funds' && sdec.data.target === 50000);
+    const c = new City('regione-test', 9, 3);
+    c.funds = 50000;
+    if (bdec?.kind === 'building') {
+      const r = c.addCustomBuilding({
+        name: String(bdec.data.name), size: Number(bdec.data.size), height: Number(bdec.data.height),
+        color: String(bdec.data.color), accent: String(bdec.data.accent), cost: Number(bdec.data.cost),
+        upkeep: Number(bdec.data.upkeep), jobs: Number(bdec.data.jobs), power: Number(bdec.data.power),
+        water: Number(bdec.data.water), pollution: Number(bdec.data.pollution), landmark: bdec.data.landmark === true,
+      });
+      check('comunità: un edificio condiviso si importa in un\'altra città',
+        r.ok && c.customBuildings[0]?.name === 'Share Tower');
+    }
+    if (sdec?.kind === 'scenario') {
+      const ok = c.startCustomScenario({
+        id: 'custom', name: String(sdec.data.name), brief: String(sdec.data.brief ?? ''),
+        goal: sdec.data.goal as 'population' | 'jobs' | 'approval' | 'funds' | 'clean' | 'landvalue',
+        target: Number(sdec.data.target), months: Number(sdec.data.months), reward: Number(sdec.data.reward),
+        medal: 'bronze',
+      });
+      check('comunità: uno scenario condiviso si importa e parte',
+        ok && c.scenario?.custom?.name === 'Share Goal');
+    }
+    check('comunità: codici non validi rifiutati',
+      decodeShare('M3K1-X-abc') === null && decodeShare('hello') === null && decodeShare('M3K1-B-%%%') === null);
   }
 
   if (failures) {

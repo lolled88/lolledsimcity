@@ -9,7 +9,7 @@ import {
 import { hash2i } from '@/game/rng';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '@/game/view';
 import type { GridSnapshot, ZoneType } from '@/game/types';
-import { getBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, HA, HB, type Sprite } from './sprites';
+import { getBuildingSprite, getCustomBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, HA, HB, type Sprite } from './sprites';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -291,6 +291,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     lvl?: number;
     key?: string;
     size?: number;
+    customId?: number;
     farm?: boolean;
     /** superficie del lotto di zona: larghezza (colonne) e altezza (righe) */
     lotW?: number;
@@ -815,7 +816,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           const size = bld.bt.size;
           const [R0, C0] = blockOrigin(rot, r, c, size);
           const [ar, ac] = unrotateTile(rot, R0, C0);
-          structs.push({ r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + (size - 1) * 2, kind: 'building', key: bld.key, size });
+          structs.push({ r, c, R: R0, C: C0, ar, ac, depth: R0 + C0 + (size - 1) * 2, kind: 'building', key: bld.key, size, customId: bld.customId });
         }
       }
     }
@@ -849,7 +850,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       }
     } else if (st.kind === 'building' && st.key) {
       const n = st.size ?? 1;
-      blit(ctx, getBuildingSprite(st.key, n), sx, sy + (n - 1) * hb, zoom);
+      const cb = st.customId !== undefined ? city.customBuildings[st.customId] : undefined;
+      if (cb) {
+        blit(ctx, getCustomBuildingSprite(cb.color, cb.accent, cb.height, cb.size, cb.id), sx, sy + (n - 1) * hb, zoom);
+      } else {
+        blit(ctx, getBuildingSprite(st.key, n), sx, sy + (n - 1) * hb, zoom);
+      }
     }
   }
 

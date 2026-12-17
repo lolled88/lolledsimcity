@@ -40,10 +40,10 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 | Parte 5 — Unlimited City Creation | 31. New Features of SimCity 3000 Unlimited | 443–446 | Novità della versione Unlimited | **Parziale**: contenuti originali, niente Building Architect |
 | | 32. Scenarios | 447–477 | Scenari con obiettivi | **Fatto**: 6 scenari con obiettivo, scadenza in mesi, medaglia, premio, progressione, dialogo di vittoria/fallimento e salvataggio |
 | | 33. Making Your Own Scenario | 478–487 | Editor di scenari | **Fatto**: costruttore di scenari personalizzati (nome, obiettivo, bersaglio, mesi, premio) con validazione, avvio, stato e salvataggio |
-| | 34. Building Architect Plus | 488–501 | Editor di edifici | **Da fare** |
-| | 35. The SimCity Community | 502–504 | Comunità e condivisione | **Da fare** |
-| Appendici | A. Cheats and Secrets | 505–509 | Trucchi e segreti | **Da fare** (solo scorciatoie da tastiera) |
-| | B. Building Directory | 510–545 | Catalogo edifici con costi e requisiti | **Parziale**: catalogo in `src/game/buildingTypes.ts` |
+| | 34. Building Architect Plus | 488–501 | Editor di edifici | **Fatto**: progettazione di edifici personalizzati (nome, 1×1–3×3, altezza, due colori, costo, manutenzione, posti di lavoro, energia, acqua, inquinamento, monumento), fino a 10 progetti, piazzamento sulla mappa, sprite dedicato, effetto su reti/simulazione/valore/aura, salvataggio e rimozione |
+| | 35. The SimCity Community | 502–504 | Comunità e condivisione | **Fatto**: codici di condivisione `M3K1-B-…` e `M3K1-S-…` per edifici e scenari (copia negli appunti, import con rivalidazione) |
+| Appendici | A. Cheats and Secrets | 505–509 | Trucchi e segreti | **Fatto**: 4 codici segreti digitati con Shift (goldenkey, greencity, boomtown, calmharbor) e elenco nei Controls |
+| | B. Building Directory | 510–545 | Catalogo edifici con costi e requisiti | **Parziale**: catalogo in `src/game/buildingTypes.ts` e progetti personalizzati |
 
 ## 2. Punti sviluppati in questo aggiornamento
 
@@ -69,15 +69,15 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 11. **Accordi commerciali con i vicini (cap. 25)** — per ogni città vicina si possono firmare contratti di **vendita** o **acquisto** di energia, acqua e rifiuti: durata 2 anni (24 mesi), vendita dell'eccedenza di energia (+10% del surplus fino a 240 §/giorno) e acqua (+7% fino a 220 §/giorno), rifiuti presi dai vicini (+45 §/giorno, +4 di carico), acquisto di energia (+200 di capacità, −90 §/giorno), acqua (+160, −55 §/giorno) e smaltimento rifiuti (−40 §/giorno, +12 di smaltimento); annullamento con penale di 300 §, massimo 6 contratti attivi, scadenza con dialogo `deal_expired` e persistenza nello `state`.
 12. **Industria pulita (cap. 30)** — statistica `clean` 0–100 da turbine eoliche, campi solari, fusione, riciclaggio, inceneritore, inquinamento, istruzione e regolamenti verdi; incide su valore del terreno, aura e approvazione; nuova riga "Clean industry" nel pannello City data.
 13. **Editor di scenari (cap. 33)** — nel pannello 🎯 Scenario si può costruire uno scenario su misura: nome, obiettivo (popolazione, posti di lavoro, approvazione, fondi, città pulita, valore del terreno), bersaglio, mesi e premio; validazione dei valori, avvio, barra di avanzamento e salvataggio della definizione nello `state`.
+14. **Building Architect Plus (cap. 34)** — pannello 🏗️ Architect: nome, misura 1×1–3×3, altezza 28–130 px, colori di pareti e tetto, costo, manutenzione, posti di lavoro, energia e acqua (positive producono, negative consumano), inquinamento e flag monumento; fino a 10 progetti salvati nello `state`, piazzamento a griglia su tile liberi con addebito del costo, sprite dedicato (facciate a finestre o vetrate, coronamento, antenna, ingresso), inserimento nella simulazione (lavoro, manutenzione, reti, inquinamento, valore e aura), salvataggio nel blob mappa con codici 100–109 e rimozione solo dopo aver raso al suolo gli edifici.
+15. **Comunità (cap. 35)** — codici di condivisione `M3K1-B-…` (edificio) e `M3K1-S-…` (scenario) in `src/game/share.ts`: copia negli appunti dal pannello Architect o Scenario, incolla in “Community share codes” per importare con rivalidazione dei valori.
+16. **Trucchi e segreti (App. A)** — quattro codici digitati tenendo premuto Shift: `goldenkey` (+10.000 §), `greencity` (rifiuti a zero, regolamenti verdi al 100%, approvazione +10), `boomtown` (sussidi RCI al 100%, +5.000 §), `calmharbor` (nessun disastro per 480 giorni); elenco nel pannello Controls.
 
 ## 3. Backlog prioritizzato (dal confronto con la guida)
 
 | Priorità | Funzione | Capitolo | Note |
 | --- | --- | --- | --- |
-| Media | Criminalità più profonda | 15 | Quartieri, pattuglie, carceri |
-| Bassa | Building Architect Plus | 34 | Editor di edifici condivisibili |
-| Bassa | Comunità e condivisione | 35 | Scambi di città e scenari |
-| Bassa | Trucchi e segreti | App. A | Comandi speciali |
+| Bassa | Criminalità più profonda | 15 | Quartieri, pattuglie, carceri |
 
 ## 4. Verifica
 
