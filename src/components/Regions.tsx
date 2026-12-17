@@ -633,8 +633,8 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
   ctx.lineCap = 'round';
   for (const lot of lots) {
     const big = lot.w * lot.h > 1;
-    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.34)' : 'rgba(255, 255, 255, 0.13)';
-    ctx.lineWidth = big ? 1.2 : 0.8;
+    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.22)' : 'rgba(255, 255, 255, 0.07)';
+    ctx.lineWidth = big ? 1.1 : 0.7;
     ctx.beginPath();
     const R0 = lot.y * R3_S;
     const R1 = (lot.y + lot.h) * R3_S;
