@@ -1351,7 +1351,7 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
           const mx = ((e.clientX - rect.left) / rect.width) * MAP_CANVAS;
           const my = ((e.clientY - rect.top) / rect.height) * MAP_CANVAS;
           dragRef.current = { id: e.pointerId, mx, my, vx: viewRef.current.x, vy: viewRef.current.y, moved: false };
-          e.currentTarget.setPointerCapture(e.pointerId);
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
         }}
         onPointerMove={(e) => {
           const drag = dragRef.current;
@@ -1375,7 +1375,9 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
           const drag = dragRef.current;
           if (!drag || drag.id !== e.pointerId) return;
           dragRef.current = null;
-          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          try {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch { /* puntatore non attivo */ }
           if (!drag.moved) {
             const s = mode === '3d' ? sectorAt3D(e) : sectorAt(e);
             onSelect(s.x, s.y);
@@ -1603,7 +1605,8 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
         )}
 
         {detail ? (
-          <div className="relative">
+          <div>
+            <div className="relative">
             <div className="absolute right-3 top-3 z-10 flex overflow-hidden rounded-lg border border-white/15 bg-slate-950/70 text-[11px] shadow-lg backdrop-blur">
               <button
                 onClick={() => setViewMode('map')}
@@ -1648,6 +1651,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                 <span className="block max-w-[72px] truncate">{c.name}</span>
               </div>
             ))}
+            </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
               {legend.map(([color, label]) => (
                 <span key={label} className="inline-flex items-center gap-1.5">
