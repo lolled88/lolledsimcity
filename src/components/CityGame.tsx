@@ -630,8 +630,6 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const pendingHover = useRef<{ h: TileCoord | null } | null>(null);
   const rafCam = useRef<number | null>(null);
   const pendingCam = useRef<Camera | null>(null);
-  const rafPreview = useRef<number | null>(null);
-  const pendingPreview = useRef<{ p: { tool: Tool; a: TileCoord; b: TileCoord } | null } | null>(null);
   const [meta, setMeta] = useState<{ name: string; sx: number; sy: number; region: string; pw: number; ph: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -650,14 +648,17 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   useEffect(() => () => {
     if (rafHover.current !== null) cancelAnimationFrame(rafHover.current);
     if (rafCam.current !== null) cancelAnimationFrame(rafCam.current);
-    if (rafPreview.current !== null) cancelAnimationFrame(rafPreview.current);
   }, []);
   const [hoverTool, setHoverTool] = useState<Tool | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [hoverGroup, setHoverGroup] = useState<string | null>(null);
   const [queryTile, setQueryTile] = useState<{ row: number; col: number } | null>(null);
-  const [preview, setPreview] = useState<{ tool: Tool; a: TileCoord; b: TileCoord } | null>(null);
+  const previewRef = useRef<{ tool: Tool; a: TileCoord; b: TileCoord } | null>(null);
+  const setPreview = useCallback((p: { tool: Tool; a: TileCoord; b: TileCoord } | null) => {
+    previewRef.current = p;
+    uiRef.current = { ...uiRef.current, preview: p };
+  }, []);
   const [rot, setRot] = useState(0);
   const rotRef = useRef(rot);
   useEffect(() => { rotRef.current = rot; }, [rot]);
@@ -681,8 +682,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [architectPlace, setArchitectPlace] = useState<number | null>(null);
   // i valori correnti per il loop di disegno (nessun re-render necessario)
   useEffect(() => {
-    uiRef.current = { hover, preview, tool, architectPlace, showPipes };
-  }, [hover, preview, tool, architectPlace, showPipes]);
+    uiRef.current = { ...uiRef.current, hover, tool, architectPlace, showPipes };
+  }, [hover, tool, architectPlace, showPipes]);
   const cheatBufRef = useRef('');
   const [cbName, setCbName] = useState('My Tower');
   const [cbSize, setCbSize] = useState(1);
@@ -742,16 +743,6 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const p = pendingCam.current;
       pendingCam.current = null;
       if (p) setCam(p);
-    });
-  }, []);
-  const queuePreview = useCallback((p: { tool: Tool; a: TileCoord; b: TileCoord } | null) => {
-    pendingPreview.current = { p };
-    if (rafPreview.current !== null) return;
-    rafPreview.current = requestAnimationFrame(() => {
-      rafPreview.current = null;
-      const v = pendingPreview.current;
-      pendingPreview.current = null;
-      if (v) setPreview(v.p);
     });
   }, []);
   const spaceRef = useRef(false);
@@ -1451,7 +1442,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!nh) return;
     if (drag.current.row === nh.row && drag.current.col === nh.col) return;
     drag.current = nh;
-    queuePreview({ tool: drag.tool, a: drag.start, b: nh });
+    setPreview({ tool: drag.tool, a: drag.start, b: nh });
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
