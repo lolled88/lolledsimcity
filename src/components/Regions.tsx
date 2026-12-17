@@ -1154,30 +1154,20 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     ctx.drawImage(base.canvas, 0, 0, C, C);
     drawRegionOverlays(ctx, base.routes, C);
     // lotti di città già disegnati sulla regione: solo i lotti grandi hanno
-    // una cornice, i lotti 1×1 hanno piccoli angoli (niente griglia)
+    // una cornice (i lotti 1×1 non disegnano griglie, si vedono al passaggio
+    // del mouse o selezionandoli)
     ctx.save();
     for (const lot of lots) {
+      if (lot.w * lot.h <= 1) continue;
       const lx = lot.x * SP;
       const ly = lot.y * SP;
       const lw = lot.w * SP;
       const lh = lot.h * SP;
-      if (lot.w * lot.h > 1) {
-        ctx.fillStyle = 'rgba(253, 230, 138, 0.04)';
-        ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
-        ctx.strokeStyle = 'rgba(253, 230, 138, 0.26)';
-        ctx.lineWidth = 1.1;
-        ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
-      } else {
-        const t = Math.min(6, SP * 0.24);
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.13)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(lx + 0.5, ly + 0.5 + t); ctx.lineTo(lx + 0.5, ly + 0.5); ctx.lineTo(lx + 0.5 + t, ly + 0.5);
-        ctx.moveTo(lx + lw - 0.5 - t, ly + 0.5); ctx.lineTo(lx + lw - 0.5, ly + 0.5); ctx.lineTo(lx + lw - 0.5, ly + 0.5 + t);
-        ctx.moveTo(lx + 0.5, ly + lh - 0.5 - t); ctx.lineTo(lx + 0.5, ly + lh - 0.5); ctx.lineTo(lx + 0.5 + t, ly + lh - 0.5);
-        ctx.moveTo(lx + lw - 0.5 - t, ly + lh - 0.5); ctx.lineTo(lx + lw - 0.5, ly + lh - 0.5); ctx.lineTo(lx + lw - 0.5, ly + lh - 0.5 - t);
-        ctx.stroke();
-      }
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.04)';
+      ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.26)';
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
     }
     ctx.restore();
 
