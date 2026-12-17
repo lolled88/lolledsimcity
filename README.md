@@ -3,7 +3,8 @@
 City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessun asset, nome o dato del gioco originale: tutto è originale). Pensato per risolvere i due limiti delle mappe classiche: **mappe troppo piccole** e **città non collegate tra loro**.
 
 - Ogni città è un settore **256×256 tile** (≈ 2×2 km) generato in modo deterministico dal seed.
-- Una regione è una griglia **32×32 settori** (fino a **1.024 lotti di città**), con terreno continuo: laghi, altopiani e un **fiume che attraversa i confini** dei settori; autostrade e ferrovie regionali proseguono da un settore all'altro.
+- Una regione è una griglia **32×32 settori** (fino a **1.024 lotti di città**), con terreno continuo: laghi, altopiani e due **fiumi che attraversano i confini** dei settori; **poche autostrade e ferrovie regionali curve** (non una griglia di linee dritte) proseguono da un settore all'altro.
+- Il **wizard di creazione regione** (stile SimCity 3000) chiede nome e come si vuole il mondo: preset (Plains, Rolling hills, Mountain range, Lake district, River valley, Deep forest) e cursori per rilievo, acqua, fiume, alberi e neve, con **anteprima dal vivo** prima di creare la regione (le opzioni sono codificate nel seed).
 - La regione è già divisa in **lotti di città** di dimensioni diverse (piccoli, grandi, quadrati e rettangolari, da 1×1 a 4×1 o 3×2 settori): il giocatore sceglie il lotto, non la misura. Ogni città usa il proprio lotto (fino a 768×512 tile) con terreno cucito dai settori vicini. Dalla vista regione si può **resettare una città** o **eliminare una città o l'intera regione**.
 - La vista regione è disponibile anche in **3D** (rilievo isometrico con fianchi, luce da nord-ovest, confini dei lotti e città) oltre alla mappa 2D; ogni nuova regione ha seed a 64 bit e clima/lotti randomizzati (laghi, foreste, rocce, neve, fiumi e rilievo diversi).
 - I settori confinanti si scambiano flussi (energia, acqua, inquinamento, traffico, domanda RCI) ad ogni salvataggio.
@@ -22,7 +23,7 @@ La crescita della città parte da sola nel tempo: servono energia, acqua e acces
 ## Architettura
 
 - **Motore** (`src/game/`): TypeScript puro, deterministico, senza dipendenze dal browser.
-  - `terrain.ts`: terreno regionale continuo (rumore + fiume in coordinate mondo), anteprime per la vista regione.
+  - `terrain.ts`: terreno regionale continuo (rumore + fiumi in coordinate mondo), autostrade e ferrovie curve (`regionRoutes`), opzioni del wizard (`encodeRegionSeed`/`regionOptions`, preset e clima) e anteprime antialiasate per mappa, rilievo 3D e miniature.
   - `city.ts`: stato città (tipi, livelli RCI, edifici, reti, bilancio, advisor) e simulazione giornaliera; `simulate(imported, exported)` riceve i flussi dei vicini.
   - `codec.ts`: salvataggio `SC3W` v2 — RLE dei tile, 4 array di livelli completi, knob opzionali — compresso con DEFLATE.
   - `persist.ts`: stato JSON della città (`CityState`) + encode/decode del blob.

@@ -27,34 +27,109 @@ export interface Terrain {
 
 // Il fiume attraversa l'intera regione da nord a sud: il suo centro è in
 // coordinate MONDO, quindi passa da un settore all'altro senza scalini.
-const RIVER_WORLD_X = 8.5 * SECTOR_W;
-const RIVER_WORLD_Y = 8.5 * SECTOR_H;
+const RIVER_WORLD_X = 16.5 * SECTOR_W;
+const RIVER_WORLD_Y = 16.5 * SECTOR_H;
+
+// ---------------------------------------------------------------------------
+// Opzioni della regione (wizard di creazione in stile SimCity 3000): rilievo,
+// acqua, fiume, alberi e neve si scelgono prima di generare il mondo. Le
+// opzioni sono codificate nel seed (dopo un trattino), così ogni API e la
+// generazione del terreno della città le leggono senza altre colonne nel DB.
+// ---------------------------------------------------------------------------
+export interface RegionOptions {
+  /** 0 pianura → 1 catena di montagne */
+  relief: number;
+  /** 0 secco → 1 molti laghi e mari */
+  water: number;
+  /** 0 niente fiume → 1 fiume largo */
+  river: number;
+  /** 0 pochi alberi → 1 foreste fitte */
+  trees: number;
+  /** 0 quasi mai neve → 1 cime innevate */
+  snow: number;
+}
+
+export const DEFAULT_REGION_OPTIONS: RegionOptions = { relief: 0.5, water: 0.5, river: 0.5, trees: 0.5, snow: 0.5 };
+
+export interface RegionPreset {
+  id: string;
+  name: string;
+  hint: string;
+  options: RegionOptions;
+}
+
+export const REGION_PRESETS: RegionPreset[] = [
+  { id: 'plains', name: 'Plains', hint: 'Flat farmland, a few small lakes', options: { relief: 0.12, water: 0.22, river: 0.45, trees: 0.28, snow: 0.04 } },
+  { id: 'hills', name: 'Rolling hills', hint: 'Gentle hills, woods and streams', options: { relief: 0.45, water: 0.45, river: 0.5, trees: 0.5, snow: 0.22 } },
+  { id: 'mountains', name: 'Mountain range', hint: 'High rocky peaks and snow', options: { relief: 0.95, water: 0.35, river: 0.55, trees: 0.42, snow: 0.88 } },
+  { id: 'lakes', name: 'Lake district', hint: 'Large lakes, islands and beaches', options: { relief: 0.3, water: 0.92, river: 0.55, trees: 0.55, snow: 0.12 } },
+  { id: 'valley', name: 'River valley', hint: 'Wide winding river, lush banks', options: { relief: 0.4, water: 0.45, river: 0.95, trees: 0.68, snow: 0.18 } },
+  { id: 'forest', name: 'Deep forest', hint: 'Dense woods, few clearings', options: { relief: 0.35, water: 0.38, river: 0.4, trees: 0.95, snow: 0.08 } },
+];
+
+const OPTION_KEYS = ['relief', 'water', 'river', 'trees', 'snow'] as const;
+
+/** Seed con le opzioni del wizard: `<base16>-<5 cifre base36>`. */
+export function encodeRegionSeed(base: string, options?: Partial<RegionOptions> | null): string {
+  if (!options) return base;
+  const o = { ...DEFAULT_REGION_OPTIONS, ...options };
+  const digits = OPTION_KEYS
+    .map((k) => Math.round(Math.max(0, Math.min(1, o[k])) * 35).toString(36))
+    .join('');
+  return `${base}-${digits}`;
+}
+
+/** Separa il seed base dalle opzioni del wizard (null per i seed vecchi). */
+export function parseRegionSeed(seed: string): { base: string; options: RegionOptions | null } {
+  const dash = seed.indexOf('-');
+  if (dash > 0) {
+    const base = seed.slice(0, dash);
+    const code = seed.slice(dash + 1);
+    if (base.length >= 16 && code.length === OPTION_KEYS.length && /^[0-9a-z]+$/.test(code)) {
+      const v = [...code].map((ch) => Math.min(1, parseInt(ch, 36) / 35));
+      return {
+        base,
+        options: { relief: v[0], water: v[1], river: v[2], trees: v[3], snow: v[4] },
+      };
+    }
+  }
+  return { base: seed, options: null };
+}
+
+/** Opzioni del wizard lette dal seed, o null per le regioni senza opzioni. */
+export function regionOptions(seed: string): RegionOptions | null {
+  return parseRegionSeed(seed).options;
+}
 
 function seedNumber(seed: string) {
+  // il seed base decide la forma del terreno: le opzioni del wizard la modulano
+  const base = parseRegionSeed(seed).base;
   let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < base.length; i++) h = (h * 31 + base.charCodeAt(i)) >>> 0;
   return h;
 }
 
+/** Fiume regionale: una curva morbida su scala di regione (non un tremolio). */
 function riverCenterX(seedNum: number, wy: number) {
   const phase = (seedNum % 6283) / 1000;
   return RIVER_WORLD_X +
-    Math.sin(wy * 0.012 + phase) * 190 +
-    (fbm(wy / 110, 9.1, seedNum, 3) - 0.5) * 160;
+    Math.sin(wy * 0.0016 + phase) * 320 +
+    (fbm(wy / 900, 9.1, seedNum, 2) - 0.5) * 380;
 }
 
 function riverCenterY(seedNum: number, wx: number) {
   const phase = ((seedNum >> 3) % 6283) / 1000;
   return RIVER_WORLD_Y +
-    Math.sin(wx * 0.011 + phase) * 170 +
-    (fbm(wx / 110, 7.3, seedNum + 5, 3) - 0.5) * 160;
+    Math.sin(wx * 0.0015 + phase) * 300 +
+    (fbm(wx / 900, 7.3, seedNum + 5, 2) - 0.5) * 360;
 }
 
 /**
  * Clima della regione: le regioni nuove (seed a 64 bit, 16 caratteri) hanno
  * più o meno laghi, foreste, rocce, neve, fiumi larghi e rilievo più o meno
- * aspro, così ogni mondo creato è diverso. I vecchi seed (8 caratteri)
- * mantengono il terreno originale.
+ * aspro, così ogni mondo creato è diverso. Con il wizard le quantità sono
+ * quelle scelte dal giocatore; i vecchi seed (8 caratteri) mantengono il
+ * terreno originale.
  */
 interface Climate {
   waterShift: number;
@@ -65,8 +140,27 @@ interface Climate {
   riverScale: number;
 }
 
+export function climateFromOptions(o: RegionOptions): Climate {
+  return {
+    // waterShift: waterLvl = 0.36 + shift (0 secco → 0.21, 1 laghi → 0.51)
+    waterShift: (o.water - 0.5) * 0.3,
+    // hillScale: pianura 0.5 → montagne 1.5
+    hillScale: 0.5 + o.relief * 1.0,
+    // forestShift: alberi 0 → soglia 0.78, alberi 1 → soglia 0.36
+    forestShift: 0.2 - o.trees * 0.42,
+    // rockShift: rilievo 1 → roccia già da 0.45, pianura → solo oltre 0.83
+    rockShift: 0.18 - o.relief * 0.38,
+    // snowShift: neve 1 → quasi tutte le cime, neve 0 → solo le più alte
+    snowShift: 0.18 - o.snow * 0.42,
+    // riverScale: 0 niente fiume, poi da 0.52 a 1.62
+    riverScale: o.river <= 0.02 ? 0 : 0.5 + o.river * 1.1,
+  };
+}
+
 function climateOf(seed: string): Climate | null {
-  if (seed.length < 16) return null;
+  const { base, options } = parseRegionSeed(seed);
+  if (options) return climateFromOptions(options);
+  if (base.length < 16) return null;
   const rng = makeRng(`climate:${seed}`);
   return {
     waterShift: (rng() - 0.5) * 0.14,
@@ -76,6 +170,45 @@ function climateOf(seed: string): Climate | null {
     snowShift: (rng() - 0.5) * 0.18,
     riverScale: 0.75 + rng() * 0.6,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Autostrade e ferrovie regionali: poche curve morbide che attraversano tutto
+// il mondo (non più una griglia di linee dritte). Le basi sono i settori
+// 4, 12, 20, 28 (autostrade) e 8, 24 (ferrovie); la deviazione resta dentro
+// il settore, così ogni settore toccato dalla rotta la prosegue identica.
+// ---------------------------------------------------------------------------
+const HW_BASES = [5, 16, 27];
+const RAIL_BASES = [9, 23];
+const ROUTE_DEV = 104;
+const RAIL_DEV = 78;
+
+function hwRowCenter(seedNum: number, base: number, wx: number) {
+  const phase = ((seedNum % 6283) / 1000) + base * 1.37;
+  return (base + 0.5) * SECTOR_H +
+    Math.sin(wx * 0.0011 + phase) * ROUTE_DEV * 0.66 +
+    (fbm(wx / 760, base * 3.1 + 2.5, seedNum + 141, 2) - 0.5) * ROUTE_DEV * 0.62;
+}
+
+function hwColCenter(seedNum: number, base: number, wy: number) {
+  const phase = ((seedNum >> 5) % 6283) / 1000 + base * 2.11;
+  return (base + 0.5) * SECTOR_W +
+    Math.sin(wy * 0.0012 + phase) * ROUTE_DEV * 0.66 +
+    (fbm(wy / 760, base * 4.3 + 5.5, seedNum + 151, 2) - 0.5) * ROUTE_DEV * 0.62;
+}
+
+function railRowCenter(seedNum: number, base: number, wx: number) {
+  const phase = ((seedNum >> 9) % 6283) / 1000 + base * 0.83;
+  return (base + 0.5) * SECTOR_H +
+    Math.sin(wx * 0.0017 + phase) * RAIL_DEV * 0.62 +
+    (fbm(wx / 640, base * 2.9 + 1.1, seedNum + 161, 2) - 0.5) * RAIL_DEV * 0.56;
+}
+
+function railColCenter(seedNum: number, base: number, wy: number) {
+  const phase = ((seedNum >> 13) % 6283) / 1000 + base * 1.29;
+  return (base + 0.5) * SECTOR_W +
+    Math.sin(wy * 0.0018 + phase) * RAIL_DEV * 0.62 +
+    (fbm(wy / 640, base * 3.7 + 3.7, seedNum + 171, 2) - 0.5) * RAIL_DEV * 0.56;
 }
 
 function baseTileAt(seedNum: number, wx: number, wy: number, climate: Climate | null = null): { tile: number; height: number; raw: number } {
@@ -104,18 +237,21 @@ function baseTileAt(seedNum: number, wx: number, wy: number, climate: Climate | 
     tile = T.GRASS;
   }
 
-  const dx = Math.abs(wx - riverCenterX(seedNum, wy));
-  const dy = Math.abs(wy - riverCenterY(seedNum, wx));
-  const rw = 1.6 * (climate?.riverScale ?? 1);
-  const sw = 3.8 * (climate?.riverScale ?? 1);
-  // il fiume attraversa la terraferma e sfocia nel lago/mare senza lasciare
-  // lingue di sabbia in mezzo all'acqua
-  if (tile !== T.WATER) {
-    if (dx <= rw || dy <= rw) {
-      tile = T.RIVER;
-    } else if (dx <= sw || dy <= sw) {
-      tile = T.SAND;
-      height = 0;
+  const rv = climate?.riverScale ?? 1;
+  if (rv > 0) {
+    const dx = Math.abs(wx - riverCenterX(seedNum, wy));
+    const dy = Math.abs(wy - riverCenterY(seedNum, wx));
+    const rw = 1.6 * rv;
+    const sw = 3.8 * rv;
+    // il fiume attraversa la terraferma e sfocia nel lago/mare senza lasciare
+    // lingue di sabbia in mezzo all'acqua
+    if (tile !== T.WATER) {
+      if (dx <= rw || dy <= rw) {
+        tile = T.RIVER;
+      } else if (dx <= sw || dy <= sw) {
+        tile = T.SAND;
+        height = 0;
+      }
     }
   }
   return { tile, height, raw };
@@ -132,10 +268,25 @@ export function sectorTerrainKind(seed: string, sx: number, sy: number): number 
 }
 
 /** Punti normalizzati 0..1 dei due fiumi regionali, per il tracciato vettoriale. */
-export function regionRiverPaths(seed: string, samples = 160): { x: number; y: number }[][] {
+export function regionRiverPaths(seed: string, samples = 512): { x: number; y: number }[][] {
+  return regionRoutes(seed, samples).rivers;
+}
+
+export interface RegionRoutes {
+  /** i due fiumi regionali (verticale e orizzontale) */
+  rivers: { x: number; y: number }[][];
+  /** le quattro autostrade orizzontali e quattro verticali, curve */
+  highways: { x: number; y: number }[][];
+  /** le due ferrovie orizzontali e due verticali, curve */
+  rails: { x: number; y: number }[][];
+}
+
+/** Tracciati vettoriali (punti normalizzati 0..1) di fiumi, autostrade e ferrovie. */
+export function regionRoutes(seed: string, samples = 512): RegionRoutes {
   const seedNum = seedNumber(seed);
   const W = REGION_SECTORS * SECTOR_W;
   const H = REGION_SECTORS * SECTOR_H;
+  const rivers: { x: number; y: number }[][] = [];
   const vertical: { x: number; y: number }[] = [];
   const horizontal: { x: number; y: number }[] = [];
   for (let i = 0; i <= samples; i++) {
@@ -144,15 +295,48 @@ export function regionRiverPaths(seed: string, samples = 160): { x: number; y: n
     const wx = (i / samples) * W;
     horizontal.push({ x: wx / W, y: riverCenterY(seedNum, wx) / H });
   }
-  return [vertical, horizontal];
+  rivers.push(vertical, horizontal);
+
+  const highways: { x: number; y: number }[][] = [];
+  for (const base of HW_BASES) {
+    const row: { x: number; y: number }[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const wx = (i / samples) * W;
+      row.push({ x: wx / W, y: hwRowCenter(seedNum, base, wx) / H });
+    }
+    highways.push(row);
+    const col: { x: number; y: number }[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const wy = (i / samples) * H;
+      col.push({ x: hwColCenter(seedNum, base, wy) / W, y: wy / H });
+    }
+    highways.push(col);
+  }
+
+  const rails: { x: number; y: number }[][] = [];
+  for (const base of RAIL_BASES) {
+    const row: { x: number; y: number }[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const wx = (i / samples) * W;
+      row.push({ x: wx / W, y: railRowCenter(seedNum, base, wx) / H });
+    }
+    rails.push(row);
+    const col: { x: number; y: number }[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const wy = (i / samples) * H;
+      col.push({ x: railColCenter(seedNum, base, wy) / W, y: wy / H });
+    }
+    rails.push(col);
+  }
+  return { rivers, highways, rails };
 }
 
 /**
  * Genera il terreno di un settore in modo deterministico da (seed, sx, sy).
  * Ogni settore è una continuazione naturale dell'altro (rumore continuo a
  * livello regionale, fiume che attraversa i confini, autostrade e ferrovie
- * che proseguono nei settori vicini), quindi la regione appare come un unico
- * grande mondo.
+ * curve che proseguono nei settori vicini), quindi la regione appare come un
+ * unico grande mondo.
  */
 export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
   const seedNum = seedNumber(seed);
@@ -161,10 +345,10 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
   const height = new Float32Array(SECTOR_TILE);
   const ox = sx * SECTOR_W;
   const oy = sy * SECTOR_H;
-  const hRow = sy % 2 === 1;
-  const hCol = sx % 2 === 1;
-  const railRow = sy % 4 === 0;
-  const railCol = sx % 4 === 0;
+  const hwRowBase = HW_BASES.includes(sy) ? sy : -1;
+  const hwColBase = HW_BASES.includes(sx) ? sx : -1;
+  const railRowBase = RAIL_BASES.includes(sy) ? sy : -1;
+  const railColBase = RAIL_BASES.includes(sx) ? sx : -1;
 
   for (let y = 0; y < SECTOR_H; y++) {
     const wy = oy + y;
@@ -174,13 +358,12 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
       const { tile, height: e } = baseTileAt(seedNum, wx, wy, climate);
       height[i] = e;
       let t = tile;
-      // autostrade regionali: una orizzontale sulle righe dispari di settori e
-      // una verticale sulle colonne dispari, così si collegano tra i settori.
-      if (hRow && y >= (SECTOR_H >> 1) - 1 && y <= (SECTOR_H >> 1) + 1) t = T.HIGHWAY;
-      if (hCol && x >= (SECTOR_W >> 1) - 1 && x <= (SECTOR_W >> 1) + 1) t = T.HIGHWAY;
-      // ferrovia interregionale: corsia singola sulle bande multiple di 4
-      if (railRow && y === (SECTOR_H >> 2)) t = T.RAIL;
-      if (railCol && x === Math.floor((SECTOR_W * 3) / 4)) t = T.RAIL;
+      // autostrade regionali: quattro curve orizzontali e quattro verticali
+      if (hwRowBase >= 0 && Math.abs(wy - hwRowCenter(seedNum, hwRowBase, wx)) <= 1) t = T.HIGHWAY;
+      if (hwColBase >= 0 && Math.abs(wx - hwColCenter(seedNum, hwColBase, wy)) <= 1) t = T.HIGHWAY;
+      // ferrovie interregionali: due curve orizzontali e due verticali
+      if (railRowBase >= 0 && Math.abs(wy - railRowCenter(seedNum, railRowBase, wx)) < 0.5) t = T.RAIL;
+      if (railColBase >= 0 && Math.abs(wx - railColCenter(seedNum, railColBase, wy)) < 0.5) t = T.RAIL;
       tiles[i] = t;
     }
   }
@@ -237,12 +420,49 @@ export function generateTerrainArea(seed: string, sx: number, sy: number, plotW 
 
 export interface TerrainPreview {
   tiles: Uint8Array;
-  /** Elevazione grezza continua 0..1 (per l'ombreggiatura del rilievo) */
+  /** Elevazione liscia continua 0..1 (per l'ombreggiatura del rilievo) */
   height: Float32Array;
 }
 
 /**
- * Anteprima n×n del terreno di un settore con tipo di tile e quota grezza
+ * Anteprima del terreno per la mappa e il rilievo della regione: media 3×3
+ * dentro la cella (antialiasing) così il rumore fine dei tile non diventa
+ * un mosaico o una griglia di puntini, mantenendo la stessa distribuzione
+ * di acqua, roccia, neve, foreste e fiumi del terreno vero.
+ */
+function previewSample(seedNum: number, wx: number, wy: number, climate: Climate | null, step: number): { tile: number; height: number } {
+  const d = step * 0.32;
+  let water = 0, river = 0, sand = 0, snow = 0, rock = 0, forest = 0;
+  let sumH = 0, land = 0;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const b = baseTileAt(seedNum, wx + ox * d, wy + oy * d, climate);
+      if (b.tile === T.WATER) water++;
+      else if (b.tile === T.RIVER) { river++; sumH += b.height; land++; }
+      else {
+        if (b.tile === T.SAND) sand++;
+        else if (b.tile === T.SNOW) snow++;
+        else if (b.tile === T.ROCK) rock++;
+        else if (b.tile === T.FOREST) forest++;
+        sumH += b.height;
+        land++;
+      }
+    }
+  }
+  let tile: number;
+  if (water >= 5) tile = T.WATER;
+  else if (river >= 3) tile = T.RIVER;
+  else if (sand >= 5) tile = T.SAND;
+  else if (snow >= 5) tile = T.SNOW;
+  else if (rock >= 5) tile = T.ROCK;
+  else if (forest >= 5) tile = T.FOREST;
+  else tile = T.GRASS;
+  if (tile === T.WATER) return { tile, height: 0 };
+  return { tile, height: land > 0 ? Math.max(0, Math.min(1, sumH / land)) : 0 };
+}
+
+/**
+ * Anteprima n×n del terreno di un settore con tipo di tile e quota liscia
  * (usata dalla vista regione per il rilievo e l'ombreggiatura).
  */
 export function previewTerrainDetail(seed: string, sx: number, sy: number, n = 16): TerrainPreview {
@@ -257,10 +477,10 @@ export function previewTerrainDetail(seed: string, sx: number, sy: number, n = 1
     const wy = oy + Math.floor((y + 0.5) * step);
     for (let x = 0; x < n; x++) {
       const wx = ox + Math.floor((x + 0.5) * step);
-      const b = baseTileAt(seedNum, wx, wy, climate);
+      const s = previewSample(seedNum, wx, wy, climate, step);
       const i = y * n + x;
-      tiles[i] = b.tile;
-      height[i] = b.raw;
+      tiles[i] = s.tile;
+      height[i] = s.height;
     }
   }
   return { tiles, height };

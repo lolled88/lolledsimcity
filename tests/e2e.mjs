@@ -116,6 +116,24 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const regionId = region.json.region.id;
   assert.ok(regionId > 0);
 
+  // wizard di creazione regione: le opzioni scelte finiscono nel seed
+  const badOpt = await c.post('/api/regions', { name: `Opzioni errate ${uid}`, options: { water: 2 } });
+  assert.equal(badOpt.status, 400);
+  const badOptType = await c.post('/api/regions', { name: `Opzioni errate ${uid}`, options: 'tante' });
+  assert.equal(badOptType.status, 400);
+  const built = await c.post('/api/regions', {
+    name: `Regione builder ${uid}`,
+    options: { relief: 0.9, water: 0.1, river: 0.8, trees: 0.95, snow: 0.9 },
+  });
+  assert.equal(built.status, 200);
+  const builtSeed = built.json.region.seed;
+  assert.ok(builtSeed.includes('-') && builtSeed.split('-')[0].length === 16, 'seed con le opzioni del wizard');
+  const builtDetail = await c.get(`/api/regions/${built.json.region.id}`);
+  assert.equal(builtDetail.status, 200);
+  assert.equal(builtDetail.json.region.seed, builtSeed);
+  assert.ok(Array.isArray(builtDetail.json.lots) && builtDetail.json.lots.length > 50);
+  assert.equal((await c.delete(`/api/regions/${built.json.region.id}`)).status, 200);
+
   const list = await c.get('/api/regions');
   assert.equal(list.status, 200);
   assert.ok(list.json.regions.some((r) => r.id === regionId && r.cities === 0));

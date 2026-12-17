@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
 import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
-import { hash2i } from '@/game/rng';
 import {
-  previewTerrainDetail, regionRiverPaths, sectorTerrainKind, T, type TerrainPreview,
+  DEFAULT_REGION_OPTIONS, encodeRegionSeed, previewTerrainDetail, REGION_PRESETS, regionRoutes,
+  sectorTerrainKind, T, type RegionOptions, type RegionRoutes, type TerrainPreview,
 } from '@/game/terrain';
 import { lotAt, regionLots, type RegionLot } from '@/game/regionLots';
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
@@ -31,11 +31,28 @@ const TERRAIN_LABEL: Record<number, string> = {
   [T.TREES]: 'Woods',
 };
 
+interface RegionWizard {
+  step: 0 | 1;
+  name: string;
+  options: RegionOptions;
+  /** seed base casuale per l'anteprima dal vivo */
+  previewBase: string;
+  preset: string | null;
+}
+
+const OPTION_SLIDERS: [keyof RegionOptions, string, string, string][] = [
+  ['relief', 'Relief', 'Flat plains', 'Mountains'],
+  ['water', 'Water', 'Dry', 'Many lakes'],
+  ['river', 'River', 'No river', 'Wide river'],
+  ['trees', 'Trees', 'Sparse', 'Dense forest'],
+  ['snow', 'Snow', 'Rare', 'Snowy peaks'],
+];
+
 export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
   const [regions, setRegions] = useState<RegionSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState('');
   const [pending, setPending] = useState(false);
+  const [wizard, setWizard] = useState<RegionWizard | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -56,20 +73,39 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
     return () => { alive = false; };
   }, []);
 
+  /** Apre il wizard di creazione: prima il nome, poi il terreno con anteprima. */
+  function openWizard() {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    const previewBase = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    setWizard({ step: 0, name: '', options: { ...REGION_PRESETS[1].options }, previewBase, preset: REGION_PRESETS[1].id });
+    setError(null);
+  }
+
+  function setOption(k: keyof RegionOptions, v: number) {
+    setWizard((w) => (w ? { ...w, options: { ...w.options, [k]: v }, preset: null } : w));
+  }
+
   async function create() {
-    const n = name.trim();
-    if (pending || n.length < 2) { setError('Give the region a name (2-50 characters).'); return; }
+    const w = wizard;
+    if (!w || pending) return;
+    const n = w.name.trim();
+    if (n.length < 2 || n.length > 50) {
+      setError('Give the region a name (2-50 characters).');
+      setWizard({ ...w, step: 0 });
+      return;
+    }
     setPending(true);
     setError(null);
     try {
       const res = await fetch('/api/regions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: n }),
+        body: JSON.stringify({ name: n, options: w.options }),
       });
       const data = (await res.json().catch(() => ({}))) as { region?: RegionSummary; error?: string };
       if (!res.ok || !data.region) throw new Error(data.error ?? 'Creation failed.');
-      setName('');
+      setWizard(null);
       onOpen(data.region.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Creation failed.');
@@ -86,25 +122,17 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
           <p className="mt-1 text-sm text-slate-400">Every region is a continuous world of {SECTORS}×{SECTORS} sectors ({SECTORS * SECTORS} city plots linked together).</p>
         </div>
         <div className="flex items-center gap-2">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') create(); }}
-            maxLength={50}
-            placeholder="New region name…"
-            className="w-56 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
-          />
           <button
-            onClick={create}
+            onClick={openWizard}
             disabled={pending}
             className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/40 transition hover:bg-sky-400 disabled:opacity-50"
           >
-            {pending ? 'Creating…' : '+ New region'}
+            + New region
           </button>
         </div>
       </div>
 
-      {error && (
+      {error && !wizard && (
         <div className="mb-4 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{error}</div>
       )}
 
@@ -114,7 +142,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
         <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.03] px-6 py-16 text-center">
           <div className="mb-2 text-4xl">🗺️</div>
           <p className="text-slate-300">No regions yet.</p>
-          <p className="mt-1 text-sm text-slate-500">Type a name above and create your first region: you can found cities in any sector.</p>
+          <p className="mt-1 text-sm text-slate-500">Click + New region: the region builder asks for a name, relief, water, rivers, trees and snow, with a live preview.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -128,7 +156,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
               <div className="mt-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="truncate text-lg font-semibold text-white">{r.name}</div>
-                  <div className="mt-1 text-xs text-slate-500">seed {r.seed} · {new Date(r.created_at).toLocaleDateString('en-US')}</div>
+                  <div className="mt-1 text-xs text-slate-500">seed {r.seed.split('-')[0]} · {new Date(r.created_at).toLocaleDateString('en-US')}</div>
                 </div>
                 <span className="shrink-0 rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 transition group-hover:bg-sky-500 group-hover:text-white">Enter →</span>
               </div>
@@ -146,11 +174,403 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
           ))}
         </div>
       )}
+
+      {wizard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs uppercase tracking-wide text-sky-300">Region builder · {wizard.step + 1} of 2</div>
+                <h3 className="mt-0.5 text-xl font-semibold text-white">{wizard.step === 0 ? 'Name your region' : 'Shape the land'}</h3>
+              </div>
+              <button
+                onClick={() => { if (!pending) setWizard(null); }}
+                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-sm text-slate-300 transition hover:bg-white/10"
+              >
+                Close
+              </button>
+            </div>
+
+            {error && (
+              <div className="mb-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{error}</div>
+            )}
+
+            {wizard.step === 0 ? (
+              <div>
+                <p className="text-sm text-slate-400">
+                  Every region is a continuous world of {SECTORS}×{SECTORS} sectors ({SECTORS * SECTORS} city plots linked together),
+                  with curving regional highways and railways, two rivers and lots of different sizes.
+                </p>
+                <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">Region name</label>
+                <input
+                  value={wizard.name}
+                  onChange={(e) => setWizard({ ...wizard, name: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    const n = wizard.name.trim();
+                    if (n.length >= 2) { setError(null); setWizard({ ...wizard, step: 1 }); }
+                    else setError('Give the region a name (2-50 characters).');
+                  }}
+                  maxLength={50}
+                  placeholder="New region name…"
+                  autoFocus
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-400"
+                />
+                <div className="mt-5 flex items-center justify-end gap-2">
+                  <button onClick={() => setWizard(null)} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10">
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      const n = wizard.name.trim();
+                      if (n.length < 2) { setError('Give the region a name (2-50 characters).'); return; }
+                      setError(null);
+                      setWizard({ ...wizard, step: 1 });
+                    }}
+                    className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-400"
+                  >
+                    Next: shape the land →
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Terrain presets</div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {REGION_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => setWizard({ ...wizard, options: { ...p.options }, preset: p.id })}
+                        className={`rounded-xl border px-3 py-2 text-left transition ${wizard.preset === p.id ? 'border-sky-400 bg-sky-500/20' : 'border-white/10 bg-white/[0.04] hover:border-sky-400/40 hover:bg-white/[0.08]'}`}
+                      >
+                        <div className="text-sm font-semibold text-white">{p.name}</div>
+                        <div className="text-[11px] leading-tight text-slate-400">{p.hint}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {OPTION_SLIDERS.map(([k, label, low, high]) => (
+                      <label key={k} className="block">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-200">{label}</span>
+                          <span className="text-slate-400">{Math.round(wizard.options[k] * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={wizard.options[k]}
+                          onChange={(e) => setOption(k, Number(e.target.value))}
+                          className="mt-1 w-full accent-sky-400"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-500">
+                          <span>{low}</span>
+                          <span>{high}</span>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Live preview</div>
+                  <div className="mt-2">
+                    <RegionThumb seed={encodeRegionSeed(wizard.previewBase, wizard.options)} />
+                  </div>
+                  <p className="mt-2 text-[11px] leading-snug text-slate-400">
+                    Rivers, curvy highways and railways are drawn on the preview. The same seed drives the region and its cities.
+                  </p>
+                  <button
+                    onClick={() => setWizard({ ...wizard, options: { ...DEFAULT_REGION_OPTIONS }, preset: null })}
+                    className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 transition hover:bg-white/10"
+                  >
+                    Reset to balanced
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 sm:col-span-2">
+                  <button
+                    onClick={() => setWizard({ ...wizard, step: 0 })}
+                    disabled={pending}
+                    className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    ← Back
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setWizard(null)} disabled={pending} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-50">
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => void create()}
+                      disabled={pending}
+                      className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-amber-300 disabled:opacity-50"
+                    >
+                      {pending ? 'Creating region…' : 'Create region'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-/** Anteprima mini-mappa di una regione per le schede della lista. */
+// ---------------------------------------------------------------------------
+// Griglia di anteprima della regione: campiona i settori a S campioni per
+// settore (S=4 per le miniature, S=12 per la mappa e il rilievo 3D), liscia le
+// quote e ricava i colori del terreno. Mappa 2D, rilievo 3D e miniature usano
+// gli stessi colori e gli stessi tracciati di fiumi, autostrade e ferrovie.
+// ---------------------------------------------------------------------------
+interface RegionGrid {
+  S: number;
+  N: number;
+  tiles: Uint8Array;
+  heights: Float32Array;
+}
+
+function smoothHeights(h: Float32Array, N: number, passes: number) {
+  let src = h;
+  for (let p = 0; p < passes; p++) {
+    const dst = new Float32Array(N * N);
+    for (let y = 0; y < N; y++) {
+      const y0 = Math.max(0, y - 1);
+      const y1 = Math.min(N - 1, y + 1);
+      for (let x = 0; x < N; x++) {
+        const x0 = Math.max(0, x - 1);
+        const x1 = Math.min(N - 1, x + 1);
+        let sum = 0;
+        let cnt = 0;
+        for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { sum += src[yy * N + xx]; cnt++; }
+        dst[y * N + x] = sum / cnt;
+      }
+    }
+    src = dst;
+  }
+  if (src !== h) h.set(src);
+}
+
+/**
+ * Elimina i laghi di una sola cella e i buchi nell'acqua: l'anteprima della
+ * regione (e il rilievo 3D) resta con laghi e coste morbide, senza puntini.
+ */
+function cleanRegionTiles(tiles: Uint8Array, N: number) {
+  const src = tiles.slice();
+  const around = (x: number, y: number, rad: number) => {
+    let wet = 0;
+    let total = 0;
+    for (let oy = -rad; oy <= rad; oy++) for (let ox = -rad; ox <= rad; ox++) {
+      if (ox * ox + oy * oy > rad * rad + 1) continue;
+      const yy = y + oy;
+      const xx = x + ox;
+      total++;
+      if (yy < 0 || xx < 0 || yy >= N || xx >= N) continue;
+      if (src[yy * N + xx] === T.WATER) wet++;
+    }
+    return { wet, total };
+  };
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const t = src[i];
+      if (t === T.RIVER) {
+        // i fiumi sono disegnati come tracciati vettoriali morbidi
+        tiles[i] = T.GRASS;
+        continue;
+      }
+      const c1 = around(x, y, 1);
+      const c2 = around(x, y, 2);
+      if (t === T.WATER) {
+        // laghi e coste morbide: via gli stagni di una o due celle
+        if (c1.wet <= 4 || c2.wet < 8) tiles[i] = T.GRASS;
+      } else if (c1.wet >= c1.total - 1 || c2.wet >= c2.total - 4) {
+        tiles[i] = T.WATER;
+      }
+    }
+  }
+}
+
+function assembleRegionGrid(previews: TerrainPreview[], S: number): RegionGrid {
+  const N = SECTORS * S;
+  const tiles = new Uint8Array(N * N);
+  const heights = new Float32Array(N * N);
+  for (let sy = 0; sy < SECTORS; sy++) {
+    for (let sx = 0; sx < SECTORS; sx++) {
+      const p = previews[sy * SECTORS + sx];
+      for (let y = 0; y < S; y++) {
+        const dst = (sy * S + y) * N + sx * S;
+        tiles.set(p.tiles.subarray(y * S, (y + 1) * S), dst);
+        heights.set(p.height.subarray(y * S, (y + 1) * S), dst);
+      }
+    }
+  }
+  smoothHeights(heights, N, 6);
+  cleanRegionTiles(tiles, N);
+  return { S, N, tiles, heights };
+}
+
+function buildRegionGrid(seed: string, S: number): RegionGrid {
+  const previews: TerrainPreview[] = [];
+  for (let sy = 0; sy < SECTORS; sy++) {
+    for (let sx = 0; sx < SECTORS; sx++) previews.push(previewTerrainDetail(seed, sx, sy, S));
+  }
+  return assembleRegionGrid(previews, S);
+}
+
+const REGION_LOW: RGB = [104, 156, 90];
+const REGION_HILL: RGB = [84, 134, 82];
+const REGION_PEAK: RGB = [140, 132, 118];
+const REGION_SNOW: RGB = [236, 242, 248];
+const REGION_WATER: RGB[] = [[112, 174, 216], [72, 134, 188], [42, 92, 146]];
+
+function mixRGB(a: RGB, b: RGB, t: number): RGB {
+  const k = Math.max(0, Math.min(1, t));
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+/** Luce da nord-ovest: gradiente delle quote normalizzato per la dimensione della cella. */
+function regionLum(grid: RegionGrid, x: number, y: number): number {
+  const N = grid.N;
+  const h = grid.heights;
+  const at = (xx: number, yy: number) => h[Math.min(N - 1, Math.max(0, yy)) * N + Math.min(N - 1, Math.max(0, xx))];
+  // media 3×3 del gradiente: ombreggiatura morbida, senza scaglie per cella
+  let sum = 0;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const xx = x + ox;
+      const yy = y + oy;
+      sum += (at(xx + 1, yy) - at(xx - 1, yy)) + (at(xx, yy + 1) - at(xx, yy - 1));
+    }
+  }
+  const g = (sum / 9) * (grid.S / 3.4);
+  return Math.max(-1, Math.min(1, g));
+}
+
+function regionColor(grid: RegionGrid, x: number, y: number): RGB {
+  const N = grid.N;
+  const i = y * N + x;
+  const t = grid.tiles[i];
+  const h = grid.heights[i];
+  if (t === T.WATER) {
+    // profondità dell'acqua: più chiara vicino alla terraferma
+    let ring = 3;
+    for (let rad = 1; rad <= 2 && ring === 3; rad++) {
+      let near = false;
+      for (let oy = -rad; oy <= rad && !near; oy++) {
+        for (let ox = -rad; ox <= rad && !near; ox++) {
+          if (Math.max(Math.abs(ox), Math.abs(oy)) !== rad) continue;
+          const xx = x + ox;
+          const yy = y + oy;
+          if (xx < 0 || yy < 0 || xx >= N || yy >= N) continue;
+          if (grid.tiles[yy * N + xx] !== T.WATER) near = true;
+        }
+      }
+      if (near) ring = rad;
+    }
+    const cc = REGION_WATER[ring - 1];
+    const m = 1 + regionLum(grid, x, y) * 0.14;
+    return [cc[0] * m, cc[1] * m, cc[2] * m];
+  }
+  // colori continui per quota: prato, collina, roccia, neve
+  let col: RGB;
+  if (h < 0.42) col = mixRGB(REGION_LOW, REGION_HILL, h / 0.42);
+  else if (h < 0.70) col = REGION_HILL;
+  else if (h < 0.86) col = mixRGB(REGION_HILL, REGION_PEAK, (h - 0.70) / 0.16);
+  else col = mixRGB(REGION_PEAK, REGION_SNOW, Math.min(1, (h - 0.86) / 0.14));
+  const m = 1 + regionLum(grid, x, y) * 0.34;
+  return [col[0] * m, col[1] * m, col[2] * m];
+}
+
+function regionGridBitmap(grid: RegionGrid): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const N = grid.N;
+  const canvas = document.createElement('canvas');
+  canvas.width = N;
+  canvas.height = N;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const img = ctx.createImageData(N, N);
+  const data = img.data;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const c = regionColor(grid, x, y);
+      const o = (y * N + x) * 4;
+      data[o] = clampByte(c[0]);
+      data[o + 1] = clampByte(c[1]);
+      data[o + 2] = clampByte(c[2]);
+      data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+function traceRoute(ctx: CanvasRenderingContext2D, path: { x: number; y: number }[], C: number) {
+  ctx.beginPath();
+  path.forEach((p, i) => {
+    const x = p.x * C;
+    const y = p.y * C;
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+}
+
+/** Fiumi, ferrovie e autostrade regionali come curve morbide (anche in miniatura). */
+function drawRegionRoutes(ctx: CanvasRenderingContext2D, routes: RegionRoutes, C: number, mini = false) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // fiumi: sponde di sabbia, acqua e riflesso
+  for (const path of routes.rivers) {
+    traceRoute(ctx, path, C);
+    ctx.strokeStyle = mini ? 'rgba(210, 196, 150, 0.62)' : 'rgba(214, 198, 152, 0.8)';
+    ctx.lineWidth = Math.max(mini ? 1.6 : 2.2, C * 0.0042);
+    ctx.stroke();
+  }
+  for (const path of routes.rivers) {
+    traceRoute(ctx, path, C);
+    ctx.strokeStyle = mini ? '#4f97d2' : '#3f86c4';
+    ctx.lineWidth = Math.max(mini ? 1 : 1.2, C * 0.0022);
+    ctx.stroke();
+  }
+  if (!mini) {
+    for (const path of routes.rivers) {
+      traceRoute(ctx, path, C);
+      ctx.strokeStyle = 'rgba(160, 214, 246, 0.4)';
+      ctx.lineWidth = Math.max(0.6, C * 0.0007);
+      ctx.stroke();
+    }
+  }
+  // ferrovie: linea scura tratteggiata
+  ctx.setLineDash([Math.max(2.5, C * 0.0058), Math.max(2, C * 0.0042)]);
+  for (const path of routes.rails) {
+    traceRoute(ctx, path, C);
+    ctx.strokeStyle = mini ? 'rgba(70, 54, 40, 0.7)' : 'rgba(84, 62, 46, 0.88)';
+    ctx.lineWidth = Math.max(mini ? 0.8 : 1.3, C * (mini ? 0.0046 : 0.0014));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // autostrade: bordo scuro e carreggiata chiara
+  for (const path of routes.highways) {
+    traceRoute(ctx, path, C);
+    ctx.strokeStyle = mini ? 'rgba(36, 42, 50, 0.65)' : 'rgba(34, 40, 48, 0.85)';
+    ctx.lineWidth = Math.max(mini ? 1.2 : 2, C * (mini ? 0.006 : 0.0028));
+    ctx.stroke();
+  }
+  for (const path of routes.highways) {
+    traceRoute(ctx, path, C);
+    ctx.strokeStyle = mini ? 'rgba(240, 226, 180, 0.8)' : 'rgba(238, 224, 178, 0.95)';
+    ctx.lineWidth = Math.max(mini ? 0.7 : 1.1, C * (mini ? 0.0034 : 0.0017));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Anteprima mini-mappa di una regione per le schede della lista e il wizard. */
 function RegionThumb({ seed }: { seed: string }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
 
@@ -159,27 +579,14 @@ function RegionThumb({ seed }: { seed: string }) {
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    const base = buildRegionBitmap(seed, 4, false);
+    const grid = buildRegionGrid(seed, 4);
+    const base = regionGridBitmap(grid);
     if (!base) return;
+    ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base, 0, 0, cv.width, cv.height);
-    // fiumi regionali come traccia sottile
-    ctx.save();
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    for (const path of regionRiverPaths(seed, 64)) {
-      ctx.beginPath();
-      path.forEach((p, i) => {
-        const x = p.x * cv.width;
-        const y = p.y * cv.height;
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      });
-      ctx.strokeStyle = '#6db4e8';
-      ctx.lineWidth = Math.max(1.4, cv.width / 90);
-      ctx.stroke();
-    }
-    ctx.restore();
+    drawRegionRoutes(ctx, regionRoutes(seed, 128), cv.width, true);
   }, [seed]);
 
   return (
@@ -193,122 +600,6 @@ function RegionThumb({ seed }: { seed: string }) {
 }
 
 const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-
-/**
- * Costruisce l'immagine del terreno dell'intera regione (32×32 settori):
- * colore per tipo di terreno e quota, spiagge e acque basse lungo le rive,
- * rilievo con luce da nord-ovest. `samples` è il numero di campioni per settore.
- */
-function buildRegionBitmap(seed: string, samples: number, shade: boolean, previews?: TerrainPreview[]): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const S = samples;
-  const G = SECTORS * S;
-  const tiles = new Uint8Array(G * G);
-  const heights = new Float32Array(G * G);
-  let k = 0;
-  for (let sy = 0; sy < SECTORS; sy++) {
-    for (let sx = 0; sx < SECTORS; sx++) {
-      const p = previews ? previews[k++] : previewTerrainDetail(seed, sx, sy, S);
-      for (let y = 0; y < S; y++) {
-        const dst = (sy * S + y) * G + sx * S;
-        tiles.set(p.tiles.subarray(y * S, (y + 1) * S), dst);
-        heights.set(p.height.subarray(y * S, (y + 1) * S), dst);
-      }
-    }
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = G;
-  canvas.height = G;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const img = ctx.createImageData(G, G);
-  const data = img.data;
-  const isWet = (t: number) => t === T.WATER || t === T.RIVER;
-  const landAt = (x: number, y: number) => x >= 0 && y >= 0 && x < G && y < G && !isWet(tiles[y * G + x]);
-  const heightAt = (x: number, y: number) => heights[
-    Math.min(G - 1, Math.max(0, y)) * G + Math.min(G - 1, Math.max(0, x))
-  ];
-  const gain = S / 8;
-  const WET_SAND: RGB = [182, 165, 121];
-  const DRY_SAND: RGB = [212, 196, 150];
-  const RIVER_COLS: RGB[] = [[116, 180, 224], [88, 154, 208], [62, 122, 180]];
-  const WATER_COLS: RGB[] = [[96, 162, 208], [60, 122, 176], [32, 80, 132]];
-
-  for (let gy = 0; gy < G; gy++) {
-    for (let gx = 0; gx < G; gx++) {
-      const i = gy * G + gx;
-      const t = tiles[i];
-      const h = heights[i];
-      const grain = hash2i(gx, gy, 97) - 0.5;
-      let r: number;
-      let g: number;
-      let b: number;
-      if (isWet(t)) {
-        // profondità dell'acqua: più chiara vicino alla terraferma
-        let ring = 3;
-        for (let rad = 1; rad <= 2 && ring === 3; rad++) {
-          let near = false;
-          for (let oy = -rad; oy <= rad && !near; oy++) {
-            for (let ox = -rad; ox <= rad && !near; ox++) {
-              if (Math.max(Math.abs(ox), Math.abs(oy)) !== rad) continue;
-              if (landAt(gx + ox, gy + oy)) near = true;
-            }
-          }
-          if (near) ring = rad;
-        }
-        const cc = (t === T.RIVER ? RIVER_COLS : WATER_COLS)[ring - 1];
-        r = cc[0] + grain * 7;
-        g = cc[1] + grain * 7;
-        b = cc[2] + grain * 7;
-      } else {
-        if (t === T.FOREST) {
-          const m = 0.82 + h * 0.34;
-          r = 42 * m; g = 90 * m; b = 58 * m;
-        } else if (t === T.ROCK) {
-          const m = 0.8 + h * 0.38;
-          r = 130 * m; g = 123 * m; b = 108 * m;
-        } else if (t === T.SNOW) {
-          r = 232; g = 240; b = 248;
-        } else if (t === T.SAND) {
-          let wet = false;
-          for (let oy = -1; oy <= 1 && !wet; oy++) {
-            for (let ox = -1; ox <= 1 && !wet; ox++) {
-              if (!ox && !oy) continue;
-              const nx = gx + ox;
-              const ny = gy + oy;
-              if (nx >= 0 && ny >= 0 && nx < G && ny < G && isWet(tiles[ny * G + nx])) wet = true;
-            }
-          }
-          const cc = wet ? WET_SAND : DRY_SAND;
-          r = cc[0]; g = cc[1]; b = cc[2];
-        } else {
-          // prato: più chiaro e giallastro in quota
-          r = 68 + h * 50; g = 118 + h * 42; b = 64 + h * 24;
-        }
-        r += grain * 12;
-        g += grain * 12;
-        b += grain * 10;
-        if (shade) {
-          // luce da nord-ovest: più chiaro dove il terreno sale verso est/sud
-          const lum = Math.max(-1, Math.min(1, (
-            (heightAt(gx + 1, gy) - heightAt(gx - 1, gy)) +
-            (heightAt(gx, gy + 1) - heightAt(gx, gy - 1))
-          ) * gain));
-          const m = 1 + lum * (t === T.SNOW ? 0.22 : 0.44);
-          r *= m; g *= m; b *= m;
-        }
-      }
-      const o = i * 4;
-      data[o] = clampByte(r);
-      data[o + 1] = clampByte(g);
-      data[o + 2] = clampByte(b);
-      data[o + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvas;
-}
 
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -325,101 +616,10 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   ctx.closePath();
 }
 
-/** Fiumi, autostrade e ferrovie regionali, griglia dei settori, rosa dei venti e scala. */
-function drawRegionOverlays(ctx: CanvasRenderingContext2D, rivers: { x: number; y: number }[][], C: number) {
-  const SP = C / SECTORS;
+/** Fiumi, autostrade e ferrovie regionali (curve), rosa dei venti e scala. */
+function drawRegionOverlays(ctx: CanvasRenderingContext2D, routes: RegionRoutes, C: number) {
+  drawRegionRoutes(ctx, routes, C, false);
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  // --- sponde di sabbia e acqua dei due fiumi
-  const traceRiver = (path: { x: number; y: number }[]) => {
-    ctx.beginPath();
-    path.forEach((p, i) => {
-      const x = p.x * C;
-      const y = p.y * C;
-      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    });
-  };
-  for (const path of rivers) {
-    traceRiver(path);
-    ctx.strokeStyle = 'rgba(210, 194, 149, 0.9)';
-    ctx.lineWidth = Math.max(3, C * 0.0062);
-    ctx.stroke();
-  }
-  for (const path of rivers) {
-    traceRiver(path);
-    ctx.strokeStyle = '#3d84c2';
-    ctx.lineWidth = Math.max(2, C * 0.0034);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(146, 204, 240, 0.5)';
-    ctx.lineWidth = Math.max(1, C * 0.0011);
-    ctx.stroke();
-  }
-
-  // --- autostrade: una orizzontale sulle righe dispari di settori e una verticale
-  // sulle colonne dispari, come in mappa (collegano tutti i settori)
-  const links: [number, number, number, number][] = [];
-  for (let sy = 0; sy < SECTORS; sy++) {
-    for (let sx = 0; sx < SECTORS; sx++) {
-      if (sy % 2 === 1) links.push([sx * SP, (sy + 0.5) * SP, (sx + 1) * SP, (sy + 0.5) * SP]);
-      if (sx % 2 === 1) links.push([(sx + 0.5) * SP, sy * SP, (sx + 0.5) * SP, (sy + 1) * SP]);
-    }
-  }
-  const strokeLinks = (style: string, width: number) => {
-    ctx.strokeStyle = style;
-    ctx.lineWidth = width;
-    for (const [x0, y0, x1, y1] of links) {
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
-  };
-  strokeLinks('rgba(38, 44, 52, 0.82)', Math.max(2, C * 0.0036));
-  strokeLinks('rgba(226, 212, 172, 0.95)', Math.max(1, C * 0.0015));
-
-  // --- ferrovie: corsia singola sulle bande multiple di 4
-  ctx.setLineDash([Math.max(3, C * 0.0052), Math.max(2, C * 0.0038)]);
-  ctx.strokeStyle = 'rgba(92, 68, 50, 0.9)';
-  ctx.lineWidth = Math.max(1.2, C * 0.0017);
-  for (let sy = 0; sy < SECTORS; sy++) {
-    if (sy % 4 !== 0) continue;
-    for (let sx = 0; sx < SECTORS; sx++) {
-      ctx.beginPath();
-      ctx.moveTo(sx * SP, (sy + 0.25) * SP);
-      ctx.lineTo((sx + 1) * SP, (sy + 0.25) * SP);
-      ctx.stroke();
-    }
-  }
-  for (let sx = 0; sx < SECTORS; sx++) {
-    if (sx % 4 !== 0) continue;
-    for (let sy = 0; sy < SECTORS; sy++) {
-      ctx.beginPath();
-      ctx.moveTo((sx + 0.75) * SP, sy * SP);
-      ctx.lineTo((sx + 0.75) * SP, (sy + 1) * SP);
-      ctx.stroke();
-    }
-  }
-  ctx.setLineDash([]);
-
-  // --- griglia dei settori
-  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let k = 1; k < SECTORS; k++) {
-    ctx.moveTo(k * SP + 0.5, 0); ctx.lineTo(k * SP + 0.5, C);
-    ctx.moveTo(0, k * SP + 0.5); ctx.lineTo(C, k * SP + 0.5);
-  }
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  for (let k = 4; k < SECTORS; k += 4) {
-    ctx.moveTo(k * SP + 0.5, 0); ctx.lineTo(k * SP + 0.5, C);
-    ctx.moveTo(0, k * SP + 0.5); ctx.lineTo(C, k * SP + 0.5);
-  }
-  ctx.stroke();
 
   // --- scala: 5 km (625 tile da 8 m)
   const barW = (C * 625) / (SECTORS * 256);
@@ -466,8 +666,9 @@ function drawRegionOverlays(ctx: CanvasRenderingContext2D, rivers: { x: number; 
 
 // ---------------------------------------------------------------------------
 // Vista 3D della regione: rilievo isometrico con fianchi delle colline,
-// illuminazione da nord-ovest, confini dei lotti e città. La griglia è
-// campionata 4 volte per settore (128×128 celle) e la base è in cache.
+// illuminazione da nord-ovest, fiumi, autostrade e ferrovie che seguono il
+// terreno, confini dei lotti più grandi e città. La griglia è campionata 6
+// volte per settore (192×192 celle) e la base è in cache.
 // ---------------------------------------------------------------------------
 const R3_S = 6;
 const R3_N = SECTORS * R3_S;
@@ -476,44 +677,44 @@ const R3_HA = R3_CANVAS / (2 * R3_N);
 const R3_HB = R3_HA / 2;
 const R3_CX = R3_CANVAS / 2;
 const R3_CY = 230;
-const R3_ELEV = 58;
+const R3_ELEV = 48;
 
 interface Region3Grid {
   tiles: Uint8Array;
   heights: Float32Array;
   elev: Float32Array;
+  /** quote ancora più lisce, solo per l'ombreggiatura del rilievo */
+  shade: RegionGrid;
 }
 
-function buildRegion3Grid(previews: TerrainPreview[]): Region3Grid {
+function buildRegion3Grid(src: RegionGrid): Region3Grid {
   const N = R3_N;
+  const blk = Math.max(1, Math.floor(src.S / R3_S));
   const tiles = new Uint8Array(N * N);
   const raw = new Float32Array(N * N);
-  const S = MAP_SAMPLES;
-  const blk = Math.max(1, Math.round(S / R3_S));
   for (let sy = 0; sy < SECTORS; sy++) {
     for (let sx = 0; sx < SECTORS; sx++) {
-      const p = previews[sy * SECTORS + sx];
       for (let by = 0; by < R3_S; by++) {
         for (let bx = 0; bx < R3_S; bx++) {
-          let water = 0, river = 0, land = 0, sumH = 0;
-          for (let yy = by * blk; yy < Math.min(S, (by + 1) * blk); yy++) {
-            for (let xx = bx * blk; xx < Math.min(S, (bx + 1) * blk); xx++) {
-              const k = yy * S + xx;
-              const tt = p.tiles[k];
+          let water = 0;
+          let land = 0;
+          let sumH = 0;
+          const y0 = (sy * R3_S + by) * blk;
+          const x0 = (sx * R3_S + bx) * blk;
+          for (let yy = y0; yy < Math.min(src.N, y0 + blk); yy++) {
+            for (let xx = x0; xx < Math.min(src.N, x0 + blk); xx++) {
+              const k = yy * src.N + xx;
+              const tt = src.tiles[k];
               if (tt === T.WATER) water++;
-              else if (tt === T.RIVER) river++;
-              else { land++; if (tt !== T.SAND) sumH += p.height[k]; }
+              else { land++; sumH += src.heights[k]; }
             }
           }
           const total = Math.max(1, blk * blk);
           const R = sy * R3_S + by;
           const C = sx * R3_S + bx;
           const i = R * N + C;
-          if (water >= total * 0.42) {
+          if (water >= total * 0.5) {
             tiles[i] = T.WATER;
-            raw[i] = 0;
-          } else if (river >= total * 0.42) {
-            tiles[i] = T.RIVER;
             raw[i] = 0;
           } else {
             tiles[i] = T.GRASS;
@@ -523,9 +724,11 @@ function buildRegion3Grid(previews: TerrainPreview[]): Region3Grid {
       }
     }
   }
-  // lisciatura del rilievo: colline morbide senza rumore a un tile
-  let src = raw;
-  for (let pass = 0; pass < 6; pass++) {
+  // lisciatura del rilievo: colline morbide senza rumore a un tile. L'acqua
+  // resta ai margini: la terra vicino ai laghi non viene trascinata in basso
+  // (niente ombre a strisce attorno ai laghi).
+  let cur = raw;
+  for (let pass = 0; pass < 12; pass++) {
     const dst = new Float32Array(N * N);
     for (let y = 0; y < N; y++) {
       const y0 = Math.max(0, y - 1);
@@ -533,26 +736,147 @@ function buildRegion3Grid(previews: TerrainPreview[]): Region3Grid {
       for (let x = 0; x < N; x++) {
         const x0 = Math.max(0, x - 1);
         const x1 = Math.min(N - 1, x + 1);
+        const i = y * N + x;
+        if (tiles[i] === T.WATER) { dst[i] = 0; continue; }
         let sum = 0;
         let cnt = 0;
-        for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { sum += src[yy * N + xx]; cnt++; }
-        dst[y * N + x] = sum / cnt;
+        for (let yy = y0; yy <= y1; yy++) {
+          for (let xx = x0; xx <= x1; xx++) {
+            const j = yy * N + xx;
+            if (tiles[j] === T.WATER) continue;
+            sum += cur[j];
+            cnt++;
+          }
+        }
+        dst[i] = cnt > 0 ? sum / cnt : 0;
       }
     }
-    src = dst;
+    cur = dst;
   }
+  const heights = cur;
+  // livello dell'acqua: poco sotto le rive (lago piatto, non una buca)
+  let shore = 0;
+  let shoreN = 0;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      if (tiles[i] === T.WATER) continue;
+      let nearWater = false;
+      if (x > 0 && tiles[i - 1] === T.WATER) nearWater = true;
+      if (x < N - 1 && tiles[i + 1] === T.WATER) nearWater = true;
+      if (y > 0 && tiles[i - N] === T.WATER) nearWater = true;
+      if (y < N - 1 && tiles[i + N] === T.WATER) nearWater = true;
+      if (!nearWater) continue;
+      shore += heights[i];
+      shoreN++;
+    }
+  }
+  const waterH = shoreN > 0 ? shore / shoreN * 0.84 : 0.28;
   const elev = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {
-    const t = tiles[i];
-    elev[i] = t === T.WATER || t === T.RIVER ? 0 : src[i] * R3_ELEV;
+    elev[i] = (tiles[i] === T.WATER ? waterH : heights[i]) * R3_ELEV;
   }
-  return { tiles, heights: src, elev };
+  // ombreggiatura morbida: gradiente calcolato su quote ancora più lisce
+  const shadeH = heights.slice();
+  smoothHeights(shadeH, N, 8);
+  return { tiles, heights, elev, shade: { S: R3_S, N, tiles, heights: shadeH } };
 }
 
-function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPreview[]): { canvas: HTMLCanvasElement; grid: Region3Grid } | null {
+interface RouteSeg {
+  kind: 0 | 1 | 2;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Tratti di fiumi, ferrovie e autostrade proiettati sul rilievo, divisi per diagonale. */
+function buildRegion3Routes(seed: string, grid: Region3Grid): RouteSeg[][] {
+  const N = R3_N;
+  const buckets: RouteSeg[][] = Array.from({ length: 2 * N + 2 }, () => []);
+  const elevF = (R: number, C: number) => {
+    const r = Math.max(0, Math.min(N - 1, R));
+    const c = Math.max(0, Math.min(N - 1, C));
+    const r0 = Math.floor(r);
+    const c0 = Math.floor(c);
+    const r1 = Math.min(N - 1, r0 + 1);
+    const c1 = Math.min(N - 1, c0 + 1);
+    const fr = r - r0;
+    const fc = c - c0;
+    const e00 = grid.elev[r0 * N + c0];
+    const e10 = grid.elev[r1 * N + c0];
+    const e01 = grid.elev[r0 * N + c1];
+    const e11 = grid.elev[r1 * N + c1];
+    return (e00 * (1 - fr) + e10 * fr) * (1 - fc) + (e01 * (1 - fr) + e11 * fr) * fc;
+  };
+  const proj = (R: number, C: number, e: number) => ({
+    x: R3_CX + (C - R) * R3_HA,
+    y: R3_CY + (C + R) * R3_HB - e,
+  });
+  const routes = regionRoutes(seed, 480);
+  const addPath = (path: { x: number; y: number }[], kind: 0 | 1 | 2) => {
+    for (let i = 1; i < path.length; i++) {
+      const r0 = path[i - 1].y * N;
+      const c0 = path[i - 1].x * N;
+      const r1 = path[i].y * N;
+      const c1 = path[i].x * N;
+      const p0 = proj(r0, c0, elevF(r0, c0));
+      const p1 = proj(r1, c1, elevF(r1, c1));
+      // il tratto sta sopra la cella che lo contiene: si disegna dopo quella
+      // cella (e prima delle celle più vicine), così non viene coperto da sé
+      const mr = (r0 + r1) / 2;
+      const mc = (c0 + c1) / 2;
+      const d = Math.floor(mr) + Math.floor(mc);
+      buckets[Math.max(0, Math.min(buckets.length - 1, d))].push({ kind, x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y });
+    }
+  };
+  for (const p of routes.rivers) addPath(p, 0);
+  for (const p of routes.rails) addPath(p, 1);
+  for (const p of routes.highways) addPath(p, 2);
+  return buckets;
+}
+
+/** Disegna i tratti di rotta del diagonale corrente (fiumi, ferrovie, autostrade). */
+function drawRouteSegments(ctx: CanvasRenderingContext2D, segs: RouteSeg[]) {
+  if (!segs.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  const pass = (kind: 0 | 1 | 2, style: string, width: number) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    for (const s of segs) {
+      if (s.kind !== kind) continue;
+      ctx.beginPath();
+      ctx.moveTo(s.x0, s.y0);
+      ctx.lineTo(s.x1, s.y1);
+      ctx.stroke();
+    }
+  };
+  // fiumi: sponda di sabbia, acqua e riflesso
+  pass(0, 'rgba(214, 198, 152, 0.8)', 3);
+  pass(0, '#3f86c4', 1.8);
+  pass(0, 'rgba(170, 220, 250, 0.5)', 0.7);
+  // ferrovie: linea scura tratteggiata
+  for (const s of segs) {
+    if (s.kind !== 1) continue;
+    if (Math.round(s.x0 + s.y0) % 3 === 0) continue;
+    ctx.strokeStyle = 'rgba(66, 50, 38, 0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(s.x0, s.y0);
+    ctx.lineTo(s.x1, s.y1);
+    ctx.stroke();
+  }
+  // autostrade: bordo scuro e carreggiata chiara
+  pass(2, 'rgba(30, 36, 44, 0.9)', 2.7);
+  pass(2, 'rgba(244, 230, 182, 0.98)', 1.3);
+  ctx.restore();
+}
+
+function buildRegion3Base(seed: string, lots: RegionLot[], src: RegionGrid): { canvas: HTMLCanvasElement; grid: Region3Grid; routes: RouteSeg[][] } | null {
   if (typeof document === 'undefined') return null;
   const N = R3_N;
-  const grid = buildRegion3Grid(previews);
+  const grid = buildRegion3Grid(src);
   const canvas = document.createElement('canvas');
   canvas.width = R3_CANVAS;
   canvas.height = R3_CANVAS;
@@ -564,43 +888,12 @@ function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPrev
   bg.addColorStop(1, '#060c18');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, R3_CANVAS, R3_CANVAS);
+  const view = grid.shade;
   const elevAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.elev[R * N + C]);
-  const heightAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.heights[R * N + C]);
   const proj = (R: number, C: number, e: number) => ({ x: R3_CX + (C - R) * R3_HA, y: R3_CY + (C + R) * R3_HB - e });
-  const mix3 = (a: number[], b: number[], t: number): [number, number, number] => [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-  ];
-  const lowC = [104, 156, 90];
-  const hillC = [84, 134, 82];
-  const rockC = [140, 132, 118];
-  const snowC = [240, 246, 252];
-  const colorAt = (R: number, C: number): string => {
-    const i = R * N + C;
-    const t = grid.tiles[i];
-    const h = grid.heights[i];
-    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 12));
-    let col: [number, number, number];
-    if (t === T.WATER) {
-      col = [40 + h * 40, 96 + h * 46, 152 + h * 50];
-      const m = 1 + lum * 0.12;
-      col = [col[0] * m, col[1] * m, col[2] * m];
-    } else if (t === T.RIVER) {
-      col = [68 + h * 30, 136 + h * 32, 196 + h * 30];
-      const m = 1 + lum * 0.12;
-      col = [col[0] * m, col[1] * m, col[2] * m];
-    } else {
-      if (h < 0.36) col = mix3(lowC, hillC, h / 0.36);
-      else if (h < 0.64) col = [hillC[0], hillC[1], hillC[2]];
-      else if (h < 0.82) col = mix3(hillC, rockC, (h - 0.64) / 0.18);
-      else col = mix3(rockC, snowC, Math.min(1, (h - 0.82) / 0.14));
-      const m = 1 + lum * 0.36;
-      col = [col[0] * m, col[1] * m, col[2] * m];
-    }
-    return `rgb(${clampByte(col[0])},${clampByte(col[1])},${clampByte(col[2])})`;
-  };
-  // celle in ordine di profondità (R+C crescente)
+  const buckets = buildRegion3Routes(seed, grid);
+  // celle in ordine di profondità (R+C crescente), con le rotte inserite
+  // nello stesso ordine così colline e valli nascondono i tratti dietro
   for (let s = 0; s <= 2 * N - 2; s++) {
     const rMin = Math.max(0, s - (N - 1));
     const rMax = Math.min(N - 1, s);
@@ -612,12 +905,17 @@ function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPrev
       const x = p.x;
       const y = p.y;
       const t = grid.tiles[i];
-      const hRaw = grid.heights[i];
-      const side = (t === T.WATER || t === T.RIVER) ? '#1c426e'
-        : hRaw > 0.82 ? '#b8c4d0' : hRaw > 0.64 ? '#6a6458' : '#5c523c';
+      const col = regionColor(view, C, R);
+      // fianchi verticali tra celle a quote diverse: riempiono le fessure del
+      // rilievo, con lo stesso colore del terreno più scuro (ombre morbide)
+      const wet = t === T.WATER;
+      const ks = wet ? 0.6 : 0.8;
       const eR = elevAt(R + 1, C);
       const eC = elevAt(R, C + 1);
-      if (e - eR > 0.6) {
+      const side = wet
+        ? `rgb(${clampByte(col[0] * ks)},${clampByte(col[1] * ks)},${clampByte(col[2] * ks + 14)})`
+        : `rgb(${clampByte(col[0] * ks)},${clampByte(col[1] * ks)},${clampByte(col[2] * ks)})`;
+      if (R + 1 < N && e - eR > 0.05) {
         ctx.fillStyle = side;
         ctx.beginPath();
         ctx.moveTo(x - R3_HA, y);
@@ -627,7 +925,7 @@ function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPrev
         ctx.closePath();
         ctx.fill();
       }
-      if (e - eC > 0.6) {
+      if (C + 1 < N && e - eC > 0.05) {
         ctx.fillStyle = side;
         ctx.beginPath();
         ctx.moveTo(x, y + R3_HB);
@@ -637,24 +935,29 @@ function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPrev
         ctx.closePath();
         ctx.fill();
       }
-      ctx.fillStyle = colorAt(R, C);
+      // diamante leggermente più grande della cella: niente fessure scure
+      // (sfondo) tra celle vicine che sembrano trama/corallo
+      ctx.fillStyle = `rgb(${clampByte(col[0])},${clampByte(col[1])},${clampByte(col[2])})`;
       ctx.beginPath();
-      ctx.moveTo(x, y - R3_HB);
-      ctx.lineTo(x + R3_HA, y);
-      ctx.lineTo(x, y + R3_HB);
-      ctx.lineTo(x - R3_HA, y);
+      ctx.moveTo(x, y - R3_HB - 0.35);
+      ctx.lineTo(x + R3_HA + 0.6, y);
+      ctx.lineTo(x, y + R3_HB + 0.35);
+      ctx.lineTo(x - R3_HA - 0.6, y);
       ctx.closePath();
       ctx.fill();
     }
+    const segs = buckets[s];
+    if (segs && segs.length) drawRouteSegments(ctx, segs);
   }
-  // confini dei lotti disegnati sul terreno 3D
+  // confini dei lotti più grandi disegnati sul terreno 3D (i lotti 1×1 restano
+  // senza cornice: niente griglia sul rilievo)
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   for (const lot of lots) {
-    const big = lot.w * lot.h > 1;
-    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.24)' : 'rgba(255, 255, 255, 0.05)';
-    ctx.lineWidth = big ? 1.05 : 0.55;
+    if (lot.w * lot.h <= 1) continue;
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.2)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     const R0 = lot.y * R3_S;
     const R1 = (lot.y + lot.h) * R3_S;
@@ -677,10 +980,10 @@ function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPrev
     ctx.stroke();
   }
   ctx.restore();
-  return { canvas, grid };
+  return { canvas, grid, routes: buckets };
 }
 
-const MAP_SAMPLES = 24; // campioni per settore della mappa di sfondo (768×768 a 32 settori)
+const MAP_SAMPLES = 12; // campioni per settore della mappa di sfondo (384×384 a 32 settori)
 const MAP_CANVAS = 1024; // risoluzione interna del canvas della vista regione
 
 function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots, mode, onSelect }: {
@@ -722,8 +1025,9 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     return kinds;
   }, [previews]);
 
-  const baseRef = useRef<{ key: string; canvas: HTMLCanvasElement; rivers: { x: number; y: number }[][] } | null>(null);
-  const cache3Ref = useRef<{ key: string; canvas: HTMLCanvasElement; grid: Region3Grid } | null>(null);
+  const grid2 = useMemo(() => assembleRegionGrid(previews, MAP_SAMPLES), [previews]);
+  const baseRef = useRef<{ key: string; canvas: HTMLCanvasElement; routes: RegionRoutes } | null>(null);
+  const cache3Ref = useRef<{ key: string; canvas: HTMLCanvasElement; grid: Region3Grid; routes: RouteSeg[][] } | null>(null);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -733,7 +1037,7 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     if (mode === '3d') {
       let c3 = cache3Ref.current;
       if (!c3 || c3.key !== seed) {
-        const built = buildRegion3Base(seed, lots, previews);
+        const built = buildRegion3Base(seed, lots, grid2);
         if (!built) return;
         c3 = { key: seed, ...built };
         cache3Ref.current = c3;
@@ -836,9 +1140,9 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
       return;
     }
     if (!baseRef.current || baseRef.current.key !== seed) {
-      const base = buildRegionBitmap(seed, MAP_SAMPLES, true, previews);
+      const base = regionGridBitmap(grid2);
       if (!base) return;
-      baseRef.current = { key: seed, canvas: base, rivers: regionRiverPaths(seed) };
+      baseRef.current = { key: seed, canvas: base, routes: regionRoutes(seed, 1024) };
     }
     const base = baseRef.current;
     const C = MAP_CANVAS;
@@ -848,20 +1152,32 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base.canvas, 0, 0, C, C);
-    drawRegionOverlays(ctx, base.rivers, C);
-    // lotti di città già disegnati sulla regione
+    drawRegionOverlays(ctx, base.routes, C);
+    // lotti di città già disegnati sulla regione: solo i lotti grandi hanno
+    // una cornice, i lotti 1×1 hanno piccoli angoli (niente griglia)
     ctx.save();
     for (const lot of lots) {
       const lx = lot.x * SP;
       const ly = lot.y * SP;
       const lw = lot.w * SP;
       const lh = lot.h * SP;
-      const big = lot.w * lot.h > 1;
-      ctx.fillStyle = big ? 'rgba(253, 230, 138, 0.045)' : 'rgba(255,255,255,0.015)';
-      ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
-      ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.36)' : 'rgba(255,255,255,0.15)';
-      ctx.lineWidth = big ? 1.3 : 1;
-      ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
+      if (lot.w * lot.h > 1) {
+        ctx.fillStyle = 'rgba(253, 230, 138, 0.04)';
+        ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
+        ctx.strokeStyle = 'rgba(253, 230, 138, 0.26)';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
+      } else {
+        const t = Math.min(6, SP * 0.24);
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.13)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx + 0.5, ly + 0.5 + t); ctx.lineTo(lx + 0.5, ly + 0.5); ctx.lineTo(lx + 0.5 + t, ly + 0.5);
+        ctx.moveTo(lx + lw - 0.5 - t, ly + 0.5); ctx.lineTo(lx + lw - 0.5, ly + 0.5); ctx.lineTo(lx + lw - 0.5, ly + 0.5 + t);
+        ctx.moveTo(lx + 0.5, ly + lh - 0.5 - t); ctx.lineTo(lx + 0.5, ly + lh - 0.5); ctx.lineTo(lx + 0.5 + t, ly + lh - 0.5);
+        ctx.moveTo(lx + lw - 0.5 - t, ly + lh - 0.5); ctx.lineTo(lx + lw - 0.5, ly + lh - 0.5); ctx.lineTo(lx + lw - 0.5, ly + lh - 0.5 - t);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
@@ -960,7 +1276,7 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
       ctx.stroke();
       ctx.restore();
     }
-  }, [seed, previews, cities, selected, selectedLot, selectedCity, lots, hover, mode]);
+  }, [seed, grid2, cities, selected, selectedLot, selectedCity, lots, hover, mode]);
 
   function sectorAt(e: MouseEvent<HTMLCanvasElement>) {
     const cv = e.currentTarget;
@@ -1273,11 +1589,11 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                 </span>
               ))}
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-[3px] w-4 rounded bg-[#e2d4ac]" />
+                <span className="inline-block h-[3px] w-4 rounded bg-[#e2d4ac] ring-1 ring-[#222830]/70" />
                 Highway
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-[2px] w-4 rounded bg-[#5c4432]" />
+                <span className="inline-block h-[2px] w-4 rounded bg-[#b8862e]" />
                 Railway
               </span>
               <span className="inline-flex items-center gap-1.5">

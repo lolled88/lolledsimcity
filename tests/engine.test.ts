@@ -5,7 +5,10 @@ import {
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
-import { T, previewTerrainDetail, regionRiverPaths, sectorTerrainKind, tileElevation } from '../src/game/terrain';
+import {
+  DEFAULT_REGION_OPTIONS, encodeRegionSeed, T, previewTerrainDetail, REGION_PRESETS, regionOptions,
+  regionRiverPaths, regionRoutes, sectorTerrainKind, tileElevation,
+} from '../src/game/terrain';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { SCENARIOS } from '../src/game/scenarios';
@@ -158,8 +161,8 @@ async function main() {
   check('zona nel settore confinante', east.apply([{ type: 'zone', zone: 'r', row: area.r, col: area.c }]).changed);
 
   // continuità del terreno tra settori confinanti: il fiume prosegue oltre il confine
-  const west = new City('regione-test', 7, 0);
-  const center = new City('regione-test', 8, 0);
+  const west = new City('regione-test', 15, 3);
+  const center = new City('regione-test', 16, 3);
   let riverWest = 0, riverCenter = 0;
   for (let y = 0; y < 256; y++) {
     if (west.terrain.tiles[y * MAP_W + 255] === T.RIVER) riverWest++;
@@ -168,21 +171,28 @@ async function main() {
   check('fiume continuo attraverso il confine dei settori', riverWest > 0 && Math.abs(riverWest - riverCenter) <= 2, [riverWest, riverCenter]);
   let edgeDiff = 0;
   for (let y = 0; y < 256; y++) {
-    const a = west.terrain.height[y * MAP_W + 255];
-    const b = center.terrain.height[y * MAP_W];
-    if (Math.abs(a - b) > 0.05) edgeDiff++;
+    const ha = west.terrain.height[y * MAP_W + 255];
+    const hb = center.terrain.height[y * MAP_W];
+    if (Math.abs(ha - hb) > 0.05) edgeDiff++;
   }
   check('rilievo continuo attraverso il confine', edgeDiff < 200, edgeDiff);
 
-  // settori su strade regionali: l'autostrada prosegue tra i settori
-  const odd = new City('regione-test', 0, 1);
-  const oddEast = new City('regione-test', 1, 1);
+  // settori su strade regionali: l'autostrada curva prosegue tra i settori
+  const odd = new City('regione-test', 0, 5);
+  const oddEast = new City('regione-test', 1, 5);
   let highwayOk = true;
-  for (let d = -1; d <= 1; d++) {
-    if (odd.terrain.tiles[(128 + d) * MAP_W + 255] !== T.HIGHWAY) highwayOk = false;
-    if (oddEast.terrain.tiles[(128 + d) * MAP_W] !== T.HIGHWAY) highwayOk = false;
+  let hwRows = 0;
+  for (let y = 0; y < 256; y++) {
+    if (odd.terrain.tiles[y * MAP_W + 255] !== T.HIGHWAY) continue;
+    hwRows++;
+    let near = false;
+    for (let dy = -1; dy <= 1; dy++) {
+      const yy = y + dy;
+      if (yy >= 0 && yy < 256 && oddEast.terrain.tiles[yy * MAP_W] === T.HIGHWAY) near = true;
+    }
+    if (!near) highwayOk = false;
   }
-  check('autostrada regionale continua tra i settori', highwayOk);
+  check('autostrada regionale continua tra i settori', hwRows > 0 && highwayOk, hwRows);
 
   // traffico e pedoni solo dove ci sono case o edifici
   let devAct = 0;
@@ -900,7 +910,7 @@ async function main() {
   }
   // ------------------------------------------- varianti di trasporto
   {
-    const vc = new City('regione-test', 9, 9);
+    const vc = new City('regione-test', 9, 16);
     vc.funds = 100000;
     const A = findBuildable(vc, 16, 16);
     const r0 = A.r + 6;
@@ -1454,6 +1464,74 @@ async function main() {
       [big4.plotW, big4.plotH, big4.w, big4.h]);
     const std = new City('regione-test', 22, 22);
     check('lotti: si torna alla mappa standard dopo il lotto grande', std.w === 256 && std.h === 256);
+
+    // ------------------------------------------- wizard della regione (stile SimCity 3000)
+    const wizBase = '0123456789abcdef';
+    const wizSeed = encodeRegionSeed(wizBase, { relief: 0.9, water: 0.1, river: 0.8, trees: 0.95, snow: 0.9 });
+    const wizOpts = regionOptions(wizSeed);
+    check('regione: il wizard codifica le opzioni nel seed',
+      wizSeed.startsWith(`${wizBase}-`) && wizOpts !== null &&
+      Math.abs(wizOpts.relief - 0.9) < 0.02 && Math.abs(wizOpts.water - 0.1) < 0.02 &&
+      Math.abs(wizOpts.river - 0.8) < 0.02 && Math.abs(wizOpts.trees - 0.95) < 0.02 &&
+      Math.abs(wizOpts.snow - 0.9) < 0.02 && regionOptions(wizBase) === null,
+      wizSeed);
+    // le opzioni del wizard cambiano il terreno: più acqua, più alberi, più rilievo, fiume largo, neve
+    const countPreview = (seed: string, kind: number) => {
+      let n = 0;
+      let sumH = 0;
+      for (let sy = 0; sy < 8; sy++) {
+        for (let sx = 0; sx < 8; sx++) {
+          const p = previewTerrainDetail(seed, sx * 4 + 1, sy * 4 + 1, 8);
+          for (let i = 0; i < p.tiles.length; i++) {
+            if (p.tiles[i] === kind) n++;
+            if (p.tiles[i] !== T.WATER && p.tiles[i] !== T.RIVER) sumH += p.height[i];
+          }
+        }
+      }
+      return { n, sumH };
+    };
+    const dry = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, water: 0.05 }), T.WATER);
+    const wet = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, water: 0.95 }), T.WATER);
+    check('regione: il wizard regola la quantità di acqua', wet.n > dry.n * 1.5 && wet.n > 0, [dry.n, wet.n]);
+    const flat = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, relief: 0.05 }), T.WATER);
+    const mountains = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, relief: 0.95 }), T.WATER);
+    check('regione: il wizard regola il rilievo', mountains.sumH > flat.sumH * 1.4, [flat.sumH, mountains.sumH]);
+    const bare = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, trees: 0.05 }), T.FOREST);
+    const wooded = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, trees: 0.95 }), T.FOREST);
+    check('regione: il wizard regola gli alberi', wooded.n > bare.n * 1.5 && wooded.n > 0, [bare.n, wooded.n]);
+    const noRiver = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, river: 0 }), T.RIVER);
+    const wideRiver = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, river: 1 }), T.RIVER);
+    check('regione: il wizard regola il fiume', noRiver.n === 0 && wideRiver.n > noRiver.n, [noRiver.n, wideRiver.n]);
+    const noSnow = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, relief: 0.95, snow: 0 }), T.SNOW);
+    const snowy = countPreview(encodeRegionSeed(wizBase, { ...DEFAULT_REGION_OPTIONS, relief: 0.95, snow: 1 }), T.SNOW);
+    check('regione: il wizard regola la neve', snowy.n > noSnow.n && snowy.n > 0, [noSnow.n, snowy.n]);
+    check('regione: i preset del wizard sono validi',
+      REGION_PRESETS.length >= 5 && REGION_PRESETS.every((p) =>
+        ['relief', 'water', 'river', 'trees', 'snow'].every((k) => {
+          const v = p.options[k as keyof typeof p.options];
+          return typeof v === 'number' && v >= 0 && v <= 1;
+        })));
+
+    // ------------------------------------------- rotte regionali curve
+    const routes = regionRoutes('regione-test', 64);
+    check('regione: tre autostrade orizzontali e tre verticali',
+      routes.highways.length === 6 && routes.highways.every((p) => p.length === 65));
+    check('regione: due ferrovie orizzontali e due verticali',
+      routes.rails.length === 4 && routes.rails.every((p) => p.length === 65));
+    check('regione: autostrade e ferrovie restano dentro il settore (curve, non griglia)',
+      routes.highways.concat(routes.rails).every((p) => p.every((q) =>
+        q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)) &&
+      routes.highways.every((p, k) => {
+        const row = k % 2 === 0;
+        const xs = p.map((q) => (row ? q.y : q.x));
+        return Math.max(...xs) - Math.min(...xs) > 0.01 && Math.max(...xs) - Math.min(...xs) < 0.08;
+      }));
+    check('regione: fiumi e rotte non sono più una linea dritta',
+      routes.rivers.every((p) => {
+        const vert = Math.abs(p[0].x - p[p.length - 1].x) < 0.01;
+        const vals = p.map((q) => (vert ? q.x : q.y));
+        return Math.max(...vals) - Math.min(...vals) > 0.01;
+      }));
   }
 
   if (failures) {
