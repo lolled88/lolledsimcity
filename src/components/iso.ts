@@ -8,8 +8,8 @@ import {
 } from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '@/game/view';
-import type { GridSnapshot, ZoneType } from '@/game/types';
-import { getBuildingSprite, getCustomBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, HA, HB, type Sprite } from './sprites';
+import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
+import { getBuildingSprite, getCustomBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -61,6 +61,8 @@ export interface DrawInput {
   rot?: number;
   /** vista sotterranea: condutture dell'acqua, linee elettriche e copertura */
   showPipes?: boolean;
+  /** città vicine nel settore adiacente (per i marcatori sul confine) */
+  neighbors?: { sector_x: number; sector_y: number; name?: string }[];
 }
 
 type RGB = [number, number, number];
@@ -196,29 +198,217 @@ function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number,
 // -------------------------------------------------------------------- scene
 
 /**
- * Dimensione del lotto di zona [larghezza (colonne), altezza (righe)]: i lotti
- * crescono con il livello e con il valore del quartiere, con forme rettangolari
- * (2×1, 1×2, 3×2, 2×3, 4×2, 2×4, 4×3, 3×4) oltre ai quadrati fino a 4×4.
+ * Forme candidate del lotto [larghezza (colonne), altezza (righe)]: si parte
+ * dalla più grande possibile e si prende la prima che entra nel terreno della
+ * zona, così i lotti occupano sempre il massimo spazio disponibile.
  */
-function pickLot(lvl: number, value: number, rnd: number): [number, number] {
-  const pick = (list: [number, number][]): [number, number] =>
-    list[Math.min(list.length - 1, Math.floor(rnd * list.length))];
-  if (lvl >= 4) {
-    return pick(value >= 0.55
-      ? [[4, 4], [4, 3], [3, 4], [4, 2], [2, 4], [3, 3], [4, 4]]
-      : [[3, 3], [4, 2], [2, 4], [3, 2], [2, 3], [2, 2]]);
+function lotCandidates(lvl: number, rnd: number): [number, number][] {
+  const maxDim = lvl >= 3 ? 4 : lvl === 2 ? 3 : 2;
+  const maxArea = lvl >= 4 ? 16 : lvl === 3 ? 12 : lvl === 2 ? 9 : 4;
+  const shapes: [number, number][] = [];
+  for (let w = 1; w <= maxDim; w++) {
+    for (let h = 1; h <= maxDim; h++) {
+      const area = w * h;
+      if (area > 1 && area <= maxArea) shapes.push([w, h]);
+    }
   }
-  if (lvl === 3) {
-    return pick(value >= 0.5
-      ? [[3, 3], [3, 2], [2, 3], [4, 2], [2, 4], [3, 1], [1, 3]]
-      : [[2, 2], [3, 2], [2, 3], [3, 1], [1, 3]]);
+  const flip = Math.floor(rnd * 7);
+  shapes.sort((a, b) => {
+    const d = b[0] * b[1] - a[0] * a[1];
+    if (d !== 0) return d;
+    const ao = (a[0] * 13 + a[1] * 7 + flip * 5) % 7;
+    const bo = (b[0] * 13 + b[1] * 7 + flip * 5) % 7;
+    return ao - bo;
+  });
+  return shapes;
+}
+
+/** Altezza indicativa delle case di un lotto per zona e livello (fasi di costruzione). */
+function zoneRise(zone: ZoneType, lvl: number): number {
+  const base = zone === 'r' ? [0, 18, 28, 44, 62] : zone === 'c' ? [0, 20, 32, 52, 70] : [0, 14, 22, 32, 34];
+  return base[Math.max(0, Math.min(4, lvl))] ?? 30;
+}
+
+function parseHex(hex: string): [number, number, number] {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
+  if (!m) return [190, 182, 164];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbShade(c: [number, number, number], f: number): string {
+  const v = (x: number) => Math.max(0, Math.min(255, Math.round(x * f)));
+  return `rgb(${v(c[0])},${v(c[1])},${v(c[2])})`;
+}
+
+/**
+ * Cantiere in fasi: fondamenta, struttura che cresce con l'avanzamento (0..1),
+ * ponteggio, gru e barra di avanzamento. Usato per edifici e lotti in crescita.
+ */
+function drawConstruction(
+  ctx: CanvasRenderingContext2D, cx: number, cy: number, bw: number, bh: number,
+  maxH: number, p: number, wallHex: string, accentHex: string, zoom: number,
+) {
+  const wall = parseHex(wallHex);
+  const acc = parseHex(accentHex);
+  const k = Math.max(0.55, Math.min(1.5, zoom));
+  const prog = Math.max(0, Math.min(1, p));
+  const fullH = maxH + 10 * k;
+  // fondamenta
+  ctx.fillStyle = 'rgba(118, 114, 104, 0.94)';
+  diamond(ctx, cx, cy, bw * 1.24, bh * 1.24);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(68, 64, 58, 0.85)';
+  ctx.lineWidth = Math.max(1, 1.2 * k);
+  diamond(ctx, cx, cy, bw * 1.24, bh * 1.24);
+  ctx.stroke();
+  // pali del ponteggio
+  const post = (x: number, y: number, topY: number, w: number) => {
+    ctx.strokeStyle = 'rgba(72, 58, 42, 0.9)';
+    ctx.lineWidth = Math.max(1.3, (2.2 + w) * k);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, topY); ctx.stroke();
+    ctx.strokeStyle = 'rgba(232, 202, 140, 0.95)';
+    ctx.lineWidth = Math.max(0.8, (1.2 + w * 0.4) * k);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, topY); ctx.stroke();
+  };
+  const topLimit = cy - fullH;
+  post(cx, cy - bh * 1.05, topLimit, 0.4);
+  post(cx - bw * 1.05, cy, topLimit, 0.4);
+  post(cx + bw * 1.05, cy, topLimit, 0.4);
+  // struttura parziale che cresce con l'avanzamento
+  const hBuilt = Math.max(3, maxH * Math.max(0.08, prog));
+  const leftPts: [number, number][] = [[cx - bw, cy], [cx - bw, cy - hBuilt], [cx, cy - hBuilt + bh], [cx, cy + bh]];
+  const rightPts: [number, number][] = [[cx + bw, cy], [cx + bw, cy - hBuilt], [cx, cy - hBuilt + bh], [cx, cy + bh]];
+  ctx.fillStyle = rgbShade(wall, 1.08);
+  quad(ctx, leftPts);
+  ctx.fill();
+  ctx.fillStyle = rgbShade(wall, 0.76);
+  quad(ctx, rightPts);
+  ctx.fill();
+  // piani in costruzione
+  const floors = Math.max(1, Math.round(hBuilt / (10 * k)));
+  ctx.strokeStyle = 'rgba(36, 30, 24, 0.24)';
+  ctx.lineWidth = Math.max(0.6, 0.9 * k);
+  for (let f = 1; f < floors; f++) {
+    const yOff = (f / floors) * hBuilt;
+    ctx.beginPath();
+    ctx.moveTo(cx - bw, cy - yOff); ctx.lineTo(cx, cy - yOff + bh);
+    ctx.moveTo(cx + bw, cy - yOff); ctx.lineTo(cx, cy - yOff + bh);
+    ctx.stroke();
   }
-  if (lvl === 2) {
-    return pick(value >= 0.55
-      ? [[2, 2], [3, 2], [2, 3], [2, 1], [1, 2]]
-      : [[1, 1], [2, 1], [1, 2], [2, 2]]);
+  // solaio grezzo e travi del piano successivo
+  ctx.fillStyle = rgbShade(acc, 0.92);
+  diamond(ctx, cx, cy - hBuilt, bw, bh);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(246, 206, 126, 0.9)';
+  ctx.lineWidth = Math.max(1, 1.2 * k);
+  ctx.beginPath();
+  for (let i = 1; i <= 2; i++) {
+    const y = cy - hBuilt - i * 4 * k;
+    ctx.moveTo(cx - bw * 0.92, y); ctx.lineTo(cx + bw * 0.92, y);
   }
-  return rnd < 0.62 ? [1, 1] : rnd < 0.81 ? [2, 1] : [1, 2];
+  ctx.stroke();
+  // traverse e diagonali del ponteggio sui lati visibili
+  const levels = 3;
+  for (let lv = 0; lv < levels; lv++) {
+    const y = cy - ((lv + 0.5) / levels) * fullH;
+    ctx.strokeStyle = 'rgba(228, 198, 138, 0.92)';
+    ctx.lineWidth = Math.max(0.8, 1.2 * k);
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 1.05, y); ctx.lineTo(cx, y + bh * 1.05);
+    ctx.moveTo(cx + bw * 1.05, y); ctx.lineTo(cx, y + bh * 1.05);
+    ctx.stroke();
+    if (lv < levels - 1) {
+      const y2 = cy - ((lv + 1) / levels) * fullH;
+      ctx.strokeStyle = 'rgba(190, 164, 114, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(cx - bw * 1.05, y); ctx.lineTo(cx - bw * 1.05, y2);
+      ctx.moveTo(cx + bw * 1.05, y); ctx.lineTo(cx + bw * 1.05, y2);
+      ctx.stroke();
+    }
+  }
+  post(cx, cy + bh * 1.05, cy - Math.max(hBuilt, fullH * 0.72), 0.8);
+  // gru a torre
+  const craneX = cx + bw * 1.55;
+  const craneBase = cy - bh * 0.15;
+  const craneTop = cy - Math.max(fullH * 0.92, maxH * 0.9) - 14 * k;
+  ctx.strokeStyle = '#6c5a3e';
+  ctx.lineWidth = Math.max(1.8, 3 * k);
+  ctx.beginPath(); ctx.moveTo(craneX, craneBase); ctx.lineTo(craneX, craneTop); ctx.stroke();
+  ctx.strokeStyle = '#f1c64a';
+  ctx.lineWidth = Math.max(1, 1.8 * k);
+  ctx.beginPath(); ctx.moveTo(craneX, craneBase); ctx.lineTo(craneX, craneTop); ctx.stroke();
+  const jib = Math.max(bw * 1.5, 22 * k);
+  ctx.strokeStyle = '#5c4c34';
+  ctx.lineWidth = Math.max(2, 3.2 * k);
+  ctx.beginPath(); ctx.moveTo(craneX - jib * 0.35, craneTop); ctx.lineTo(craneX + jib, craneTop); ctx.stroke();
+  ctx.strokeStyle = '#f6d264';
+  ctx.lineWidth = Math.max(1, 1.8 * k);
+  ctx.beginPath(); ctx.moveTo(craneX - jib * 0.35, craneTop); ctx.lineTo(craneX + jib, craneTop); ctx.stroke();
+  ctx.fillStyle = '#e9b83a';
+  ctx.fillRect(craneX - 3.5 * k, craneTop - 4 * k, 7 * k, 7 * k);
+  ctx.fillStyle = '#7a6a52';
+  ctx.fillRect(craneX - jib * 0.35 - 5 * k, craneTop - 2.5 * k, 6 * k, 5 * k);
+  // cavo e carico
+  const hookX = craneX + jib * (0.55 + 0.12 * Math.sin(prog * Math.PI));
+  const hookY = craneTop + Math.max(7 * k, (maxH - hBuilt) * 0.5 + 6 * k);
+  ctx.strokeStyle = 'rgba(70, 62, 50, 0.9)';
+  ctx.lineWidth = Math.max(0.8, 1 * k);
+  ctx.beginPath(); ctx.moveTo(hookX, craneTop); ctx.lineTo(hookX, hookY); ctx.stroke();
+  ctx.fillStyle = '#d9a12f';
+  ctx.fillRect(hookX - 2.4 * k, hookY, 4.8 * k, 3.4 * k);
+  // cartello di cantiere
+  ctx.fillStyle = '#f6d264';
+  ctx.fillRect(cx - bw * 0.38, cy + bh * 0.32, bw * 0.76, Math.max(6, 4.6 * k));
+  ctx.fillStyle = '#3a3226';
+  ctx.fillRect(cx - bw * 0.3, cy + bh * 0.32 + 1.6 * k, bw * 0.6, Math.max(1.6, 1.4 * k));
+  // barra di avanzamento
+  const barW = Math.max(18 * k, bw * 1.5);
+  const barX = cx - barW / 2;
+  const barY = cy - fullH - 16 * k;
+  ctx.fillStyle = 'rgba(20, 26, 36, 0.8)';
+  ctx.fillRect(barX - 1, barY - 1, barW + 2, 5 * k + 2);
+  ctx.fillStyle = prog < 0.5 ? '#ffb347' : '#ffd35a';
+  ctx.fillRect(barX, barY, barW * Math.max(0.05, prog), 5 * k);
+}
+
+/** Etichetta sul confine per la città vicina ancora da collegare. */
+function drawNeighborBadge(ctx: CanvasRenderingContext2D, x: number, y: number, dir: string, name: string, zoom: number) {
+  const k = Math.max(0.55, Math.min(1.4, zoom));
+  ctx.save();
+  ctx.font = `700 ${Math.max(8, 10 * k)}px system-ui, sans-serif`;
+  const arrow = dir === 'E' ? '→' : dir === 'W' ? '←' : dir === 'S' ? '↓' : '↑';
+  const text = `${arrow} ${name.length > 16 ? name.slice(0, 15) + '…' : name}`;
+  const tw = Math.max(62 * k, Math.min(170 * k, ctx.measureText(text).width + 16 * k));
+  const bh = Math.max(16, 18 * k);
+  const bx = x - tw / 2;
+  const by = y - bh - 24 * k;
+  ctx.fillStyle = 'rgba(10, 18, 32, 0.84)';
+  roundRectPath(ctx, bx, by, tw, bh, 5 * k);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 214, 110, 0.95)';
+  ctx.lineWidth = Math.max(1.2, 1.6 * k);
+  roundRectPath(ctx, bx, by, tw, bh, 5 * k);
+  ctx.stroke();
+  // freccia verso il punto del confine
+  const ay = by + bh + 14 * k;
+  ctx.setLineDash([3 * k, 3 * k]);
+  ctx.strokeStyle = 'rgba(255, 214, 110, 0.55)';
+  ctx.lineWidth = Math.max(1, 1.2 * k);
+  ctx.beginPath(); ctx.moveTo(x, ay + 8 * k); ctx.lineTo(x, y); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(10, 18, 32, 0.84)';
+  ctx.beginPath();
+  ctx.moveTo(x - 6 * k, ay); ctx.lineTo(x + 6 * k, ay); ctx.lineTo(x, ay + 9 * k); ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 214, 110, 0.95)';
+  ctx.lineWidth = Math.max(1, 1.3 * k);
+  ctx.stroke();
+  ctx.fillStyle = '#ffe6a8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, by + bh / 2 + 0.5, tw - 8 * k);
+  ctx.restore();
 }
 
 export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
@@ -513,6 +703,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.stroke();
       }
 
+      // --- conduttura sotterranea: pozzetto/valvola visibile in superficie
+      if (city.pipes[i] === 1) {
+        ctx.fillStyle = 'rgba(14, 40, 64, 0.6)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, Math.max(2, 4 * zoom), Math.max(1, 2 * zoom), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(110, 210, 255, 0.95)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy - Math.max(0.6, 1 * zoom), Math.max(1.4, 2.6 * zoom), Math.max(0.7, 1.3 * zoom), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // --- urban roads: inclined ramps/bridges, sidewalks, asphalt, markings
       if (code === CODE.road) {
         const conn = [isRoadR(R - 1, C), isRoadR(R, C + 1), isRoadR(R + 1, C), isRoadR(R, C - 1)];
@@ -729,13 +931,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
 
       // --- overlay reti (acqua e cavi)
       if (overlay === 'net') {
-        if (code === CODE.pipe) {
+        if (city.pipes[i] === 1) {
           ctx.strokeStyle = 'rgba(86, 190, 255, 0.95)';
           ctx.lineWidth = Math.max(2, 4 * zoom);
           for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as const) {
             const RR = R + dR, CC = C + dC;
             const j = worldAt(RR, CC);
-            if (j < 0 || types[j] !== CODE.pipe) continue;
+            if (j < 0 || city.pipes[j] !== 1) continue;
             const [wr, wc] = unrotateTile(rot, RR, CC);
             const nx = w / 2 + ((CC - cam.cx) - (RR - cam.cy)) * ha;
             const ny = h / 2 + ((CC - cam.cx) + (RR - cam.cy)) * hb - tileElevationPx(city, wr, wc, zoom);
@@ -768,30 +970,20 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             claimed.add(i);
             structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl, farm });
           } else {
-            // lotti di superficie variabile: rettangoli e quadrati fino a 4×4,
-            // più grandi dove il quartiere è di pregio
-            const value = city.valueAt(r, c);
-            const want = pickLot(lvl, value, hash2i(c, r, 79));
+            // lotti di superficie variabile: si cerca sempre la forma più
+            // grande che entra nel terreno della zona (fino a 4×4 per livello)
+            const candidates = lotCandidates(lvl, hash2i(c, r, 79));
             const trySize = (ww: number, hh: number) => {
               if (ww < 1 || hh < 1 || r + hh > MAP_H || c + ww > MAP_W) return false;
               for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < ww; dx++) {
                 const j = (r + dy) * MAP_W + c + dx;
-                if (claimed.has(j) || types[j] !== code || city.levelOf(j) <= 0) return false;
+                if (claimed.has(j) || types[j] !== code) return false;
               }
-              // i lotti enormi nascono solo nelle zone di pregio
-              if (ww * hh > 6 && value < 0.34) return false;
-              if (ww * hh > 9 && value < 0.5) return false;
               return true;
             };
-            let lotW = 1;
-            let lotH = 1;
-            const tries: [number, number][] = [
-              [want[0], want[1]],
-              [Math.min(want[0], 3), Math.min(want[1], 3)],
-              [Math.min(want[0], 2), Math.min(want[1], 2)],
-              [2, 2], [2, 1], [1, 2], [1, 1],
-            ];
-            for (const [ww, hh] of tries) {
+            let lotW = 0;
+            let lotH = 0;
+            for (const [ww, hh] of candidates) {
               if (trySize(ww, hh)) { lotW = ww; lotH = hh; break; }
             }
             if (lotW > 1 || lotH > 1) {
@@ -836,26 +1028,107 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       const baseV = Math.floor(hash2i(st.c, st.r, 31) * 8);
       const richP = value <= 0.34 ? 0 : value >= 0.62 ? 1 : (value - 0.34) / 0.28;
       const variant = baseV + (hash2i(st.c, st.r, 33) < richP ? 8 : 0);
-      if (st.farm) {
-        blit(ctx, getFarmSprite(st.lvl ?? 1, Math.floor(hash2i(st.c, st.r, 31) * 4)), sx, sy, zoom);
+      const lvl = st.lvl ?? 1;
+      // fasi di costruzione: dopo ogni crescita si vede il cantiere per qualche giorno
+      const stamp = city.zoneStamps.get(st.r * MAP_W + st.c);
+      const span = st.lotW && st.lotH ? st.lotW + st.lotH : 2;
+      const totalDays = 4 + lvl * 2 + Math.max(0, span - 4) * 2;
+      const prog = stamp !== undefined && city.generated - stamp < totalDays
+        ? Math.max(0.05, (city.generated - stamp) / totalDays) : 1;
+      const zWall = st.zone === 'r' ? '#d6c39c' : st.zone === 'c' ? '#c2d0dc' : '#b6a17e';
+      const zAcc = st.zone === 'r' ? '#a4543e' : st.zone === 'c' ? '#3c6c96' : '#6e695e';
+      if (prog < 1) {
+        if (st.lotW && st.lotH && (st.lotW > 1 || st.lotH > 1)) {
+          const sw = rot % 2 === 0 ? st.lotW : st.lotH;
+          const sh = rot % 2 === 0 ? st.lotH : st.lotW;
+          const lotCx = sx + ((sw - sh) / 2) * ha;
+          const lotCy = sy + ((sw + sh - 2) / 2) * hb;
+          const bw = ((sw + sh) / 2) * ha * 0.62;
+          const bh = ((sw + sh) / 2) * hb * 0.62;
+          const maxH = zoneRise(st.zone, lvl) * (0.8 + Math.min(0.4, Math.max(0, sw + sh - 2) * 0.05));
+          drawConstruction(ctx, lotCx, lotCy, bw, bh, maxH, prog, zWall, zAcc, zoom);
+        } else {
+          drawConstruction(ctx, sx, sy, ha * 0.55, hb * 0.55, zoneRise(st.zone, lvl), prog, zWall, zAcc, zoom);
+        }
+      } else if (st.farm) {
+        blit(ctx, getFarmSprite(lvl, Math.floor(hash2i(st.c, st.r, 31) * 4)), sx, sy, zoom);
       } else if (st.lotW && st.lotH && (st.lotW > 1 || st.lotH > 1)) {
         // in vista ruotata di 90° il rettangolo scambia larghezza e altezza
         const sw = rot % 2 === 0 ? st.lotW : st.lotH;
         const sh = rot % 2 === 0 ? st.lotH : st.lotW;
         const lotCx = sx + ((sw - sh) / 2) * ha;
         const lotCy = sy + ((sw + sh - 2) / 2) * hb;
-        blit(ctx, getLotSprite(st.zone, st.lvl ?? 1, sw, variant, sh), lotCx, lotCy, zoom);
+        blit(ctx, getLotSprite(st.zone, lvl, sw, variant, sh), lotCx, lotCy, zoom);
       } else {
-        blit(ctx, getZoneSprite(st.zone, st.lvl ?? 1, variant), sx, sy, zoom);
+        blit(ctx, getZoneSprite(st.zone, lvl, variant), sx, sy, zoom);
       }
     } else if (st.kind === 'building' && st.key) {
       const n = st.size ?? 1;
       const cb = st.customId !== undefined ? city.customBuildings[st.customId] : undefined;
-      if (cb) {
+      const builtAt = city.ages.get(st.r * MAP_W + st.c);
+      const totalDays = 8 + n * 4;
+      const prog = builtAt !== undefined && city.generated - builtAt < totalDays
+        ? Math.max(0.05, (city.generated - builtAt) / totalDays) : 1;
+      if (prog < 1) {
+        const btKey = st.key === 'custom' ? null : buildingType(st.key as BuildingKey);
+        const wallHex = cb ? cb.color : (btKey?.color ?? '#c8c0b0');
+        const accHex = cb ? cb.accent : (btKey?.accent ?? '#5a6a7a');
+        const maxH = cb ? cb.height : buildingRise(st.key, n);
+        const cx = sx;
+        const cy = sy + (n - 1) * hb;
+        drawConstruction(ctx, cx, cy, n * ha * 0.66, n * hb * 0.66, maxH, prog, wallHex, accHex, zoom);
+      } else if (cb) {
         blit(ctx, getCustomBuildingSprite(cb.color, cb.accent, cb.height, cb.size, cb.id), sx, sy + (n - 1) * hb, zoom);
       } else {
         blit(ctx, getBuildingSprite(st.key, n), sx, sy + (n - 1) * hb, zoom);
       }
+    }
+  }
+
+  // --------------------------------------- confine della città e città vicine
+  if (input.neighbors && input.neighbors.length > 0) {
+    const corner = (cr: number, cc: number) => {
+      const [R, C] = rotateTile(rot, cr, cc);
+      return {
+        x: w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha,
+        y: h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb - tileElevationPx(city, cr, cc, zoom),
+      };
+    };
+    const a0 = corner(0, 0);
+    const a1 = corner(0, MAP_W - 1);
+    const a2 = corner(MAP_H - 1, MAP_W - 1);
+    const a3 = corner(MAP_H - 1, 0);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 232, 150, 0.82)';
+    ctx.lineWidth = Math.max(1.8, 2.4 * zoom);
+    ctx.setLineDash([10 * zoom, 7 * zoom]);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.moveTo(a0.x, a0.y);
+    ctx.lineTo(a1.x, a1.y);
+    ctx.lineTo(a2.x, a2.y);
+    ctx.lineTo(a3.x, a3.y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    for (const nb of input.neighbors) {
+      const dx = nb.sector_x - city.sx;
+      const dy = nb.sector_y - city.sy;
+      if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
+      const dir = dx === 1 ? 'E' : dx === -1 ? 'W' : dy === 1 ? 'S' : 'N';
+      const connected = city.connections.some((cn) =>
+        !cn.incoming && cn.neighborX === nb.sector_x && cn.neighborY === nb.sector_y);
+      if (connected) continue;
+      const rr = dir === 'N' ? 0 : dir === 'S' ? MAP_H - 1 : 128;
+      const cc = dir === 'W' ? 0 : dir === 'E' ? MAP_W - 1 : 128;
+      const [hR, hC] = rotateTile(rot, rr, cc);
+      const px = w / 2 + ((hC - cam.cx) - (hR - cam.cy)) * ha;
+      const py = h / 2 + ((hC - cam.cx) + (hR - cam.cy)) * hb - tileElevationPx(city, rr, cc, zoom);
+      if (px < -150 || px > w + 150 || py < -110 || py > h + 150) continue;
+      drawNeighborBadge(ctx, px, py, dir, nb.name ?? 'Neighbor city', zoom);
     }
   }
 
@@ -917,7 +1190,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const i = r * MAP_W + c;
         const code = types[i];
         const key = code >= 7 ? CODE_BUILDING.get(code) : undefined;
-        const isPipe = code === CODE.pipe;
+        const isPipe = city.pipes[i] === 1;
         const isWire = code === CODE.wire;
         const isWaterB = key === 'water' || key === 'pump';
         const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar';
@@ -965,7 +1238,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             if (RR < 0 || CC < 0 || RR >= MAP_W || CC >= MAP_W) continue;
             const [nr, nc] = unrotateTile(rot, RR, CC);
             const nj = nr * MAP_W + nc;
-            if (types[nj] !== code) continue;
+            if (isPipe ? city.pipes[nj] !== 1 : types[nj] !== code) continue;
             const q = screenAt(RR, CC, nr, nc);
             (isPipe ? pipeLinks : wireLinks).push([p.x, p.y, q.x, q.y]);
           }
@@ -993,11 +1266,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const [r, c] = unrotateTile(rot, R, C);
         const i = r * MAP_W + c;
         const code = types[i];
-        if (code !== CODE.pipe && code !== CODE.wire) continue;
+        const isPipe = city.pipes[i] === 1;
+        const isWire = code === CODE.wire;
+        if (!isPipe && !isWire) continue;
         const p = screenAt(R, C, r, c);
         if (p.x < -ha || p.x > w + ha || p.y < -hb || p.y > h + hb * 2) continue;
-        ctx.fillStyle = code === CODE.pipe ? '#8ee0ff' : '#ffe08a';
-        ctx.strokeStyle = code === CODE.pipe ? '#1a6fa8' : '#a06c1a';
+        ctx.fillStyle = isPipe ? '#8ee0ff' : '#ffe08a';
+        ctx.strokeStyle = isPipe ? '#1a6fa8' : '#a06c1a';
         ctx.lineWidth = Math.max(1, 1.2 * zoom);
         ctx.beginPath();
         ctx.arc(p.x, p.y, Math.max(2, 3.2 * zoom), 0, Math.PI * 2);

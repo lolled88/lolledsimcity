@@ -32,6 +32,8 @@ export interface CityState {
   contracts?: CityDeal[];
   /** progetti dell'architetto (cap. 34), fino a 10 */
   customBuildings?: CustomBuilding[];
+  /** giorni di crescita recenti delle zone (fasi di costruzione) */
+  zoneStamps?: Record<string, number>;
   /** scenario in corso o concluso (cap. 32), anche creato dal sindaco (cap. 33) */
   scenario?: { id: string; started: number; status: 'active' | 'won' | 'lost'; custom?: ScenarioDef } | null;
   /** eventi del calendario già visti (chiave anno:id) */
@@ -60,6 +62,7 @@ export function freshCityState(): CityState {
     connections: [],
     contracts: [],
     customBuildings: [],
+    zoneStamps: {},
     scenario: null,
     seenEvents: [],
     dealsSince: 0,
@@ -87,6 +90,13 @@ export function stateOf(city: City): CityState {
     connections: city.connections.map((c) => ({ ...c, tiles: c.tiles.map((t) => ({ ...t })) })),
     contracts: city.contracts.map((d) => ({ ...d })),
     customBuildings: city.customBuildings.map((b) => ({ ...b })),
+    zoneStamps: Object.fromEntries(
+      [...city.zoneStamps.entries()]
+        .filter(([, day]) => city.generated - day <= 64)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 1500)
+        .map(([i, day]) => [String(i), day]),
+    ),
     scenario: city.scenario
       ? { ...city.scenario, ...(city.scenario.custom ? { custom: { ...city.scenario.custom } } : {}) }
       : null,
@@ -267,6 +277,16 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
   city.seenEvents = Array.isArray(state.seenEvents)
     ? state.seenEvents.filter((e): e is string => typeof e === 'string' && e.length > 0).slice(-48)
     : [];
+  city.zoneStamps = new Map();
+  if (state.zoneStamps && typeof state.zoneStamps === 'object') {
+    for (const [k, v] of Object.entries(state.zoneStamps)) {
+      const i = Number(k);
+      if (!Number.isInteger(i) || i < 0 || i >= 256 * 256) continue;
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      if (city.zoneStamps.size >= 1500) break;
+      city.zoneStamps.set(i, Math.round(v));
+    }
+  }
   city.dealsSince = finite(state.dealsSince, city.dealsSince);
   if (Array.isArray(state.rebuildQueue)) {
     city.rebuildQueue = state.rebuildQueue
@@ -343,7 +363,7 @@ export async function encodeCitySave(city: City): Promise<Uint8Array> {
     if (gen.tiles[i] !== city.terrain.tiles[i]) changed = true;
     else if (Math.round(gen.height[i] * 255) !== Math.round(city.terrain.height[i] * 255)) changed = true;
   }
-  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, undefined, changed ? city.terrain : undefined);
+  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, undefined, changed ? city.terrain : undefined, city.pipes);
   return deflate(raw);
 }
 
@@ -352,6 +372,8 @@ export async function decodeCitySave(seed: string, sx: number, sy: number, bytes
   const dec = decodeCity(await inflate(bytes));
   const city = new City(seed, sx, sy, dec, dec.terrain);
   city.types = dec.types;
+  if (dec.pipes) city.pipes = dec.pipes;
+  else city.migrateLegacyPipes();
   city.rebuild();
   return city;
 }

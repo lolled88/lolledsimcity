@@ -3160,6 +3160,11 @@ function buildingSpec(key: string, _n: number): { rise: number; paint: Painter }
   }
 }
 
+/** Altezza dello sprite di un edificio (per le fasi di costruzione in città). */
+export function buildingRise(key: string, size = 1): number {
+  return buildingSpec(key, size).rise;
+}
+
 /** Edificio disegnato con Building Architect Plus (cap. 34): colori, altezza e stile scelti dal sindaco. */
 export function getCustomBuildingSprite(color: string, accent: string, heightPx: number, size: number, variant: number): Sprite {
   const n = Math.max(1, Math.min(3, Math.round(size)));

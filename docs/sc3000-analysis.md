@@ -73,6 +73,14 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 15. **Comunità (cap. 35)** — codici di condivisione `M3K1-B-…` (edificio) e `M3K1-S-…` (scenario) in `src/game/share.ts`: copia negli appunti dal pannello Architect o Scenario, incolla in “Community share codes” per importare con rivalidazione dei valori.
 16. **Trucchi e segreti (App. A)** — quattro codici digitati tenendo premuto Shift: `goldenkey` (+10.000 §), `greencity` (rifiuti a zero, regolamenti verdi al 100%, approvazione +10), `boomtown` (sussidi RCI al 100%, +5.000 §), `calmharbor` (nessun disastro per 480 giorni); elenco nel pannello Controls.
 
+## 5. Revisione profonda del gameplay (confronto con lo screenshot SC3000)
+
+- **Icone e sottopalette annidate**: la barra a destra usa ora icone SVG pittografiche dedicate (vista, paesaggio, zone, trasporti, utilities, servizi civici, speciali, soccorso, ruspa) al posto delle emoji; le sottopalette sono ad accordion con icone di sezione (Water, Power, Waste, Roads, Rail & Transit, Air & Sea, Safety, Health, Education, Parks & Culture, Terrain, Greenery, Landmarks): cliccando Utilities si aprono le sezioni annidate e solo quella scelta mostra gli strumenti.
+- **Richiesta di collegamento al confine**: il confine della città è disegnato con linea tratteggiata dorata e, per ogni città vicina non ancora collegata, compare un cartello con freccia e nome sul punto di confine corrispondente; se il tracciato tocca il bordo il gioco richiede i vicini freschi al server e mostra la domanda di collegamento (o avvisa che oltre il confine non c'è una città). Vale per strada, elettricità e acqua.
+- **Condutture sotterranee**: le water pipe vivono in un livello dedicato (`City.pipes`, codec v4 con flag e migrazione automatica dei vecchi salvataggi), possono passare **sotto le strade** senza rimuoverle, non possono passare sotto zone o edifici, e zone ed edifici non possono essere piazzati sopra un tubo (messaggi dedicati). La ruspa toglie prima la strada e poi, con un secondo colpo, il tubo; le reti, l'overlay, la minimappa, la query e la vista sotterranea leggono il nuovo livello.
+- **Fasi di costruzione**: gli edifici appena piazzati e i lotti di zona dopo ogni crescita mostrano per alcuni giorni un cantiere in fasi (fondamenta, struttura che cresce, ponteggio, gru a torre, cartello e barra di avanzamento) prima dello sprite finito; i tempi sono salvati nello stato (`zoneStamps` recenti e `ages`).
+- **Lotti al massimo spazio**: la scelta del lotto prova prima le forme più grandi che entrano nel terreno della zona (2×2 per il livello 1, fino a 3×3 per il livello 2, 4×3/3×4 per il livello 3, 4×4 per il livello 4, incluse le forme rettangolari) senza dipendere dal valore del quartiere e ammettendo anche tile della stessa zona non ancora cresciuti.
+
 ## 3. Backlog prioritizzato (dal confronto con la guida)
 
 | Priorità | Funzione | Capitolo | Note |

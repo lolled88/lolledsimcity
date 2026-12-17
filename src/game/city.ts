@@ -237,6 +237,10 @@ export class City {
   levB: Uint8Array;
   levR: Uint8Array;
   levC: Uint8Array;
+  /** condutture dell'acqua sotterranee: 1 = tubo, indipendenti dalla superficie */
+  pipes: Uint8Array = new Uint8Array(TILE);
+  /** giorno dell'ultima crescita di ogni zona (per le fasi di costruzione) */
+  zoneStamps: Map<number, number> = new Map();
 
   buildings = new Map<number, Building>();
   knobs: number[] = DEFAULT_KNOBS.slice();
@@ -344,7 +348,12 @@ export class City {
         const ter = this.terrain.tiles[i];
         if (ter === T.WATER || ter === T.RIVER) break;
         const cur = this.types[i];
-        if (cur === 0) {
+        if (conn.kind === 'pipe') {
+          // la conduttura entra dal confine sotto terra: passa su terreno libero o sotto una strada
+          if (cur !== 0 && cur !== CODE.road) break;
+          this.pipes[i] = 1;
+          if (cur === 0) this.clearTrees(i);
+        } else if (cur === 0) {
           this.removeEmpty(i);
           this.types[i] = code;
           this.clearTrees(i);
@@ -467,6 +476,7 @@ export class City {
       if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
       const i = this.idx(rows + dy, cols + dx);
       if (this.types[i] !== 0) return { changed: false, cost: 0, message: 'Needs empty tiles' };
+      if (this.pipes[i] === 1) return { changed: false, cost: 0, message: 'Cannot build over a water pipe' };
       const ter = this.terrain.tiles[i];
       if (ter === T.WATER || ter === T.RIVER) return { changed: false, cost: 0, message: 'You cannot build on water' };
       if (ter === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
@@ -653,10 +663,19 @@ export class City {
     return { levA: this.levA, levB: this.levB, levR: this.levR, levC: this.levC };
   }
 
+  /** Migra i vecchi salvataggi: i tubi erano salvati come tipo di tile 6. */
+  migrateLegacyPipes() {
+    for (let i = 0; i < TILE; i++) {
+      if (this.types[i] === CODE.pipe) {
+        this.pipes[i] = 1;
+        this.types[i] = 0;
+      }
+    }
+  }
+
   /** Ricostruisce edifici, indici delle zone e terreno libero dopo load o modifiche. */
   rebuild() {
     this.buildings.clear();
-    for (const k of [...this.ages.keys()]) if (!this.buildings.has(k)) this.ages.delete(k);
     this.zoneTiles = [];
     this.emptyLand = [];
     for (let i = 0; i < TILE; i++) {
@@ -689,6 +708,7 @@ export class City {
       }
     }
     this.stats.buildings = this.zoneTiles.length + this.buildings.size;
+    for (const k of [...this.ages.keys()]) if (!this.buildings.has(k)) this.ages.delete(k);
     this.deckCache.clear();
     this.updateLocalValue();
   }
@@ -919,6 +939,7 @@ export class City {
           const i = this.idx(rows + dy, cols + dx);
           const t = this.types[i];
           if (t >= 7 && !isZoneCode(t)) return { changed: false, cost: 0 };
+          if (this.pipes[i] === 1) return { changed: false, cost: 0, message: 'Cannot build over a water pipe' };
           const onWater = isWater(this.terrain.tiles[i]);
           if (onWater && key !== 'seaport' && key !== 'pump') return { changed: false, cost: 0, message: 'You cannot build on water' };
           if (this.terrain.tiles[i] === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
@@ -968,6 +989,7 @@ export class City {
     }
     if (op.type === 'zone') {
       if (cur !== 0) return { changed: false, cost: 0 };
+      if (this.pipes[i] === 1) return { changed: false, cost: 0, message: 'Cannot zone over a water pipe' };
       if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
@@ -1000,11 +1022,16 @@ export class City {
       return { changed: true, cost: 5 };
     }
     if (op.type === 'pipe') {
-      if (cur === CODE.pipe) return { changed: false, cost: 0 };
-      if (cur === 0) this.removeEmpty(i);
-      else this.dropZone(i);
-      this.types[i] = CODE.pipe;
-      this.clearTrees(i);
+      if (this.pipes[i] === 1) return { changed: false, cost: 0 };
+      // la conduttura sotterranea passa su terreno libero o sotto una strada
+      if (cur !== 0 && cur !== CODE.road) {
+        return { changed: false, cost: 0, message: 'Water pipes can only run under roads or open land' };
+      }
+      const tt = this.terrain.tiles[i];
+      if (tt === T.WATER || tt === T.RIVER) return { changed: false, cost: 0, message: 'Water pipes must be laid on land' };
+      if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Water pipes cannot run through rock' };
+      this.pipes[i] = 1;
+      if (cur === 0) this.clearTrees(i);
       return { changed: true, cost: 5 };
     }
     if (cur === 0) {
@@ -1012,6 +1039,11 @@ export class City {
       if (this.terrain.tiles[i] === T.TREES) {
         this.terrain.tiles[i] = T.GRASS;
         return { changed: true, cost: 4 };
+      }
+      // conduttura sotterranea rimasta su un tile vuoto: la ruspa la rimuove
+      if (this.pipes[i] === 1) {
+        this.pipes[i] = 0;
+        return { changed: true, cost: 2 };
       }
       return { changed: false, cost: 0, message: 'Nothing to demolish here' };
     }
@@ -1244,8 +1276,9 @@ export class City {
     for (const b of buildings) if (b.bt.water > 0) for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) wNodes.push(b.o + dy * MAP_W + dx);
     const waterRaw = this.flood(wNodes, (i) => {
       const c = this.types[i];
+      if (this.pipes[i] === 1) return true;
       if (isZoneCode(c)) return true;
-      if (c === CODE.pipe || c === CODE.road) return true;
+      if (c === CODE.road) return true;
       if (c >= CUSTOM_CODE_BASE) return true;
       if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway' && k !== 'landfill'; }
       return false;
@@ -1687,6 +1720,7 @@ export class City {
       this.calendarNews = null;
       this.calendarNewsBody = null;
     }
+    if (this.generated % 16 === 0) this.pruneZoneStamps();
     this.lastFlow = { jobsAvail: Math.max(0, jobs - Math.min(labor, jobs)), power: powerCap - powerDemand, water: waterCap - waterDemand, rci: this.rci, pol: pollution, lv: landValue, tr: traffic, pop, jobs };
     return s;
   }
@@ -1705,13 +1739,26 @@ export class City {
   }
 
   promote(i: number, code: number) {
-    if (code === 3) { this.levC[i] = Math.min(INDUSTRIAL_LEVELS - 1, this.levC[i] + 1); return; }
-    if (this.levR[i] < 3) { this.levR[i]++; return; }
-    if (code === 1 && this.levC[i] > 0) { if (this.levB[i] < 1) this.levB[i] = 1; return; }
-    if (this.levC[i] < 3) { this.levC[i]++; return; }
-    if (this.levB[i] < 1 && this.hasUniversity()) { this.levB[i] = 1; return; }
-    if (this.levB[i] < 1) { this.levB[i] = 1; return; }
+    const before = this.levelOf(i);
+    if (code === 3) { this.levC[i] = Math.min(INDUSTRIAL_LEVELS - 1, this.levC[i] + 1); this.markZoneGrowth(i, before); return; }
+    if (this.levR[i] < 3) { this.levR[i]++; this.markZoneGrowth(i, before); return; }
+    if (code === 1 && this.levC[i] > 0) { if (this.levB[i] < 1) this.levB[i] = 1; this.markZoneGrowth(i, before); return; }
+    if (this.levC[i] < 3) { this.levC[i]++; this.markZoneGrowth(i, before); return; }
+    if (this.levB[i] < 1 && this.hasUniversity()) { this.levB[i] = 1; this.markZoneGrowth(i, before); return; }
+    if (this.levB[i] < 1) { this.levB[i] = 1; this.markZoneGrowth(i, before); return; }
     if (this.levA[i] < 1) this.levA[i] = 1;
+    this.markZoneGrowth(i, before);
+  }
+  /** Registra l'inizio delle fasi di costruzione quando una zona cresce di livello. */
+  private markZoneGrowth(i: number, before: number) {
+    if (this.levelOf(i) > before) this.zoneStamps.set(i, this.generated);
+  }
+  /** Rimuove le marcature di crescita più vecchie delle fasi di costruzione. */
+  pruneZoneStamps() {
+    if (this.zoneStamps.size === 0) return;
+    for (const [i, day] of [...this.zoneStamps.entries()]) {
+      if (this.generated - day > 64 || this.types[i] === 0) this.zoneStamps.delete(i);
+    }
   }
   private hasUniversity() {
     return this.countBuildings('university') > 0;

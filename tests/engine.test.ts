@@ -110,11 +110,13 @@ async function main() {
   check('acqua coperta (> 80%)', s.watered > 80, s.watered);
   check('RCI entro i limiti', s.rci.every((v) => v >= -100 && v <= 100), s.rci);
 
-  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, city.knobAnchors);
+  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, city.knobAnchors, undefined, city.pipes);
   const packed = await deflate(raw);
   const dec = decodeCity(await inflate(packed));
   console.log(`codec: ${raw.length}B -> deflate ${packed.length}B`);
-  check('round-trip del salvataggio', dec.types.every((v, i) => v === city.types[i]) && dec.levA.every((v, i) => v === city.levA[i]));
+  check('round-trip del salvataggio',
+    dec.types.every((v, i) => v === city.types[i]) && dec.levA.every((v, i) => v === city.levA[i]) &&
+    (dec.pipes ? dec.pipes.every((v, i) => v === city.pipes[i]) : city.pipes.every((v) => v === 0)));
   check('livelli delle zone salvati (levA..levC a 65536 tile)',
     dec.levA.length === 65536 && dec.levB.length === 65536 && dec.levR.length === 65536 && dec.levC.length === 65536 &&
     [dec.levA, dec.levB, dec.levR, dec.levC].every((arr, k) => arr.every((v, i) => v === [city.levA, city.levB, city.levR, city.levC][k][i])) &&
@@ -122,6 +124,7 @@ async function main() {
 
   const city2 = new City('regione-test', 0, 0, dec);
   city2.types = dec.types;
+  city2.pipes = dec.pipes ?? new Uint8Array(city2.types.length);
   city2.funds = city.funds;
   city2.year = city.year;
   city2.month = city.month;
@@ -774,6 +777,70 @@ async function main() {
     }
     check('comunità: codici non validi rifiutati',
       decodeShare('M3K1-X-abc') === null && decodeShare('hello') === null && decodeShare('M3K1-B-%%%') === null);
+  }
+
+  // ------------------------------------------- condutture sotterranee e cantieri
+  {
+    const pc = new City('regione-test', 9, 5);
+    pc.funds = 50000;
+    const A = findBuildable(pc, 10, 10);
+    // strada orizzontale con la conduttura sotto
+    const r0 = A.r + 4;
+    const c0 = A.c + 2;
+    const road = pc.apply([{ type: 'road', row: r0, col: c0 }, { type: 'road', row: r0, col: c0 + 1 }, { type: 'road', row: r0, col: c0 + 2 }]);
+    const pipe = pc.apply([{ type: 'pipe', row: r0, col: c0 }, { type: 'pipe', row: r0, col: c0 + 1 }, { type: 'pipe', row: r0, col: c0 + 2 }]);
+    const i0 = r0 * MAP_W + c0;
+    check('condutture: la water pipe va sotto una strada senza togliere la strada',
+      road.changed && pipe.changed && pc.types[i0] === CODE.road && pc.pipes[i0] === 1 && pc.pipes[i0 + 1] === 1,
+      [pc.types[i0], pc.pipes[i0]]);
+    // tubo su terreno libero: zona e edificio non possono andarci sopra
+    const fr = A.r + 2;
+    const fc = A.c + 2;
+    const freePipe = pc.apply([{ type: 'pipe', row: fr, col: fc }]);
+    const fi = fr * MAP_W + fc;
+    const zoneOnPipe = pc.apply([{ type: 'zone', zone: 'r', row: fr, col: fc }]);
+    check('condutture: non si può zonizzare sopra una water pipe',
+      freePipe.changed && pc.types[fi] === 0 && pc.pipes[fi] === 1 &&
+      !zoneOnPipe.changed && zoneOnPipe.message === 'Cannot zone over a water pipe', zoneOnPipe);
+    const parkOnPipe = pc.apply([{ type: 'park', row: fr, col: fc }]);
+    check('condutture: non si può costruire sopra una water pipe',
+      !parkOnPipe.changed && parkOnPipe.message === 'Cannot build over a water pipe', parkOnPipe);
+    // la conduttura non passa sotto una zona
+    const zr = A.r + 6;
+    const zc = A.c + 1;
+    const free = pc.apply([{ type: 'zone', zone: 'r', row: zr, col: zc }]);
+    const pipeOnZone = pc.apply([{ type: 'pipe', row: zr, col: zc }]);
+    check('condutture: niente tubi sotto una zona',
+      free.changed && !pipeOnZone.changed && pc.pipes[zr * MAP_W + zc] === 0, pipeOnZone);
+    const rawPipes = encodeCity(pc.types, pc.levA, pc.levB, pc.levR, pc.levC, undefined, pc.terrain, pc.pipes);
+    const decPipes = decodeCity(rawPipes);
+    check('condutture: salvate e ricaricate nel blob mappa',
+      !!decPipes.pipes && decPipes.pipes[i0] === 1 && decPipes.pipes[fi] === 1);
+    const bytes = await encodeCitySave(pc);
+    const saved = await decodeCitySave(pc.seed, pc.sx, pc.sy, bytes);
+    check('condutture: restano dopo il salvataggio completo', saved.pipes[i0] === 1 && saved.types[i0] === CODE.road);
+    // ruspa: toglie la strada ma non il tubo; un secondo colpo toglie il tubo
+    saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
+    check('condutture: ruspare la strada lascia il tubo sotto terra', saved.types[i0] === 0 && saved.pipes[i0] === 1);
+    saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
+    check('condutture: ruspare il terreno vuoto rimuove il tubo', saved.pipes[i0] === 0);
+    // le zone costruite sopra un tubo restano vietate anche da un lotto
+    check('condutture: nessun edificio creato sopra il tubo', !saved.buildings.has(fi) && saved.types[fi] === 0);
+  }
+  {
+    const zc = new City('regione-test', 9, 6);
+    const A = findBuildable(zc, 6, 6);
+    zc.apply([{ type: 'zone', zone: 'r', row: A.r, col: A.c }]);
+    const zi = A.r * MAP_W + A.c;
+    zc.promote(zi, 1);
+    check('cantiere: la crescita di una zona segna l\'inizio della costruzione',
+      zc.zoneStamps.get(zi) === zc.generated && zc.levelOf(zi) >= 1);
+    const st = stateOf(zc);
+    check('cantiere: le marcature recenti restano nel salvataggio',
+      !!st.zoneStamps && st.zoneStamps[String(zi)] === zc.generated, st.zoneStamps);
+    const cp = new City('regione-test', 9, 6);
+    applyState(cp, JSON.parse(JSON.stringify(st)));
+    check('cantiere: le marcature si rileggono', cp.zoneStamps.get(zi) === zc.generated);
   }
 
   if (failures) {

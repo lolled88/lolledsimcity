@@ -2,11 +2,12 @@
 // Formato di salvataggio (sempre DEFLATE, per stare comodamente in una colonna
 // `bytea` di Postgres anche a mappa piena). Il formato è "knobs" + RLE:
 //   4 byte  magic "SC3W"
-//   1 byte  versione (3; il decoder accetta anche la 2)
-//   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato)
+//   1 byte  versione (4; il decoder accetta anche la 2 e la 3)
+//   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato, bit3 = condutture)
 //   varint  length(mappa)
 //   4 * 65536 byte  levA levB levR levC (contatore di livello per tile, 0..3)
 //   mappa   = coppie (varint runs, byte valore) di tile
+//   se bit3: RLE delle condutture (1 = tubo dell'acqua sotterraneo)
 //   se bit1: 32 knob * (u16 row, u16 col)
 //   se bit2: RLE dei tipi di terreno + RLE delle altezze (0..255)
 // A valle: zlib (node) o DecompressionStream (browser).
@@ -16,9 +17,10 @@ import { TILE } from './constants';
 import { KNOB_COUNT } from './city';
 
 const MAGIC = 0x53433357; // SC3W
-const VERSION = 3;
+const VERSION = 4;
 const VERSION_MIN = 2;
 const F_TERRAIN = 4;
+const F_PIPES = 8;
 
 export interface SavedTerrain {
   tiles: Uint8Array;
@@ -33,9 +35,12 @@ export interface SavedKnob {
   col: number;
 }
 
-export function encodeCity(types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array, knobs?: SavedKnob[], terrain?: SavedTerrain): Uint8Array {
-  // dimensione massima: header + 4 livelli + RLE peggiore (2 byte per tile) * 3 + knob
-  const buf = new Uint8Array(32 + TILE * 11 + KNOB_COUNT * 4);
+export function encodeCity(
+  types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array,
+  knobs?: SavedKnob[], terrain?: SavedTerrain, pipes?: Uint8Array,
+): Uint8Array {
+  // dimensione massima: header + 4 livelli + RLE peggiore (2 byte per tile) * 4 + knob
+  const buf = new Uint8Array(32 + TILE * 13 + KNOB_COUNT * 4);
   let p = 0;
   const u8 = (v: number) => { buf[p++] = v & 0xff; };
   const u16 = (v: number) => { buf[p++] = (v >> 8) & 0xff; buf[p++] = v & 0xff; };
@@ -60,13 +65,16 @@ export function encodeCity(types: Uint8Array, levA: Uint8Array, levB: Uint8Array
   buf[p++] = MAGIC & 0xff;
   const includeKnobs = !!knobs && knobs.length > 0;
   const includeTerrain = !!terrain;
+  let includePipes = false;
+  if (pipes) for (let i = 0; i < TILE; i++) if (pipes[i]) { includePipes = true; break; }
   buf[p++] = VERSION;
-  buf[p++] = (includeKnobs ? 2 : 0) | (includeTerrain ? F_TERRAIN : 0);
+  buf[p++] = (includeKnobs ? 2 : 0) | (includeTerrain ? F_TERRAIN : 0) | (includePipes ? F_PIPES : 0);
   varint(TILE);
   for (const lev of [levA, levB, levR, levC]) {
     for (let i = 0; i < TILE; i++) buf[p++] = lev[i] & 0xff;
   }
   rle(types, (i) => types[i]);
+  if (includePipes) rle(pipes!, (i) => pipes![i]);
   if (includeKnobs) {
     for (let k = 0; k < KNOB_COUNT; k++) {
       const kk = knobs![k] ?? { row: 0, col: 0 };
@@ -89,6 +97,8 @@ export interface DecodedCity {
   levC: Uint8Array;
   knobs: SavedKnob[];
   terrain?: SavedTerrain;
+  /** condutture dell'acqua sotterranee (1 = tubo) */
+  pipes?: Uint8Array;
 }
 
 export function decodeCity(buf: Uint8Array): DecodedCity {
@@ -111,7 +121,7 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
   const magic = (u8() << 24) | (u8() << 16) | (u8() << 8) | u8();
   if (magic >>> 0 !== MAGIC) throw new Error('Formato salvataggio non valido');
   const version = u8();
-  if (version !== VERSION && version !== VERSION_MIN) throw new Error('Versione salvataggio non supportata: ' + version);
+  if (version < VERSION_MIN || version > VERSION) throw new Error('Versione salvataggio non supportata: ' + version);
   const flags = u8();
   const len = readVarint();
   if (len !== TILE) throw new Error('Dimensione mappa non compatibile');
@@ -133,6 +143,11 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
   };
   const types = new Uint8Array(TILE);
   readRle(types);
+  let pipes: Uint8Array | undefined;
+  if (version >= 4 && (flags & F_PIPES)) {
+    pipes = new Uint8Array(TILE);
+    readRle(pipes);
+  }
   const knobs: SavedKnob[] = [];
   if (flags & 2) {
     for (let k = 0; k < KNOB_COUNT; k++) {
@@ -151,7 +166,7 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
     for (let i = 0; i < TILE; i++) height[i] = hq[i] / 255;
     terrain = { tiles, height };
   }
-  return { types, levA, levB, levR, levC, knobs, terrain };
+  return { types, levA, levB, levR, levC, knobs, terrain, pipes };
 }
 
 export function typeToCode(t: string): number {
