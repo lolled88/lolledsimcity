@@ -847,12 +847,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.stroke();
           }
         } else if (t === T.HIGHWAY) {
-          // autostrada regionale a 3 corsie: due carreggiate e spartitraffico verde
+          // autostrada regionale a 3 tile: due carreggiate, spartitraffico verde e guard-rail
           const hw = (rr: number, cc: number) => rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W && tiles[rr * MAP_W + cc] === T.HIGHWAY;
-          // direzione della fascia: si guarda a 2 tile per distinguere il verso
-          // dalla larghezza della carreggiata (3 tile) e disegnare un'auto strada vera
-          const hDir = hw(r, c - 2) || hw(r, c + 2); // direzione di marcia lungo le colonne del mondo
-          const vDir = hw(r - 2, c) || hw(r + 2, c); // direzione di marcia lungo le righe del mondo
+          // direzione a 3 tile: la fascia è larga 3, così il verso non si confonde con la larghezza
+          const hDir = hw(r, c - 3) || hw(r, c + 3);
+          const vDir = hw(r - 3, c) || hw(r + 3, c);
           const tileScreen = (wr: number, wc: number) => {
             const [Rr, Cc] = rotateTile(rot, wr, wc);
             return { x: sx + ((Cc - C) - (Rr - R)) * ha, y: sy + ((Cc - C) + (Rr - R)) * hb };
@@ -861,64 +860,114 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             const p = tileScreen(wr, wc);
             return { x: (p.x - sx) / 2, y: (p.y - sy) / 2 };
           };
-          const lane = (alongC: boolean, midSide: number, outerSide: number) => {
-            // halfD: metà tile lungo la marcia; halfN: metà tile di traverso
+          const drawLane = (alongC: boolean, role: number, outerSide: number) => {
+            // halfD: metà tile lungo la marcia; halfN: metà tile di traverso (n -1..1)
             const halfD = alongC ? halfV(r, c + 1) : halfV(r + 1, c);
             const halfN = alongC ? halfV(r + 1, c) : halfV(r, c + 1);
             const pt = (t2: number, n: number) => ({
               x: sx + halfD.x * (t2 * 2 - 1) + halfN.x * n,
               y: sy + halfD.y * (t2 * 2 - 1) + halfN.y * n,
             });
-            if (midSide === 0) {
-              // spartitraffico al centro della fascia
-              const a0 = pt(0.05, 0), a1 = pt(0.95, 0);
-              const wAcross = Math.hypot(halfN.x * 0.36, halfN.y * 0.36);
-              ctx.strokeStyle = 'rgba(86, 132, 78, 0.95)';
-              ctx.lineWidth = Math.max(2.2, wAcross);
-              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
-              ctx.strokeStyle = 'rgba(224, 228, 232, 0.85)';
-              ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-              for (const sg of [-0.22, 0.22]) {
-                const b0 = pt(0.04, sg), b1 = pt(0.96, sg);
-                ctx.beginPath(); ctx.moveTo(b0.x, b0.y); ctx.lineTo(b1.x, b1.y); ctx.stroke();
+            const quadN = (t0: number, n0: number, t1: number, n1: number) => {
+              const p0 = pt(t0, n0), p1 = pt(t1, n0), p2 = pt(t1, n1), p3 = pt(t0, n1);
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y);
+              ctx.closePath();
+            };
+            if (role === 0) {
+              // spartitraffico verde con cespugli e doppio guard-rail
+              ctx.fillStyle = 'rgba(108, 156, 94, 0.98)';
+              quadN(-0.02, -0.52, 1.02, 0.52);
+              ctx.fill();
+              ctx.fillStyle = 'rgba(136, 184, 110, 0.72)';
+              quadN(0.04, -0.3, 0.96, 0.3);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(216, 216, 206, 0.92)';
+              ctx.lineWidth = Math.max(1.1, 1.7 * zoom);
+              for (const n of [-0.54, 0.54]) {
+                const a0 = pt(0, n), a1 = pt(1, n);
+                ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+              }
+              ctx.strokeStyle = 'rgba(242, 246, 250, 0.92)';
+              ctx.lineWidth = Math.max(0.9, 1.4 * zoom);
+              for (const n of [-0.68, 0.68]) {
+                const a0 = pt(0, n), a1 = pt(1, n);
+                ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+              }
+              if (hash2i(c, r, 149) > 0.35) {
+                for (const t2 of [0.3, 0.7]) {
+                  const p = pt(t2, (hash2i(c, r, 151 + Math.round(t2 * 10)) - 0.5) * 0.5);
+                  ctx.fillStyle = 'rgba(20, 48, 28, 0.35)';
+                  ctx.beginPath();
+                  ctx.ellipse(p.x + 1.4 * zoom, p.y + 1 * zoom, 3.4 * zoom, 1.5 * zoom, 0, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.fillStyle = '#3f7a4c';
+                  ctx.beginPath(); ctx.arc(p.x, p.y - 2.2 * zoom, 2.6 * zoom, 0, Math.PI * 2); ctx.fill();
+                  ctx.fillStyle = '#5c9a62';
+                  ctx.beginPath(); ctx.arc(p.x - 0.9 * zoom, p.y - 3.2 * zoom, 1.5 * zoom, 0, Math.PI * 2); ctx.fill();
+                }
               }
               return;
             }
-            // carreggiata: linea bianca tratteggiata e bordi
-            ctx.strokeStyle = 'rgba(236, 238, 232, 0.8)';
-            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-            for (const s0 of [0.1, 0.38, 0.66]) {
-              const a0 = pt(s0, 0), a1 = pt(s0 + 0.16, 0);
+            // carreggiata a due corsie: asfalto più chiaro, bordi e corsia tratteggiata
+            const outer = outerSide * 0.92;
+            const inner = -outerSide * 0.9;
+            ctx.fillStyle = 'rgba(96, 100, 108, 0.4)';
+            quadN(0, Math.min(outer, inner), 1, Math.max(outer, inner));
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(242, 244, 238, 0.9)';
+            ctx.lineWidth = Math.max(1, 1.4 * zoom);
+            {
+              const a0 = pt(0.02, outer), a1 = pt(0.98, outer);
               ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
             }
-            const outer = outerSide * 0.43;
-            const inner = outerSide * -0.43;
-            const o0 = pt(0.03, outer), o1 = pt(0.97, outer);
-            ctx.strokeStyle = 'rgba(244, 246, 240, 0.85)';
+            ctx.strokeStyle = 'rgba(246, 214, 92, 0.85)';
             ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
-            ctx.beginPath(); ctx.moveTo(o0.x, o0.y); ctx.lineTo(o1.x, o1.y); ctx.stroke();
-            const i0 = pt(0.03, inner), i1 = pt(0.97, inner);
-            ctx.strokeStyle = 'rgba(244, 214, 96, 0.75)';
-            ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
-            ctx.beginPath(); ctx.moveTo(i0.x, i0.y); ctx.lineTo(i1.x, i1.y); ctx.stroke();
+            {
+              const a0 = pt(0.02, inner), a1 = pt(0.98, inner);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+            }
+            ctx.strokeStyle = 'rgba(238, 240, 232, 0.85)';
+            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+            for (const s0 of [0.08, 0.34, 0.6]) {
+              const a0 = pt(s0, 0), a1 = pt(s0 + 0.2, 0);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+            }
+            ctx.strokeStyle = 'rgba(30, 32, 36, 0.16)';
+            ctx.lineWidth = Math.max(1.4, 2.2 * zoom);
+            for (const n of [-outerSide * 0.4, outerSide * 0.4]) {
+              const a0 = pt(0, n), a1 = pt(1, n);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+            }
           };
-          if (hDir) {
-            // fascia orizzontale nel mondo: il centro è dove anche nord e sud sono autostrada
+          if (hDir && vDir) {
+            // incrocio fra due autostrade: solo asfalto, senza griglia
+            ctx.fillStyle = 'rgba(90, 94, 102, 0.35)';
+            diamond(ctx, sx, sy, ha * 0.94, hb * 0.94);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(238, 240, 232, 0.5)';
+            ctx.lineWidth = Math.max(0.8, 1 * zoom);
+            ctx.setLineDash([4 * zoom, 4 * zoom]);
+            diamond(ctx, sx, sy, ha * 0.9, hb * 0.9);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else if (hDir) {
             const mid = hw(r - 1, c) && hw(r + 1, c);
             const north = hw(r - 1, c);
             const south = hw(r + 1, c);
-            lane(true, mid ? 0 : 1, north && !south ? 1 : -1);
-          }
-          if (vDir) {
+            drawLane(true, mid ? 0 : 1, north && !south ? 1 : -1);
+          } else if (vDir) {
             const mid = hw(r, c - 1) && hw(r, c + 1);
             const west = hw(r, c - 1);
             const east = hw(r, c + 1);
-            lane(false, mid ? 0 : 1, west && !east ? 1 : -1);
-          }
-          if (!hDir && !vDir) {
-            ctx.strokeStyle = 'rgba(236, 238, 232, 0.7)';
-            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-            ctx.beginPath(); ctx.moveTo(sx - ha * 0.3, sy); ctx.lineTo(sx + ha * 0.3, sy); ctx.stroke();
+            drawLane(false, mid ? 0 : 1, west && !east ? 1 : -1);
+          } else {
+            ctx.fillStyle = 'rgba(96, 100, 108, 0.35)';
+            diamond(ctx, sx, sy, ha * 0.9, hb * 0.9);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(242, 244, 238, 0.8)';
+            ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+            ctx.beginPath(); ctx.moveTo(sx - ha * 0.82, sy); ctx.lineTo(sx + ha * 0.82, sy); ctx.stroke();
           }
         } else if (t === T.RAIL) {
           // ferrovia regionale: massicciata, traversine e due rotaie
