@@ -132,7 +132,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(builtDetail.status, 200);
   assert.equal(builtDetail.json.region.seed, builtSeed);
   assert.ok(Array.isArray(builtDetail.json.lots) && builtDetail.json.lots.length > 50);
-  assert.equal((await c.delete(`/api/regions/${built.json.region.id}`)).status, 200);
+  assert.equal((await c.del(`/api/regions/${built.json.region.id}`)).status, 200);
 
   const list = await c.get('/api/regions');
   assert.equal(list.status, 200);
