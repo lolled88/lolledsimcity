@@ -387,8 +387,8 @@ function cleanRegionTiles(tiles: Uint8Array, N: number) {
       const c2 = around(x, y, 2);
       if (t === T.WATER) {
         // laghi e coste morbide: via gli stagni di una o due celle
-        if (c1.wet <= 4 || c2.wet < 8) tiles[i] = T.GRASS;
-      } else if (c1.wet >= c1.total - 1 || c2.wet >= c2.total - 4) {
+        if (c1.wet <= 5 || c2.wet < 12) tiles[i] = T.GRASS;
+      } else if (c1.wet >= c1.total - 1 || c2.wet >= c2.total - 5) {
         tiles[i] = T.WATER;
       }
     }

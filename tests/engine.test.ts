@@ -178,8 +178,8 @@ async function main() {
   check('rilievo continuo attraverso il confine', edgeDiff < 200, edgeDiff);
 
   // settori su strade regionali: l'autostrada curva prosegue tra i settori
-  const odd = new City('regione-test', 0, 5);
-  const oddEast = new City('regione-test', 1, 5);
+  const odd = new City('regione-test', 0, 8);
+  const oddEast = new City('regione-test', 1, 8);
   let highwayOk = true;
   let hwRows = 0;
   for (let y = 0; y < 256; y++) {
@@ -1514,8 +1514,8 @@ async function main() {
 
     // ------------------------------------------- rotte regionali curve
     const routes = regionRoutes('regione-test', 64);
-    check('regione: tre autostrade orizzontali e tre verticali',
-      routes.highways.length === 6 && routes.highways.every((p) => p.length === 65));
+    check('regione: due autostrade orizzontali e due verticali',
+      routes.highways.length === 4 && routes.highways.every((p) => p.length === 65));
     check('regione: due ferrovie orizzontali e due verticali',
       routes.rails.length === 4 && routes.rails.every((p) => p.length === 65));
     check('regione: autostrade e ferrovie restano dentro il settore (curve, non griglia)',

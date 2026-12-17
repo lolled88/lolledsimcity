@@ -175,13 +175,13 @@ function climateOf(seed: string): Climate | null {
 // ---------------------------------------------------------------------------
 // Autostrade e ferrovie regionali: poche curve morbide che attraversano tutto
 // il mondo (non più una griglia di linee dritte). Le basi sono i settori
-// 4, 12, 20, 28 (autostrade) e 8, 24 (ferrovie); la deviazione resta dentro
-// il settore, così ogni settore toccato dalla rotta la prosegue identica.
+// 8, 24 (autostrade) e 4, 28 (ferrovie); la deviazione resta dentro il settore,
+// così ogni settore toccato dalla rotta la prosegue identica.
 // ---------------------------------------------------------------------------
-const HW_BASES = [5, 16, 27];
-const RAIL_BASES = [9, 23];
-const ROUTE_DEV = 104;
-const RAIL_DEV = 78;
+const HW_BASES = [8, 24];
+const RAIL_BASES = [4, 28];
+const ROUTE_DEV = 120;
+const RAIL_DEV = 108;
 
 function hwRowCenter(seedNum: number, base: number, wx: number) {
   const phase = ((seedNum % 6283) / 1000) + base * 1.37;
@@ -200,14 +200,14 @@ function hwColCenter(seedNum: number, base: number, wy: number) {
 function railRowCenter(seedNum: number, base: number, wx: number) {
   const phase = ((seedNum >> 9) % 6283) / 1000 + base * 0.83;
   return (base + 0.5) * SECTOR_H +
-    Math.sin(wx * 0.0017 + phase) * RAIL_DEV * 0.62 +
+    Math.sin(wx * 0.0012 + phase) * RAIL_DEV * 0.7 +
     (fbm(wx / 640, base * 2.9 + 1.1, seedNum + 161, 2) - 0.5) * RAIL_DEV * 0.56;
 }
 
 function railColCenter(seedNum: number, base: number, wy: number) {
   const phase = ((seedNum >> 13) % 6283) / 1000 + base * 1.29;
   return (base + 0.5) * SECTOR_W +
-    Math.sin(wy * 0.0018 + phase) * RAIL_DEV * 0.62 +
+    Math.sin(wy * 0.0013 + phase) * RAIL_DEV * 0.7 +
     (fbm(wy / 640, base * 3.7 + 3.7, seedNum + 171, 2) - 0.5) * RAIL_DEV * 0.56;
 }
 
@@ -275,7 +275,7 @@ export function regionRiverPaths(seed: string, samples = 512): { x: number; y: n
 export interface RegionRoutes {
   /** i due fiumi regionali (verticale e orizzontale) */
   rivers: { x: number; y: number }[][];
-  /** le quattro autostrade orizzontali e quattro verticali, curve */
+  /** le due autostrade orizzontali e due verticali, curve */
   highways: { x: number; y: number }[][];
   /** le due ferrovie orizzontali e due verticali, curve */
   rails: { x: number; y: number }[][];
@@ -358,7 +358,7 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
       const { tile, height: e } = baseTileAt(seedNum, wx, wy, climate);
       height[i] = e;
       let t = tile;
-      // autostrade regionali: quattro curve orizzontali e quattro verticali
+      // autostrade regionali: due curve orizzontali e due verticali
       if (hwRowBase >= 0 && Math.abs(wy - hwRowCenter(seedNum, hwRowBase, wx)) <= 1) t = T.HIGHWAY;
       if (hwColBase >= 0 && Math.abs(wx - hwColCenter(seedNum, hwColBase, wy)) <= 1) t = T.HIGHWAY;
       // ferrovie interregionali: due curve orizzontali e due verticali
