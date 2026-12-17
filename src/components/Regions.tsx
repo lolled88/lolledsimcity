@@ -5,7 +5,7 @@ import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
 import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
 import { hash2i } from '@/game/rng';
 import {
-  previewTerrainDetail, regionRiverPaths, sectorTerrainKind, tileElevation, T, type TerrainPreview,
+  previewTerrainDetail, regionRiverPaths, sectorTerrainKind, T, type TerrainPreview,
 } from '@/game/terrain';
 import { lotAt, regionLots, type RegionLot } from '@/game/regionLots';
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
@@ -469,14 +469,14 @@ function drawRegionOverlays(ctx: CanvasRenderingContext2D, rivers: { x: number; 
 // illuminazione da nord-ovest, confini dei lotti e città. La griglia è
 // campionata 4 volte per settore (128×128 celle) e la base è in cache.
 // ---------------------------------------------------------------------------
-const R3_S = 4;
+const R3_S = 6;
 const R3_N = SECTORS * R3_S;
-const R3_HA = 4;
-const R3_HB = 2;
-const R3_CX = 512;
-const R3_CY = 220;
-const R3_ELEV = 90;
 const R3_CANVAS = 1024;
+const R3_HA = R3_CANVAS / (2 * R3_N);
+const R3_HB = R3_HA / 2;
+const R3_CX = R3_CANVAS / 2;
+const R3_CY = 230;
+const R3_ELEV = 58;
 
 interface Region3Grid {
   tiles: Uint8Array;
@@ -487,8 +487,7 @@ interface Region3Grid {
 function buildRegion3Grid(seed: string): Region3Grid {
   const N = R3_N;
   const tiles = new Uint8Array(N * N);
-  const heights = new Float32Array(N * N);
-  const elev = new Float32Array(N * N);
+  const raw = new Float32Array(N * N);
   for (let sy = 0; sy < SECTORS; sy++) {
     for (let sx = 0; sx < SECTORS; sx++) {
       const p = previewTerrainDetail(seed, sx, sy, R3_S);
@@ -497,15 +496,33 @@ function buildRegion3Grid(seed: string): Region3Grid {
         for (let x = 0; x < R3_S; x++) {
           const i = dst + x;
           const t = p.tiles[y * R3_S + x];
-          const h = p.height[y * R3_S + x];
           tiles[i] = t;
-          heights[i] = h;
-          elev[i] = tileElevation(h, t) * R3_ELEV;
+          raw[i] = t === T.WATER || t === T.RIVER || t === T.SAND ? 0 : p.height[y * R3_S + x];
         }
       }
     }
   }
-  return { tiles, heights, elev };
+  // lisciatura del rilievo (4 passate 3×3): niente colonne, colline morbide
+  let src = raw;
+  for (let pass = 0; pass < 4; pass++) {
+    const dst = new Float32Array(N * N);
+    for (let y = 0; y < N; y++) {
+      const y0 = Math.max(0, y - 1);
+      const y1 = Math.min(N - 1, y + 1);
+      for (let x = 0; x < N; x++) {
+        const x0 = Math.max(0, x - 1);
+        const x1 = Math.min(N - 1, x + 1);
+        let sum = 0;
+        let cnt = 0;
+        for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { sum += src[yy * N + xx]; cnt++; }
+        dst[y * N + x] = sum / cnt;
+      }
+    }
+    src = dst;
+  }
+  const elev = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) elev[i] = src[i] * R3_ELEV;
+  return { tiles, heights: src, elev };
 }
 
 function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvasElement; grid: Region3Grid } | null {
@@ -530,7 +547,7 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
     const i = R * N + C;
     const t = grid.tiles[i];
     const h = grid.heights[i];
-    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 3.2));
+    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 26));
     let r: number;
     let g: number;
     let b: number;
@@ -541,7 +558,7 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
     else if (t === T.ROCK) { r = 132; g = 124; b = 110; }
     else if (t === T.SNOW) { r = 238; g = 244; b = 250; }
     else { r = 86 + h * 46; g = 140 + h * 38; b = 78 + h * 24; }
-    const m = t === T.WATER || t === T.RIVER ? 1 + lum * 0.16 : 1 + lum * 0.42;
+    const m = t === T.WATER || t === T.RIVER ? 1 + lum * 0.12 : 1 + lum * 0.46;
     r *= m; g *= m; b *= m;
     return `rgb(${clampByte(r)},${clampByte(g)},${clampByte(b)})`;
   };
