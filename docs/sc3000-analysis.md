@@ -99,6 +99,12 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 - `scenecheck.js` (rendering: lotti 2×1…4×4, vista sotterranea, cartelli dei collegamenti, varianti street/avenue/highway/railtrack, pali sopra zone e strade, overlay reti, anteprima della linea, impronta n×n verde/rossa con fantasma, vignetta, cantieri animati, uccelli e ombre delle nuvole)
 - `node --test tests/e2e.mjs` sul sito pubblicato (API: `incoming` dei vicini e `connections` nello stato)
 
+## 10. Revisione 6 — lotti già disegnati sulla regione, vista 3D e randomizzazione
+
+1. **Lotti già disegnati sulla regione**: la griglia 32×32 è divisa in modo deterministico dal seed in lotti di dimensioni diverse (1×1, 2×1, 1×2, 3×1, 1×3, 4×1, 1×4, 2×2, 3×2, 2×3; max 4 di lato, area max 6 settori). La vista regione mostra i confini dei lotti (2D e 3D) e non chiede più la misura: cliccando un lotto si fonda la città dentro quel lotto. L'API verifica che il lotto richiesto coincida con quello disegnato (`The city lot size comes from the region layout`) e che non si sovrapponga alle città esistenti; vecchie città fuori dai nuovi lotti restano visibili e il loro lotto viene considerato occupato.
+2. **Vista 3D della regione**: nuovo pulsante **3D relief** (predefinito) accanto a **Map**: rilievo isometrico 128×128 celle con fianchi delle colline, luce da nord-ovest, laghi e fiumi, confini dei lotti disegnati sul terreno, medaglioni e nomi delle città, evidenziazione del lotto sotto il mouse e del lotto/città selezionata; clic e passaggio del mouse usano la proiezione isometrica inversa con quota. La base 3D è in cache per seed.
+3. **Randomizzazione alla creazione**: le nuove regioni usano un seed a 64 bit (16 caratteri) e un clima derivato dal seed (più o meno laghi, spiagge, foreste, rocce, neve, fiumi larghi e rilievo aspro), oltre ai lotti casuali; i vecchi seed a 8 caratteri mantengono il terreno originale. Seed e lotti diversi danno regioni visibilmente diverse.
+
 ## 9. Revisione 5 — elettricità fuori dalla strada, grafica e animazioni, grafico popolazione, meno lag
 
 1. **Elettricità non sulla strada**: la linea elettrica non si può posare su un tile di strada (messaggio “Power lines cannot be on roads”) né una strada sopra un palo (“remove the power line first”); resta ammessa su terreno, zone ed edifici (e sull'acqua). I vecchi salvataggi con pali sulla strada vengono ripuliti al caricamento (`fixWiresOnRoads`); i collegamenti in arrivo si fermano prima delle strade.

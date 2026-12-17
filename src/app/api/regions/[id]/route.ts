@@ -3,6 +3,7 @@ import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import type { RegionCitySummary, RegionDetail } from '@/lib/apiTypes';
 import type { CityState } from '@/game/persist';
+import { regionLots } from '@/game/regionLots';
 
 
 interface CityRow {
@@ -51,7 +52,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         lastFlow: st.lastFlow ?? null,
       };
     });
-    const detail: RegionDetail = { region: reg.rows[0], cities };
+    const detail: RegionDetail = { region: reg.rows[0], cities, lots: regionLots(reg.rows[0].seed) };
     return Response.json(detail);
   } catch (e) {
     console.error('region detail', e);

@@ -35,6 +35,8 @@ export interface RegionCitySummary {
 export interface RegionDetail {
   region: { id: number; name: string; seed: string };
   cities: RegionCitySummary[];
+  /** lotti di città già disegnati sulla regione (deterministici dal seed) */
+  lots?: { x: number; y: number; w: number; h: number }[];
 }
 
 export interface CityNeighbor {

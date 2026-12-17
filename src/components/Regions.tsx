@@ -5,8 +5,9 @@ import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
 import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
 import { hash2i } from '@/game/rng';
 import {
-  previewTerrainDetail, regionRiverPaths, sectorTerrainKind, T, type TerrainPreview,
+  previewTerrainDetail, regionRiverPaths, sectorTerrainKind, tileElevation, T, type TerrainPreview,
 } from '@/game/terrain';
+import { lotAt, regionLots, type RegionLot } from '@/game/regionLots';
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
 
 // ---------------------------------------------------------------------------
@@ -463,15 +464,176 @@ function drawRegionOverlays(ctx: CanvasRenderingContext2D, rivers: { x: number; 
   ctx.restore();
 }
 
+// ---------------------------------------------------------------------------
+// Vista 3D della regione: rilievo isometrico con fianchi delle colline,
+// illuminazione da nord-ovest, confini dei lotti e città. La griglia è
+// campionata 4 volte per settore (128×128 celle) e la base è in cache.
+// ---------------------------------------------------------------------------
+const R3_S = 4;
+const R3_N = SECTORS * R3_S;
+const R3_HA = 4;
+const R3_HB = 2;
+const R3_CX = 512;
+const R3_CY = 220;
+const R3_ELEV = 90;
+const R3_CANVAS = 1024;
+
+interface Region3Grid {
+  tiles: Uint8Array;
+  heights: Float32Array;
+  elev: Float32Array;
+}
+
+function buildRegion3Grid(seed: string): Region3Grid {
+  const N = R3_N;
+  const tiles = new Uint8Array(N * N);
+  const heights = new Float32Array(N * N);
+  const elev = new Float32Array(N * N);
+  for (let sy = 0; sy < SECTORS; sy++) {
+    for (let sx = 0; sx < SECTORS; sx++) {
+      const p = previewTerrainDetail(seed, sx, sy, R3_S);
+      for (let y = 0; y < R3_S; y++) {
+        const dst = (sy * R3_S + y) * N + sx * R3_S;
+        for (let x = 0; x < R3_S; x++) {
+          const i = dst + x;
+          const t = p.tiles[y * R3_S + x];
+          const h = p.height[y * R3_S + x];
+          tiles[i] = t;
+          heights[i] = h;
+          elev[i] = tileElevation(h, t) * R3_ELEV;
+        }
+      }
+    }
+  }
+  return { tiles, heights, elev };
+}
+
+function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvasElement; grid: Region3Grid } | null {
+  if (typeof document === 'undefined') return null;
+  const N = R3_N;
+  const grid = buildRegion3Grid(seed);
+  const canvas = document.createElement('canvas');
+  canvas.width = R3_CANVAS;
+  canvas.height = R3_CANVAS;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const bg = ctx.createLinearGradient(0, 0, 0, R3_CANVAS);
+  bg.addColorStop(0, '#101e36');
+  bg.addColorStop(0.55, '#0a1426');
+  bg.addColorStop(1, '#060c18');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, R3_CANVAS, R3_CANVAS);
+  const elevAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.elev[R * N + C]);
+  const heightAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.heights[R * N + C]);
+  const proj = (R: number, C: number, e: number) => ({ x: R3_CX + (C - R) * R3_HA, y: R3_CY + (C + R) * R3_HB - e });
+  const colorAt = (R: number, C: number): string => {
+    const i = R * N + C;
+    const t = grid.tiles[i];
+    const h = grid.heights[i];
+    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 3.2));
+    let r: number;
+    let g: number;
+    let b: number;
+    if (t === T.WATER) { r = 34 + h * 14; g = 86 + h * 22; b = 142 + h * 28; }
+    else if (t === T.RIVER) { r = 62; g = 130; b = 190; }
+    else if (t === T.SAND) { r = 208; g = 192; b = 148; }
+    else if (t === T.FOREST) { r = 48; g = 98; b = 64; }
+    else if (t === T.ROCK) { r = 132; g = 124; b = 110; }
+    else if (t === T.SNOW) { r = 238; g = 244; b = 250; }
+    else { r = 86 + h * 46; g = 140 + h * 38; b = 78 + h * 24; }
+    const m = t === T.WATER || t === T.RIVER ? 1 + lum * 0.16 : 1 + lum * 0.42;
+    r *= m; g *= m; b *= m;
+    return `rgb(${clampByte(r)},${clampByte(g)},${clampByte(b)})`;
+  };
+  // celle in ordine di profondità (R+C crescente)
+  for (let s = 0; s <= 2 * N - 2; s++) {
+    const rMin = Math.max(0, s - (N - 1));
+    const rMax = Math.min(N - 1, s);
+    for (let R = rMin; R <= rMax; R++) {
+      const C = s - R;
+      const i = R * N + C;
+      const e = grid.elev[i];
+      const p = proj(R, C, e);
+      const x = p.x;
+      const y = p.y;
+      const t = grid.tiles[i];
+      const side = t === T.SNOW ? '#b0bec8' : t === T.ROCK ? '#544e44' : t === T.SAND ? '#a2926e' : (t === T.WATER || t === T.RIVER) ? '#1a3e68' : '#4c4030';
+      const eR = elevAt(R + 1, C);
+      const eC = elevAt(R, C + 1);
+      if (e - eR > 0.6) {
+        ctx.fillStyle = side;
+        ctx.beginPath();
+        ctx.moveTo(x - R3_HA, y);
+        ctx.lineTo(x, y + R3_HB);
+        ctx.lineTo(x, y + R3_HB + (e - eR));
+        ctx.lineTo(x - R3_HA, y + (e - eR));
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (e - eC > 0.6) {
+        ctx.fillStyle = side;
+        ctx.beginPath();
+        ctx.moveTo(x, y + R3_HB);
+        ctx.lineTo(x + R3_HA, y);
+        ctx.lineTo(x + R3_HA, y + (e - eC));
+        ctx.lineTo(x, y + R3_HB + (e - eC));
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = colorAt(R, C);
+      ctx.beginPath();
+      ctx.moveTo(x, y - R3_HB);
+      ctx.lineTo(x + R3_HA, y);
+      ctx.lineTo(x, y + R3_HB);
+      ctx.lineTo(x - R3_HA, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  // confini dei lotti disegnati sul terreno 3D
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const lot of lots) {
+    const big = lot.w * lot.h > 1;
+    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.42)' : 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = big ? 1.5 : 1;
+    ctx.beginPath();
+    const R0 = lot.y * R3_S;
+    const R1 = (lot.y + lot.h) * R3_S;
+    const C0 = lot.x * R3_S;
+    const C1 = (lot.x + lot.w) * R3_S;
+    const edge = (fixedR: boolean, pos: number, a0: number, a1: number) => {
+      for (let u = a0; u < a1; u++) {
+        const ei1 = fixedR ? (elevAt(pos - 1, u) + elevAt(pos, u)) / 2 : (elevAt(u, pos - 1) + elevAt(u, pos)) / 2;
+        const ei2 = fixedR ? (elevAt(pos - 1, u + 1) + elevAt(pos, u + 1)) / 2 : (elevAt(u + 1, pos - 1) + elevAt(u + 1, pos)) / 2;
+        const pa = fixedR ? proj(pos - 0.5, u, ei1) : proj(u, pos - 0.5, ei1);
+        const pb = fixedR ? proj(pos - 0.5, u + 1, ei2) : proj(u + 1, pos - 0.5, ei2);
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+      }
+    };
+    edge(true, R0, C0, C1);
+    edge(true, R1, C0, C1);
+    edge(false, C0, R0, R1);
+    edge(false, C1, R0, R1);
+    ctx.stroke();
+  }
+  ctx.restore();
+  return { canvas, grid };
+}
+
 const MAP_SAMPLES = 24; // campioni per settore della mappa di sfondo (768×768 a 32 settori)
 const MAP_CANVAS = 1024; // risoluzione interna del canvas della vista regione
 
-function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
+function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots, mode, onSelect }: {
   seed: string;
   cities: RegionCitySummary[];
   selected: { x: number; y: number } | null;
-  plotW: number;
-  plotH: number;
+  selectedLot: RegionLot | null;
+  selectedCity: RegionCitySummary | null;
+  lots: RegionLot[];
+  mode: 'map' | '3d';
   onSelect: (sx: number, sy: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -504,12 +666,101 @@ function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
   }, [previews]);
 
   const baseRef = useRef<{ key: string; canvas: HTMLCanvasElement; rivers: { x: number; y: number }[][] } | null>(null);
+  const cache3Ref = useRef<{ key: string; canvas: HTMLCanvasElement; grid: Region3Grid } | null>(null);
 
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
+    if (mode === '3d') {
+      let c3 = cache3Ref.current;
+      if (!c3 || c3.key !== seed) {
+        const built = buildRegion3Base(seed, lots);
+        if (!built) return;
+        c3 = { key: seed, ...built };
+        cache3Ref.current = c3;
+      }
+      const grid = c3.grid;
+      const NN = R3_N;
+      const elevAt = (R: number, C: number) => (R < 0 || C < 0 || R >= NN || C >= NN ? 0 : grid.elev[R * NN + C]);
+      const proj3 = (Rc: number, Cc: number, e: number) => ({
+        x: R3_CX + (Cc - Rc) * R3_HA,
+        y: R3_CY + (Cc + Rc) * R3_HB - e,
+      });
+      const lotPoly = (lot: RegionLot) => {
+        const R0 = lot.y * R3_S;
+        const R1 = (lot.y + lot.h) * R3_S;
+        const C0 = lot.x * R3_S;
+        const C1 = (lot.x + lot.w) * R3_S;
+        const e = elevAt(Math.floor((R0 + R1) / 2), Math.floor((C0 + C1) / 2));
+        return [proj3(R0, C0, e), proj3(R0, C1, e), proj3(R1, C1, e), proj3(R1, C0, e)];
+      };
+      ctx.clearRect(0, 0, R3_CANVAS, R3_CANVAS);
+      ctx.drawImage(c3.canvas, 0, 0);
+      const paintLot = (lot: RegionLot, fill: string, stroke: string, width: number, dash?: number[]) => {
+        const pts = lotPoly(lot);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width;
+        if (dash) ctx.setLineDash(dash);
+        ctx.stroke();
+        ctx.restore();
+      };
+      if (hover) {
+        const hovLot = lotAt(lots, hover.x, hover.y);
+        if (hovLot) {
+          const cityHere = cities.find((c) => plotsOverlap(plotOf(c), hovLot));
+          paintLot(hovLot, cityHere ? 'rgba(253, 224, 71, 0.16)' : 'rgba(56, 189, 248, 0.24)', cityHere ? '#fde047' : '#38bdf8', 2.4);
+        }
+      }
+      if (selectedLot) paintLot(selectedLot, 'rgba(253, 224, 71, 0.22)', '#fde047', 3);
+      if (selectedCity) paintLot(plotOf(selectedCity), 'rgba(253, 224, 71, 0.12)', '#fde047', 3, [5, 4]);
+      for (const c of cities) {
+        const pr = plotOf(c);
+        const cr = Math.floor((pr.y + pr.h / 2) * R3_S);
+        const cc = Math.floor((pr.x + pr.w / 2) * R3_S);
+        const p = proj3(cr, cc, elevAt(cr, cc));
+        ctx.save();
+        const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 26);
+        glow.addColorStop(0, 'rgba(253, 224, 71, 0.36)');
+        glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(10, 17, 30, 0.92)';
+        ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(p.x - 5, p.y + 1.4, 2.4, 4);
+        ctx.fillRect(p.x - 1.6, p.y - 4, 2.6, 9.4);
+        ctx.fillRect(p.x + 1.8, p.y - 1, 2.4, 6.4);
+        const text = c.name.length > 16 ? `${c.name.slice(0, 15)}…` : c.name;
+        ctx.font = '700 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = Math.min(132, Math.max(36, ctx.measureText(text).width + 12));
+        const bx = p.x - tw / 2;
+        const by = p.y + 16;
+        roundRectPath(ctx, bx, by, tw, 16, 6);
+        ctx.fillStyle = 'rgba(8, 14, 26, 0.82)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#fdecc0';
+        ctx.fillText(text, p.x, by + 8.5, tw - 8);
+        ctx.restore();
+      }
+      return;
+    }
     if (!baseRef.current || baseRef.current.key !== seed) {
       const base = buildRegionBitmap(seed, MAP_SAMPLES, true, previews);
       if (!base) return;
@@ -524,6 +775,21 @@ function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base.canvas, 0, 0, C, C);
     drawRegionOverlays(ctx, base.rivers, C);
+    // lotti di città già disegnati sulla regione
+    ctx.save();
+    for (const lot of lots) {
+      const lx = lot.x * SP;
+      const ly = lot.y * SP;
+      const lw = lot.w * SP;
+      const lh = lot.h * SP;
+      const big = lot.w * lot.h > 1;
+      ctx.fillStyle = big ? 'rgba(253, 230, 138, 0.045)' : 'rgba(255,255,255,0.015)';
+      ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
+      ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.36)' : 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = big ? 1.3 : 1;
+      ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
+    }
+    ctx.restore();
 
     // --- città fondate: lotto (anche grande o rettangolare) e medaglione skyline
     for (const c of cities) {
@@ -578,31 +844,49 @@ function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
       ctx.restore();
     }
     if (hover) {
-      // anteprima del lotto da fondare (misura scelta) se il settore è libero
-      const occupied = cities.some((c) => plotContains(plotOf(c), hover.x, hover.y));
-      if (!occupied) {
-        const fits = hover.x + plotW <= SECTORS && hover.y + plotH <= SECTORS;
-        const mine = { x: hover.x, y: hover.y, w: plotW, h: plotH };
-        const clash = cities.some((c) => plotsOverlap(plotOf(c), mine));
+      const hovLot = lotAt(lots, hover.x, hover.y);
+      if (hovLot) {
+        const cityHere = cities.find((c) => plotsOverlap(plotOf(c), hovLot));
         ctx.save();
-        ctx.fillStyle = fits && !clash ? 'rgba(56, 189, 248, 0.2)' : 'rgba(244, 63, 94, 0.2)';
-        roundRectPath(ctx, hover.x * SP + 3, hover.y * SP + 3, plotW * SP - 6, plotH * SP - 6, 8);
+        ctx.fillStyle = cityHere ? 'rgba(253, 224, 71, 0.14)' : 'rgba(56, 189, 248, 0.22)';
+        roundRectPath(ctx, hovLot.x * SP + 2, hovLot.y * SP + 2, hovLot.w * SP - 4, hovLot.h * SP - 4, 7);
         ctx.fill();
-        ctx.strokeStyle = fits && !clash ? '#38bdf8' : '#fb7185';
+        ctx.strokeStyle = cityHere ? '#fde047' : '#38bdf8';
         ctx.lineWidth = 2.4;
         ctx.stroke();
         ctx.restore();
       }
-      if (!selected || hover.x !== selected.x || hover.y !== selected.y) {
-        roundRectPath(ctx, hover.x * SP + 3, hover.y * SP + 3, SP - 6, SP - 6, 8);
-        ctx.fillStyle = 'rgba(255,255,255,0.07)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
     }
-  }, [seed, previews, cities, selected, hover, plotW, plotH]);
+    // lotto selezionato (o città selezionata)
+    if (selectedLot) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.20)';
+      roundRectPath(ctx, selectedLot.x * SP + 2, selectedLot.y * SP + 2, selectedLot.w * SP - 4, selectedLot.h * SP - 4, 7);
+      ctx.fill();
+      ctx.shadowColor = 'rgba(253, 224, 71, 0.85)';
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (selectedCity) {
+      const pr = plotOf(selectedCity);
+      const x = pr.x * SP;
+      const y = pr.y * SP;
+      ctx.save();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.10)';
+      roundRectPath(ctx, x + 2, y + 2, pr.w * SP - 4, pr.h * SP - 4, 9);
+      ctx.fill();
+      ctx.shadowColor = 'rgba(253, 224, 71, 0.85)';
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, x + 2.5, y + 2.5, pr.w * SP - 5, pr.h * SP - 5, 9);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }, [seed, previews, cities, selected, selectedLot, selectedCity, lots, hover, mode]);
 
   function sectorAt(e: MouseEvent<HTMLCanvasElement>) {
     const cv = e.currentTarget;
@@ -615,9 +899,36 @@ function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
     };
   }
 
+  /** Settore sotto il puntatore nella vista 3D (proiezione isometrica inversa). */
+  function sectorAt3D(e: MouseEvent<HTMLCanvasElement>) {
+    const cv = e.currentTarget;
+    const rect = cv.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * R3_CANVAS;
+    const y = ((e.clientY - rect.top) / rect.height) * R3_CANVAS;
+    const c3 = cache3Ref.current;
+    if (!c3) return { x: 0, y: 0 };
+    const grid = c3.grid;
+    let Rc = 0;
+    let Cc = 0;
+    for (let it = 0; it < 6; it++) {
+      const Ri = Math.max(0, Math.min(R3_N - 1, Math.round(Rc)));
+      const Ci = Math.max(0, Math.min(R3_N - 1, Math.round(Cc)));
+      const elev = grid.elev[Ri * R3_N + Ci];
+      const u = (x - R3_CX) / R3_HA;
+      const v = (y - R3_CY + elev) / R3_HB;
+      Rc = (v - u) / 2;
+      Cc = (v + u) / 2;
+    }
+    return {
+      x: Math.max(0, Math.min(SECTORS - 1, Math.floor(Cc / R3_S))),
+      y: Math.max(0, Math.min(SECTORS - 1, Math.floor(Rc / R3_S))),
+    };
+  }
+
   const hoverKind = hover ? sectorKinds[hover.y * SECTORS + hover.x] : null;
   const hoverPlot = hover ? cities.find((c) => plotContains(plotOf(c), hover.x, hover.y)) : undefined;
   const hoverCity = !!hoverPlot;
+  const hoverLot = hover ? lotAt(lots, hover.x, hover.y) : null;
 
   return (
     <div className="relative">
@@ -626,16 +937,22 @@ function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
         width={MAP_CANVAS}
         height={MAP_CANVAS}
         onMouseMove={(e) => {
-          const s = sectorAt(e);
+          const s = mode === '3d' ? sectorAt3D(e) : sectorAt(e);
           setHover((h) => (h && h.x === s.x && h.y === s.y ? h : s));
         }}
         onMouseLeave={() => setHover(null)}
-        onClick={(e) => { const s = sectorAt(e); onSelect(s.x, s.y); }}
+        onClick={(e) => { const s = mode === '3d' ? sectorAt3D(e) : sectorAt(e); onSelect(s.x, s.y); }}
         className="aspect-square w-full cursor-pointer rounded-xl border border-white/10 shadow-2xl"
       />
       {hover && (
         <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
           <span className="font-semibold">Sector ({hover.x}, {hover.y})</span>
+          {hoverLot && !hoverCity && (
+            <>
+              <span className="text-slate-500">·</span>
+              <span className="text-sky-300">Lot {hoverLot.w}×{hoverLot.h}</span>
+            </>
+          )}
           {hoverKind !== null && (
             <>
               <span className="text-slate-500">·</span>
@@ -664,9 +981,8 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ x: number; y: number } | null>(null);
   const [cityName, setCityName] = useState('New City');
-  const [plotW, setPlotW] = useState(1);
-  const [plotH, setPlotH] = useState(1);
   const [pending, setPending] = useState(false);
+  const [viewMode, setViewMode] = useState<'map' | '3d'>('3d');
   const [localKey, setLocalKey] = useState(0);
   const [confirm, setConfirm] = useState<null | 'reset' | 'deleteCity' | 'deleteRegion'>(null);
   const [busy, setBusy] = useState(false);
@@ -690,11 +1006,26 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     return () => { alive = false; };
   }, [regionId, refreshKey, localKey]);
 
-  // la città selezionata è quella il cui lotto contiene il settore cliccato
-  const selectedCity = useMemo(
-    () => detail?.cities.find((c) => !!selected && plotContains(plotOf(c), selected.x, selected.y)) ?? null,
-    [detail, selected],
-  );
+  // i lotti della regione sono già disegnati (deterministici dal seed)
+  const lots = useMemo(() => (detail ? regionLots(detail.region.seed) : []), [detail]);
+  // la città selezionata è quella il cui lotto contiene il settore cliccato,
+  // oppure quella il cui lotto (vecchio) occupa il lotto della regione cliccato
+  const selectedCity = useMemo(() => {
+    if (!detail || !selected) return null;
+    const direct = detail.cities.find((c) => plotContains(plotOf(c), selected.x, selected.y));
+    if (direct) return direct;
+    const lot = lotAt(lots, selected.x, selected.y);
+    if (!lot) return null;
+    return detail.cities.find((c) => plotsOverlap(plotOf(c), lot)) ?? null;
+  }, [detail, selected, lots]);
+  const selectedLot = useMemo(() => {
+    if (!selected || selectedCity) return null;
+    return lotAt(lots, selected.x, selected.y);
+  }, [selected, selectedCity, lots]);
+  const selectedLotConflict = useMemo(() => {
+    if (!selectedLot || !detail) return null;
+    return detail.cities.find((c) => plotsOverlap(plotOf(c), selectedLot)) ?? null;
+  }, [selectedLot, detail]);
   const selectedTerrain = useMemo(() => {
     if (!detail || !selected) return null;
     return TERRAIN_LABEL[sectorTerrainKind(detail.region.seed, selected.x, selected.y)] ?? 'Land';
@@ -703,9 +1034,11 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   async function foundCity() {
     if (!selected || pending) return;
     const n = cityName.trim();
+    const lot = selectedLot ?? lotAt(lots, selected.x, selected.y);
     if (n.length < 1) { setError('Give the city a name.'); return; }
-    if (selected.x + plotW > SECTORS || selected.y + plotH > SECTORS) {
-      setError('The city lot does not fit in the region: choose a free sector or a smaller lot.');
+    if (!lot) { setError('Choose a city lot on the map.'); return; }
+    if (selectedLotConflict) {
+      setError(`This lot is already used by ${selectedLotConflict.name}: choose another lot.`);
       return;
     }
     setPending(true);
@@ -714,7 +1047,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       const res = await fetch(`/api/regions/${regionId}/cities`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: n, sector_x: selected.x, sector_y: selected.y, plot_w: plotW, plot_h: plotH }),
+        body: JSON.stringify({ name: n, sector_x: lot.x, sector_y: lot.y, plot_w: lot.w, plot_h: lot.h }),
       });
       const data = (await res.json().catch(() => ({}))) as { city?: { id: string }; error?: string };
       if (!res.ok || !data.city) throw new Error(data.error ?? 'Founding failed.');
@@ -821,15 +1154,31 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
 
         {detail ? (
           <div className="relative">
+            <div className="absolute right-3 top-3 z-10 flex overflow-hidden rounded-lg border border-white/15 bg-slate-950/70 text-[11px] shadow-lg backdrop-blur">
+              <button
+                onClick={() => setViewMode('map')}
+                className={`px-2.5 py-1.5 font-semibold transition ${viewMode === 'map' ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}
+              >
+                Map
+              </button>
+              <button
+                onClick={() => setViewMode('3d')}
+                className={`px-2.5 py-1.5 font-semibold transition ${viewMode === '3d' ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}
+              >
+                3D relief
+              </button>
+            </div>
             <RegionCanvas
               seed={detail.region.seed}
               cities={detail.cities}
               selected={selected}
-              plotW={plotW}
-              plotH={plotH}
+              selectedLot={selectedLot}
+              selectedCity={selectedCity}
+              lots={lots}
+              mode={viewMode}
               onSelect={(x, y) => { setSelected({ x, y }); setError(null); setConfirm(null); }}
             />
-            {detail.cities.map((c) => (
+            {viewMode === 'map' && detail.cities.map((c) => (
               <div
                 key={c.id}
                 className="pointer-events-none absolute rounded bg-slate-950/75 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 shadow"
@@ -937,30 +1286,18 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               ) : (
                 <div className="mt-4 space-y-2">
                   <p className="text-xs text-slate-400">Free sector: found a new city here. Its land, river and highways will connect to the neighboring sectors.</p>
-                  <div>
-                    <div className="mb-1 text-[11px] text-slate-400">City lot: choose the size (bigger lots can be rectangular)</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {([
-                        [1, 1, 'Small 1×1', '256×256'],
-                        [2, 1, 'Wide 2×1', '512×256'],
-                        [1, 2, 'Tall 1×2', '256×512'],
-                        [2, 2, 'Metropolis 2×2', '512×512'],
-                      ] as [number, number, string, string][]).map(([w, h, label, tiles]) => (
-                        <button
-                          key={`${w}x${h}`}
-                          onClick={() => { setPlotW(w); setPlotH(h); }}
-                          className={`rounded-lg border px-2 py-1.5 text-left text-[11px] transition ${
-                            plotW === w && plotH === h
-                              ? 'border-sky-400 bg-sky-500/25 text-white'
-                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                          }`}
-                        >
-                          <span className="block font-semibold">{label}</span>
-                          <span className="block text-[10px] text-slate-400">{tiles} tiles · {w}×{h} sectors</span>
-                        </button>
-                      ))}
+                  {selectedLot && (
+                    <div className={`rounded-lg border px-3 py-2 text-[11px] ${selectedLotConflict ? 'border-rose-400/30 bg-rose-500/10 text-rose-100' : 'border-sky-400/30 bg-sky-500/10 text-sky-100'}`}>
+                      <div className="font-semibold">
+                        Lot {selectedLot.w}×{selectedLot.h} sectors · {selectedLot.w * SECTOR_W}×{selectedLot.h * SECTOR_H} tiles
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-300">
+                        {selectedLotConflict
+                          ? `This lot is already used by ${selectedLotConflict.name}. Choose another lot.`
+                          : 'The lot size comes from the region layout: just name the city.'}
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <input
                     value={cityName}
                     onChange={(e) => setCityName(e.target.value)}

@@ -4,7 +4,8 @@ City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessu
 
 - Ogni città è un settore **256×256 tile** (≈ 2×2 km) generato in modo deterministico dal seed.
 - Una regione è una griglia **32×32 settori** (fino a **1.024 lotti di città**), con terreno continuo: laghi, altopiani e un **fiume che attraversa i confini** dei settori; autostrade e ferrovie regionali proseguono da un settore all'altro.
-- Ogni città occupa un **lotto** di 1×1, 2×1, 1×2 o 2×2 settori (anche rettangolare): 256×256, 512×256, 256×512 o 512×512 tile, con terreno cucito dai settori vicini. Dalla vista regione si può **resettare una città** o **eliminare una città o l'intera regione**.
+- La regione è già divisa in **lotti di città** di dimensioni diverse (piccoli, grandi, quadrati e rettangolari, da 1×1 a 4×1 o 3×2 settori): il giocatore sceglie il lotto, non la misura. Ogni città usa il proprio lotto (fino a 768×512 tile) con terreno cucito dai settori vicini. Dalla vista regione si può **resettare una città** o **eliminare una città o l'intera regione**.
+- La vista regione è disponibile anche in **3D** (rilievo isometrico con fianchi, luce da nord-ovest, confini dei lotti e città) oltre alla mappa 2D; ogni nuova regione ha seed a 64 bit e clima/lotti randomizzati (laghi, foreste, rocce, neve, fiumi e rilievo diversi).
 - I settori confinanti si scambiano flussi (energia, acqua, inquinamento, traffico, domanda RCI) ad ogni salvataggio.
 - Simulazione giorno per giorno (RCI, servizi, bilancio, advisor, regali, disastri), 32 regolamenti/tasse, vista dati sovrapposta, pannello bilancio.
 - Accesso solo per **utenti registrati** (email + password); ogni utente vede e modifica solo le proprie regioni.

@@ -1,5 +1,5 @@
 import { REGION_SECTORS, SECTOR_W, SECTOR_H, SECTOR_TILE } from './constants';
-import { fbm, valueNoise2D } from './rng';
+import { fbm, makeRng, valueNoise2D } from './rng';
 
 // Tipi di tile del terreno (8 bit, deflazione con RLE)
 export const T = {
@@ -50,23 +50,55 @@ function riverCenterY(seedNum: number, wx: number) {
     (fbm(wx / 110, 7.3, seedNum + 5, 3) - 0.5) * 160;
 }
 
-function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; height: number; raw: number } {
+/**
+ * Clima della regione: le regioni nuove (seed a 64 bit, 16 caratteri) hanno
+ * più o meno laghi, foreste, rocce, neve, fiumi larghi e rilievo più o meno
+ * aspro, così ogni mondo creato è diverso. I vecchi seed (8 caratteri)
+ * mantengono il terreno originale.
+ */
+interface Climate {
+  waterShift: number;
+  hillScale: number;
+  forestShift: number;
+  rockShift: number;
+  snowShift: number;
+  riverScale: number;
+}
+
+function climateOf(seed: string): Climate | null {
+  if (seed.length < 16) return null;
+  const rng = makeRng(`climate:${seed}`);
+  return {
+    waterShift: (rng() - 0.5) * 0.14,
+    hillScale: 0.8 + rng() * 0.48,
+    forestShift: (rng() - 0.5) * 0.18,
+    rockShift: (rng() - 0.5) * 0.14,
+    snowShift: (rng() - 0.5) * 0.18,
+    riverScale: 0.75 + rng() * 0.6,
+  };
+}
+
+function baseTileAt(seedNum: number, wx: number, wy: number, climate: Climate | null = null): { tile: number; height: number; raw: number } {
   // rilievo "coarse" per grandi laghi e altopiani; dettaglio fine e colline
   const coarse = fbm(wx / 160, wy / 160, seedNum, 4);
   const fine = fbm(wx / 52, wy / 52, seedNum + 11, 3);
   const hills = valueNoise2D(wx / 14, wy / 14, seedNum + 31);
-  const raw = Math.max(0, Math.min(1, coarse * 0.44 + fine * 0.32 + hills * 0.24));
+  const cs = climate?.waterShift ?? 0;
+  const raw = Math.max(0, Math.min(1, (coarse * 0.44 + fine * 0.32 + hills * 0.24) * (climate?.hillScale ?? 1)));
   let height = raw;
   let tile: number;
-  if (coarse < 0.36) {
+  const waterLvl = 0.36 + cs;
+  const sandLvl = waterLvl + 0.07;
+  const rockLvl = 0.65 + (climate?.rockShift ?? 0);
+  if (coarse < waterLvl) {
     tile = T.WATER;
-  } else if (coarse < 0.43) {
+  } else if (coarse < sandLvl) {
     // spiaggia: fascia di sabbia a livello del mare lungo tutte le rive
     tile = T.SAND;
     height = 0;
-  } else if (coarse > 0.65) {
-    tile = height > 0.72 ? T.SNOW : T.ROCK;
-  } else if (coarse > 0.5 && valueNoise2D(wx / 9, wy / 9, seedNum + 7) > 0.56) {
+  } else if (coarse > rockLvl) {
+    tile = height > 0.72 + (climate?.snowShift ?? 0) ? T.SNOW : T.ROCK;
+  } else if (coarse > 0.5 + cs * 0.5 && valueNoise2D(wx / 9, wy / 9, seedNum + 7) > 0.56 + (climate?.forestShift ?? 0)) {
     tile = T.FOREST;
   } else {
     tile = T.GRASS;
@@ -74,12 +106,14 @@ function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; he
 
   const dx = Math.abs(wx - riverCenterX(seedNum, wy));
   const dy = Math.abs(wy - riverCenterY(seedNum, wx));
+  const rw = 1.6 * (climate?.riverScale ?? 1);
+  const sw = 3.8 * (climate?.riverScale ?? 1);
   // il fiume attraversa la terraferma e sfocia nel lago/mare senza lasciare
   // lingue di sabbia in mezzo all'acqua
   if (tile !== T.WATER) {
-    if (dx <= 1.6 || dy <= 1.6) {
+    if (dx <= rw || dy <= rw) {
       tile = T.RIVER;
-    } else if (dx <= 3.8 || dy <= 3.8) {
+    } else if (dx <= sw || dy <= sw) {
       tile = T.SAND;
       height = 0;
     }
@@ -89,7 +123,7 @@ function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; he
 
 /** Tipo di tile del mondo in (wx, wy), senza infrastrutture regionali. */
 export function terrainKindAt(seed: string, wx: number, wy: number): number {
-  return baseTileAt(seedNumber(seed), wx, wy).tile;
+  return baseTileAt(seedNumber(seed), wx, wy, climateOf(seed)).tile;
 }
 
 /** Tipo di tile dominante del settore (campione al centro), per le etichette. */
@@ -122,6 +156,7 @@ export function regionRiverPaths(seed: string, samples = 160): { x: number; y: n
  */
 export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
   const seedNum = seedNumber(seed);
+  const climate = climateOf(seed);
   const tiles = new Uint8Array(SECTOR_TILE);
   const height = new Float32Array(SECTOR_TILE);
   const ox = sx * SECTOR_W;
@@ -136,7 +171,7 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
     for (let x = 0; x < SECTOR_W; x++) {
       const wx = ox + x;
       const i = y * SECTOR_W + x;
-      const { tile, height: e } = baseTileAt(seedNum, wx, wy);
+      const { tile, height: e } = baseTileAt(seedNum, wx, wy, climate);
       height[i] = e;
       let t = tile;
       // autostrade regionali: una orizzontale sulle righe dispari di settori e
@@ -156,7 +191,7 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
     if (wy2 >= oy && wy2 < oy + SECTOR_H && wx2 >= ox && wx2 < ox + SECTOR_W) {
       return src[(wy2 - oy) * SECTOR_W + (wx2 - ox)];
     }
-    return baseTileAt(seedNum, wx2, wy2).height;
+    return baseTileAt(seedNum, wx2, wy2, climate).height;
   };
   for (let y = 0; y < SECTOR_H; y++) {
     const wy = oy + y;
@@ -212,6 +247,7 @@ export interface TerrainPreview {
  */
 export function previewTerrainDetail(seed: string, sx: number, sy: number, n = 16): TerrainPreview {
   const seedNum = seedNumber(seed);
+  const climate = climateOf(seed);
   const tiles = new Uint8Array(n * n);
   const height = new Float32Array(n * n);
   const ox = sx * SECTOR_W;
@@ -221,7 +257,7 @@ export function previewTerrainDetail(seed: string, sx: number, sy: number, n = 1
     const wy = oy + Math.floor((y + 0.5) * step);
     for (let x = 0; x < n; x++) {
       const wx = ox + Math.floor((x + 0.5) * step);
-      const b = baseTileAt(seedNum, wx, wy);
+      const b = baseTileAt(seedNum, wx, wy, climate);
       const i = y * n + x;
       tiles[i] = b.tile;
       height[i] = b.raw;

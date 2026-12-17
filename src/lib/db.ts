@@ -83,11 +83,11 @@ BEGIN
     ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_sector_y_check;
     ALTER TABLE cities ADD CONSTRAINT cities_sector_y_check CHECK (sector_y >= 0 AND sector_y < ${REGION_SECTORS});
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_plot_w_check') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_plot_w_check' AND pg_get_constraintdef(oid) LIKE '%<= ${MAX_PLOT}%') THEN
     ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_plot_w_check;
     ALTER TABLE cities ADD CONSTRAINT cities_plot_w_check CHECK (plot_w >= 1 AND plot_w <= ${MAX_PLOT});
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_plot_h_check') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_plot_h_check' AND pg_get_constraintdef(oid) LIKE '%<= ${MAX_PLOT}%') THEN
     ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_plot_h_check;
     ALTER TABLE cities ADD CONSTRAINT cities_plot_h_check CHECK (plot_h >= 1 AND plot_h <= ${MAX_PLOT});
   END IF;

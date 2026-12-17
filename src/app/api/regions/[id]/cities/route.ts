@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import { freshCityState } from '@/game/persist';
-import { MAX_PLOT, REGION_SECTORS } from '@/game/constants';
+import { MAX_LOT_AREA, MAX_PLOT, REGION_SECTORS } from '@/game/constants';
+import { lotAt, regionLots } from '@/game/regionLots';
 import { plotOf, plotsOverlap } from '@/lib/plots';
 
 
@@ -13,22 +14,37 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!user) return unauthorized();
     const regionId = Number((await params).id);
     if (!Number.isInteger(regionId) || regionId <= 0) return Response.json({ error: 'Invalid region.' }, { status: 400 });
-    const reg = await query<{ id: number }>('SELECT id FROM regions WHERE id = $1 AND user_id = $2', [regionId, user.id]);
+    const reg = await query<{ id: number; seed: string }>('SELECT id, seed FROM regions WHERE id = $1 AND user_id = $2', [regionId, user.id]);
     if (!reg.rows.length) return Response.json({ error: 'Region not found.' }, { status: 404 });
 
     const body = (await request.json().catch(() => null)) as {
       name?: unknown; sector_x?: unknown; sector_y?: unknown; plot_w?: unknown; plot_h?: unknown;
     } | null;
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
-    const sx = Number(body?.sector_x);
-    const sy = Number(body?.sector_y);
-    const pw = body?.plot_w === undefined ? 1 : Number(body.plot_w);
-    const ph = body?.plot_h === undefined ? 1 : Number(body.plot_h);
+    const reqX = Number(body?.sector_x);
+    const reqY = Number(body?.sector_y);
     if (name.length < 1 || name.length > 40) return Response.json({ error: 'City name must be 1-40 characters.' }, { status: 400 });
-    if (!Number.isInteger(sx) || !Number.isInteger(sy) || sx < 0 || sy < 0 || sx >= REGION_SECTORS || sy >= REGION_SECTORS) {
+    if (!Number.isInteger(reqX) || !Number.isInteger(reqY) || reqX < 0 || reqY < 0 || reqX >= REGION_SECTORS || reqY >= REGION_SECTORS) {
       return Response.json({ error: 'Invalid sector.' }, { status: 400 });
     }
-    if (!Number.isInteger(pw) || !Number.isInteger(ph) || pw < 1 || ph < 1 || pw > MAX_PLOT || ph > MAX_PLOT) {
+    // il lotto è già disegnato sulla regione: si fonda la città dentro quel lotto, non si sceglie la misura
+    const lot = lotAt(regionLots(reg.rows[0].seed), reqX, reqY);
+    if (!lot) return Response.json({ error: 'This sector is not part of any city lot.' }, { status: 400 });
+    if (body?.plot_w !== undefined || body?.plot_h !== undefined) {
+      const pw = Number(body?.plot_w);
+      const ph = Number(body?.plot_h);
+      if (!Number.isInteger(pw) || !Number.isInteger(ph)) {
+        return Response.json({ error: 'Invalid city plot size.' }, { status: 400 });
+      }
+      if (pw !== lot.w || ph !== lot.h) {
+        return Response.json({ error: 'The city lot size comes from the region layout.' }, { status: 400 });
+      }
+    }
+    const sx = lot.x;
+    const sy = lot.y;
+    const pw = lot.w;
+    const ph = lot.h;
+    if (!Number.isInteger(pw) || !Number.isInteger(ph) || pw < 1 || ph < 1 || pw > MAX_PLOT || ph > MAX_PLOT || pw * ph > MAX_LOT_AREA) {
       return Response.json({ error: 'Invalid city plot size.' }, { status: 400 });
     }
     if (sx + pw > REGION_SECTORS || sy + ph > REGION_SECTORS) {

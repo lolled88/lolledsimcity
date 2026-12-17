@@ -38,6 +38,38 @@ const baseFlow = { funds: 12345, garbage: 5, business: 0, year: 3001, month: 2, 
   dialogs: [], stats: null,
   deals: { power: 1, water: -1, garbage: 0 }, dealsSince: 7, rebuildQueue: [], ages: {}, activeDisaster: null };
 
+// lotti della regione: coppia adiacente e tile di confine per il collegamento
+function adjPair(lots, skip = []) {
+  const used = new Set(skip);
+  for (const a of lots) {
+    if (used.has(a)) continue;
+    for (const b of lots) {
+      if (a === b || used.has(b)) continue;
+      const ovY0 = Math.max(a.y, b.y), ovY1 = Math.min(a.y + a.h, b.y + b.h);
+      const ovX0 = Math.max(a.x, b.x), ovX1 = Math.min(a.x + a.w, b.x + b.w);
+      if (b.x === a.x + a.w && ovY1 > ovY0) return { a, b, dir: 'E', ov0: ovY0 };
+      if (a.x === b.x + b.w && ovY1 > ovY0) return { a, b, dir: 'W', ov0: ovY0 };
+      if (b.y === a.y + a.h && ovX1 > ovX0) return { a, b, dir: 'S', ov0: ovX0 };
+      if (a.y === b.y + b.h && ovX1 > ovX0) return { a, b, dir: 'N', ov0: ovX0 };
+    }
+  }
+  return null;
+}
+
+function borderInfo(p) {
+  const { a, b, dir, ov0 } = p;
+  if (dir === 'E' || dir === 'W') {
+    const rowA = (ov0 - a.y) * 256 + 128;
+    const rowB = (ov0 - b.y) * 256 + 128;
+    if (dir === 'E') return { dirA: 'E', tileA: { row: rowA, col: a.w * 256 - 1 }, dirB: 'W', tileB: { row: rowB, col: 0 } };
+    return { dirA: 'W', tileA: { row: rowA, col: 0 }, dirB: 'E', tileB: { row: rowB, col: b.w * 256 - 1 } };
+  }
+  const colA = (ov0 - a.x) * 256 + 128;
+  const colB = (ov0 - b.x) * 256 + 128;
+  if (dir === 'S') return { dirA: 'S', tileA: { row: a.h * 256 - 1, col: colA }, dirB: 'N', tileB: { row: 0, col: colB } };
+  return { dirA: 'N', tileA: { row: 0, col: colA }, dirB: 'S', tileB: { row: b.h * 256 - 1, col: colB } };
+}
+
 test('la pagina pubblica e il login sono serviti', async () => {
   const c = new Client();
   const home = await c.get('/');
@@ -88,27 +120,69 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(list.status, 200);
   assert.ok(list.json.regions.some((r) => r.id === regionId && r.cities === 0));
 
-  const c1 = await c.post(`/api/regions/${regionId}/cities`, { name: 'Alfa', sector_x: 7, sector_y: 7 });
+  // i lotti sono già disegnati sulla regione: coprono tutto 32x32 senza sovrapposizioni
+  const geom = await c.get(`/api/regions/${regionId}`);
+  assert.equal(geom.status, 200);
+  const lots = geom.json.lots;
+  assert.ok(Array.isArray(lots) && lots.length > 50, 'lots disegnati sulla regione');
+  let lotArea = 0;
+  const covered = new Set();
+  for (const l of lots) {
+    assert.ok(l.w >= 1 && l.h >= 1 && l.w <= 4 && l.h <= 4 && l.w * l.h <= 6);
+    assert.ok(l.x >= 0 && l.y >= 0 && l.x + l.w <= 32 && l.y + l.h <= 32);
+    lotArea += l.w * l.h;
+    for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) {
+      const k = `${x},${y}`;
+      assert.ok(!covered.has(k), 'lotti senza sovrapposizioni');
+      covered.add(k);
+    }
+  }
+  assert.equal(lotArea, 32 * 32);
+  assert.equal(covered.size, 32 * 32);
+  assert.ok(lots.some((l) => l.w > 1 || l.h > 1), 'ci sono lotti grandi o rettangolari');
+
+  const pair = adjPair(lots);
+  assert.ok(pair, 'trovata una coppia di lotti adiacenti');
+  const A = pair.a;
+  const B = pair.b;
+  const bd = borderInfo(pair);
+  const c1 = await c.post(`/api/regions/${regionId}/cities`, { name: 'Alfa', sector_x: A.x, sector_y: A.y, plot_w: A.w, plot_h: A.h });
   assert.equal(c1.status, 200);
   const cityId = c1.json.city.id;
-  const c2 = await c.post(`/api/regions/${regionId}/cities`, { name: 'Beta', sector_x: 8, sector_y: 7 });
+  assert.equal(c1.json.city.plot_w, A.w);
+  assert.equal(c1.json.city.plot_h, A.h);
+  const c2 = await c.post(`/api/regions/${regionId}/cities`, { name: 'Beta', sector_x: B.x, sector_y: B.y });
   assert.equal(c2.status, 200);
   const city2Id = c2.json.city.id;
-  const dup = await c.post(`/api/regions/${regionId}/cities`, { name: 'Doppia', sector_x: 7, sector_y: 7 });
+  assert.equal(c2.json.city.plot_w, B.w);
+  assert.equal(c2.json.city.plot_h, B.h);
+  const dup = await c.post(`/api/regions/${regionId}/cities`, { name: 'Doppia', sector_x: A.x, sector_y: A.y });
   assert.equal(dup.status, 409);
   const oob = await c.post(`/api/regions/${regionId}/cities`, { name: 'Fuori', sector_x: 32, sector_y: 0 });
   assert.equal(oob.status, 400);
+  // la misura del lotto viene dal disegno della regione, non si sceglie
+  const otherLot = lots.find((l) => l !== A && l !== B);
+  const wrongPw = otherLot.w === 4 ? 1 : otherLot.w + 1;
+  const wrongSize = await c.post(`/api/regions/${regionId}/cities`, { name: 'Sbagliata', sector_x: otherLot.x, sector_y: otherLot.y, plot_w: wrongPw, plot_h: otherLot.h });
+  assert.equal(wrongSize.status, 400);
+  assert.match(wrongSize.json.error, /layout/);
 
   const detail = await c.get(`/api/regions/${regionId}`);
   assert.equal(detail.status, 200);
   assert.equal(detail.json.region.id, regionId);
   assert.equal(detail.json.cities.length, 2);
+  assert.ok(Array.isArray(detail.json.lots) && detail.json.lots.length === lots.length);
 
   const city = await c.get(`/api/cities/${cityId}`);
   assert.equal(city.status, 200);
   assert.equal(city.json.data, null);
+  assert.equal(city.json.plot_w, A.w);
+  assert.equal(city.json.plot_h, A.h);
   assert.equal(city.json.neighbors.length, 1);
-  assert.equal(city.json.neighbors[0].sector_x, 8);
+  assert.equal(city.json.neighbors[0].sector_x, B.x);
+  assert.equal(city.json.neighbors[0].sector_y, B.y);
+  assert.equal(city.json.neighbors[0].plot_w, B.w);
+  assert.equal(city.json.neighbors[0].plot_h, B.h);
   assert.equal(city.json.neighbors[0].id, city2Id);
   assert.equal(city.json.neighbors[0].name, 'Beta');
   assert.equal(city.json.state.deals.power, 0);
@@ -116,10 +190,10 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const data = Buffer.from('salvataggio di prova').toString('base64');
   const linkedState = {
     ...baseFlow,
-    connections: [{ dir: 'E', kind: 'road', neighborX: 8, neighborY: 7, neighborId: city2Id, neighborName: 'Beta', tiles: [{ row: 20, col: 255 }] }],
+    connections: [{ dir: bd.dirA, kind: 'road', neighborX: B.x, neighborY: B.y, neighborId: city2Id, neighborName: 'Beta', tiles: [bd.tileA] }],
     scenario: { id: 'balanced', started: 10, status: 'active' },
     seenEvents: ['3001:new_year'],
-    contracts: [{ neighborX: 8, neighborY: 7, neighborId: city2Id, neighborName: 'Beta', resource: 'power', mode: 'sell', daysLeft: 48, rate: 1 }],
+    contracts: [{ neighborX: B.x, neighborY: B.y, neighborId: city2Id, neighborName: 'Beta', resource: 'power', mode: 'sell', daysLeft: 48, rate: 1 }],
     customBuildings: [{ id: 0, name: 'E2E Tower', size: 1, height: 70, color: '#f0e0c0', accent: '#3f7fb0', cost: 800, upkeep: 20, jobs: 30, power: 0, water: 0, pollution: 0, landmark: true }],
   };
   const saved = await c.put(`/api/cities/${cityId}`, { data, state: linkedState });
@@ -146,54 +220,74 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const neighborCity = await c.get(`/api/cities/${city2Id}`);
   assert.equal(neighborCity.status, 200);
   assert.equal(neighborCity.json.incoming.length, 1);
-  assert.equal(neighborCity.json.incoming[0].dir, 'W');
+  assert.equal(neighborCity.json.incoming[0].dir, bd.dirB);
   assert.equal(neighborCity.json.incoming[0].kind, 'road');
   assert.equal(neighborCity.json.incoming[0].neighborName, 'Alfa');
-  assert.deepEqual(neighborCity.json.incoming[0].tiles, [{ row: 20, col: 0 }]);
+  assert.deepEqual(neighborCity.json.incoming[0].tiles, [bd.tileB]);
 
-  // regione più grande: un settore lontano (30, 30) è valido
-  const far = await c.post(`/api/regions/${regionId}/cities`, { name: 'Lontana', sector_x: 30, sector_y: 30 });
+  // regione più grande: anche i lotti lontani sono validi
+  const farLot = lots.reduce((a, b) => (b.x + b.y > a.x + a.y ? b : a));
+  const far = await c.post(`/api/regions/${regionId}/cities`, { name: 'Lontana', sector_x: farLot.x, sector_y: farLot.y, plot_w: farLot.w, plot_h: farLot.h });
   assert.equal(far.status, 200);
-  assert.equal(far.json.city.plot_w, 1);
-  assert.equal(far.json.city.plot_h, 1);
+  assert.equal(far.json.city.plot_w, farLot.w);
+  assert.equal(far.json.city.plot_h, farLot.h);
 
-  // lotti diversi di città: grande rettangolare 2×1 e controllo delle sovrapposizioni
-  const gamma = await c.post(`/api/regions/${regionId}/cities`, { name: 'Gamma', sector_x: 12, sector_y: 12, plot_w: 2, plot_h: 1 });
+  // lotti diversi di città: un lotto grande/rettangolare con il collegamento sul lato condiviso
+  let pair2 = null;
+  for (const a of lots) {
+    if (a === A || a === B || a === farLot) continue;
+    for (const b of lots) {
+      if (a === b || b === A || b === B || b === farLot) continue;
+      const ovY0 = Math.max(a.y, b.y), ovY1 = Math.min(a.y + a.h, b.y + b.h);
+      const ovX0 = Math.max(a.x, b.x), ovX1 = Math.min(a.x + a.w, b.x + b.w);
+      let dir = null;
+      let ov0 = 0;
+      if (b.x === a.x + a.w && ovY1 > ovY0) { dir = 'E'; ov0 = ovY0; }
+      else if (a.x === b.x + b.w && ovY1 > ovY0) { dir = 'W'; ov0 = ovY0; }
+      else if (b.y === a.y + a.h && ovX1 > ovX0) { dir = 'S'; ov0 = ovX0; }
+      else if (a.y === b.y + b.h && ovX1 > ovX0) { dir = 'N'; ov0 = ovX0; }
+      if (!dir) continue;
+      if ((a.w > 1 || a.h > 1 || b.w > 1 || b.h > 1) || !pair2) pair2 = { a, b, dir, ov0 };
+      if (pair2 && (pair2.a.w > 1 || pair2.a.h > 1 || pair2.b.w > 1 || pair2.b.h > 1)) break;
+    }
+    if (pair2 && (pair2.a.w > 1 || pair2.a.h > 1 || pair2.b.w > 1 || pair2.b.h > 1)) break;
+  }
+  assert.ok(pair2, 'trovata una seconda coppia di lotti adiacenti');
+  const GA = pair2.a;
+  const GB = pair2.b;
+  const gbd = borderInfo(pair2);
+  const gamma = await c.post(`/api/regions/${regionId}/cities`, { name: 'Gamma', sector_x: GA.x, sector_y: GA.y, plot_w: GA.w, plot_h: GA.h });
   assert.equal(gamma.status, 200);
-  assert.equal(gamma.json.city.plot_w, 2);
-  assert.equal(gamma.json.city.plot_h, 1);
+  assert.equal(gamma.json.city.plot_w, GA.w);
+  assert.equal(gamma.json.city.plot_h, GA.h);
   const gammaId = gamma.json.city.id;
-  const overlap = await c.post(`/api/regions/${regionId}/cities`, { name: 'Dentro', sector_x: 13, sector_y: 12 });
-  assert.equal(overlap.status, 409);
   const gammaDetail = await c.get(`/api/regions/${regionId}`);
   const gammaRow = gammaDetail.json.cities.find((x) => x.id === gammaId);
-  assert.equal(gammaRow.plot_w, 2);
-  assert.equal(gammaRow.plot_h, 1);
+  assert.equal(gammaRow.plot_w, GA.w);
+  assert.equal(gammaRow.plot_h, GA.h);
   const gammaFull = await c.get(`/api/cities/${gammaId}`);
-  assert.equal(gammaFull.json.plot_w, 2);
-  assert.equal(gammaFull.json.plot_h, 1);
-  // il lotto non deve uscire dalla regione
-  const tooBig = await c.post(`/api/regions/${regionId}/cities`, { name: 'Enorme', sector_x: 31, sector_y: 2, plot_w: 2, plot_h: 1 });
-  assert.equal(tooBig.status, 400);
-
-  // vicino a est del lotto di Gamma: il confine lungo è condiviso e il collegamento entra dal suo lato ovest
-  const delta = await c.post(`/api/regions/${regionId}/cities`, { name: 'Delta', sector_x: 14, sector_y: 12 });
+  assert.equal(gammaFull.json.plot_w, GA.w);
+  assert.equal(gammaFull.json.plot_h, GA.h);
+  const delta = await c.post(`/api/regions/${regionId}/cities`, { name: 'Delta', sector_x: GB.x, sector_y: GB.y });
   assert.equal(delta.status, 200);
+  assert.equal(delta.json.city.plot_w, GB.w);
+  assert.equal(delta.json.city.plot_h, GB.h);
   const deltaId = delta.json.city.id;
   const gammaConnected = await c.get(`/api/cities/${deltaId}`);
-  assert.equal(gammaConnected.json.neighbors.length, 1);
-  assert.equal(gammaConnected.json.neighbors[0].id, gammaId);
-  assert.equal(gammaConnected.json.neighbors[0].plot_w, 2);
+  assert.ok(gammaConnected.json.neighbors.some((n) => n.id === gammaId));
+  const gNeighbor = gammaConnected.json.neighbors.find((n) => n.id === gammaId);
+  assert.equal(gNeighbor.plot_w, GA.w);
+  assert.equal(gNeighbor.plot_h, GA.h);
   const gammaSaveState = {
     ...baseFlow,
-    connections: [{ dir: 'E', kind: 'road', neighborX: 14, neighborY: 12, neighborId: deltaId, neighborName: 'Delta', tiles: [{ row: 10, col: 511 }] }],
+    connections: [{ dir: gbd.dirA, kind: 'road', neighborX: GB.x, neighborY: GB.y, neighborId: deltaId, neighborName: 'Delta', tiles: [gbd.tileA] }],
   };
   assert.equal((await c.put(`/api/cities/${gammaId}`, { data, state: gammaSaveState })).status, 200);
   const deltaIncoming = await c.get(`/api/cities/${deltaId}`);
   assert.equal(deltaIncoming.json.incoming.length, 1);
-  assert.equal(deltaIncoming.json.incoming[0].dir, 'W');
+  assert.equal(deltaIncoming.json.incoming[0].dir, gbd.dirB);
   assert.equal(deltaIncoming.json.incoming[0].kind, 'road');
-  assert.deepEqual(deltaIncoming.json.incoming[0].tiles, [{ row: 10, col: 0 }]);
+  assert.deepEqual(deltaIncoming.json.incoming[0].tiles, [gbd.tileB]);
 
   // reset di una città: mappa e stato ripartono da zero, nome e lotto restano
   assert.equal((await c.post(`/api/cities/${gammaId}/reset`)).status, 200);
@@ -201,11 +295,12 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(gammaReset.json.data, null);
   assert.equal(gammaReset.json.state.funds, 30000);
   assert.equal(gammaReset.json.name, 'Gamma');
-  assert.equal(gammaReset.json.plot_w, 2);
-  // eliminazione di una città: il settore torna libero
+  assert.equal(gammaReset.json.plot_w, GA.w);
+  assert.equal(gammaReset.json.plot_h, GA.h);
+  // eliminazione di una città: il lotto torna libero
   assert.equal((await c.del(`/api/cities/${deltaId}`)).status, 200);
   assert.equal((await c.get(`/api/cities/${deltaId}`)).status, 404);
-  const afterDelete = await c.post(`/api/regions/${regionId}/cities`, { name: 'Delta bis', sector_x: 14, sector_y: 12 });
+  const afterDelete = await c.post(`/api/regions/${regionId}/cities`, { name: 'Delta bis', sector_x: GB.x, sector_y: GB.y, plot_w: GB.w, plot_h: GB.h });
   assert.equal(afterDelete.status, 200);
 
   const other = new Client();

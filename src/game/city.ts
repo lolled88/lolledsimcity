@@ -371,7 +371,7 @@ export class City {
     this.seed = seed;
     this.sx = sx;
     this.sy = sy;
-    // lotti di città: 1x1 (settore), 2x1, 1x2, 2x2 (anche rettangolari)
+    // lotti di città: dimensioni già disegnate nella regione (1x1, 2x1, 3x2, 4x1, ...)
     this.plotW = Math.max(1, Math.min(MAX_PLOT, Math.round(plotW)));
     this.plotH = Math.max(1, Math.min(MAX_PLOT, Math.round(plotH)));
     this.w = this.plotW * SECTOR_W;

@@ -12,8 +12,9 @@ export const REGION_SECTORS = 32;
 export const SECTOR_W = 256;
 export const SECTOR_H = 256;
 export const SECTOR_TILE = SECTOR_W * SECTOR_H;
-/** Lato massimo di un lotto di città, in settori. */
-export const MAX_PLOT = 2;
+/** Lato massimo di un lotto di città, in settori, e area massima in settori. */
+export const MAX_PLOT = 4;
+export const MAX_LOT_AREA = 6;
 
 /** Dimensioni attive della città (mappa corrente): si aggiornano con setCitySize. */
 export let MAP_W = SECTOR_W;

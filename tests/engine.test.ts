@@ -13,6 +13,7 @@ import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/ga
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
 import { lotCandidates } from '../src/game/lots';
+import { regionLots } from '../src/game/regionLots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
 
 /**
@@ -1399,6 +1400,60 @@ async function main() {
     check('elettricità: al caricamento i pali sulla strada vengono tolti',
       saved.wires[(E0.r + 5) * MAP_W + E0.c + 2] === 0 && saved.wires[(E0.r + 4) * MAP_W + E0.c + 2] === 1 &&
       saved.types[(E0.r + 5) * MAP_W + E0.c + 2] === CODE.road);
+  }
+
+  // ------------------------------------------- lotti già disegnati della regione e randomizzazione
+  {
+    const lotsA = regionLots('region-lots-test-a');
+    const lotsA2 = regionLots('region-lots-test-a');
+    const lotsB = regionLots('region-lots-test-b');
+    let area = 0;
+    const cells = new Set<string>();
+    let overlap = false;
+    for (const l of lotsA) {
+      area += l.w * l.h;
+      for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) {
+        const k = `${x},${y}`;
+        if (cells.has(k)) overlap = true;
+        cells.add(k);
+      }
+    }
+    check('regione: i lotti coprono tutto 32×32 senza sovrapposizioni',
+      area === 32 * 32 && cells.size === 32 * 32 && !overlap && lotsA.length > 50,
+      [area, cells.size, lotsA.length]);
+    check('regione: i lotti sono deterministici per lo stesso seed',
+      JSON.stringify(lotsA) === JSON.stringify(lotsA2));
+    check('regione: seed diversi danno lotti diversi', JSON.stringify(lotsA) !== JSON.stringify(lotsB));
+    const many = [...Array(6)].flatMap((_, i) => regionLots(`seed-vari-${i}`));
+    check('regione: lotti piccoli, grandi, quadrati e rettangolari',
+      many.some((l) => l.w === 1 && l.h === 1) && many.some((l) => l.w * l.h > 1) &&
+      many.some((l) => l.w === l.h && l.w > 1) && many.some((l) => l.w !== l.h) &&
+      many.some((l) => l.w * l.h >= 4),
+      many.slice(0, 6));
+    // randomizzazione del terreno: nuovi seed a 64 bit cambiano il clima
+    const seedNewA = 'a1b2c3d4e5f60718';
+    const seedNewB = '0f1e2d3c4b5a6978';
+    const pa = previewTerrainDetail(seedNewA, 4, 4, 16).tiles;
+    const pb = previewTerrainDetail(seedNewB, 4, 4, 16).tiles;
+    let wetA = 0, wetB = 0, diff = 0;
+    for (let i = 0; i < pa.length; i++) {
+      if (pa[i] === T.WATER || pa[i] === T.RIVER) wetA++;
+      if (pb[i] === T.WATER || pb[i] === T.RIVER) wetB++;
+      if (pa[i] !== pb[i]) diff++;
+    }
+    check('regione: seed nuovi diversi randomizzano il terreno',
+      wetA !== wetB || diff > 0, [wetA, wetB, diff]);
+    const oldTerrain = previewTerrainDetail('regione-test', 3, 3, 8).tiles;
+    check('regione: il terreno è deterministico per lo stesso seed',
+      oldTerrain.every((v, i) => v === previewTerrainDetail('regione-test', 3, 3, 8).tiles[i]));
+    // lotti più grandi (3×2 = 768×512) supportati dal motore
+    const big4 = new City('regione-test', 22, 22, undefined, undefined, 3, 2);
+    check('lotti: città 3×2 da 768×512 tile',
+      big4.plotW === 3 && big4.plotH === 2 && big4.w === 768 && big4.h === 512 &&
+      big4.terrain.tiles.length === 768 * 512 && big4.types.length === 768 * 512,
+      [big4.plotW, big4.plotH, big4.w, big4.h]);
+    const std = new City('regione-test', 22, 22);
+    check('lotti: si torna alla mappa standard dopo il lotto grande', std.w === 256 && std.h === 256);
   }
 
   if (failures) {
