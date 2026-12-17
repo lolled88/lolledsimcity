@@ -890,6 +890,12 @@ function buildRegion3Base(seed: string, lots: RegionLot[], src: RegionGrid): { c
   ctx.fillRect(0, 0, R3_CANVAS, R3_CANVAS);
   const view = grid.shade;
   const elevAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.elev[R * N + C]);
+  // quota per i confini dei lotti: ai bordi della regione usa la cella più vicina
+  // (non zero), così le cornici restano sul terreno e non pendono nel vuoto
+  const elevAtC = (R: number, C: number) => elevAt(
+    Math.max(0, Math.min(N - 1, R)),
+    Math.max(0, Math.min(N - 1, C)),
+  );
   const proj = (R: number, C: number, e: number) => ({ x: R3_CX + (C - R) * R3_HA, y: R3_CY + (C + R) * R3_HB - e });
   const buckets = buildRegion3Routes(seed, grid);
   // celle in ordine di profondità (R+C crescente), con le rotte inserite
@@ -965,8 +971,8 @@ function buildRegion3Base(seed: string, lots: RegionLot[], src: RegionGrid): { c
     const C1 = (lot.x + lot.w) * R3_S;
     const edge = (fixedR: boolean, pos: number, a0: number, a1: number) => {
       for (let u = a0; u < a1; u++) {
-        const ei1 = fixedR ? (elevAt(pos - 1, u) + elevAt(pos, u)) / 2 : (elevAt(u, pos - 1) + elevAt(u, pos)) / 2;
-        const ei2 = fixedR ? (elevAt(pos - 1, u + 1) + elevAt(pos, u + 1)) / 2 : (elevAt(u + 1, pos - 1) + elevAt(u + 1, pos)) / 2;
+        const ei1 = fixedR ? (elevAtC(pos - 1, u) + elevAtC(pos, u)) / 2 : (elevAtC(u, pos - 1) + elevAtC(u, pos)) / 2;
+        const ei2 = fixedR ? (elevAtC(pos - 1, u + 1) + elevAtC(pos, u + 1)) / 2 : (elevAtC(u + 1, pos - 1) + elevAtC(u + 1, pos)) / 2;
         const pa = fixedR ? proj(pos - 0.5, u, ei1) : proj(u, pos - 0.5, ei1);
         const pb = fixedR ? proj(pos - 0.5, u + 1, ei2) : proj(u + 1, pos - 0.5, ei2);
         ctx.moveTo(pa.x, pa.y);
