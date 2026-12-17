@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  Fragment, useCallback, useEffect, useRef, useState,
+  Fragment, useCallback, useEffect, useMemo, useRef, useState,
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
@@ -17,13 +17,13 @@ import { T, tileElevation } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '@/game/share';
 import GameIcon from './GameIcon';
-import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
+import type { BuildingKey, CityStats, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
 import { rotateTile, turnView, unrotateTile } from '@/game/view';
 import {
-  clampCamera, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
+  clampCamera, drawPreview, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
   type Camera, type OverlayKind, type OverlayMax, type TileCoord,
 } from './iso';
 
@@ -387,6 +387,7 @@ const CONTROLS: [string, string][] = [
   ['J / K / T / Y', 'Park · School · Train station · Landfill'],
   ['Building preview', 'Hover the map: the n×n footprint, the ghost building and whether it can be placed appear before clicking'],
   ['Structures panel', 'City data → Structures & costs: quantity built, size, cost, upkeep and benefits of every structure'],
+  ['Population chart', 'Click Pop in the bottom bar (or the Population tile in City data) to see the population trend'],
   ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
   ['G', 'Block grid overlay'],
   ['O', 'Budget & ordinances'],
@@ -542,9 +543,95 @@ function MiniRci({ rci, onOpen }: { rci: [number, number, number]; onOpen: () =>
   );
 }
 
+function PopulationChart({ history, onClose }: { history: number[]; onClose: () => void }) {
+  const vals = history.slice(-48);
+  const cur = vals.length ? vals[vals.length - 1] : 0;
+  const min = vals.length ? Math.min(...vals) : 0;
+  const max = vals.length ? Math.max(...vals) : 0;
+  const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  const delta = vals.length > 1 ? vals[vals.length - 1] - vals[0] : 0;
+  const W = 480, H = 200, padL = 46, padR = 14, padT = 14, padB = 26;
+  const x0 = padL, x1 = W - padR, y0 = padT, y1 = H - padB;
+  const lo = min === max ? Math.max(0, min - 10) : min - (max - min) * 0.12;
+  const hi = min === max ? max + 10 : max + (max - min) * 0.12;
+  const span = Math.max(1, hi - lo);
+  const pts = vals.map((v, i) => {
+    const x = vals.length > 1 ? x0 + ((x1 - x0) * i) / (vals.length - 1) : (x0 + x1) / 2;
+    const y = y1 - ((v - lo) / span) * (y1 - y0);
+    return [x, y] as [number, number];
+  });
+  const linePath = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  const areaPath = pts.length ? `${linePath} L${pts[pts.length - 1][0].toFixed(1)} ${y1} L${pts[0][0].toFixed(1)} ${y1} Z` : '';
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={onClose}>
+      <div className="w-[min(96%,36rem)] rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+          <span className="text-sm font-bold text-white">📈 Population trend</span>
+          <button onClick={onClose} aria-label="Close population chart" className="text-[#cfe4f6] hover:text-white">✕</button>
+        </div>
+        <div className="p-3 text-xs">
+          <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
+            <div>
+              <div className="text-[10px] uppercase tracking-wide text-[#5a6890]">Population</div>
+              <div className="text-2xl font-extrabold tabular-nums text-[#101c3d]">{Math.round(cur).toLocaleString('en-US')}</div>
+            </div>
+            <div className="text-[11px] text-[#2c3a60]">
+              Change: <b className={delta > 0 ? 'text-emerald-700' : delta < 0 ? 'text-rose-700' : ''}>{delta > 0 ? '+' : ''}{Math.round(delta).toLocaleString('en-US')}</b>
+            </div>
+            <div className="text-[11px] text-[#2c3a60]">Average: <b className="tabular-nums">{Math.round(avg).toLocaleString('en-US')}</b></div>
+            <div className="text-[11px] text-[#2c3a60]">Min / Max: <b className="tabular-nums">{Math.round(min).toLocaleString('en-US')} / {Math.round(max).toLocaleString('en-US')}</b></div>
+          </div>
+          {vals.length < 2 ? (
+            <p className="mt-4 rounded-lg border border-[#9fb0e0] bg-white/60 p-4 text-center text-[11px] text-[#3a4a78]">
+              Simulate a few days to see how the population changes day by day.
+            </p>
+          ) : (
+            <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 w-full rounded-lg border border-[#9fb0e0] bg-white/70" role="img" aria-label="Population chart">
+              <defs>
+                <linearGradient id="popAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="rgba(56, 189, 248, 0.55)" />
+                  <stop offset="100%" stopColor="rgba(56, 189, 248, 0.06)" />
+                </linearGradient>
+              </defs>
+              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                const y = y0 + (y1 - y0) * t;
+                const v = hi - (hi - lo) * t;
+                return (
+                  <g key={t}>
+                    <line x1={x0} y1={y} x2={x1} y2={y} stroke="rgba(60, 82, 140, 0.18)" strokeWidth="1" />
+                    <text x={x0 - 6} y={y + 3} textAnchor="end" fontSize="9" fill="#3a4a78">{Math.round(v).toLocaleString('en-US')}</text>
+                  </g>
+                );
+              })}
+              <path d={areaPath} fill="url(#popAreaGrad)" />
+              <path d={linePath} fill="none" stroke="#1d7fd0" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+              <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="3.4" fill="#1d7fd0" stroke="#ffffff" strokeWidth="1.4" />
+              <text x={x0} y={H - 8} fontSize="9" fill="#3a4a78">{vals.length} days ago</text>
+              <text x={x1} y={H - 8} textAnchor="end" fontSize="9" fill="#3a4a78">today</text>
+            </svg>
+          )}
+          <p className="mt-2 text-[10px] leading-snug text-[#4a5a84]">
+            Daily population recorded during the simulation (last {vals.length} of 48 days). The line rises when new residents move in and falls when people leave or homes are lost.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CityGame({ cityId, onExit, onLogout }: { cityId: string; onExit: () => void; onLogout: () => void }) {
   const [city, setCity] = useState<City | null>(null);
   const cityRef = useRef<City | null>(null);
+  // anteprima e cursore si disegnano nel loop animazioni senza ridisegnare la mappa
+  const uiRef = useRef<{ hover: TileCoord | null; preview: { tool: Tool; a: TileCoord; b: TileCoord } | null; tool: Tool; architectPlace: number | null; showPipes: boolean }>(
+    { hover: null, preview: null, tool: 'pan', architectPlace: null, showPipes: false },
+  );
+  const rafHover = useRef<number | null>(null);
+  const pendingHover = useRef<{ h: TileCoord | null } | null>(null);
+  const rafCam = useRef<number | null>(null);
+  const pendingCam = useRef<Camera | null>(null);
+  const rafPreview = useRef<number | null>(null);
+  const pendingPreview = useRef<{ p: { tool: Tool; a: TileCoord; b: TileCoord } | null } | null>(null);
   const [meta, setMeta] = useState<{ name: string; sx: number; sy: number; region: string; pw: number; ph: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -560,6 +647,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [pipeView, setPipeView] = useState(false);
   const [tool, setTool] = useState<Tool>('pan');
   const showPipes = pipeView || tool === 'pipe';
+  useEffect(() => () => {
+    if (rafHover.current !== null) cancelAnimationFrame(rafHover.current);
+    if (rafCam.current !== null) cancelAnimationFrame(rafCam.current);
+    if (rafPreview.current !== null) cancelAnimationFrame(rafPreview.current);
+  }, []);
   const [hoverTool, setHoverTool] = useState<Tool | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -587,6 +679,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [customReward, setCustomReward] = useState(15000);
   const [architectOpen, setArchitectOpen] = useState(false);
   const [architectPlace, setArchitectPlace] = useState<number | null>(null);
+  // i valori correnti per il loop di disegno (nessun re-render necessario)
+  useEffect(() => {
+    uiRef.current = { hover, preview, tool, architectPlace, showPipes };
+  }, [hover, preview, tool, architectPlace, showPipes]);
   const cheatBufRef = useRef('');
   const [cbName, setCbName] = useState('My Tower');
   const [cbSize, setCbSize] = useState(1);
@@ -604,6 +700,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
   const [structuresOpen, setStructuresOpen] = useState(false);
+  const [popChartOpen, setPopChartOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -627,6 +724,36 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   useEffect(() => { sizeRef.current = size; }, [size]);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState>(null);
+  const queueHover = useCallback((h: TileCoord | null) => {
+    pendingHover.current = { h };
+    if (rafHover.current !== null) return;
+    rafHover.current = requestAnimationFrame(() => {
+      rafHover.current = null;
+      const p = pendingHover.current;
+      pendingHover.current = null;
+      if (p) setHover(p.h);
+    });
+  }, []);
+  const queueCam = useCallback((c: Camera) => {
+    pendingCam.current = c;
+    if (rafCam.current !== null) return;
+    rafCam.current = requestAnimationFrame(() => {
+      rafCam.current = null;
+      const p = pendingCam.current;
+      pendingCam.current = null;
+      if (p) setCam(p);
+    });
+  }, []);
+  const queuePreview = useCallback((p: { tool: Tool; a: TileCoord; b: TileCoord } | null) => {
+    pendingPreview.current = { p };
+    if (rafPreview.current !== null) return;
+    rafPreview.current = requestAnimationFrame(() => {
+      rafPreview.current = null;
+      const v = pendingPreview.current;
+      pendingPreview.current = null;
+      if (v) setPreview(v.p);
+    });
+  }, []);
   const spaceRef = useRef(false);
 
   // ------------------------------------------------------------ caricamento
@@ -862,7 +989,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
-        setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
+        setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
         setArchitectPlace(null);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
@@ -1079,6 +1206,35 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     onLogout();
   }, [save, onLogout]);
 
+  // griglia dati in cache: si ricalcola solo quando la città cambia
+  const gridData = useMemo(() => {
+    if (!city || overlay === 'none') return null;
+    void version;
+    return city.dataGrid();
+  }, [city, overlay, version]);
+  const overlayMaxData = useMemo<OverlayMax>(() => {
+    if (!gridData) return { pol: 1, lv: 1, tr: 1, rci: 1, rciR: 1, rciC: 1, rciI: 1, aura: 1 };
+    let mPol = 0, mLv = 0, mTr = 0, mRci = 0, mRciR = 0, mRciC = 0, mRciI = 0, mAura = 0;
+    const auraArr = gridData.aura ?? [];
+    const rArr = gridData.rciR ?? [];
+    const cArr = gridData.rciC ?? [];
+    const iArr = gridData.rciI ?? [];
+    for (let i = 0; i < gridData.pol.length; i++) {
+      if (gridData.pol[i] > mPol) mPol = gridData.pol[i];
+      if (gridData.lv[i] > mLv) mLv = gridData.lv[i];
+      if (gridData.tr[i] > mTr) mTr = gridData.tr[i];
+      if (gridData.rci[i] > mRci) mRci = gridData.rci[i];
+      if (rArr[i] > mRciR) mRciR = rArr[i];
+      if (cArr[i] > mRciC) mRciC = cArr[i];
+      if (iArr[i] > mRciI) mRciI = iArr[i];
+      if (auraArr[i] > mAura) mAura = auraArr[i];
+    }
+    return {
+      pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1,
+      rciR: mRciR || 1, rciC: mRciC || 1, rciI: mRciI || 1, aura: mAura || 1,
+    };
+  }, [gridData]);
+
   // ---------------------------------------------------- scena statica + animazioni
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1102,51 +1258,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const sctx = sc.getContext('2d');
     if (!sctx) return;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    let grid: GridSnapshot | null = null;
-    let overlayMax: OverlayMax = { pol: 1, lv: 1, tr: 1, rci: 1, rciR: 1, rciC: 1, rciI: 1, aura: 1 };
-    if (overlay !== 'none') {
-      const g = city.dataGrid();
-      grid = g;
-      let mPol = 0, mLv = 0, mTr = 0, mRci = 0, mRciR = 0, mRciC = 0, mRciI = 0, mAura = 0;
-      const auraArr = g.aura ?? [];
-      const rArr = g.rciR ?? [];
-      const cArr = g.rciC ?? [];
-      const iArr = g.rciI ?? [];
-      for (let i = 0; i < g.pol.length; i++) {
-        if (g.pol[i] > mPol) mPol = g.pol[i];
-        if (g.lv[i] > mLv) mLv = g.lv[i];
-        if (g.tr[i] > mTr) mTr = g.tr[i];
-        if (g.rci[i] > mRci) mRci = g.rci[i];
-        if (rArr[i] > mRciR) mRciR = rArr[i];
-        if (cArr[i] > mRciC) mRciC = cArr[i];
-        if (iArr[i] > mRciI) mRciI = iArr[i];
-        if (auraArr[i] > mAura) mAura = auraArr[i];
-      }
-      overlayMax = {
-        pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1,
-        rciR: mRciR || 1, rciC: mRciC || 1, rciI: mRciI || 1, aura: mAura || 1,
-      };
-    }
-    let ghost: TileCoord[] | null = null;
-    if (preview) {
-      ghost = paintPath(city, preview.tool, preview.a, preview.b).map(([row, col]) => ({ row, col }));
-    }
-    // anteprima dell'impronta a terra dell'edificio da piazzare (misura n×n)
-    let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;
-    if (hover) {
-      if (architectPlace !== null) {
-        const plan = city.canPlaceCustomBuilding(architectPlace, hover.row, hover.col);
-        footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, customId: architectPlace };
-      } else if (isBuildingTool(tool)) {
-        const key = tool as Exclude<BuildingKey, ZoneType>;
-        const plan = city.canPlaceBuilding(key, hover.row, hover.col);
-        footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, key };
-      }
-    }
     drawScene(sctx, {
-      city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot, showPipes, neighbors,
-      ghostKind: preview ? (preview.tool === 'pipe' ? 'pipe' : preview.tool === 'wire' ? 'wire' : 'other') : undefined,
-      footprint,
+      city, cam, width: size.w, height: size.h, hover: null, overlay, grid: gridData, overlayMax: overlayMaxData,
+      gridLines, ghost: null, rot, showPipes, neighbors, skipPreview: true,
     });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -1154,7 +1268,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
-  }, [city, cam, size, hover, overlay, version, gridLines, preview, rot, showPipes, neighbors, tool, architectPlace]);
+  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -1177,6 +1291,26 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       ctx.drawImage(sc, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawAnimations(ctx, { city: c, cam: camRef.current, width: sz.w, height: sz.h, rot: rotRef.current }, ts / 1000);
+      // anteprima (cursore, trascinamento, impronta) sopra la scena in cache
+      const ui = uiRef.current;
+      let ghost: TileCoord[] | null = null;
+      if (ui.preview) ghost = paintPath(c, ui.preview.tool, ui.preview.a, ui.preview.b).map(([row, col]) => ({ row, col }));
+      let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;
+      if (ui.hover) {
+        if (ui.architectPlace !== null) {
+          const plan = c.canPlaceCustomBuilding(ui.architectPlace, ui.hover.row, ui.hover.col);
+          footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, customId: ui.architectPlace };
+        } else if (isBuildingTool(ui.tool)) {
+          const key = ui.tool as Exclude<BuildingKey, ZoneType>;
+          const plan = c.canPlaceBuilding(key, ui.hover.row, ui.hover.col);
+          footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, key };
+        }
+      }
+      drawPreview(ctx, {
+        city: c, cam: camRef.current, width: sz.w, height: sz.h, hover: ui.hover, ghost,
+        ghostKind: ui.preview ? (ui.preview.tool === 'pipe' ? 'pipe' : ui.preview.tool === 'wire' ? 'wire' : 'other') : undefined,
+        footprint, rot: rotRef.current, showPipes: ui.showPipes,
+      });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -1300,7 +1434,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const prev = hoverRef.current;
     if ((nh?.row ?? -1) !== (prev?.row ?? -1) || (nh?.col ?? -1) !== (prev?.col ?? -1)) {
       hoverRef.current = nh;
-      setHover(nh);
+      queueHover(nh);
     }
     const drag = dragRef.current;
     if (!drag) return;
@@ -1311,13 +1445,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const dv = (e.clientY - drag.startY) / hb;
       const dc = (du + dv) / 2;
       const dr = (dv - du) / 2;
-      setCam(clampCamera({ cx: drag.cam.cx - dc, cy: drag.cam.cy - dr, zoom: drag.cam.zoom }));
+      queueCam(clampCamera({ cx: drag.cam.cx - dc, cy: drag.cam.cy - dr, zoom: drag.cam.zoom }));
       return;
     }
     if (!nh) return;
     if (drag.current.row === nh.row && drag.current.col === nh.col) return;
     drag.current = nh;
-    setPreview({ tool: drag.tool, a: drag.start, b: nh });
+    queuePreview({ tool: drag.tool, a: drag.start, b: nh });
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -1525,12 +1659,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <span className="hidden rounded border border-[#5f78b8]/40 bg-white/40 px-1.5 py-0.5 text-[11px] text-[#253a6a] md:inline">
             sector ({meta?.sx},{meta?.sy}) · {meta?.region}
           </span>
-          <span
-            title="Residents living in the city"
-            className="shrink-0 rounded border border-[#4a64a8]/45 bg-white/55 px-2 py-0.5 text-xs font-extrabold text-[#14224c]"
+          <button
+            onClick={() => setPopChartOpen(true)}
+            title="Residents living in the city — click for the population trend"
+            className="shrink-0 rounded border border-[#4a64a8]/45 bg-white/55 px-2 py-0.5 text-xs font-extrabold text-[#14224c] transition hover:border-sky-500/70 hover:bg-white/85"
           >
-            Pop: {Math.round(s.population).toLocaleString('en-US')}
-          </span>
+            📈 Pop: {Math.round(s.population).toLocaleString('en-US')}
+          </button>
         </div>
         <div className="flex items-center gap-2 text-sm tabular-nums">
           <span className="rounded border border-[#4a64a8]/45 bg-white/45 px-2 py-0.5 text-xs font-semibold text-[#18264f]">{MONTHS[city.month]} {city.year}</span>
@@ -1647,7 +1782,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
-            onPointerLeave={() => { hoverRef.current = null; setHover(null); }}
+            onPointerLeave={() => { hoverRef.current = null; queueHover(null); }}
             onWheel={onWheel}
             onContextMenu={(e) => e.preventDefault()}
             className={`absolute inset-0 h-full w-full touch-none select-none ${tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
@@ -2074,10 +2209,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
-                  <div className="text-[10px] text-[#5a6890]">Population</div>
+                <button
+                  onClick={() => setPopChartOpen(true)}
+                  title="Population trend"
+                  className="rounded-lg border border-[#9fb0e0] bg-white/60 px-1 py-1.5 transition hover:border-sky-500/60 hover:bg-white/90"
+                >
+                  <div className="text-[10px] text-[#5a6890]">Population 📈</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.population).toLocaleString('en-US')}</div>
-                </div>
+                </button>
                 <div className="rounded-lg bg-white/60 px-1 py-1.5 border border-[#9fb0e0]">
                   <div className="text-[10px] text-[#5a6890]">Jobs</div>
                   <div className="font-semibold tabular-nums text-[#101c3d]">{Math.round(s.jobs).toLocaleString('en-US')}</div>
@@ -2199,6 +2338,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             </div>
           </div>
         )}
+
+        {popChartOpen && <PopulationChart history={s.history ?? []} onClose={() => setPopChartOpen(false)} />}
 
         {/* Pannello delle strutture: quantità, costi e benefici */}
         {structuresOpen && (() => {

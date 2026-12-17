@@ -446,11 +446,12 @@ export class City {
           this.pipes[i] = 1;
           if (cur === 0) this.clearTrees(i);
         } else if (conn.kind === 'wire') {
-          // la linea elettrica entra dal confine sopra qualunque superficie
-          if (ter === T.ROCK) break;
+          // la linea elettrica entra dal confine su terreno/zone/edifici, non sulla strada
+          if (ter === T.ROCK || isRoadCode(cur)) break;
           this.wires[i] = 1;
           if (cur === 0) this.clearTrees(i);
         } else if (cur === 0) {
+          if (this.wires[i] === 1) break;
           this.removeEmpty(i);
           this.types[i] = code;
           this.clearTrees(i);
@@ -829,6 +830,13 @@ export class City {
     }
   }
 
+  /** Pulizia dei vecchi salvataggi: l'elettricità non può stare su un tile di strada. */
+  fixWiresOnRoads() {
+    for (let i = 0; i < TILE; i++) {
+      if (this.wires[i] === 1 && isRoadCode(this.types[i])) this.wires[i] = 0;
+    }
+  }
+
   /** Ricostruisce edifici, indici delle zone e terreno libero dopo load o modifiche. */
   rebuild() {
     this.buildings.clear();
@@ -1119,6 +1127,8 @@ export class City {
       if (this.wires[i] === 1) return { changed: false, cost: 0 };
       const tt = this.terrain.tiles[i];
       if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Power lines cannot cross rock' };
+      // l'elettricità non può stare sulla strada: i pali vanno su terreno, zone o edifici
+      if (isRoadCode(cur)) return { changed: false, cost: 0, message: 'Power lines cannot be on roads' };
       this.wires[i] = 1;
       if (cur === 0) this.clearTrees(i);
       return { changed: true, cost: 5 };
@@ -1153,6 +1163,7 @@ export class City {
       const tt = this.terrain.tiles[i];
       const water = !this.isLand(row, col);
       if (cur === targetCode) return { changed: false, cost: 0 };
+      if (this.wires[i] === 1) return { changed: false, cost: 0, message: 'Power lines cannot be on roads: remove the power line first' };
       if (kind === 'railtrack') {
         if (water) return { changed: false, cost: 0, message: 'Rail tracks need land' };
         if (tt === T.ROCK) return { changed: false, cost: 0, message: 'Cannot build rail tracks on rock' };

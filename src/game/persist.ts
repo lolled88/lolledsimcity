@@ -384,6 +384,7 @@ export async function decodeCitySave(seed: string, sx: number, sy: number, bytes
   if (dec.pipes) city.pipes = dec.pipes;
   if (dec.wires) city.wires = dec.wires;
   if (!dec.pipes || !dec.wires) city.migrateLegacyPipes();
+  city.fixWiresOnRoads();
   city.rebuild();
   return city;
 }

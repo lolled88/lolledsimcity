@@ -99,6 +99,13 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 - `scenecheck.js` (rendering: lotti 2×1…4×4, vista sotterranea, cartelli dei collegamenti, varianti street/avenue/highway/railtrack, pali sopra zone e strade, overlay reti, anteprima della linea, impronta n×n verde/rossa con fantasma, vignetta, cantieri animati, uccelli e ombre delle nuvole)
 - `node --test tests/e2e.mjs` sul sito pubblicato (API: `incoming` dei vicini e `connections` nello stato)
 
+## 9. Revisione 5 — elettricità fuori dalla strada, grafica e animazioni, grafico popolazione, meno lag
+
+1. **Elettricità non sulla strada**: la linea elettrica non si può posare su un tile di strada (messaggio “Power lines cannot be on roads”) né una strada sopra un palo (“remove the power line first”); resta ammessa su terreno, zone ed edifici (e sull'acqua). I vecchi salvataggi con pali sulla strada vengono ripuliti al caricamento (`fixWiresOnRoads`); i collegamenti in arrivo si fermano prima delle strade.
+2. **Grafica e animazioni**: pedoni ridisegnati (gambe e braccia in movimento, cappotti, capelli, pelle e borse variabili), veicoli diversificati (auto, furgoni e camion con cassone), semafori animati agli incroci (verde/giallo/rosso), tombini, macchie d'olio e segni di pneumatici sulle strade, riflessi sulle vetrate, treni anche sui binari della città, ombre di nuvole, uccelli, fumo morbido e luci delle auto.
+3. **Grafico della popolazione**: cliccando “📈 Pop” nella barra in basso o il riquadro Population in City data si apre il grafico SVG dell'andamento giornaliero (ultimi 48 giorni) con variazione, media, minimo/massimo e asse dei giorni.
+4. **Lag ridotto**: la scena base è in cache e l'anteprima (cursore, trascinamento, impronta) si disegna ogni frame con `drawPreview` senza ridisegnare la mappa; hover, camera e anteprima sono raggruppati in `requestAnimationFrame`; la griglia dati e i massimi degli overlay sono memorizzati per versione; l'attività delle strade è in cache tra i frame (si azzera a ogni giorno simulato); a zoom basso si saltano pedoni, barche, cantieri e auto doppie.
+
 ## 8. Revisione 4 — anteprima più chiara, quartieri pieni, mappe pulite, regione 32×32 e lotti di città
 
 1. **Anteprima dell'impronta più visibile**: tile verdi/rossi più marcati (42-44% di riempimento, bordo 1.9 px), contorno tratteggiato dell'intero lotto n×n, fantasma dell'edificio e targhetta `n×n` più grande; la barra di stato in basso mostra nome, misura, costo o motivo del divieto, e la palette indica la misura di ogni edificio.

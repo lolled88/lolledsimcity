@@ -46,6 +46,9 @@ function fract(v: number) {
   return v - Math.floor(v);
 }
 
+// cache dell'attività locale tra un frame e l'altro (si azzera a ogni giorno simulato)
+const activityCache = new WeakMap<City, { sig: string; map: Map<number, number> }>();
+
 export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, time: number) {
   const { city, cam, width: w, height: h } = input;
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;
@@ -158,7 +161,13 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   // ============================================================== auto
   // auto e pedoni solo dove ci sono case o edifici: l'attività del quartiere
   // (residenti + posti di lavoro entro 3 tile) decide quante persone e auto
-  const actCache = new Map<number, number>();
+  const actSig = `${city.generated}:${city.zoneTiles.length}:${city.buildings.size}:${city.types.length}`;
+  let actEntry = activityCache.get(city);
+  if (!actEntry || actEntry.sig !== actSig) {
+    actEntry = { sig: actSig, map: new Map<number, number>() };
+    activityCache.set(city, actEntry);
+  }
+  const actCache = actEntry.map;
   const activityOf = (r: number, c: number): number => {
     const key = r * MAP_W + c;
     let a = actCache.get(key);
@@ -220,7 +229,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         if (share <= 0) continue;
         const roll = hash2i(c, r, 211 + dir[0] * 7 + dir[1] * 13);
         if (roll > share) continue;
-        const count = roll < share * 0.24 ? 2 : 1;
+        const count = roll < share * 0.24 && zoom >= 0.8 ? 2 : 1;
         for (let k = 0; k < count; k++) {
           const seed = hash2i(c + k * 31, r + k * 17, 223 + dir[0] * 5 + dir[1] * 9);
           const speed = 0.16 + seed * 0.12;
@@ -234,14 +243,55 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const x = pt.x - lane;
           const y = pt.y + latY;
           const angle = Math.atan2(pt.gy, pt.gx) + (forward ? 0 : Math.PI);
-          drawCar(ctx, x, y, angle, zoom, Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length));
+          const kr = hash2i(c + k * 13, r + 3, 239);
+          const kind = kr > 0.93 ? 2 : kr > 0.82 ? 1 : 0;
+          drawCar(ctx, x, y, angle, zoom, Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length), kind);
         }
       }
     }
   }
 
+  // ============================================================== semafori agli incroci
+  if (zoom >= 0.75) {
+    for (let s = sMin; s <= sMax; s++) {
+      for (let d = dMax; d >= dMin; d--) {
+        if (((s + d) & 1) !== 0) continue;
+        const R = (s - d) >> 1;
+        const C = (s + d) >> 1;
+        if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
+        const [r, c] = unrotateTile(rot, R, C);
+        const i = r * MAP_W + c;
+        if (!isDriveCode(types[i])) continue;
+        if (hash2i(c, r, 331) < 0.45) continue;
+        let deg = 0;
+        for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as P[]) {
+          const Rn = R + dR;
+          const Cn = C + dC;
+          if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
+          const [nr, nc] = unrotateTile(rot, Rn, Cn);
+          if (isDriveCode(types[nr * MAP_W + nc])) deg++;
+        }
+        if (deg < 3) continue;
+        const [x, y] = projRC(R, C, r, c);
+        const k = Math.max(0.6, Math.min(1.4, zoom));
+        const phase = (time * 0.55 + hash2i(c, r, 337)) % 1;
+        const state = phase < 0.46 ? 0 : phase < 0.54 ? 1 : 2;
+        const col = state === 0 ? '80, 230, 120' : state === 1 ? '255, 210, 80' : '255, 82, 72';
+        ctx.strokeStyle = 'rgba(36, 42, 50, 0.9)';
+        ctx.lineWidth = Math.max(1, 1.4 * k);
+        ctx.beginPath(); ctx.moveTo(x + ha * 0.42, y - hb * 0.05); ctx.lineTo(x + ha * 0.42, y - 10 * k); ctx.stroke();
+        ctx.fillStyle = 'rgba(20, 24, 30, 0.92)';
+        ctx.fillRect(x + ha * 0.42 - 2.2 * k, y - 14 * k, 4.4 * k, 7.2 * k);
+        ctx.fillStyle = `rgba(${col}, 0.3)`;
+        ctx.beginPath(); ctx.arc(x + ha * 0.42, y - 11.2 * k, 4.2 * k, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(${col}, 0.98)`;
+        ctx.beginPath(); ctx.arc(x + ha * 0.42, y - 11.2 * k, 1.8 * k, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
   // ============================================================== pedoni sui marciapiedi
-  for (let s = sMin; s <= sMax; s++) {
+  for (let s = sMin; s <= sMax && zoom >= 0.75; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
@@ -269,12 +319,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const off = side * 0.4;
         const x = pt.x - ha * off;
         const y = pt.y + (dir[0] === 0 ? hb : -hb) * off;
-        ctx.fillStyle = 'rgba(8, 16, 28, 0.35)';
-        ctx.beginPath(); ctx.ellipse(x + 1.2 * zoom, y + 0.8 * zoom, 1.7 * zoom, 0.8 * zoom, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = seed > 0.5 ? '#3f5f8a' : '#7a4a3c';
-        ctx.beginPath(); ctx.arc(x, y - 2 * zoom, Math.max(0.9, 1.5 * zoom), 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#e8c9a6';
-        ctx.beginPath(); ctx.arc(x, y - 3.6 * zoom, Math.max(0.7, 1.05 * zoom), 0, Math.PI * 2); ctx.fill();
+        drawPed(ctx, x, y, zoom, seed, time);
       }
     }
   }
@@ -378,6 +423,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const [r, c] = unrotateTile(rot, R, C);
       const t = tiles[r * MAP_W + c];
       if (t !== T.WATER && t !== T.RIVER) continue;
+      if (zoom < 0.7) continue;
       const port = nearPort(r, c);
       const coast = !port && t === T.WATER && nearCoast(r, c, 3);
       if (!port && !coast) continue; // niente barche in mezzo al mare aperto
@@ -449,7 +495,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== cantieri in corso
-  for (const b of city.buildings.values()) {
+  if (zoom >= 0.6) for (const b of city.buildings.values()) {
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
@@ -467,7 +513,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     constructionFx(ctx, sx, cyBase, bw, bh, maxH * prog, maxH, zoom, time, hash2i(c, r, 401));
   }
   // cantieri delle zone (lotti in crescita)
-  for (const [o, stamp] of city.zoneStamps) {
+  if (zoom >= 0.6) for (const [o, stamp] of city.zoneStamps) {
     const r = Math.floor(o / MAP_W);
     const c = o % MAP_W;
     if (!inView(r, c)) continue;
@@ -680,9 +726,63 @@ function constructionFx(
   }
 }
 
-function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, colorIdx: number) {
-  const len = Math.max(2.4, 6.2 * zoom);
-  const wid = Math.max(1.5, 3.1 * zoom);
+const PED_COLORS = ['#3f5f8a', '#7a4a3c', '#4f7a54', '#8a6a3e', '#6b4f7a', '#3f6a72', '#a05a4e', '#c9b28a'];
+const PED_SKIN = ['#e8c9a6', '#d9b08c', '#b98a62', '#f0d4b8', '#8a5c3c'];
+const PED_HAIR = ['#2a221c', '#4a3524', '#7a5a34', '#c9b28a', '#1c1c20'];
+
+function drawPed(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, seed: number, time: number) {
+  const k = Math.max(0.55, Math.min(1.4, zoom));
+  const step = Math.sin(time * 7 + seed * 31);
+  const bob = Math.abs(step) * 0.9 * k;
+  // ombra
+  ctx.fillStyle = 'rgba(8, 16, 28, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(x + 1.2 * k, y + 0.9 * k, 2.1 * k, 0.85 * k, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // gambe
+  ctx.strokeStyle = seed > 0.5 ? '#2f3a4a' : '#4a3c30';
+  ctx.lineWidth = Math.max(0.8, 1.1 * k);
+  ctx.beginPath();
+  ctx.moveTo(x - 0.5 * k, y - 2.4 * k - bob);
+  ctx.lineTo(x - 0.5 * k - step * 1.2 * k, y - 0.15 * k);
+  ctx.moveTo(x + 0.5 * k, y - 2.4 * k - bob);
+  ctx.lineTo(x + 0.5 * k + step * 1.2 * k, y - 0.15 * k);
+  ctx.stroke();
+  // busto / cappotto
+  const coat = PED_COLORS[Math.floor(seed * PED_COLORS.length) % PED_COLORS.length];
+  ctx.fillStyle = coat;
+  ctx.beginPath();
+  ctx.roundRect(x - 1.15 * k, y - 5.5 * k - bob, 2.3 * k, 3.5 * k, 0.8 * k);
+  ctx.fill();
+  // braccia
+  ctx.strokeStyle = coat;
+  ctx.lineWidth = Math.max(0.7, 0.9 * k);
+  ctx.beginPath();
+  ctx.moveTo(x - 1.1 * k, y - 4.6 * k - bob);
+  ctx.lineTo(x - 1.6 * k - step * 0.8 * k, y - 3 * k - bob);
+  ctx.moveTo(x + 1.1 * k, y - 4.6 * k - bob);
+  ctx.lineTo(x + 1.6 * k + step * 0.8 * k, y - 3 * k - bob);
+  ctx.stroke();
+  // testa e capelli
+  ctx.fillStyle = PED_SKIN[Math.floor(seed * 17 * PED_SKIN.length) % PED_SKIN.length];
+  ctx.beginPath();
+  ctx.arc(x, y - 6.6 * k - bob, 1.25 * k, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PED_HAIR[Math.floor(seed * 29 * PED_HAIR.length) % PED_HAIR.length];
+  ctx.beginPath();
+  ctx.arc(x, y - 7.15 * k - bob, 1.05 * k, Math.PI, Math.PI * 2);
+  ctx.fill();
+  if (seed > 0.74) {
+    // borsa o zaino
+    ctx.fillStyle = '#7a5a3c';
+    ctx.fillRect(x + 1.3 * k, y - 3.7 * k - bob, 1.2 * k, 1.6 * k);
+  }
+}
+
+function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, colorIdx: number, kind = 0) {
+  const k = Math.max(0.55, Math.min(1.5, zoom));
+  const len = Math.max(2.4, (kind === 2 ? 11 : kind === 1 ? 8.4 : 6.2) * zoom);
+  const wid = Math.max(1.5, (kind === 2 ? 4.2 : kind === 1 ? 3.5 : 3.1) * zoom);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
@@ -690,19 +790,47 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
   ctx.beginPath();
   ctx.ellipse(-1 * zoom, 1.4 * zoom, len * 0.62, wid * 0.62, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = CAR_COLORS[colorIdx % CAR_COLORS.length];
-  ctx.beginPath();
-  ctx.roundRect(-len / 2, -wid / 2, len, wid, Math.max(1, 1.4 * zoom));
-  ctx.fill();
-  ctx.fillStyle = 'rgba(210, 234, 250, 0.85)';
-  ctx.beginPath();
-  ctx.roundRect(-len * 0.16, -wid * 0.38, len * 0.34, wid * 0.76, Math.max(0.6, 0.8 * zoom));
-  ctx.fill();
-  ctx.fillStyle = 'rgba(20, 30, 40, 0.55)';
-  ctx.beginPath();
-  ctx.roundRect(len * 0.22, -wid * 0.34, len * 0.2, wid * 0.68, Math.max(0.5, 0.6 * zoom));
-  ctx.fill();
-  // wheels
+  if (kind === 2) {
+    // camion: cassone chiaro dietro e cabina colorata davanti
+    ctx.fillStyle = 'rgba(232, 236, 240, 0.95)';
+    ctx.beginPath();
+    ctx.roundRect(-len * 0.48, -wid * 0.52, len * 0.62, wid * 1.04, Math.max(0.5, 0.7 * zoom));
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150, 158, 166, 0.6)';
+    ctx.lineWidth = Math.max(0.5, 0.6 * k);
+    for (let i = 0; i < 3; i++) {
+      const px = -len * 0.42 + i * len * 0.17;
+      ctx.beginPath(); ctx.moveTo(px, -wid * 0.5); ctx.lineTo(px, wid * 0.5); ctx.stroke();
+    }
+    ctx.fillStyle = CAR_COLORS[colorIdx % CAR_COLORS.length];
+    ctx.beginPath();
+    ctx.roundRect(len * 0.16, -wid * 0.5, len * 0.32, wid, Math.max(0.6, 1 * zoom));
+    ctx.fill();
+    ctx.fillStyle = 'rgba(190, 226, 246, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(len * 0.27, -wid * 0.36, len * 0.15, wid * 0.72, Math.max(0.4, 0.5 * zoom));
+    ctx.fill();
+  } else {
+    // auto o furgone: carrozzeria, parabrezza e lunotto
+    ctx.fillStyle = CAR_COLORS[colorIdx % CAR_COLORS.length];
+    ctx.beginPath();
+    ctx.roundRect(-len / 2, -wid / 2, len, wid, Math.max(1, 1.4 * zoom));
+    ctx.fill();
+    ctx.fillStyle = kind === 1 ? 'rgba(236, 240, 244, 0.75)' : 'rgba(210, 234, 250, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(-len * 0.16, -wid * 0.38, kind === 1 ? len * 0.5 : len * 0.34, wid * 0.76, Math.max(0.6, 0.8 * zoom));
+    ctx.fill();
+    ctx.fillStyle = 'rgba(20, 30, 40, 0.55)';
+    ctx.beginPath();
+    ctx.roundRect(len * 0.22, -wid * 0.34, len * 0.2, wid * 0.68, Math.max(0.5, 0.6 * zoom));
+    ctx.fill();
+    if (kind === 1) {
+      ctx.strokeStyle = 'rgba(80, 86, 94, 0.5)';
+      ctx.lineWidth = Math.max(0.5, 0.6 * zoom);
+      ctx.beginPath(); ctx.moveTo(-len * 0.08, -wid * 0.42); ctx.lineTo(-len * 0.08, wid * 0.42); ctx.stroke();
+    }
+  }
+  // ruote
   ctx.fillStyle = 'rgba(16, 18, 22, 0.9)';
   for (const wx of [-len * 0.3, len * 0.28]) {
     ctx.beginPath();
@@ -710,7 +838,7 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
     ctx.roundRect(wx, wid * 0.38, len * 0.15, wid * 0.24, Math.max(0.4, 0.5 * zoom));
     ctx.fill();
   }
-  // headlights and tail lights
+  // fari e luci posteriori
   ctx.fillStyle = 'rgba(255, 244, 190, 0.9)';
   ctx.beginPath();
   ctx.roundRect(len * 0.42, -wid * 0.38, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));

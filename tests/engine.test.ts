@@ -804,13 +804,23 @@ async function main() {
     check('reti: la water pipe va sotto una strada senza togliere la strada',
       road.changed && pipe.changed && pc.types[i0] === CODE.road && pc.pipes[i0] === 1 && pc.pipes[i0 + 1] === 1,
       [pc.types[i0], pc.pipes[i0]]);
-    // la linea elettrica è un layer: passa sopra la strada senza cambiarla
-    const wire = pc.apply([{ type: 'wire', row: r0, col: c0 }, { type: 'wire', row: r0, col: c0 + 1 }]);
-    check('reti: la linea elettrica passa sopra la strada senza cambiarla',
-      wire.changed && pc.types[i0] === CODE.road && pc.wires[i0] === 1 && pc.wires[i0 + 1] === 1,
-      [wire, pc.types[i0], pc.wires[i0]]);
+    // l'elettricità non può stare sulla strada: i pali vanno accanto, anche su zone ed edifici
+    const wireOnRoad = pc.apply([{ type: 'wire', row: r0, col: c0 }]);
+    check('reti: l\'elettricità non può stare sulla strada',
+      !wireOnRoad.changed && wireOnRoad.message === 'Power lines cannot be on roads' && pc.wires[i0] === 0,
+      wireOnRoad);
+    const wire = pc.apply([{ type: 'wire', row: r0 + 1, col: c0 }, { type: 'wire', row: r0 + 1, col: c0 + 1 }]);
+    const wi0 = (r0 + 1) * MAP_W + c0;
+    check('reti: la linea elettrica si posa accanto alla strada',
+      wire.changed && pc.types[i0] === CODE.road && pc.types[wi0] === 0 && pc.wires[wi0] === 1 && pc.wires[wi0 + 1] === 1,
+      [wire, pc.types[wi0], pc.wires[wi0]]);
     check('reti: la linea elettrica non si posa due volte sullo stesso tile',
-      !pc.apply([{ type: 'wire', row: r0, col: c0 }]).changed);
+      !pc.apply([{ type: 'wire', row: r0 + 1, col: c0 }]).changed);
+    // una strada non si può costruire sopra una linea elettrica
+    const roadOnWire = pc.apply([{ type: 'road', row: r0 + 1, col: c0 }]);
+    check('reti: la strada non passa sopra l\'elettricità',
+      !roadOnWire.changed && pc.types[wi0] === 0 && pc.wires[wi0] === 1 &&
+      /Power lines cannot be on roads/.test(roadOnWire.message ?? ''), roadOnWire);
     // tubo e linea su terreno libero: zona ed edificio possono andarci sopra
     const fr = A.r + 2;
     const fc = A.c + 2;
@@ -859,25 +869,25 @@ async function main() {
     const wireRock = ri >= 0 ? pc.apply([{ type: 'wire', row: rr, col: rc }]) : { changed: false };
     check('reti: né tubo né linea sulla roccia',
       ri >= 0 && !pipeRock.changed && !wireRock.changed && pc.wires[ri] === 0 && pc.pipes[ri] === 0);
-    // salvataggio blob: versione 5 con tubi e linee
+    // salvataggio blob: versione 6 con tubi e linee
     const rawPipes = encodeCity(pc.types, pc.levA, pc.levB, pc.levR, pc.levC, undefined, pc.terrain, pc.pipes, pc.wires);
     const decPipes = decodeCity(rawPipes);
     check('reti: tubi e linee salvati e ricaricati nel blob mappa',
-      !!decPipes.pipes && !!decPipes.wires && decPipes.pipes[i0] === 1 && decPipes.wires[i0] === 1 &&
-      decPipes.pipes[fi] === 1 && decPipes.wires[fi] === 1 && decPipes.wires[wi] === 1);
+      !!decPipes.pipes && !!decPipes.wires && decPipes.pipes[i0] === 1 && decPipes.wires[i0] === 0 &&
+      decPipes.pipes[fi] === 1 && decPipes.wires[fi] === 1 && decPipes.wires[wi0] === 1 && decPipes.wires[wi] === 1);
     const bytes = await encodeCitySave(pc);
     const saved = await decodeCitySave(pc.seed, pc.sx, pc.sy, bytes);
     check('reti: restano dopo il salvataggio completo',
-      saved.pipes[i0] === 1 && saved.wires[i0] === 1 && saved.types[i0] === CODE.road);
-    // ruspa: toglie la strada ma non i layer; sulla terra vuota toglie tubo e linea
+      saved.pipes[i0] === 1 && saved.wires[wi0] === 1 && saved.types[i0] === CODE.road);
+    // ruspa: toglie la strada ma non il tubo; la linea accanto resta
     saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
-    check('reti: ruspare la strada lascia tubo e linea al loro posto',
-      saved.types[i0] === 0 && saved.pipes[i0] === 1 && saved.wires[i0] === 1,
-      [saved.types[i0], saved.pipes[i0], saved.wires[i0]]);
+    check('reti: ruspare la strada lascia il tubo e la linea accanto',
+      saved.types[i0] === 0 && saved.pipes[i0] === 1 && saved.wires[i0] === 0 && saved.wires[wi0] === 1,
+      [saved.types[i0], saved.pipes[i0], saved.wires[wi0]]);
     saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
-    check('reti: la ruspa sul vuoto toglie il tubo', saved.pipes[i0] === 0 && saved.wires[i0] === 1);
-    saved.apply([{ type: 'bulldoze', row: r0, col: c0 }]);
-    check('reti: la ruspa sul vuoto toglie la linea', saved.wires[i0] === 0);
+    check('reti: la ruspa sul vuoto toglie il tubo', saved.pipes[i0] === 0 && saved.wires[wi0] === 1);
+    saved.apply([{ type: 'bulldoze', row: r0 + 1, col: c0 }]);
+    check('reti: la ruspa sul vuoto toglie la linea', saved.wires[wi0] === 0);
     saved.apply([{ type: 'bulldoze', row: br, col: bc2 }]);
     check('reti: ruspare l\'edificio lascia tubo e linea',
       saved.types[bi] === 0 && saved.pipes[bi] === 1 && saved.wires[bi] === 1,
@@ -1293,13 +1303,13 @@ async function main() {
     check('lotti: l\'anteprima dell\'impronta funziona nel lotto grande',
       planBig.ok && planBig.origin.row === 120 && planBig.origin.col === 280 && planBig.size === 2, planBig);
     // salvataggio e ricarica del lotto rettangolare (codec v6 con dimensioni)
-    big.apply([{ type: 'pipe', row: 120, col: 300 }, { type: 'wire', row: 120, col: 300 }, { type: 'road', row: 200, col: 400 }]);
+    big.apply([{ type: 'pipe', row: 120, col: 300 }, { type: 'wire', row: 121, col: 300 }, { type: 'road', row: 200, col: 400 }]);
     const savedBytes = await encodeCitySave(big);
     const reloaded = await decodeCitySave(big.seed, big.sx, big.sy, savedBytes);
     check('lotti: il lotto rettangolare si salva e si ricarica con le sue dimensioni',
       reloaded.plotW === 2 && reloaded.plotH === 1 && reloaded.w === 512 && reloaded.h === 256 &&
       reloaded.types[120 * 512 + 300] === CODE.road && reloaded.pipes[120 * 512 + 300] === 1 &&
-      reloaded.wires[120 * 512 + 300] === 1 && reloaded.types[200 * 512 + 400] === CODE.road,
+      reloaded.wires[121 * 512 + 300] === 1 && reloaded.types[200 * 512 + 400] === CODE.road,
       [reloaded.plotW, reloaded.plotH, reloaded.w, reloaded.h]);
     // rotazione della vista su una mappa rettangolare: le coordinate tornano
     let rotOk = true;
@@ -1333,7 +1343,8 @@ async function main() {
     gz.apply([{ type: 'coal', row: A.r, col: A.c + 2 }, { type: 'water', row: A.r, col: A.c + 11 }]);
     const nets: Op[] = [];
     for (let dy = 0; dy <= 14; dy++) for (let dx = 0; dx <= 14; dx++) {
-      nets.push({ type: 'wire', row: A.r + dy, col: A.c + dx }, { type: 'pipe', row: A.r + dy, col: A.c + dx });
+      if (A.r + dy !== rr) nets.push({ type: 'wire', row: A.r + dy, col: A.c + dx });
+      nets.push({ type: 'pipe', row: A.r + dy, col: A.c + dx });
     }
     gz.apply(nets);
     for (let d = 0; d < 50; d++) gz.simulate([], []);
@@ -1344,6 +1355,50 @@ async function main() {
     const layers = gz.siteLayers();
     check('zone: la strada è collegata anche alle file interne',
       layers.roads[rr * MAP_W + A.c + 6] === 1 && layers.roadNode(rr * MAP_W + A.c + 6));
+  }
+
+  // ------------------------------------------- grafico dell'andamento della popolazione
+  {
+    const hc = new City('regione-test', 13, 14);
+    hc.funds = 500000;
+    const H0 = findBuildable(hc, 10, 10);
+    hc.apply([
+      { type: 'road', row: H0.r + 5, col: H0.c + 2 }, { type: 'road', row: H0.r + 5, col: H0.c + 3 },
+      { type: 'zone', zone: 'r', row: H0.r + 4, col: H0.c + 2 }, { type: 'zone', zone: 'r', row: H0.r + 4, col: H0.c + 3 },
+    ]);
+    for (let d = 0; d < 6; d++) hc.simulate([], []);
+    const hist = hc.stats.history;
+    check('popolazione: lo storico giornaliero cresce e resta negli ultimi 48 giorni',
+      hist.length >= 6 && hist.length <= 48 && hist[hist.length - 1] === hc.stats.population && hist.every((v) => v >= 0),
+      hist);
+    const st = stateOf(hc);
+    check('popolazione: lo storico entra nel salvataggio', !!st.stats && st.stats.history.length === hist.length);
+    const cp = new City('regione-test', 13, 14);
+    applyState(cp, JSON.parse(JSON.stringify(st)));
+    check('popolazione: lo storico si rilegge dopo il salvataggio', cp.stats.history.length === hist.length);
+  }
+
+  // ------------------------------------------- elettricità: non sulla strada
+  {
+    const ec = new City('regione-test', 13, 15);
+    ec.funds = 100000;
+    const E0 = findBuildable(ec, 10, 10);
+    ec.apply([{ type: 'road', row: E0.r + 5, col: E0.c + 2 }, { type: 'road', row: E0.r + 5, col: E0.c + 3 }]);
+    const wireOnRoad = ec.apply([{ type: 'wire', row: E0.r + 5, col: E0.c + 2 }]);
+    const wireNext = ec.apply([{ type: 'wire', row: E0.r + 4, col: E0.c + 2 }]);
+    check('elettricità: vietata sulla strada, ammessa accanto',
+      !wireOnRoad.changed && wireOnRoad.message === 'Power lines cannot be on roads' &&
+      wireNext.changed && ec.wires[(E0.r + 4) * MAP_W + E0.c + 2] === 1 &&
+      ec.wires[(E0.r + 5) * MAP_W + E0.c + 2] === 0,
+      [wireOnRoad, wireNext]);
+    // un vecchio salvataggio con elettricità sulla strada viene ripulito al caricamento
+    const oldWires = ec.wires.slice();
+    oldWires[(E0.r + 5) * MAP_W + E0.c + 2] = 1;
+    const enc = encodeCity(ec.types, ec.levA, ec.levB, ec.levR, ec.levC, undefined, ec.terrain, ec.pipes, oldWires, ec.w, ec.h);
+    const saved = await decodeCitySave(ec.seed, ec.sx, ec.sy, await deflate(enc));
+    check('elettricità: al caricamento i pali sulla strada vengono tolti',
+      saved.wires[(E0.r + 5) * MAP_W + E0.c + 2] === 0 && saved.wires[(E0.r + 4) * MAP_W + E0.c + 2] === 1 &&
+      saved.types[(E0.r + 5) * MAP_W + E0.c + 2] === CODE.road);
   }
 
   if (failures) {

@@ -52,16 +52,12 @@ export interface OverlayMax {
   aura?: number;
 }
 
-export interface DrawInput {
+export interface PreviewInput {
   city: City;
   cam: Camera;
   width: number;
   height: number;
   hover: TileCoord | null;
-  overlay: OverlayKind;
-  grid: GridSnapshot | null;
-  overlayMax: OverlayMax;
-  gridLines?: boolean;
   /** anteprima del trascinamento in corso (linea o rettangolo) */
   ghost?: TileCoord[] | null;
   /** rotazione della vista in passi di 90° (0..3) */
@@ -72,8 +68,17 @@ export interface DrawInput {
   ghostKind?: 'pipe' | 'wire' | 'other';
   /** anteprima dell'edificio da piazzare: impronta a terra n×n, esito e sprite fantasma */
   footprint?: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null;
+}
+
+export interface DrawInput extends PreviewInput {
+  overlay: OverlayKind;
+  grid: GridSnapshot | null;
+  overlayMax: OverlayMax;
+  gridLines?: boolean;
   /** città vicine nel settore adiacente (per i marcatori sul confine) */
   neighbors?: { sector_x: number; sector_y: number; name?: string; plot_w?: number; plot_h?: number }[];
+  /** true per non disegnare anteprima/cursore (la scena base resta in cache) */
+  skipPreview?: boolean;
 }
 
 type RGB = [number, number, number];
@@ -1270,6 +1275,40 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             }
           }
         }
+        // usura, tombini e macchie d'olio sull'asfalto
+        if (degree >= 1) {
+          if (hash2i(c, r, 137) > 0.72) {
+            const mp = sp(0.5, 0.5);
+            ctx.fillStyle = 'rgba(38, 42, 48, 0.92)';
+            ctx.beginPath();
+            ctx.ellipse(mp.x, mp.y, Math.max(1.5, 3 * zoom), Math.max(1, 1.7 * zoom), 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(120, 126, 132, 0.6)';
+            ctx.lineWidth = Math.max(0.5, 0.7 * zoom);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(mp.x - 2 * zoom, mp.y); ctx.lineTo(mp.x + 2 * zoom, mp.y);
+            ctx.moveTo(mp.x, mp.y - 1.2 * zoom); ctx.lineTo(mp.x, mp.y + 1.2 * zoom);
+            ctx.stroke();
+          } else if (hash2i(c, r, 139) > 0.82) {
+            const ox = sx + (hash2i(c, r, 141) - 0.5) * ha * 0.5;
+            const oy = sy + (hash2i(c, r, 143) - 0.5) * hb * 0.5;
+            ctx.fillStyle = 'rgba(22, 24, 28, 0.25)';
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 3.2 * zoom, 1.6 * zoom, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // segni di pneumatici lungo i bracci
+          ctx.strokeStyle = 'rgba(24, 26, 30, 0.10)';
+          ctx.lineWidth = Math.max(1.2, 2 * zoom);
+          for (const arm of laneArms(conn, laneW)) {
+            for (const w of [-0.13, 0.13]) {
+              const a0 = armPoint(stamp, lift, arm.k, 0.04, w);
+              const a1 = armPoint(stamp, lift, arm.k, 0.96, w);
+              line(ctx, a0.x, a0.y, a1.x, a1.y);
+            }
+          }
+        }
       }
 
       // --- binari: massicciata, traversine e rotaie
@@ -1740,28 +1779,6 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         }
       }
     }
-    // anteprima delle reti in posa: alone di copertura e nodo
-    if (input.ghost && input.ghost.length > 0) {
-      const gk = input.ghostKind ?? 'other';
-      if (gk === 'pipe' || gk === 'wire') {
-        for (const g of input.ghost) {
-          if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
-          const [gR, gC] = rotateTile(rot, g.row, g.col);
-          const p = screenAt(gR, gC, g.row, g.col);
-          ctx.fillStyle = gk === 'pipe' ? 'rgba(72, 190, 255, 0.16)' : 'rgba(255, 208, 92, 0.14)';
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = gk === 'pipe' ? 'rgba(126, 222, 255, 0.95)' : 'rgba(255, 226, 140, 0.95)';
-          ctx.strokeStyle = gk === 'pipe' ? '#1a6fa8' : '#a06c1a';
-          ctx.lineWidth = Math.max(1, 1.2 * zoom);
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
     ctx.restore();
   }
 
@@ -1777,6 +1794,44 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     ctx.restore();
   }
 
+  if (input.skipPreview !== true) drawPreview(ctx, input);
+}
+
+/**
+ * Anteprima dinamica sopra la scena base: cursore, trascinamento, impronta
+ * dell'edificio e reti in posa. Si disegna ogni frame senza ridisegnare la mappa.
+ */
+export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) {
+  const { city, cam, width: w, height: h } = input;
+  const rot = (((input.rot ?? 0) % 4) + 4) % 4;
+  const zoom = cam.zoom;
+  const ha = HA * zoom;
+  const hb = HB * zoom;
+  // anteprima delle reti in posa nella vista sotterranea
+  if (input.showPipes && input.ghost && input.ghost.length > 0) {
+    const gk = input.ghostKind ?? 'other';
+    if (gk === 'pipe' || gk === 'wire') {
+      for (const g of input.ghost) {
+        if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+        const [gR, gC] = rotateTile(rot, g.row, g.col);
+        const p = {
+          x: w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha,
+          y: h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, g.row, g.col, zoom),
+        };
+        ctx.fillStyle = gk === 'pipe' ? 'rgba(72, 190, 255, 0.16)' : 'rgba(255, 208, 92, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = gk === 'pipe' ? 'rgba(126, 222, 255, 0.95)' : 'rgba(255, 226, 140, 0.95)';
+        ctx.strokeStyle = gk === 'pipe' ? '#1a6fa8' : '#a06c1a';
+        ctx.lineWidth = Math.max(1, 1.2 * zoom);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
   // ------------------------------------------------------- cursore del tile
   if (input.hover) {
     const { row, col } = input.hover;
