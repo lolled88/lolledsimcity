@@ -1368,7 +1368,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   function onPointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (!cityRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
     const p = pointerPos(e);
     const panning = e.button === 1 || e.button === 2 || tool === 'pan' || spaceRef.current;
     if (panning) {
@@ -1446,7 +1446,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* puntatore non attivo */ }
     const drag = dragRef.current;
     dragRef.current = null;
     setPreview(null);
@@ -1465,7 +1467,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   }
 
   function onPointerCancel(e: ReactPointerEvent<HTMLCanvasElement>) {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* puntatore non attivo */ }
     dragRef.current = null;
     setPreview(null);
   }
