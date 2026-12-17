@@ -642,9 +642,9 @@ function drawRegionOverlays(ctx: CanvasRenderingContext2D, routes: RegionRoutes,
   ctx.textBaseline = 'middle';
   ctx.fillText('5 km', bx + barW + 12, by - 3);
 
-  // --- rosa dei venti
+  // --- rosa dei venti (in basso a destra, lontano dai pulsanti Map / 3D)
   const cx = C - 46;
-  const cy = 48;
+  const cy = C - 52;
   ctx.fillStyle = 'rgba(8, 13, 23, 0.55)';
   ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.16)';
@@ -1537,7 +1537,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                 Highway
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-[2px] w-4 rounded bg-[#b8862e]" />
+                <span className="inline-block h-[2px] w-4 rounded bg-[#543e2e]" />
                 Railway
               </span>
               <span className="inline-flex items-center gap-1.5">
