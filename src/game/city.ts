@@ -6,7 +6,7 @@ import { T, generateTerrainArea, isWater, tileElevation, type Terrain } from './
 import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
 import type { BuildingKey, CityStats, ZoneType } from './types';
-import { makeRng } from './rng';
+import { hash2i, makeRng } from './rng';
 import {
   BALANCE, DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, LOOKS, cleanCityOptions, inventionYear,
   type CityOptions,
@@ -50,6 +50,13 @@ export const ROAD_INFO: Record<RoadVariant, { label: string; cost: number; bridg
     cost: BALANCE.roads.railtrack.cost, bridge: BALANCE.roads.railtrack.bridge, tunnel: BALANCE.roads.railtrack.tunnel, capacity: BALANCE.roads.railtrack.capacity,
   },
 };
+/** Binario della metropolitana sotterranea (layer `subway`): costo per tile. */
+export const SUBWAY_INFO = {
+  label: 'Subway Rail',
+  cost: BALANCE.subway.cost,
+  desc: 'Underground subway rail: runs under roads, zones, buildings and water. A subway station or a subway-to-rail link must touch it; the bulldozer removes it.',
+};
+
 export function roadKindOf(code: number): RoadVariant | null {
   if (code === CODE.road) return 'road';
   if (code === ROAD_CODES.street) return 'street';
@@ -98,6 +105,7 @@ export const BUILDING_CODE: Record<Exclude<BuildingKey, ZoneType>, number> = {
   school: 16, university: 17, park: 18, landfill: 19, seaport: 20, airport: 21, rail: 22, subway: 23,
   arco: 24, fusion_plant: 25, stadium: 26, cathedral: 27, museum: 28, theater: 29, library: 30,
   wind: 31, solar: 32, incinerator: 33, tv_tower: 34, plaza: 35, nuclear: 36, oil: 37, recycling: 38, ferris: 39, pyramid: 46,
+  busstop: 47, subway_rail: 48, onramp: 49,
 };
 export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
   Object.entries(BUILDING_CODE).map(([k, v]) => [v, k as Exclude<BuildingKey, ZoneType>]),
@@ -107,7 +115,7 @@ export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
 export const NON_OP_KEYWORDS: Record<string, true> = {
   zone: true, road: true, wire: true, pipe: true, bulldoze: true,
   raise: true, lower: true, level: true, tree: true, pond: true,
-  street: true, avenue: true, highway: true, railtrack: true,
+  street: true, avenue: true, highway: true, railtrack: true, subwayrail: true,
 };
 
 /** Scompatthezza un nome di categoria usato come op */
@@ -260,13 +268,13 @@ export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree' | 'pond';
 
 export type Op = (
   | { type: 'zone'; zone: ZoneType; density?: 0 | 1 | 2 }
-  | { type: 'road' | 'wire' | 'pipe' | 'bulldoze' | 'street' | 'avenue' | 'highway' | 'railtrack' }
+  | { type: 'road' | 'wire' | 'pipe' | 'bulldoze' | 'street' | 'avenue' | 'highway' | 'railtrack' | 'subwayrail' }
   | { type: TerrainOp }
   | { type: 'build'; key: Exclude<BuildingKey, ZoneType> }
   | { type: Exclude<BuildingKey, ZoneType>; key?: undefined }
 ) & { row: number; col: number };
 
-export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost' | 'deal_expired';
+export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost' | 'deal_expired' | 'transport_strike';
 
 function bt_landmark(b: BuildingType) { return !!b.landmark; }
 
@@ -313,6 +321,8 @@ export class City {
   pipes!: Uint8Array;
   /** linee elettriche: 1 = palo/linea, indipendenti dalla superficie */
   wires!: Uint8Array;
+  /** binari della metropolitana: 1 = binario sotterraneo, indipendenti dalla superficie */
+  subway!: Uint8Array;
   /** giorno dell'ultima crescita di ogni zona (per le fasi di costruzione) */
   zoneStamps: Map<number, number> = new Map();
 
@@ -382,6 +392,7 @@ export class City {
     this.levC = levels?.levC ?? new Uint8Array(TILE);
     this.pipes = new Uint8Array(TILE);
     this.wires = new Uint8Array(TILE);
+    this.subway = new Uint8Array(TILE);
     this.terrain = terrain ?? generateTerrainArea(seed, sx, sy, this.plotW, this.plotH);
     this.stats = this.blankStats();
     this.rebuild();
@@ -615,7 +626,55 @@ export class City {
       }
       if (!nearWater) return fail('Must be near a river or the sea');
     }
+    // trasporti pubblici: fermata bus su strada, stazione metro su binario,
+    // raccordo metro-rotaia su binario + rotaia, on-ramp su angolo superstrada/strada
+    if (key === 'busstop' && !this.neighbor4(o, n, (j) => isAccessRoad(this.types[j]))) {
+      return fail('A bus stop needs a street, road or avenue beside it');
+    }
+    if (key === 'subway' && !this.neighbor4(o, n, (j) => this.subway[j] === 1)) {
+      return fail('A subway station needs a subway rail beside it');
+    }
+    if (key === 'subway_rail' &&
+        !(this.neighbor4(o, n, (j) => this.roadKindAt(j) === 'railtrack') && this.neighbor4(o, n, (j) => this.subway[j] === 1))) {
+      return fail('A subway-to-rail link needs a rail track and a subway rail beside it');
+    }
+    if (key === 'onramp' && !this.onRampCorner(rows, cols, n)) {
+      return fail('An on-ramp needs a highway on one side and a road on a perpendicular side');
+    }
     return { ok: true, origin, size: n };
+  }
+
+  /** Vero se un tile del blocco n×n tocca di lato un tile che passa il controllo. */
+  private neighbor4(o: number, n: number, test: (j: number) => boolean): boolean {
+    const row = Math.floor(o / MAP_W), col = o % MAP_W;
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+      const r = row + dy, c = col + dx;
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const rr = r + dr, cc = c + dc;
+        if (!this.inBounds(rr, cc)) continue;
+        if (test(rr * MAP_W + cc)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Angolo della rampa: una superstrada di lato e una strada (o superstrada) perpendicolare. */
+  private onRampCorner(row: number, col: number, n: number): boolean {
+    const kind = (rr: number, cc: number) => (this.inBounds(rr, cc) ? this.roadKindAt(rr * MAP_W + cc) : null);
+    const hw = (rr: number, cc: number) => kind(rr, cc) === 'highway';
+    const drive = (rr: number, cc: number) => {
+      const k = kind(rr, cc);
+      return k === 'street' || k === 'road' || k === 'avenue' || k === 'highway';
+    };
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+      const r = row + dy, c = col + dx;
+      const hH = hw(r, c - 1) || hw(r, c + 1);
+      const hV = hw(r - 1, c) || hw(r + 1, c);
+      const dH = drive(r, c - 1) || drive(r, c + 1);
+      const dV = drive(r - 1, c) || drive(r + 1, c);
+      if ((hH && dV) || (hV && dH)) return true;
+    }
+    return false;
   }
 
   /** Controlla dove verrebbe agganciato un edificio dell'architetto (per l'anteprima). */
@@ -968,6 +1027,80 @@ export class City {
     return [...this.buildings.values()].filter((b) => b.key === key);
   }
 
+  /** Quota delle zone (0..1) coperte dagli edifici di un tipo, entro il loro raggio. */
+  zoneCoverageOf(key: Exclude<BuildingKey, ZoneType>): number {
+    const list = [...this.buildings.values()].filter((b) => b.key === key);
+    if (!list.length || !this.zoneTiles.length) return 0;
+    let inRange = 0;
+    for (const i of this.zoneTiles) {
+      const r0 = Math.floor(i / MAP_W), c0 = i % MAP_W;
+      for (const b of list) {
+        const cx = (b.o % MAP_W) + b.bt.size / 2, cy = Math.floor(b.o / MAP_W) + b.bt.size / 2;
+        const dx = c0 - cx, dy = r0 - cy;
+        if (dx * dx + dy * dy <= b.bt.radius * b.bt.radius) { inRange++; break; }
+      }
+    }
+    return inRange / this.zoneTiles.length;
+  }
+
+  /**
+   * Mezzi pubblici (cap. 20, pp. 93-96): copertura di fermate bus, stazioni
+   * della metropolitana e stazioni dei treni, quota di riduzione delle auto e
+   * sciopero quando il budget trasporti (knob 3) e sotto la soglia.
+   */
+  transitInfo(): { bus: number; subway: number; rail: number; share: number; strike: boolean } {
+    const tr = BALANCE.transit;
+    const strike = this.knobs[3] < tr.strikeBudget;
+    if (strike) return { bus: 0, subway: 0, rail: 0, share: 0, strike: true };
+    const bus = this.zoneCoverageOf('busstop');
+    const sub = this.zoneCoverageOf('subway');
+    const rail = this.zoneCoverageOf('rail');
+    const share = clamp(bus * tr.busShare + sub * tr.subwayShare + rail * tr.railShare, 0, tr.maxShare);
+    return { bus, subway: sub, rail, share, strike: false };
+  }
+
+  /** Usura delle strade (0,55..1): cala con gli anni e con il budget trasporti basso. */
+  roadWear(): number {
+    const tr = BALANCE.transit;
+    const years = Math.max(0, this.generated / 365);
+    const budget = this.knobs[3] / 100;
+    const wear = 1 - (years / tr.wearYears) * (0.35 + (1 - budget) * 0.35);
+    return Math.max(tr.wearMin, Math.min(1, wear));
+  }
+
+  /** Buca su un tile di strada usurato (deterministica per tile e periodo di giorni). */
+  roadHoleAt(i: number): boolean {
+    if (!isDriveCode(this.types[i])) return false;
+    const wear = this.roadWear();
+    if (wear >= 0.999) return false;
+    const p = ((1 - wear) / (1 - BALANCE.transit.wearMin)) * BALANCE.transit.potholeChance;
+    return hash2i(i % MAP_W, Math.floor(i / MAP_W), 71 + Math.floor(this.generated / 60)) < p;
+  }
+
+  /**
+   * Ponte di un tile di strada sull'acqua: lunghezza del tratto dritto in tile
+   * (causeway se corto, sospeso oltre la soglia), posizione nel tratto e asse.
+   */
+  bridgeInfo(i: number): { span: number; pos: number; kind: 'causeway' | 'suspended'; first: boolean; last: boolean; alongRow: boolean } | null {
+    if (!isDriveCode(this.types[i]) || !isWater(this.terrain.tiles[i])) return null;
+    const r = Math.floor(i / MAP_W), c = i % MAP_W;
+    const isRoad = (rr: number, cc: number) => this.inBounds(rr, cc) && isDriveCode(this.types[rr * MAP_W + cc]);
+    const isWat = (rr: number, cc: number) => this.inBounds(rr, cc) && isWater(this.terrain.tiles[rr * MAP_W + cc]);
+    let dr = 0, dc = 0;
+    if (isRoad(r, c - 1) || isRoad(r, c + 1)) dc = 1;
+    else if (isRoad(r - 1, c) || isRoad(r + 1, c)) dr = 1;
+    else return null;
+    let a = 0, b = 0;
+    while (isWat(r - (a + 1) * dr, c - (a + 1) * dc) && isRoad(r - (a + 1) * dr, c - (a + 1) * dc)) a++;
+    while (isWat(r + (b + 1) * dr, c + (b + 1) * dc) && isRoad(r + (b + 1) * dr, c + (b + 1) * dc)) b++;
+    const span = a + b + 1;
+    return {
+      span, pos: a,
+      kind: span > BALANCE.transit.suspendedSpan ? 'suspended' : 'causeway',
+      first: a === 0, last: b === 0, alongRow: dr === 1,
+    };
+  }
+
   /** Indici dei vicini di un tile: 4 ortogonali (per la rete) + 4 diagonali (per le zone). */
   neighbors8(i: number): number[] {
     const row = Math.floor(i / MAP_W), col = i % MAP_W;
@@ -1033,7 +1166,7 @@ export class City {
     for (const op of ops) {
       if (op.type === 'zone' || op.type === 'road' || op.type === 'wire' || op.type === 'pipe' || op.type === 'bulldoze'
         || op.type === 'street' || op.type === 'avenue' || op.type === 'highway' || op.type === 'railtrack'
-        || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree' || op.type === 'pond') {
+        || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree' || op.type === 'pond' || op.type === 'subwayrail') {
         const k = `${op.type}:${op.row}:${op.col}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -1041,7 +1174,8 @@ export class City {
         if (r.changed) { changed = true; cost += r.cost; }
         message = r.message ?? message;
       } else {
-        const k = `build:${op.type}`;
+        const bk = op.type === 'build' ? op.key : op.type;
+        const k = `build:${bk}:${op.row}:${op.col}`;
         if (seen.has(k)) continue;
         seen.add(k);
         const r = this.applySingle(op);
@@ -1217,6 +1351,12 @@ export class City {
       if (cur === 0) this.clearTrees(i);
       return { changed: true, cost: BALANCE.rules.pipeCost };
     }
+    if (op.type === 'subwayrail') {
+      // binario sotterraneo: passa sotto strade, zone, edifici e acqua
+      if (this.subway[i] === 1) return { changed: false, cost: 0 };
+      this.subway[i] = 1;
+      return { changed: true, cost: SUBWAY_INFO.cost };
+    }
     // le autostrade e le ferrovie regionali pre-costruite non si distruggono
     if (tt === T.HIGHWAY || tt === T.RAIL) {
       const what = tt === T.HIGHWAY ? 'Regional highways' : 'Regional rail tracks';
@@ -1300,6 +1440,10 @@ export class City {
       if (this.wires[i] === 1) {
         this.wires[i] = 0;
         return { changed: true, cost: 2 };
+      }
+      if (this.subway[i] === 1) {
+        this.subway[i] = 0;
+        return { changed: true, cost: 4 };
       }
       return { changed: false, cost: 0, message: 'Nothing to demolish here' };
     }
@@ -1717,6 +1861,8 @@ export class City {
     const th = BALANCE.thresholds;
     const rciT = th.rci;
     const diff = DIFFICULTY_INFO[this.options.difficulty];
+    // mezzi pubblici: copertura di bus, metropolitana e treni (sciopero se il budget è basso)
+    const transit = this.transitInfo();
     const layers = this.siteLayers();
     const poweredZones = layers.powered;
     const wateredZones = layers.watered;
@@ -1880,22 +2026,32 @@ export class City {
       }
     }
 
-    // --- traffico e inquinamento
-    const subway = this.countBuildings('subway');
+    // --- traffico e inquinamento (strade usurate, mezzi pubblici, scioperi)
+    const subwayStations = this.countBuildings('subway');
+    const tr = BALANCE.transit;
+    const wearFactor = this.roadWear();
     let roadCapacity = 0;
+    let roadUpkeep = 0;
     for (let i = 0; i < TILE; i++) {
       const k = this.roadKindAt(i);
-      if (k) roadCapacity += ROAD_INFO[k].capacity;
+      if (!k) continue;
+      roadCapacity += ROAD_INFO[k].capacity;
+      roadUpkeep += BALANCE.roads[k].upkeep;
     }
-    const capacity = 200 + roadCapacity + subway * 1800;
-    const cars = Math.min(labor, jobs + extJobs) * 0.6 + pop * 0.15 + jobsI * 0.1;
+    roadCapacity *= wearFactor;
+    const transitCap = transit.strike ? 0 : this.countBuildings('busstop') * tr.busCapacity +
+      subwayStations * tr.subwayCapacity + this.countBuildings('rail') * tr.railCapacity;
+    const capacity = 200 + roadCapacity + transitCap;
+    const fullCars = Math.min(labor, jobs + extJobs) * 0.6 + pop * 0.15 + jobsI * 0.1;
+    // i mezzi pubblici tolgono auto dalla strada (fino al 30% con copertura piena)
+    const cars = fullCars * (1 - transit.share * 0.5);
     const traffic = clamp(cars / Math.max(160, capacity), 0, 1);
     let pollSrc = 0;
     for (const b of buildings) pollSrc += b.bt.pollution * (1 - this.knobs[22] / 100 * 0.3);
     let fabs = 0;
     for (const i of this.zoneTiles) if (this.zoneOf(i) === 'i') fabs += (1 + this.levelOf(i)) * (1 - this.knobs[24] / 100 * 0.4);
     const extPol = exported.reduce((a, c) => a + c.lastFlow.pol, 0) / Math.max(1, exported.length + 1);
-    const pollution = clamp((pollSrc + fabs * 0.01) / 50 + extPol * 0.12 + traffic * 0.15, 0, 1);
+    const pollution = clamp((pollSrc + fabs * 0.01) / 50 + extPol * 0.12 + traffic * 0.15 - transit.share * 0.04, 0, 1);
     const parks = this.countBuildings('park') + this.freeParks();
     // rifiuti: si accumulano con la città e vanno smaltiti in discarica/termovalorizzatore
     const gb = BALANCE.rules.garbage;
@@ -1942,20 +2098,7 @@ export class City {
     s.landValue = Math.round(landValue * 100);
 
     // --- servizi civici
-    const coverageOf = (key: Exclude<BuildingKey, ZoneType>) => {
-      const list = buildings.filter((b) => b.key === key);
-      if (!list.length || !this.zoneTiles.length) return 0;
-      let inRange = 0;
-      for (const i of this.zoneTiles) {
-        const r0 = Math.floor(i / MAP_W), c0 = i % MAP_W;
-        for (const b of list) {
-          const cx = (b.o % MAP_W) + b.bt.size / 2, cy = Math.floor(b.o / MAP_W) + b.bt.size / 2;
-          const dx = c0 - cx, dy = r0 - cy;
-          if (dx * dx + dy * dy <= b.bt.radius * b.bt.radius) { inRange++; break; }
-        }
-      }
-      return inRange / this.zoneTiles.length;
-    };
+    const coverageOf = (key: Exclude<BuildingKey, ZoneType>) => this.zoneCoverageOf(key);
     const cov = th.coverage;
     const crime = clamp(cov.crimeBase - coverageOf('police') * cov.police - this.knobs[3] / 100 * cov.policeBudget + this.business * cov.business, cov.min, cov.max);
     const education = clamp(
@@ -1994,15 +2137,21 @@ export class City {
     const fixedExpenses: Record<string, true> = {
       police: true, fire: true, hospital: true, school: true, university: true, park: true,
       landfill: true, seaport: true, airport: true, rail: true, subway: true,
+      busstop: true, subway_rail: true, onramp: true,
     };
     let extraUpkeep = 0;
     for (const b of buildings2) if (!fixedExpenses[b.key]) extraUpkeep += b.bt.upkeep;
     // le uscite usano la manutenzione del catalogo (BALANCE.buildings)
     const up = BALANCE.buildings;
+    // trasporti: strade (usura e manutenzione), treni, metropolitana, fermate bus e rampe
+    const roadDays = tr.upkeepDays;
+    const transitExpenses = (count('rail') * up.rail.upkeep + subwayStations * up.subway.upkeep +
+      count('subway_rail') * up.subway_rail.upkeep + count('busstop') * up.busstop.upkeep +
+      count('onramp') * up.onramp.upkeep + roadUpkeep / roadDays) * k(3);
     const expenses2 = count('police') * up.police.upkeep * k(4) + count('fire') * up.fire.upkeep * k(5) + count('hospital') * up.hospital.upkeep * k(6) +
       (count('school') * up.school.upkeep + count('university') * up.university.upkeep) * k(7) + count('park') * up.park.upkeep * k(8) +
       count('landfill') * up.landfill.upkeep + count('seaport') * up.seaport.upkeep + count('airport') * up.airport.upkeep +
-      (count('rail') * up.rail.upkeep + subway * up.subway.upkeep) * k(3) +
+      transitExpenses +
       powerCap * fin.powerUpkeep + waterCap * fin.waterUpkeep + pop * fin.populationUpkeep * (this.knobs[9] / 100) + taxIncome * this.knobs[21] / 100 * fin.welfare + extraUpkeep + dealCost;
     const income = Math.round(taxIncome + dealIncome);
     s.income = income;
@@ -2112,6 +2261,9 @@ export class City {
     if (this.generated > BALANCE.rules.offerFrom && this.generated % BALANCE.rules.offerEvery === 0 &&
         !this.dialogs.includes('offer') && rng() < diff.eventRate) this.dialogs.push('offer');
     if (this.knobs[0] > 78 && this.generated % 150 === 0 && pop > 0) this.dialogs.push('advice');
+    if (this.dialogs.length === 0 && transit.strike && this.generated % 200 === 100) {
+      this.dialogs.push('transport_strike');
+    }
     this.updateLocalValue();
 
     // --- eventi del calendario (cap. 29): una volta per anno, nel mese giusto

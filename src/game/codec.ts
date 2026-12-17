@@ -2,14 +2,15 @@
 // Formato di salvataggio (sempre DEFLATE, per stare comodamente in una colonna
 // `bytea` di Postgres anche a mappa piena). Il formato è "knobs" + RLE:
 //   4 byte  magic "SC3W"
-//   1 byte  versione (6; il decoder accetta anche la 2, la 3, la 4 e la 5)
-//   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato, bit3 = condutture, bit4 = elettricità)
+//   1 byte  versione (7; il decoder accetta anche la 2, la 3, la 4, la 5 e la 6)
+//   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato, bit3 = condutture, bit4 = elettricità, bit5 = metropolitana)
 //   se versione 6: varint width, varint height (mappa anche rettangolare, es. 512×256)
 //   varint  length(mappa)
 //   4 * width*height byte  levA levB levR levC (contatore di livello per tile, 0..3)
 //   mappa   = coppie (varint runs, byte valore) di tile
 //   se bit3: RLE delle condutture (1 = tubo dell'acqua sotterraneo)
 //   se bit4: RLE dell'elettricità (1 = linea elettrica)
+//   se bit5: RLE della metropolitana (1 = binario sotterraneo)
 //   se bit1: 32 knob * (u16 row, u16 col)
 //   se bit2: RLE dei tipi di terreno + RLE delle altezze (0..255)
 // A valle: zlib (node) o DecompressionStream (browser).
@@ -19,12 +20,13 @@ import { MAP_W, MAP_H } from './constants';
 import { KNOB_COUNT } from './city';
 
 const MAGIC = 0x53433357; // SC3W
-const VERSION = 6;
+const VERSION = 7;
 const MAX_DIM = 1024;
 const VERSION_MIN = 2;
 const F_TERRAIN = 4;
 const F_PIPES = 8;
 const F_WIRES = 16;
+const F_SUBWAY = 32;
 
 export interface SavedTerrain {
   tiles: Uint8Array;
@@ -42,7 +44,7 @@ export interface SavedKnob {
 export function encodeCity(
   types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array,
   knobs?: SavedKnob[], terrain?: SavedTerrain, pipes?: Uint8Array, wires?: Uint8Array,
-  width = MAP_W, height = MAP_H,
+  width = MAP_W, height = MAP_H, subway?: Uint8Array,
 ): Uint8Array {
   const W = Math.max(1, Math.round(width));
   const H = Math.max(1, Math.round(height));
@@ -77,9 +79,11 @@ export function encodeCity(
   if (pipes) for (let i = 0; i < TILE; i++) if (pipes[i]) { includePipes = true; break; }
   let includeWires = false;
   if (wires) for (let i = 0; i < TILE; i++) if (wires[i]) { includeWires = true; break; }
+  let includeSubway = false;
+  if (subway) for (let i = 0; i < TILE; i++) if (subway[i]) { includeSubway = true; break; }
   buf[p++] = VERSION;
   buf[p++] = (includeKnobs ? 2 : 0) | (includeTerrain ? F_TERRAIN : 0) |
-    (includePipes ? F_PIPES : 0) | (includeWires ? F_WIRES : 0);
+    (includePipes ? F_PIPES : 0) | (includeWires ? F_WIRES : 0) | (includeSubway ? F_SUBWAY : 0);
   varint(W);
   varint(H);
   varint(TILE);
@@ -89,6 +93,7 @@ export function encodeCity(
   rle(types, (i) => types[i]);
   if (includePipes) rle(pipes!, (i) => pipes![i]);
   if (includeWires) rle(wires!, (i) => wires![i]);
+  if (includeSubway) rle(subway!, (i) => subway![i]);
   if (includeKnobs) {
     for (let k = 0; k < KNOB_COUNT; k++) {
       const kk = knobs![k] ?? { row: 0, col: 0 };
@@ -115,6 +120,8 @@ export interface DecodedCity {
   pipes?: Uint8Array;
   /** linee elettriche (1 = palo/linea) */
   wires?: Uint8Array;
+  /** binari della metropolitana sotterranea (1 = binario) */
+  subway?: Uint8Array;
   /** dimensioni della mappa decodificata (in tile) */
   width: number;
   height: number;
@@ -180,6 +187,11 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
     wires = new Uint8Array(TILE);
     readRle(wires);
   }
+  let subway: Uint8Array | undefined;
+  if (version >= 7 && (flags & F_SUBWAY)) {
+    subway = new Uint8Array(TILE);
+    readRle(subway);
+  }
   const knobs: SavedKnob[] = [];
   if (flags & 2) {
     for (let k = 0; k < KNOB_COUNT; k++) {
@@ -198,7 +210,7 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
     for (let i = 0; i < TILE; i++) height[i] = hq[i] / 255;
     terrain = { tiles, height };
   }
-  return { types, levA, levB, levR, levC, knobs, terrain, pipes, wires, width, height };
+  return { types, levA, levB, levR, levC, knobs, terrain, pipes, wires, subway, width, height };
 }
 
 export function typeToCode(t: string): number {

@@ -134,7 +134,7 @@ export function stateOf(city: City): CityState {
 const DIALOG_KINDS: DialogKind[] = [
   'gift_arco', 'gift_fusion', 'gift_cash', 'disaster_fire', 'disaster_tornado',
   'disaster_earthquake', 'disaster_ufo', 'disaster_meltdown', 'disaster_riot', 'advice', 'news', 'offer', 'casino', 'prison', 'petition', 'garbage', 'deal_renegotiate',
-  'scenario_won', 'scenario_lost', 'deal_expired',
+  'scenario_won', 'scenario_lost', 'deal_expired', 'transport_strike',
 ];
 
 function finite(v: unknown, fallback: number) {
@@ -385,7 +385,7 @@ export async function encodeCitySave(city: City): Promise<Uint8Array> {
   }
   const raw = encodeCity(
     city.types, city.levA, city.levB, city.levR, city.levC, undefined,
-    changed ? city.terrain : undefined, city.pipes, city.wires, city.w, city.h,
+    changed ? city.terrain : undefined, city.pipes, city.wires, city.w, city.h, city.subway,
   );
   return deflate(raw);
 }
@@ -401,6 +401,7 @@ export async function decodeCitySave(seed: string, sx: number, sy: number, bytes
   city.types = dec.types;
   if (dec.pipes) city.pipes = dec.pipes;
   if (dec.wires) city.wires = dec.wires;
+  if (dec.subway) city.subway = dec.subway;
   if (!dec.pipes || !dec.wires) city.migrateLegacyPipes();
   city.fixWiresOnRoads();
   city.rebuild();

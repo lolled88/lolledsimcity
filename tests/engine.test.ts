@@ -1,6 +1,6 @@
 import {
-  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, borderDir, capacityFor, dirDelta,
-  isDriveCode, isRoadCode, isZoneCode, roadKindOf, type Op,
+  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SUBWAY_INFO, borderDir, capacityFor,
+  dirDelta, isDriveCode, isRoadCode, isZoneCode, roadKindOf, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
@@ -2350,6 +2350,241 @@ async function main() {
     const lateTown = sc.applyStarterTown('hamlet');
     check('città di partenza: dopo l\'avvio non si pianta più',
       !lateTown.changed && lateTown.message === 'The city has already started', lateTown);
+  }
+
+  // ------------------------------------------- WP-03: trasporti pubblici, metropolitana, ponti e usura
+  {
+    // metropolitana: binario sotterraneo sotto strada, tubo e linea
+    const sc = new City('regione-test', 3, 2);
+    sc.funds = 100000;
+    const SA = findBuildable(sc, 14, 20);
+    const sr = SA.r + 6, scol = SA.c + 6;
+    for (let dy = -1; dy <= 8; dy++) for (let dx = -1; dx <= 14; dx++) {
+      const j = (sr + dy) * MAP_W + scol + dx;
+      sc.terrain.tiles[j] = T.GRASS;
+      sc.terrain.height[j] = 0.2;
+    }
+    sc.rebuild();
+    const subOps: Op[] = [];
+    for (let dx = 0; dx <= 8; dx++) subOps.push({ type: 'subwayrail', row: sr + 4, col: scol + dx });
+    const subRes = sc.apply(subOps);
+    const sMid = (sr + 4) * MAP_W + scol + 4;
+    check('metropolitana: il binario sotterraneo si posa a 20 § per tile',
+      subRes.changed && subRes.cost === 9 * SUBWAY_INFO.cost && SUBWAY_INFO.cost === 20 &&
+      sc.subway[sMid] === 1 && sc.types[sMid] === 0, [subRes, sc.subway[sMid]]);
+    const roadOver = sc.apply([{ type: 'road', row: sr + 4, col: scol + 4 }]);
+    const pipeUnder = sc.apply([{ type: 'pipe', row: sr + 4, col: scol + 3 }]);
+    const wireUnder = sc.apply([{ type: 'wire', row: sr + 4, col: scol + 5 }]);
+    const subAgain = sc.apply([{ type: 'subwayrail', row: sr + 4, col: scol + 4 }]);
+    check('metropolitana: strada, tubo e linea convivono con il binario',
+      roadOver.changed && pipeUnder.changed && wireUnder.changed && !subAgain.changed &&
+      sc.subway[sMid] === 1 && sc.pipes[sMid - 1] === 1 && sc.wires[sMid + 1] === 1 &&
+      isRoadCode(sc.types[sMid]), [sc.types[sMid], sc.subway[sMid]]);
+    // stazione metro: serve un binario accanto
+    const noRail = sc.canPlaceBuilding('subway', sr, scol);
+    const stSpot = sc.canPlaceBuilding('subway', sr + 3, scol + 2);
+    const stRes = sc.apply([{ type: 'build', key: 'subway', row: sr + 3, col: scol + 2 }]);
+    check('metropolitana: la stazione vuole un binario accanto',
+      !noRail.ok && noRail.message === 'A subway station needs a subway rail beside it' &&
+      stSpot.ok && stRes.changed && sc.findBuildings('subway').length === 1,
+      [noRail, stSpot, stRes]);
+    // raccordo metro-rotaia: servono rotaia e binario accanto
+    const linkNo = sc.canPlaceBuilding('subway_rail', sr + 3, scol + 5);
+    const railRes = sc.apply([{ type: 'railtrack', row: sr + 3, col: scol + 4 }]);
+    const linkOk = sc.canPlaceBuilding('subway_rail', sr + 3, scol + 5);
+    const linkRes = sc.apply([{ type: 'build', key: 'subway_rail', row: sr + 3, col: scol + 5 }]);
+    check('metropolitana: il raccordo metro-rotaia vuole rotaia e binario accanto',
+      !linkNo.ok && linkNo.message === 'A subway-to-rail link needs a rail track and a subway rail beside it' &&
+      railRes.changed && linkOk.ok && linkRes.changed && sc.findBuildings('subway_rail').length === 1,
+      [linkNo, linkOk, linkRes]);
+    // salvataggio blob: versione 7 con il layer della metropolitana (bit 5)
+    const subBytes = await encodeCitySave(sc);
+    const subBack = await decodeCitySave('regione-test', 3, 2, subBytes);
+    const rawV7 = encodeCity(sc.types, sc.levA, sc.levB, sc.levR, sc.levC, undefined, undefined, sc.pipes, sc.wires, sc.w, sc.h, sc.subway);
+    const decV7 = decodeCity(rawV7);
+    const oldRaw = encodeCity(sc.types, sc.levA, sc.levB, sc.levR, sc.levC, undefined, undefined, sc.pipes, sc.wires, sc.w, sc.h);
+    const oldDec = decodeCity(oldRaw);
+    check('codec v7: il layer della metropolitana entra nel blob (bit 5) e i vecchi blob restano letti',
+      rawV7[4] === 7 && !!decV7.subway && decV7.subway[sMid] === 1 && decV7.subway.length === TILE &&
+      oldDec.subway === undefined && !!oldDec.pipes && oldDec.pipes[sMid - 1] === 1,
+      [rawV7[4], decV7.subway?.[sMid], oldDec.subway]);
+    check('metropolitana: binario e stazioni restano dopo il salvataggio',
+      subBack.subway[sMid] === 1 && subBack.findBuildings('subway').length === 1 &&
+      subBack.findBuildings('subway_rail').length === 1 && subBack.types[sMid] === sc.types[sMid]);
+    // la ruspa toglie il binario solo sul tile vuoto (sotto la strada resta)
+    const clearRail = sc.apply([{ type: 'bulldoze', row: sr + 4, col: scol + 7 }]);
+    const clearRoad = sc.apply([{ type: 'bulldoze', row: sr + 4, col: scol + 4 }]);
+    check('metropolitana: la ruspa toglie il binario libero, non sotto la strada',
+      clearRail.changed && sc.subway[(sr + 4) * MAP_W + scol + 7] === 0 &&
+      clearRoad.changed && sc.types[sMid] === 0 && sc.subway[sMid] === 1,
+      [clearRail, clearRoad, sc.subway[sMid]]);
+
+    // on-ramp: angolo tra superstrada e strada (o superstrada e superstrada)
+    const oc = new City('regione-test', 3, 2);
+    oc.funds = 100000;
+    const OA = findBuildable(oc, 12, 12);
+    const or_ = OA.r + 4, ocol = OA.c + 4;
+    for (let dy = -1; dy <= 6; dy++) for (let dx = -1; dx <= 6; dx++) {
+      const j = (or_ + dy) * MAP_W + ocol + dx;
+      oc.terrain.tiles[j] = T.GRASS;
+      oc.terrain.height[j] = 0.2;
+    }
+    oc.rebuild();
+    const rampNo = oc.canPlaceBuilding('onramp', or_, ocol);
+    const hwA = oc.apply([{ type: 'highway', row: or_, col: ocol - 1 }]);
+    const roadB = oc.apply([{ type: 'road', row: or_ - 1, col: ocol }]);
+    const rampOk = oc.canPlaceBuilding('onramp', or_, ocol);
+    const rampRes = oc.apply([{ type: 'build', key: 'onramp', row: or_, col: ocol }]);
+    check('on-ramp: angolo tra superstrada e strada',
+      !rampNo.ok && rampNo.message === 'An on-ramp needs a highway on one side and a road on a perpendicular side' &&
+      hwA.changed && roadB.changed && rampOk.ok && rampRes.changed &&
+      oc.findBuildings('onramp').length === 1 && oc.types[or_ * MAP_W + ocol] === BUILDING_CODE.onramp,
+      [rampNo, rampOk, rampRes]);
+    // superstrada + superstrada, e superstrada regionale accanto alla strada
+    const hw2 = oc.apply([{ type: 'highway', row: or_ + 1, col: ocol }, { type: 'highway', row: or_ + 2, col: ocol - 1 }]);
+    const rampHwHw = oc.canPlaceBuilding('onramp', or_ + 2, ocol);
+    const hwRegIdx = (or_ + 4) * MAP_W + ocol + 2;
+    oc.terrain.tiles[hwRegIdx - 1] = T.HIGHWAY;
+    const roadReg = oc.apply([{ type: 'road', row: or_ + 3, col: ocol + 2 }]);
+    const rampReg = oc.canPlaceBuilding('onramp', or_ + 4, ocol + 2);
+    check('on-ramp: anche superstrada-superstrada e superstrada regionale',
+      hw2.changed && rampHwHw.ok && roadReg.changed && rampReg.ok, [rampHwHw, rampReg]);
+
+    // fermate bus, mezzi pubblici nel traffico, sciopero e usura
+    const mkTown = () => {
+      const c = new City('regione-test', 3, 2);
+      c.funds = 500000;
+      const A = findBuildable(c, 16, 30);
+      const rr = A.r + 6, cc = A.c + 4;
+      for (let dy = -1; dy <= 8; dy++) for (let dx = -1; dx <= 26; dx++) {
+        const j = (rr + dy) * MAP_W + cc + dx;
+        c.terrain.tiles[j] = T.GRASS;
+        c.terrain.height[j] = 0.2;
+      }
+      c.rebuild();
+      const ops: Op[] = [];
+      for (let dx = 0; dx <= 24; dx++) ops.push({ type: 'road', row: rr + 4, col: cc + dx });
+      for (let dx = 0; dx <= 24; dx++) {
+        if (dx % 4 === 2) continue;
+        ops.push({ type: 'zone', zone: 'r', row: rr + 3, col: cc + dx });
+        ops.push({ type: 'zone', zone: 'c', row: rr + 5, col: cc + dx });
+      }
+      c.apply(ops);
+      for (const i of [...c.zoneTiles]) c.promote(i, c.zoneOf(i) === 'c' ? 2 : 1);
+      c.simulate([], []);
+      return { c, rr, cc };
+    };
+    const townA = { ...mkTown() };
+    const townB = { ...mkTown() };
+    const baseTraffic = townA.c.stats.traffic;
+    const basePoll = townA.c.stats.pollution;
+    const baseExp = townA.c.stats.expenses;
+    // fermate bus solo su strada: quella senza strada accanto è rifiutata
+    const busNo = townB.c.canPlaceBuilding('busstop', townB.rr + 1, townB.cc + 6);
+    const busStops: Op[] = [];
+    for (const dx of [2, 6, 10, 14, 18, 22]) busStops.push({ type: 'build', key: 'busstop', row: townB.rr + 3, col: townB.cc + dx });
+    const busRes = townB.c.apply(busStops);
+    // binario metro sotto le zone e stazione metro accanto
+    const subLine: Op[] = [];
+    for (let dx = 0; dx <= 24; dx++) subLine.push({ type: 'subwayrail', row: townB.rr, col: townB.cc + dx });
+    const subLineRes = townB.c.apply(subLine);
+    const stT = townB.c.canPlaceBuilding('subway', townB.rr, townB.cc + 6);
+    const stB = townB.c.apply([{ type: 'build', key: 'subway', row: townB.rr, col: townB.cc + 6 }]);
+    townA.c.simulate([], []);
+    townB.c.simulate([], []);
+    const infoB = townB.c.transitInfo();
+    check('fermata bus: vuole una strada accanto e si piazza a 150 §',
+      !busNo.ok && busNo.message === 'A bus stop needs a street, road or avenue beside it' &&
+      busRes.changed && townB.c.findBuildings('busstop').length === 6 &&
+      subLineRes.changed && stT.ok && stB.changed && townB.c.findBuildings('subway').length === 1,
+      [busNo, busRes, stT, stB]);
+    check('mezzi pubblici: bus e metropolitana coprono le zone e riducono traffico e inquinamento',
+      infoB.bus > 0.5 && infoB.subway > 0.5 && infoB.share > 0.3 && !infoB.strike &&
+      townB.c.stats.traffic < baseTraffic && townB.c.stats.pollution <= basePoll &&
+      townB.c.stats.expenses > baseExp,
+      [infoB, baseTraffic, townB.c.stats.traffic, basePoll, townB.c.stats.pollution, baseExp, townB.c.stats.expenses]);
+    // sciopero: budget trasporti sotto la soglia (meno capacita e niente bus)
+    const withTransitTraffic = townB.c.stats.traffic;
+    const withTransitExpenses = townB.c.stats.expenses;
+    townB.c.knobs[3] = 10;
+    const strikeInfo = townB.c.transitInfo();
+    townA.c.knobs[3] = 10;
+    townA.c.simulate([], []);
+    townB.c.simulate([], []);
+    const strikeTraffic = townB.c.stats.traffic;
+    const strikeExpenses = townB.c.stats.expenses;
+    let strikeDialog = false;
+    for (let d = 0; d < 210 && !strikeDialog; d++) {
+      townB.c.simulate([], []);
+      if (townB.c.dialogs.includes('transport_strike')) strikeDialog = true;
+    }
+    check('sciopero: budget trasporti basso, mezzi fermi e dialogo di sciopero',
+      strikeInfo.strike && strikeInfo.share === 0 && strikeDialog &&
+      strikeTraffic >= withTransitTraffic && strikeExpenses < withTransitExpenses,
+      [strikeInfo, strikeDialog, strikeTraffic, withTransitTraffic, strikeExpenses, withTransitExpenses]);
+    townB.c.knobs[3] = 50;
+    check('sciopero: alzando il budget i mezzi tornano in servizio', !townB.c.transitInfo().strike);
+
+    // usura delle strade: dopo anni, con budget basso, capacita ridotta e buche
+    const wearC = townA.c;
+    wearC.generated = 0;
+    const wear0 = wearC.roadWear();
+    wearC.generated = 365 * 40;
+    wearC.knobs[3] = 50;
+    const wearMid = wearC.roadWear();
+    wearC.knobs[3] = 10;
+    const wearLow = wearC.roadWear();
+    const hole0 = wearC.roadHoleAt((townA.rr + 4) * MAP_W + townA.cc + 1);
+    let holeCount = 0;
+    for (let dx = 0; dx <= 24; dx++) if (wearC.roadHoleAt((townA.rr + 4) * MAP_W + townA.cc + dx)) holeCount++;
+    check('usura: le strade si consumano con gli anni e con il budget trasporti basso',
+      wear0 === 1 && wearMid < 1 && wearLow < wearMid && wearLow >= BALANCE.transit.wearMin &&
+      wearC.roadHoleAt((townA.rr + 4) * MAP_W + townA.cc + 1) === hole0 && holeCount > 0,
+      [wear0, wearMid, wearLow, holeCount]);
+
+    // ponti: causeway sul tratto corto, sospeso oltre 8 tile d'acqua
+    const mkBridge = (span: number) => {
+      const c = new City('regione-test', 3, 2);
+      c.funds = 500000;
+      const A = findBuildable(c, 8, 30);
+      const r0 = A.r + 3, c0 = A.c + 3;
+      for (let dy = -1; dy <= 5; dy++) for (let dx = -1; dx <= span + 4; dx++) {
+        const j = (r0 + dy) * MAP_W + c0 + dx;
+        c.terrain.tiles[j] = T.GRASS;
+        c.terrain.height[j] = 0.2;
+      }
+      for (let dx = 1; dx <= span; dx++) {
+        const j = r0 * MAP_W + c0 + dx;
+        c.terrain.tiles[j] = T.WATER;
+        c.terrain.height[j] = 0;
+      }
+      c.rebuild();
+      const ops: Op[] = [];
+      for (let dx = 0; dx <= span + 1; dx++) ops.push({ type: 'road', row: r0, col: c0 + dx });
+      const res = c.apply(ops);
+      return { c, r0, c0, res };
+    };
+    const shortB = mkBridge(6);
+    const longB = mkBridge(12);
+    const si = shortB.r0 * MAP_W + shortB.c0 + 3;
+    const li = longB.r0 * MAP_W + longB.c0 + 6;
+    const sInfo = shortB.c.bridgeInfo(si);
+    const lInfo = longB.c.bridgeInfo(li);
+    const lFirst = longB.c.bridgeInfo(longB.r0 * MAP_W + longB.c0 + 1);
+    const lLast = longB.c.bridgeInfo(longB.r0 * MAP_W + longB.c0 + 12);
+    check('ponti: causeway sul tratto corto, sospeso oltre 8 tile d\'acqua',
+      shortB.res.changed && longB.res.changed &&
+      !!sInfo && sInfo.kind === 'causeway' && sInfo.span === 6 &&
+      !!lInfo && lInfo.kind === 'suspended' && lInfo.span === 12 && lInfo.pos === 5 && lInfo.alongRow === false &&
+      !!lFirst && lFirst.first && lFirst.kind === 'suspended' &&
+      !!lLast && lLast.last && !lInfo.first && !lInfo.last,
+      [sInfo, lInfo, lFirst, lLast]);
+    const longBytes = await encodeCitySave(longB.c);
+    const longBack = await decodeCitySave('regione-test', 3, 2, longBytes);
+    check('ponti: il ponte sospeso paga l\'impalcato e resta dopo il salvataggio',
+      longB.res.cost === 12 * ROAD_INFO.road.bridge + 2 * ROAD_INFO.road.cost &&
+      longBack.bridgeInfo(li)?.kind === 'suspended' && longBack.bridgeInfo(li)?.span === 12,
+      [longB.res.cost, longBack.bridgeInfo(li)]);
   }
 
   if (failures) {

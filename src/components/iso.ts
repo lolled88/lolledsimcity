@@ -65,7 +65,7 @@ export interface PreviewInput {
   /** vista sotterranea: condutture dell'acqua, linee elettriche e copertura */
   showPipes?: boolean;
   /** tipo di tile dell'anteprima: decide l'alone mostrato nella vista sotterranea */
-  ghostKind?: 'pipe' | 'wire' | 'other';
+  ghostKind?: 'pipe' | 'wire' | 'subway' | 'other';
   /** anteprima dell'edificio da piazzare: impronta a terra n×n, esito e sprite fantasma */
   footprint?: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null;
   /** trascinamento: true = blu (valido), false = rosso (bloccato), assente = giallo */
@@ -1166,8 +1166,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           const drop = (surfaceStep - step) * ELEV_STEP * zoom; // impalcato sopra l'acqua
           const alongC = isRoadR(R, C - 1) || isRoadR(R, C + 1);
           const alongR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
-          // piloni sotto l'impalcato (uno ogni due tile)
-          if (drop > 0.5 && ((R + C) & 1) === 0) {
+          const binfo = city.bridgeInfo(i);
+          const suspended = binfo?.kind === 'suspended';
+          // piloni sotto l'impalcato (causeway: uno ogni due tile, non sospeso)
+          if (!suspended && drop > 0.5 && ((R + C) & 1) === 0) {
             const pillars = alongC
               ? [[0.08, 0.5], [0.92, 0.5]]
               : alongR ? [[0.5, 0.08], [0.5, 0.92]] : [];
@@ -1214,6 +1216,65 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.fillStyle = pal.sidewalk;
         rect(-0.012, -0.012, 1.012, 1.012);
         ctx.fill();
+        // ponte sospeso: torri, tiranti e cavi lungo il impalcato
+        if (bridge && city.bridgeInfo(i)?.kind === 'suspended') {
+          const bi = city.bridgeInfo(i)!;
+          const isBridgeR = (RR: number, CC: number) => {
+            const j = worldAt(RR, CC);
+            return j >= 0 && city.bridgeInfo(j) !== null;
+          };
+          const spanR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
+          const dirR = isBridgeR(R + 1, C) ? 1 : isBridgeR(R - 1, C) ? -1 : 0;
+          const dirC = isBridgeR(R, C + 1) ? 1 : isBridgeR(R, C - 1) ? -1 : 0;
+          // cavi bassi lungo i due lati dell'impalcato
+          ctx.strokeStyle = 'rgba(34, 38, 46, 0.92)';
+          ctx.lineWidth = Math.max(1.1, 1.6 * zoom);
+          for (const sb of [0.1, 0.9]) {
+            const a0 = spanR ? sp(0, sb) : sp(sb, 0);
+            const a1 = spanR ? sp(1, sb) : sp(sb, 1);
+            line(ctx, a0.x, a0.y - 5 * zoom, a1.x, a1.y - 5 * zoom);
+          }
+          // torri all'inizio e alla fine del tratto sospeso
+          if (bi.first || bi.last) {
+            const th = 44 * zoom;
+            const top: { x: number; y: number }[] = [];
+            for (const sb of [0.12, 0.88]) {
+              const base = sp(0.5, sb);
+              ctx.fillStyle = '#8a8f98';
+              quad(ctx, [[base.x - 2.2 * zoom, base.y + 1], [base.x + 2.2 * zoom, base.y + 1], [base.x + 1.5 * zoom, base.y - th], [base.x - 1.5 * zoom, base.y - th]]);
+              ctx.fill();
+              ctx.fillStyle = 'rgba(40, 46, 56, 0.5)';
+              quad(ctx, [[base.x + 0.4 * zoom, base.y + 1], [base.x + 2.2 * zoom, base.y + 1], [base.x + 1.5 * zoom, base.y - th], [base.x + 0.5 * zoom, base.y - th]]);
+              ctx.fill();
+              top.push({ x: base.x, y: base.y - th });
+            }
+            // traversa in cima
+            ctx.strokeStyle = '#8a8f98';
+            ctx.lineWidth = Math.max(1.6, 2.6 * zoom);
+            line(ctx, top[0].x, top[0].y + 4 * zoom, top[1].x, top[1].y + 4 * zoom);
+            // tiranti verso l'interno del tratto
+            ctx.strokeStyle = 'rgba(38, 42, 50, 0.9)';
+            ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+            for (let k = 0; k < 2; k++) {
+              const tp = top[k];
+              for (const frac of [0.25, 0.5, 0.75]) {
+                const along = spanR ? sp(0.5 + dirR * 0.5, frac) : sp(frac, 0.5 + dirC * 0.5);
+                line(ctx, tp.x, tp.y + 5 * zoom, along.x, along.y);
+              }
+            }
+          }
+        }
+        // buche sulle strade usurate (usura dopo anni e budget trasporti basso)
+        if (city.roadHoleAt(i)) {
+          ctx.fillStyle = 'rgba(18, 20, 24, 0.62)';
+          ctx.beginPath();
+          ctx.ellipse(sx + (hash2i(c, r, 83) - 0.5) * ha * 0.5, sy + (hash2i(c, r, 85) - 0.5) * hb * 0.5,
+            Math.max(1.4, 4.2 * zoom), Math.max(0.9, 2.4 * zoom), 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(140, 140, 140, 0.35)';
+          ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
+          ctx.stroke();
+        }
 
         // cordolo lungo gli archi senza continuazione stradale
         ctx.strokeStyle = pal.curb;
@@ -1915,6 +1976,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     // condutture: alone di copertura (ellisse isometrica) e tratto tra i tile
     const pipeLinks: [number, number, number, number][] = [];
     const wireLinks: [number, number, number, number][] = [];
+    const subwayLinks: [number, number, number, number][] = [];
     for (let s = sMin; s <= sMax; s++) {
       for (let d = dMax; d >= dMin; d--) {
         if (((s + d) & 1) !== 0) continue;
@@ -1927,12 +1989,36 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const key = code >= 7 ? CODE_BUILDING.get(code) : undefined;
         const isPipe = city.pipes[i] === 1;
         const isWire = city.wires[i] === 1;
+        const isSubway = city.subway[i] === 1;
         const isWaterB = key === 'water' || key === 'pump';
         const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar';
-        if (!isPipe && !isWire && !isWaterB && !isPowerB) continue;
+        const isSubwayB = key === 'subway' || key === 'subway_rail';
+        if (!isPipe && !isWire && !isSubway && !isWaterB && !isPowerB && !isSubwayB) continue;
         const p = screenAt(R, C, r, c);
         if (p.x < -ha * 8 || p.x > w + ha * 8 || p.y < -hb * 8 || p.y > h + hb * 10) continue;
-        if (isWaterB || isPowerB) {
+        if (isSubwayB) {
+          // raggio di copertura della stazione della metropolitana (viola)
+          const bt = buildingType(key);
+          const rad = Math.max(3, bt.radius);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.scale(1, HB / HA);
+          const rr = rad * ha;
+          const gr = ctx.createRadialGradient(0, 0, Math.max(2, rr * 0.08), 0, 0, rr);
+          gr.addColorStop(0, 'rgba(190, 120, 255, 0.26)');
+          gr.addColorStop(0.7, 'rgba(190, 120, 255, 0.10)');
+          gr.addColorStop(1, 'rgba(190, 120, 255, 0)');
+          ctx.fillStyle = gr;
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(214, 168, 255, 0.55)';
+          ctx.lineWidth = Math.max(1, 1.4 * zoom);
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (isWaterB || isPowerB) {
           // raggio di copertura reale dell'impianto (in tile), ellisse isometrica
           const bt = buildingType(key);
           const rad = Math.max(3, bt.radius);
@@ -1960,9 +2046,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.arc(0, 0, rr, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
-        } else if (isPipe || isWire) {
+        } else if (isPipe || isWire || isSubway) {
           // alone locale: la rete copre i tile adiacenti
-          for (const [on, col] of [[isPipe, 'rgba(72, 190, 255, 0.12)'], [isWire, 'rgba(255, 208, 92, 0.10)']] as const) {
+          for (const [on, col] of [[isPipe, 'rgba(72, 190, 255, 0.12)'], [isWire, 'rgba(255, 208, 92, 0.10)'], [isSubway, 'rgba(190, 120, 255, 0.12)']] as const) {
             if (!on) continue;
             ctx.fillStyle = col;
             ctx.beginPath();
@@ -1979,6 +2065,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             const q = screenAt(RR, CC, nr, nc);
             if (isPipe && city.pipes[nj] === 1) pipeLinks.push([p.x, p.y, q.x, q.y]);
             if (isWire && city.wires[nj] === 1) wireLinks.push([p.x, p.y, q.x, q.y]);
+            if (isSubway && city.subway[nj] === 1) subwayLinks.push([p.x, p.y, q.x, q.y]);
           }
         }
       }
@@ -1994,6 +2081,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     strokeNet(pipeLinks, 'rgba(126, 222, 255, 0.98)', Math.max(1.5, 2.4 * zoom));
     strokeNet(wireLinks, 'rgba(120, 84, 20, 0.9)', Math.max(2, 3.4 * zoom));
     strokeNet(wireLinks, 'rgba(255, 220, 120, 0.95)', Math.max(1, 1.6 * zoom));
+    strokeNet(subwayLinks, 'rgba(88, 40, 140, 0.9)', Math.max(3, 5 * zoom));
+    strokeNet(subwayLinks, 'rgba(214, 168, 255, 0.98)', Math.max(1.5, 2.4 * zoom));
     // nodi delle condutture
     for (let s = sMin; s <= sMax; s++) {
       for (let d = dMax; d >= dMin; d--) {
@@ -2005,10 +2094,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const i = r * MAP_W + c;
         const isPipe = city.pipes[i] === 1;
         const isWire = city.wires[i] === 1;
-        if (!isPipe && !isWire) continue;
+        const isSubway = city.subway[i] === 1;
+        if (!isPipe && !isWire && !isSubway) continue;
         const p = screenAt(R, C, r, c);
         if (p.x < -ha || p.x > w + ha || p.y < -hb || p.y > h + hb * 2) continue;
-        for (const [on, fill, stroke] of [[isPipe, '#8ee0ff', '#1a6fa8'], [isWire, '#ffe08a', '#a06c1a']] as const) {
+        for (const [on, fill, stroke] of [[isPipe, '#8ee0ff', '#1a6fa8'], [isWire, '#ffe08a', '#a06c1a'], [isSubway, '#d6a8ff', '#6a3aa0']] as const) {
           if (!on) continue;
           ctx.fillStyle = fill;
           ctx.strokeStyle = stroke;
@@ -2051,7 +2141,7 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
   // anteprima delle reti in posa nella vista sotterranea
   if (input.showPipes && input.ghost && input.ghost.length > 0) {
     const gk = input.ghostKind ?? 'other';
-    if (gk === 'pipe' || gk === 'wire') {
+    if (gk === 'pipe' || gk === 'wire' || gk === 'subway') {
       for (const g of input.ghost) {
         if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
         const [gR, gC] = rotateTile(rot, g.row, g.col);
@@ -2059,12 +2149,12 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
           x: w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha,
           y: h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, g.row, g.col, zoom),
         };
-        ctx.fillStyle = gk === 'pipe' ? 'rgba(72, 190, 255, 0.16)' : 'rgba(255, 208, 92, 0.14)';
+        ctx.fillStyle = gk === 'pipe' ? 'rgba(72, 190, 255, 0.16)' : gk === 'wire' ? 'rgba(255, 208, 92, 0.14)' : 'rgba(196, 120, 255, 0.16)';
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, ha * 2.2, hb * 2.2, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = gk === 'pipe' ? 'rgba(126, 222, 255, 0.95)' : 'rgba(255, 226, 140, 0.95)';
-        ctx.strokeStyle = gk === 'pipe' ? '#1a6fa8' : '#a06c1a';
+        ctx.fillStyle = gk === 'pipe' ? 'rgba(126, 222, 255, 0.95)' : gk === 'wire' ? 'rgba(255, 226, 140, 0.95)' : 'rgba(214, 168, 255, 0.95)';
+        ctx.strokeStyle = gk === 'pipe' ? '#1a6fa8' : gk === 'wire' ? '#a06c1a' : '#6a3aa0';
         ctx.lineWidth = Math.max(1, 1.2 * zoom);
         ctx.beginPath();
         ctx.arc(p.x, p.y, Math.max(2, 3.4 * zoom), 0, Math.PI * 2);

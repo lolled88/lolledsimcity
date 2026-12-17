@@ -7,6 +7,7 @@ import { roadElevationPx, tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
+import { BALANCE } from '@/game/balance';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -59,6 +60,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const fx = prefs.animations;
   const showCars = zoom >= prefs.trafficZoom;
   const showPeds = zoom >= prefs.pedZoom;
+  // bus in giro: piu fermate = piu mezzi pubblici (niente bus durante lo sciopero)
+  const busStops = city.countBuildings('busstop');
+  const busShare = city.knobs[3] < BALANCE.transit.strikeBudget ? 0 : Math.min(0.35, busStops * 0.02 + (busStops > 0 ? 0.08 : 0));
   const ha = HA * zoom;
   const hb = HB * zoom;
   const tiles = city.terrain.tiles;
@@ -261,7 +265,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const y = pt.y + latY;
           const angle = Math.atan2(pt.gy, pt.gx) + (forward ? 0 : Math.PI);
           const kr = hash2i(c + k * 13, r + 3, 239);
-          const kind = kr > 0.93 ? 2 : kr > 0.82 ? 1 : 0;
+          const isBus = busShare > 0 && hash2i(c + k * 19, r + 7, 241) < busShare;
+          const kind = isBus ? 2 : kr > 0.93 ? 2 : kr > 0.82 ? 1 : 0;
           drawCar(ctx, x, y, angle, zoom, Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length), kind);
         }
       }

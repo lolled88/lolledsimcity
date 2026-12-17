@@ -34,7 +34,10 @@ export type BuildingKey =
   | 'oil'
   | 'recycling'
   | 'ferris'
-  | 'pyramid';
+  | 'pyramid'
+  | 'busstop'
+  | 'subway_rail'
+  | 'onramp';
 
 export interface RegionMeta {
   id: number;

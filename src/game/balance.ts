@@ -295,8 +295,11 @@ const UTILITIES = {
 const TRANSPORT_BUILDINGS = {
   seaport: { cost: 6000, upkeep: 180, power: -20, water: 0, pollution: 0.25, radius: 6, jobs: 300 },
   airport: { cost: 15000, upkeep: 450, power: -40, water: 0, pollution: 0.5, radius: 6, jobs: 500, year: INVENTIONS.airport },
-  rail: { cost: 2200, upkeep: 70, power: -5, water: 0, pollution: 0, radius: 0, jobs: 120 },
-  subway: { cost: 3000, upkeep: 90, power: -10, water: 0, pollution: 0, radius: 0, jobs: 80, year: INVENTIONS.subway },
+  rail: { cost: 2200, upkeep: 70, power: -5, water: 0, pollution: 0, radius: 30, jobs: 120 },
+  subway: { cost: 3000, upkeep: 90, power: -10, water: 0, pollution: 0, radius: 44, jobs: 80, year: INVENTIONS.subway },
+  busstop: { cost: 150, upkeep: 12, power: 0, water: 0, pollution: 0, radius: 10, capacity: 120 },
+  subway_rail: { cost: 900, upkeep: 30, power: -4, water: 0, pollution: 0, radius: 0, jobs: 10 },
+  onramp: { cost: 300, upkeep: 20, power: 0, water: 0, pollution: 0, radius: 0 },
 } satisfies Record<string, StructureBalance>;
 
 /** Strade, viali, superstrade e binari: costo, ponte, galleria, capacità, manutenzione. */
@@ -320,6 +323,8 @@ export const BALANCE = {
   utilities: UTILITIES,
   transport: TRANSPORT_BUILDINGS,
   roads: ROADS,
+  /** binario della metropolitana (layer sotterraneo `subway`): costo e manutenzione per tile */
+  subway: { cost: 20, upkeep: 0.6 },
   /** zone (pp. 45-49): costo per tile e capacità (abitanti o posti di lavoro) per livello */
   zones: {
     cost: 10,
@@ -407,6 +412,23 @@ export const BALANCE = {
     loans: { rateAnnual: 0.06, months: 120, maxShareOfIncome: 0.25, maxLoans: 3 },
     /** livello di budget ottimale per dipartimento (0..100): il marcatore azzurro del Budget */
     optimum: { police: 50, fire: 50, health: 50, education: 50, parks: 50, transport: 50, utilities: 50 },
+  },
+  /** trasporti pubblici (cap. 20, pp. 93-96): capacita, copertura, scioperi, usura e ponti */
+  transit: {
+    /** capacita di traffico aggiunta da ogni fermata o stazione */
+    busCapacity: 150, subwayCapacity: 1800, railCapacity: 400,
+    /** riduzione delle auto per copertura di fermate bus, metropolitana e treni */
+    busShare: 0.35, subwayShare: 0.5, railShare: 0.3, maxShare: 0.6,
+    /** sotto questo budget (knob 3) i mezzi pubblici sono in sciopero */
+    strikeBudget: 20,
+    /** usura strade: anni per il logoramento e capacita minima */
+    wearYears: 50, wearMin: 0.55,
+    /** probabilita massima di buche per tile quando l'usura e al minimo */
+    potholeChance: 0.5,
+    /** ponte sospeso oltre questo numero di tile d'acqua; sotto e un causeway */
+    suspendedSpan: 8,
+    /** giorni per la manutenzione mensile delle strade (DAYS_PER_MONTH) */
+    upkeepDays: 4,
   },
   /** regole generali (raggi, costi degli strumenti, soccorsi, rifiuti, disastri) */
   rules: {

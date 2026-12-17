@@ -44,6 +44,12 @@ pp. 63-65; View Data pp. 65-67.
   il primo apre il pannello delle opzioni della città (sindaco, difficoltà,
   anno, disastri, auto budget, grafica), il secondo le preferenze locali
   (performance, generali, suono). Vedi `city-options.md`.
+- **Transport** (WP-03): sezioni Roads, Rail (Rail Track, Train Station),
+  Subway (Lay Subway Rail, Subway Station, Subway-to-Rail), Bus & Ramp (Bus
+  Stop, On-Ramp), Air & Sea (Airport, Seaport); la vista sotterranea si apre
+  da sola con Lay Subway Rail e la legenda mostra anche *Subway rail*; il
+  pannello Budget ha il budget Trasporti (knob 3) che mantiene strade e mezzi
+  pubblici (sotto 20 scatta lo sciopero, dialogo `transport_strike`).
 - **Landscape** (WP-02): sezioni Terrain (Raise, Lower, Level), **Water**
   (Create water), Greenery (Plant trees). Durante il trascinamento compare
   l'anteprima **blu** con «N tiles · § costo» se si può costruire, **rossa**

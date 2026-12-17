@@ -5,7 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, borderDir, isRoadCode,
+  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode,
   isZoneCode, roadKindOf, zoneOfCode,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
   type RoadVariant,
@@ -38,7 +38,7 @@ import {
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
 type TerrainTool = 'raise' | 'lower' | 'level' | 'tree' | 'pond';
 type RoadTool = RoadVariant;
-type Tool = 'pan' | 'query' | 'bulldoze' | 'wire' | 'pipe' | RoadTool | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
+type Tool = 'pan' | 'query' | 'bulldoze' | 'wire' | 'pipe' | 'subwayrail' | RoadTool | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
 
 /** Varianti di trasporto: strada stretta, strada, viale, superstrada e binari. */
 const ROAD_TOOLS: RoadTool[] = ['road', 'street', 'avenue', 'highway', 'railtrack'];
@@ -60,7 +60,7 @@ const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
-const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'bulldoze', 'raise', 'lower', 'level', 'tree', 'pond'];
+const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'subwayrail', 'bulldoze', 'raise', 'lower', 'level', 'tree', 'pond'];
 
 const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'pan') return '🖐️';
@@ -70,6 +70,10 @@ const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'level') return '📐';
   if (tool === 'tree') return '🌲';
   if (tool === 'pond') return '🌊';
+  if (tool === 'subwayrail') return '🚇';
+  if (tool === 'busstop') return '🚏';
+  if (tool === 'subway_rail') return '🔁';
+  if (tool === 'onramp') return '↗️';
   if (tool === 'rL') return '🏠';
   if (tool === 'rM') return '🏘️';
   if (tool === 'rH') return '🏙️';
@@ -185,7 +189,9 @@ const PALETTE: PaletteGroup[] = [
         { tool: 'avenue', label: 'Avenue' },
         { tool: 'highway', label: 'Highway' },
       ]),
-      ...withSection('Rail & Transit', [{ tool: 'railtrack', label: 'Rail Track' }, ...keysOf('rail', 'subway')]),
+      ...withSection('Rail', [{ tool: 'railtrack', label: 'Rail Track' }, ...keysOf('rail')]),
+      ...withSection('Subway', [{ tool: 'subwayrail', label: 'Lay Subway Rail' }, ...keysOf('subway', 'subway_rail')]),
+      ...withSection('Bus & Ramp', keysOf('busstop', 'onramp')),
       ...withSection('Air & Sea', keysOf('airport', 'seaport')),
     ],
   },
@@ -215,7 +221,8 @@ const PALETTE: PaletteGroup[] = [
 ];
 
 const SECTION_ICON: Record<string, string> = {
-  Terrain: 'terrain', Greenery: 'greenery', Roads: 'transport', 'Rail & Transit': 'rail', 'Air & Sea': 'air',
+  Terrain: 'terrain', Greenery: 'greenery', Roads: 'transport', Rail: 'rail', Subway: 'rail',
+  'Bus & Ramp': 'transport', 'Air & Sea': 'air',
   Water: 'water', Power: 'power', Waste: 'waste', Safety: 'safety', Health: 'health', Education: 'education',
   'Parks & Culture': 'parks', Landmarks: 'landmarks',
 };
@@ -223,7 +230,7 @@ const SECTION_ICON: Record<string, string> = {
 const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { title: 'View', desc: 'Pan, query tiles, zoom, center the map and toggle the block grid.' },
   land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Water: dig ponds, lakes and canals with sandy shores. Greenery: plant trees; click a tree again to grow a giant tree.' },
   zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
-  transport: { title: 'Transport', desc: 'Street, road, avenue, highway and rail track; trains and subway, airport and seaport.' },
+  transport: { title: 'Transport', desc: 'Roads: road, street, avenue and highway (bridges over water, tunnels through rock). Rail: rail track and train station. Subway: underground subway rail, subway station and subway-to-rail link. Bus & Ramp: bus stop and on-ramp (corner between a highway and a road). Air & Sea: airport and seaport.' },
   utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station), Power (line and plants, wind, solar) and Waste (landfill, incinerator, recycling).' },
   civic: { title: 'Civic', desc: 'Safety, Health, Education and Parks & Culture services of the city.' },
   specials: { title: 'Specials', desc: 'Landmarks: City Arch, Ferris Wheel, Crystal Pyramid, TV Tower, Cathedral, Museum and the S.C. 3000 Reactor.' },
@@ -237,7 +244,7 @@ function paletteOf(tool: Tool): string {
   if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return 'land';
   if (tool in ZONE_TOOLS) return 'zones';
   if (tool === 'bulldoze') return 'demolish';
-  if (isRoadTool(tool)) return 'transport';
+  if (isRoadTool(tool) || tool === 'subwayrail') return 'transport';
   if (tool === 'wire' || tool === 'pipe') return 'utilities';
   const cat = BUILDINGS[tool as Exclude<BuildingKey, ZoneType>]?.category;
   if (cat === 'power' || cat === 'water' || cat === 'utility') return 'utilities';
@@ -267,6 +274,7 @@ const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: str
   scenario_won: { title: 'Scenario complete!', body: 'You reached the scenario goal before the deadline: the reward has been paid into the treasury and the medal is yours.', accept: 'Close' },
   scenario_lost: { title: 'Scenario failed', body: 'The deadline passed before the goal was reached. Study the city, fix the weak services and try another scenario.', accept: 'Close' },
   deal_expired: { title: 'Business deal expired', body: 'A trade contract with a neighboring city has reached the end of its term. Open the Budget panel to sign a new deal.', accept: 'Close' },
+  transport_strike: { title: 'Transit strike', body: 'The transportation budget is too low: buses, subways and trains are on strike and roads are wearing out faster. Raise the Transportation Budget in the Budget window.', accept: 'Close' },
 };
 
 const ADVISORS: { name: string; role: string }[] = [
@@ -378,6 +386,7 @@ function describeTile(city: City, row: number, col: number): { title: string; li
   }
   if (city.wires[i] === 1) lines.push('Power line (overhead layer)');
   if (city.pipes[i] === 1) lines.push('Water pipe (underground layer)');
+  if (city.subway[i] === 1) lines.push('Subway rail (underground layer)');
   return { title: `Tile (${row}, ${col})`, lines };
 }
 
@@ -389,7 +398,8 @@ const CONTROLS: [string, string][] = [
   ['A / S / D', 'Commercial zone: low / medium / high density'],
   ['Z / X / C', 'Industrial zone: low / medium / high density'],
   ['R', 'Road · L power line · I water pipe'],
-  ['Transport palette', 'Street, Road, Avenue, Highway and Rail Track'],
+  ['Transport palette', 'Street, Road, Avenue, Highway, Rail Track, Lay Subway Rail, Train Station, Subway Station, Subway-to-Rail, Bus Stop, On-Ramp, Airport, Seaport'],
+  ['Transit', 'Bus stops need a street, road or avenue beside them; subway stations need a subway rail; subway-to-rail links need a rail track and a subway rail; on-ramps go on a corner between a highway and a road'],
   ['Networks', 'Power lines and water pipes are layers: they pass under roads, zones and buildings'],
   ['Drag on the map', 'Hold and release: line (roads, networks, landscape) or rectangle (zones, demolish)'],
   ['Bridges', 'Drag a road across water: straight bridge deck on pillars, land at both ends'],
@@ -417,7 +427,7 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
     const z = ZONE_TOOLS[tool as ZoneTool];
     return { type: 'zone', zone: z.zone, density: z.density, row, col };
   }
-  if (isRoadTool(tool) || tool === 'wire' || tool === 'pipe' || tool === 'bulldoze'
+  if (isRoadTool(tool) || tool === 'wire' || tool === 'pipe' || tool === 'subwayrail' || tool === 'bulldoze'
     || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return { type: tool, row, col };
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
 }
@@ -432,6 +442,7 @@ function toolDetails(tool: Tool) {
     const lines = [`Cost: ${info.cost} § per tile · ${info.bridge} § bridge · ${info.tunnel} § tunnel`, `Traffic capacity: ${info.capacity}`];
     return { title: info.label, desc: `${info.desc}${works}`, lines };
   }
+  if (tool === 'subwayrail') return { title: SUBWAY_INFO.label, desc: SUBWAY_INFO.desc, lines: [`Cost: ${SUBWAY_INFO.cost} § per tile`, 'Underground layer: the underground view opens while this tool is active'] };
   if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings. It is an overhead layer: it crosses roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings. It is an underground layer on land: it runs under roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
   const tc = BALANCE.rules.terrain;
@@ -658,7 +669,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   const [pipeView, setPipeView] = useState(false);
   const [tool, setTool] = useState<Tool>('pan');
-  const showPipes = pipeView || tool === 'pipe';
+  const showPipes = pipeView || tool === 'pipe' || tool === 'subwayrail';
   useEffect(() => () => {
     if (rafHover.current !== null) cancelAnimationFrame(rafHover.current);
     if (rafCam.current !== null) cancelAnimationFrame(rafCam.current);
@@ -1375,6 +1386,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           ghostOk = bad === null && n > 0;
           const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
           ghostInfo = bad ?? (cancelling ? 'Release Shift to build' : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`);
+        } else if (pt === 'subwayrail') {
+          let n = 0;
+          let cost = 0;
+          for (const g of ghost) {
+            if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+            if (c.subway[g.row * MAP_W + g.col] === 1) continue;
+            n++;
+            cost += SUBWAY_INFO.cost;
+          }
+          const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
+          ghostOk = n > 0;
+          ghostInfo = n > 0
+            ? (cancelling ? 'Release Shift to build' : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`)
+            : 'Subway rail already here';
         }
       }
       let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;
@@ -1390,7 +1415,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       }
       drawPreview(ctx, {
         city: c, cam: camRef.current, width: sz.w, height: sz.h, hover: ui.hover, ghost,
-        ghostKind: ui.preview ? (ui.preview.tool === 'pipe' ? 'pipe' : ui.preview.tool === 'wire' ? 'wire' : 'other') : undefined,
+        ghostKind: ui.preview
+          ? ui.preview.tool === 'pipe' ? 'pipe' : ui.preview.tool === 'wire' ? 'wire'
+            : ui.preview.tool === 'subwayrail' ? 'subway' : 'other'
+          : undefined,
         ghostOk, ghostInfo,
         footprint, rot: rotRef.current, showPipes: ui.showPipes,
       });
@@ -1923,6 +1951,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-cyan-400/40 ring-1 ring-cyan-300" /> Watered zone</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-400/40 ring-1 ring-rose-300" /> Dry zone</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-4 rounded bg-amber-300" /> Power line</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-4 rounded bg-[#c478ff]" /> Subway rail</span>
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full border border-cyan-200/70 bg-cyan-400/20" /> Coverage radius</span>
             {pipeView && (
               <button

@@ -21,7 +21,7 @@ Regole comuni:
 | [city-options.md](city-options.md) | Nuova città, difficoltà, anno, grafica, stato v7 | WP-00, WP-01 | Fatto |
 | [terrain.md](terrain.md) | Editor del terreno pre-partita e in gioco, acqua, alberi giganti, città di partenza, terreni predefiniti | WP-02 | Fatto |
 | [finance.md](finance.md) | Tasse, bilancio, sussidi, prestiti, accordi vicini | WP-04 | Parziale |
-| [transport.md](transport.md) | Strade, ponti, gallerie, treni, metro, bus, porto, aereo | WP-03 | Parziale |
+| [transport.md](transport.md) | Strade, ponti (causeway/sospesi), gallerie, treni, metro, bus, on-ramp, usura e scioperi | WP-03 | Fatto |
 | [planning.md](planning.md) | Zone R/C/I, densità, valore del terreno, domanda | WP-05 | Parziale |
 | [environment.md](environment.md) | Inquinamento, rifiuti, discarica, riciclaggio | WP-04 | Parziale |
 | [safety.md](safety.md) | Polizia, vigili del fuoco, carceri, disastri, soccorsi | WP-07 | Parziale |

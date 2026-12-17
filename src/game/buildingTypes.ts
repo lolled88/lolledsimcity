@@ -82,6 +82,9 @@ export const BUILDINGS: Record<Exclude<BuildingKey, ZoneType>, BuildingType> = {
   recycling: mk({ key: 'recycling', label: 'Recycling Center', category: 'utility', size: 2, color: '#3f8f6a', accent: '#2a6648', desc: 'Recovers part of the garbage and reduces the load on landfills and incinerators.' }),
   ferris: mk({ key: 'ferris', label: 'Ferris Wheel', category: 'gift', size: 3, landmark: true, color: '#c9cdd2', accent: '#d86a5a', desc: 'Original landmark: attraction and tourism (max 10 landmarks per city).' }),
   pyramid: mk({ key: 'pyramid', label: 'Crystal Pyramid', category: 'gift', size: 3, landmark: true, color: '#bfe0e8', accent: '#7fb6c8', desc: 'Original landmark: glass architecture, raises land value and approval.' }),
+  busstop: mk({ key: 'busstop', label: 'Bus Stop', category: 'transport', size: 1, color: '#e0a23a', accent: '#8a5a1a', desc: 'Needs a street, road or avenue beside it: buses cut traffic and pollution around the stop.' }),
+  subway_rail: mk({ key: 'subway_rail', label: 'Subway-to-Rail', category: 'transport', size: 1, color: '#7a6aa8', accent: '#3a2a5a', desc: 'Links an underground subway rail with a rail track beside it: commuters change between train and subway.' }),
+  onramp: mk({ key: 'onramp', label: 'On-Ramp', category: 'transport', size: 1, color: '#6a7078', accent: '#e8c84a', desc: 'Corner between a highway and a road (or two highways): cars and trucks climb onto the highway here.' }),
 };
 
 export const ZONE_TYPES: Record<ZoneType, BuildingType> = {

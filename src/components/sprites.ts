@@ -2390,6 +2390,90 @@ function drawSubway(g: G, ha: number, hb: number) {
   g.fillRect(-ha * 0.53, hb * 0.2 - 5, 2.4, 12);
 }
 
+/** Fermata dell'autobus: pensilina, palo e cartello. */
+function drawBusStop(g: G, ha: number, hb: number) {
+  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, '#b9b3a6');
+  fillDiamond(g, 0, 0, ha * 0.8, hb * 0.8, '#d8d2c4');
+  shadowDiamond(g, 10, 4, ha * 0.6, hb * 0.6);
+  // pensilina blu
+  g.fillStyle = '#3a6ea8';
+  quad(g, [[-ha * 0.5, hb * 0.12 - 14], [-ha * 0.16, -hb * 0.22 - 14], [ha * 0.5, hb * 0.12 - 14], [ha * 0.16, hb * 0.46 - 14]]);
+  g.fill();
+  g.strokeStyle = '#22456e';
+  g.lineWidth = 1.4;
+  g.stroke();
+  // pali della pensilina
+  g.strokeStyle = '#8a8f96';
+  g.lineWidth = 2;
+  for (const [x, y] of [[-ha * 0.4, hb * 0.12], [ha * 0.4, hb * 0.12]] as P[]) {
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 14); g.stroke();
+  }
+  // panca
+  g.fillStyle = '#a1887f';
+  g.fillRect(-ha * 0.2, -hb * 0.1, ha * 0.36, 2.6);
+  // palo del cartello
+  g.strokeStyle = '#6c7078';
+  g.lineWidth = 1.8;
+  g.beginPath(); g.moveTo(ha * 0.62, hb * 0.22); g.lineTo(ha * 0.62, hb * 0.22 - 22); g.stroke();
+  g.fillStyle = '#e0a23a';
+  g.beginPath(); g.arc(ha * 0.62, hb * 0.22 - 24, 5.4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#3b2a12';
+  g.fillRect(ha * 0.62 - 2.6, hb * 0.22 - 26, 5.2, 4);
+}
+
+/** Subway-to-Rail: raccordo tra il binario sotterraneo e la rotaia in superficie. */
+function drawSubwayLink(g: G, ha: number, hb: number) {
+  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, '#a8a4b4');
+  // binario in superficie
+  g.fillStyle = '#6d5a44';
+  quad(g, [[-ha * 0.8, hb * 0.06], [-ha * 0.28, -hb * 0.44], [-ha * 0.14, -hb * 0.36], [-ha * 0.66, hb * 0.14]]);
+  g.fill();
+  g.strokeStyle = '#c9c4ba';
+  g.lineWidth = 1.3;
+  g.beginPath();
+  g.moveTo(-ha * 0.76, hb * 0.1); g.lineTo(-ha * 0.24, -hb * 0.42);
+  g.stroke();
+  // scala verso la metropolitana
+  shadowDiamond(g, 12, 4, ha * 0.56, hb * 0.56);
+  g.fillStyle = '#4a4458';
+  g.beginPath(); g.ellipse(ha * 0.14, hb * 0.14, ha * 0.34, hb * 0.2, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#7a6aa8';
+  g.fillRect(ha * 0.14 - 3, hb * 0.14 - 20, 6, 20);
+  // cartello viola
+  g.fillStyle = '#7a6aa8';
+  g.beginPath(); g.arc(ha * 0.5, hb * 0.02 - 16, 6.4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 9px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('S', ha * 0.5, hb * 0.02 - 16);
+}
+
+/** On-ramp: rampa d'accesso alla superstrada con spalle, guardrail e pilastri. */
+function drawOnRamp(g: G, ha: number, hb: number) {
+  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, '#4d5159');
+  // corsia inclinata verso la superstrada
+  g.fillStyle = '#3e4249';
+  quad(g, [[-ha * 0.72, hb * 0.16], [-ha * 0.2, -hb * 0.42], [ha * 0.72, -hb * 0.1], [ha * 0.2, hb * 0.48]]);
+  g.fill();
+  // linea gialla centrale
+  g.strokeStyle = 'rgba(232, 200, 74, 0.95)';
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(-ha * 0.44, hb * 0.14); g.lineTo(ha * 0.44, -hb * 0.14);
+  g.stroke();
+  // spalle in cemento e guardrail
+  g.strokeStyle = '#cfd4da';
+  g.lineWidth = 2.2;
+  g.beginPath();
+  g.moveTo(-ha * 0.72, hb * 0.16 - 3); g.lineTo(ha * 0.2, hb * 0.48 - 3);
+  g.moveTo(-ha * 0.2, -hb * 0.42 - 3); g.lineTo(ha * 0.72, -hb * 0.1 - 3);
+  g.stroke();
+  // pilastri
+  g.fillStyle = '#9aa0a8';
+  for (const [x, y] of [[-ha * 0.3, hb * 0.3], [ha * 0.36, -hb * 0.02]] as P[]) g.fillRect(x - 1.6, y - 8, 3.2, 8);
+}
+
 function drawArco(g: G, ha: number, hb: number) {
   // piazza
   fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#c9bca4');
@@ -3139,6 +3223,9 @@ function buildingSpec(key: string, _n: number): { rise: number; paint: Painter }
     case 'airport': return { rise: 58, paint: drawAirport };
     case 'rail': return { rise: 42, paint: drawRail };
     case 'subway': return { rise: 30, paint: drawSubway };
+    case 'busstop': return { rise: 30, paint: drawBusStop };
+    case 'subway_rail': return { rise: 34, paint: drawSubwayLink };
+    case 'onramp': return { rise: 18, paint: drawOnRamp };
     case 'arco': return { rise: 72, paint: drawArco };
     case 'wire': return { rise: 40, paint: drawWire };
     case 'wind': return { rise: 78, paint: drawWind };
