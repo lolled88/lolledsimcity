@@ -222,10 +222,10 @@ const PALETTE: PaletteGroup[] = [
   {
     id: 'civic', label: 'Civic', icon: '🏛️', kind: 'tools', columns: 2,
     items: [
-      ...withSection('Safety', keysOf('police', 'fire')),
+      ...withSection('Safety', keysOf('police', 'fire', 'jail')),
       ...withSection('Health', keysOf('hospital')),
-      ...withSection('Education', keysOf('school', 'university', 'library')),
-      ...withSection('Parks & Culture', keysOf('park', 'plaza', 'museum', 'theater', 'cathedral', 'stadium', 'tv_tower')),
+      ...withSection('Education', keysOf('school', 'college', 'university', 'library')),
+      ...withSection('Parks & Culture', keysOf('park', 'small_park', 'large_park', 'fountain', 'park_pond', 'playground', 'plaza', 'museum', 'theater', 'cathedral', 'stadium', 'tv_tower', 'marina', 'zoo', 'sports_park')),
     ],
   },
   {
