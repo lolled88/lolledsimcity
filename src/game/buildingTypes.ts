@@ -89,6 +89,16 @@ export const BUILDINGS: Record<Exclude<BuildingKey, ZoneType>, BuildingType> = {
   busstop: mk({ key: 'busstop', label: 'Bus Stop', category: 'transport', size: 1, color: '#e0a23a', accent: '#8a5a1a', desc: 'Needs a street, road or avenue beside it: buses cut traffic and pollution around the stop.' }),
   subway_rail: mk({ key: 'subway_rail', label: 'Subway-to-Rail', category: 'transport', size: 1, color: '#7a6aa8', accent: '#3a2a5a', desc: 'Links an underground subway rail with a rail track beside it: commuters change between train and subway.' }),
   onramp: mk({ key: 'onramp', label: 'On-Ramp', category: 'transport', size: 1, color: '#6a7078', accent: '#e8c84a', desc: 'Corner between a highway and a road (or two highways): cars and trucks climb onto the highway here.' }),
+  jail: mk({ key: 'jail', label: 'Jail', category: 'civic', size: 2, color: '#8c8f96', accent: '#3f4450', desc: 'Holds criminals so they stay off the streets: lowers crime (NIMBY: neighbors do not like it).' }),
+  college: mk({ key: 'college', label: 'College', category: 'civic', size: 3, color: '#c9d6e8', accent: '#36558f', desc: 'Higher education for adults: raises the education quotient and the qualified workforce.' }),
+  small_park: mk({ key: 'small_park', label: 'Small Park', category: 'civic', size: 1, color: '#8fd18a', accent: '#2e7d32', desc: 'A neighborhood garden: small but cheap, it raises land value and aura.' }),
+  large_park: mk({ key: 'large_park', label: 'Large Park', category: 'civic', size: 3, color: '#6fbf73', accent: '#1b5e20', desc: 'Big green space with paths and a pond: raises land value, aura and desirability.' }),
+  fountain: mk({ key: 'fountain', label: 'Fountain', category: 'civic', size: 1, color: '#d6cab4', accent: '#5fa8d0', desc: 'A plaza fountain: attracts visitors and raises the neighborhood aura.' }),
+  park_pond: mk({ key: 'park_pond', label: 'Park Pond', category: 'civic', size: 1, color: '#78c6d8', accent: '#2a7a8f', desc: 'A small park pond: a quiet green corner that lifts the aura and the parks.' }),
+  playground: mk({ key: 'playground', label: 'Playground', category: 'civic', size: 2, color: '#e8c27a', accent: '#c25a3a', desc: 'Swings and slides for the youngest: raises EQ for young citizens and aura.' }),
+  marina: mk({ key: 'marina', label: 'Marina', category: 'civic', size: 2, needsWater: false, color: '#8fc8d8', accent: '#2f6f8f', desc: 'Small boat harbor on the shore: jobs, tourism and neighborhood aura.' }),
+  zoo: mk({ key: 'zoo', label: 'Zoo', category: 'civic', size: 4, color: '#9cc48a', accent: '#5a7a3a', desc: 'Animals and gardens for families: big culture and aura boost.' }),
+  sports_park: mk({ key: 'sports_park', label: 'Sports Park', category: 'civic', size: 3, color: '#7fbf8a', accent: '#3a8a4a', desc: 'Fields and courts for the whole city: jobs, culture and aura.' }),
 };
 
 export const ZONE_TYPES: Record<ZoneType, BuildingType> = {

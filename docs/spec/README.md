@@ -22,10 +22,10 @@ Regole comuni:
 | [terrain.md](terrain.md) | Editor del terreno pre-partita e in gioco, acqua, alberi giganti, città di partenza, terreni predefiniti | WP-02 | Fatto |
 | [finance.md](finance.md) | Tasse, bilancio, sussidi, prestiti, ordinanze, accordi vicini | WP-04 | Fatto |
 | [transport.md](transport.md) | Strade, ponti (causeway/sospesi), gallerie, treni, metro, bus, on-ramp, usura e scioperi | WP-03 | Fatto |
-| [planning.md](planning.md) | Zone R/C/I, densità, valore del terreno, domanda | WP-05 | Parziale |
+| [planning.md](planning.md) | Zone R/C/I, densità, zone speciali, valore del terreno, domanda | WP-05 | Fatto |
 | [environment.md](environment.md) | Inquinamento aria/acqua, rifiuti, discarica, riciclaggio, termovalorizzazione | WP-04 | Fatto |
 | [safety.md](safety.md) | Polizia, vigili del fuoco, carceri, disastri, soccorsi | WP-07 | Parziale |
-| [hea.md](hea.md) | Salute, istruzione, aspettativa di vita, aura, approvazione | WP-05 | Parziale |
+| [hea.md](hea.md) | Salute, istruzione, EQ per età, aspettativa di vita, forza lavoro, aura, approvazione | WP-05 | Fatto |
 | [utilities.md](utilities.md) | Energia, acqua, tubi, pompe, trattamento, dissalazione, centrali e usura | WP-04 | Fatto |
 | [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot | WP-06 | Parziale |
 | [architect.md](architect.md) | Edifici personalizzati, editor a blocchi, sostituzione | WP-08 | Parziale |

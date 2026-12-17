@@ -468,3 +468,54 @@ test('opzioni della città: difficoltà, anno, grafica, disastri e auto budget',
 
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });
+
+test('pianificazione e servizi civici: scenario aura e statistiche HEA nel salvataggio', async () => {
+  const c = new Client();
+  const email = `e2e-hea-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'HEA E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `HEA E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const lot = geom.json.lots[0];
+  const created = await c.post(`/api/regions/${regionId}/cities`, {
+    name: 'Parkside', sector_x: lot.x, sector_y: lot.y,
+    options: { startYear: 1950, look: 'lush' },
+  });
+  assert.equal(created.status, 200);
+  const cityId = created.json.city.id;
+  const data = Buffer.from('mappa con zona speciale').toString('base64');
+  const state = {
+    ...baseFlow,
+    version: 7,
+    options: { mayor: 'Parkside', difficulty: 'normal', startYear: 1950, disasters: true, autoBudget: true, look: 'lush' },
+    scenario: {
+      id: 'custom', started: 4, status: 'active',
+      custom: { id: 'custom', name: 'Charm', brief: 'Reach 50 aura', goal: 'aura', target: 50, months: 48, reward: 2000, medal: 'gold' },
+    },
+    stats: {
+      population: 120, rci: [0.2, 0.1, 0.1], funds: 25000, date: { year: 1950, month: 1 },
+      power: { supplied: 10, demand: 10, cap: 1200 }, water: { supplied: 8, demand: 8, cap: 700 },
+      employed: 60, jobs: 70, traffic: 5, pollution: 8, landValue: 52, approval: 74, powered: 100, watered: 100,
+      buildings: 12, income: 230, expenses: 180, history: [100, 120], grid: null, season: 'Spring',
+      crime: 12, education: 55, garbage: 10, aura: 64, clean: 60, waterPollution: 7, garbageStored: 12, blackout: false,
+      lifeExpectancy: 78, eqYoung: 48, eqAdult: 61, eqOld: 38, workforcePct: 66, desirability: 71,
+    },
+  };
+  const saved = await c.put(`/api/cities/${cityId}`, { data, state });
+  assert.equal(saved.status, 200);
+  const reloaded = await c.get(`/api/cities/${cityId}`);
+  assert.equal(reloaded.status, 200);
+  const st = reloaded.json.state;
+  assert.equal(st.scenario.id, 'custom');
+  assert.equal(st.scenario.custom.goal, 'aura');
+  assert.equal(st.scenario.custom.target, 50);
+  assert.equal(st.stats.lifeExpectancy, 78);
+  assert.equal(st.stats.eqYoung, 48);
+  assert.equal(st.stats.eqAdult, 61);
+  assert.equal(st.stats.eqOld, 38);
+  assert.equal(st.stats.workforcePct, 66);
+  assert.equal(st.stats.desirability, 71);
+  assert.equal(st.stats.aura, 64);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});

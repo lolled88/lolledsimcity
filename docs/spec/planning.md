@@ -9,23 +9,41 @@ Development pp. 174-195; Land Value pp. 197-213.
   villette (fino al livello 3), media ai palazzi, alta ai grattacieli; la
   crescita richiede **energia, acqua e strada di accesso entro 3 tile**.
 - Una zona senza servizi si **declassa** periodicamente (un livello ogni tanto).
-- **Densità massima legata al valore del terreno** (WP-05): nelle zone di
-  pregio nascono lotti grandi e alti; ora la densità cresce fino al tetto
-  della zona scelta.
+- **Densità massima legata al valore del terreno**: la densità media cresce
+  solo dove il valore del quartiere è almeno 0,40 e l'alta solo da 0,50 in su
+  (parchi, piazze e servizi alzano il valore; le zone ad alta densità vogliono
+  anche i tubi, WP-04).
 - **Land value** sale con parchi, servizi, centro città, monumenti, aliquote
   basse e spazio pulito; scende con inquinamento, traffico, rifiuti, business
   (casinò, prigione) e lontananza dal centro.
 - **Domanda RCI**: residenziale cresce con i posti di lavoro liberi, commerciale
   con la popolazione e il turismo (aeroporto), industriale con sussidi e merci
   (porto, commercio regionale); le tasse la abbassano.
-- **Zone speciali** (WP-05): discarica, aeroporto e porto come zone con misura
-  minima (≥ 3×5, ≥ 2×6) e requisiti; **NIMBY/HIMBY** e prerequisiti di
-  sportello.
+- **Zone speciali**: discarica, aeroporto e porto si disegnano trascinando un
+  rettangolo (il rettangolo intero viene controllato prima di costruire):
+  - **Landfill zone** (codice 60): minimo 2×2, 25 §/tile, strada accanto;
+    capacità 1.500 unità per tile, prelievo 4 per tile al giorno, decomposizione
+    0,2%; con rifiuti dentro non si demolisce né si de-zona; abbassa il valore
+    del quartiere (NIMBY).
+  - **Airport zone** (codice 61): minimo 5×3 (5 largo, 3 alto), 200 §/tile,
+    strada accanto, inventato nel 1915; da alimentato (corrente e acqua su metà
+    dei tile) dà 500 posti di lavoro, turismo (+0,05) e un po' di inquinamento.
+  - **Seaport zone** (codice 62): minimo 6×2 (6 largo, 2 alto), 140 §/tile,
+    strada accanto, linea di costa (acqua accanto) collegata al **bordo della
+    mappa**; da alimentato dà 300 posti di lavoro, merci (+0,06) e inquina
+    meno dell'aeroporto.
+- **De-zone**: toglie una zona R/C/I o speciale senza toccare strada, reti o
+  edifici (1 §/tile); una discarica con rifiuti resta bloccata.
+- **NIMBY**: carcere, discariche, aeroporto, porto, inceneritore e
+  termovalorizzatore abbassano il valore del terreno; il carcere e le zone
+  speciali abbassano anche il valore del quartiere intorno (vedi `hea.md`).
 
 ## Numeri nostri (`BALANCE.zones`, `BALANCE.thresholds.rci`, `...landValue`)
 | Voce | Valore |
 | --- | --- |
 | Costo zona | 10 § per tile |
+| Zone speciali | discarica 25 §/tile (min 2×2), aeroporto 200 §/tile (min 5×3, 1915), porto 140 §/tile (min 6×2, costa e bordo mappa); manutenzione 2 / 12 / 10 §/tile al mese |
+| Densità | media solo con valore del quartiere ≥ 0,40, alta solo ≥ 0,50 |
 | Capacità R per livello | 0, 18, 42, 110, 240 |
 | Capacità C per livello | 0, 12, 34, 95, 210 |
 | Capacità I per livello | 0, 26, 85, 210 |
@@ -37,7 +55,7 @@ Development pp. 174-195; Land Value pp. 197-213.
 | Crescita al giorno | da 1 a 28 tentativi = `round(domanda × 16)` |
 | Declassamento | ogni 5 giorni, 25% di probabilità se manca energia o acqua |
 | Turismo/merci | +0,05 per aeroporto (max 0,25), +0,06 per porto (max 0,25) |
-| Valore del terreno | base 0,28 + parchi (max 0,22, 0,025 l'uno) + reti (0,16) − inquinamento 0,45 − traffico 0,12 + turismo 0,1 + (1 − tasse) 0,05 + centro (fino a 0,16 entro 160 tile) + cultura − rifiuti 0,4 − business 0,03 + aura 0,12 + clean 0,07 |
+| Valore del terreno | base 0,28 + parchi (max 0,22, 0,025 l'uno; ponderati: parco piccolo 0,5, grande 1,6, fontana/stagno 0,4, parco giochi 0,6, zoo 1,3, parco sportivo 1,1, marina 0,6) + reti (0,16) − inquinamento 0,45 − traffico 0,12 + turismo 0,1 + (1 − tasse) 0,05 + centro (fino a 0,16 entro 160 tile) + cultura − rifiuti 0,4 − business 0,03 + aura 0,12 + clean 0,07 − NIMBY (carcere 0,02, discarica 0,025, aeroporto 0,02, porto 0,015, termovalorizzatore 0,02, inceneritore 0,015) |
 
 La domanda mostrata in barra (`City.rci[0]`) usa `max(60, lavoro × 0,8)` al
 posto di `max(80, lavoro × 0,6)`.
@@ -63,5 +81,13 @@ coprono al massimo 1×2 o 2×1», «regione: i lotti coprono tutto 64×64 senza
 sovrapposizioni», «città: la difficoltà decide fondi, domanda e approvazione»,
 «bilancio: le zone hanno costo e capacità per livello crescenti», «bilancio:
 soglie di RCI, valore del terreno, aura e approvazione sono sensate».
-In WP-05 si aggiungono i test per densità legata al valore del terreno, zone
-speciale (discarica, aeroporto, porto) e NIMBY/HIMBY.
+In WP-05 si aggiungono: «discarica a zona: 3×3 (minimo 2×2), capacità 1.500 per
+tile, blocco ruspa e de-zone con rifiuti», «aeroporto a zona: minimo 5×3, strada
+accanto, inventato nel 1915; da acceso dà 500 posti e più domanda C», «porto a
+zona: minimo 6×2, strada e linea di costa; da acceso dà più domanda
+industriale», «densità: le zone ad alta densità crescono solo dove il valore del
+quartiere è alto (parco)», «NIMBY e regali: il carcere abbassa il valore del
+terreno…», «de-zone: toglie la zona senza toccare strada e tubo», «salvataggio:
+la discarica a zona resta nel blob e con i rifiuti nello stato»; in
+`scenecheck.js`: «discarica a zona», «aeroporto a zona», «porto a zona» e
+«anteprima zona speciale».

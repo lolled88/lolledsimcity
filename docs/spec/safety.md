@@ -8,7 +8,9 @@ Crime pp. 236-248; Disasters pp. 386-407.
 - **Polizia**: distretto con raggio ed efficacia legati al budget (knob 4),
   effetto additivo tra stazioni; abbassa la criminalità; il budget basso porta
   a scioperi (WP-07).
-- **Carceri** (WP-07): se mancano posti i criminali tornano liberi.
+- **Carceri**: il **Jail** (WP-05: 2×2, 4.000 §, raggio 44, capacità 500) abbassa
+  la criminalità con la sua copertura (× 0,3) ma è NIMBY; WP-07 aggiunge
+  distretti, capacità e rilascio dei criminali.
 - **Vigili del fuoco**: copertura entro il raggio, estinguono prima gli
   incendi; budget e scioperi come la polizia.
 - **Incendi** (WP-07): si propagano per flammabilità (industrie, rifiuti,
@@ -24,7 +26,8 @@ Crime pp. 236-248; Disasters pp. 386-407.
 | --- | --- |
 | Police Station | taglia 2, costo 800 §, manutenzione 55, energia −12, acqua −10, raggio 34 tile, capacità 400 |
 | Fire Station | taglia 2, costo 800 §, manutenzione 55, energia −12, acqua −10, raggio 34 tile, capacità 400 |
-| Criminalità | `0,6 − copertura polizia × 0,5 − knob Polizia/100 × 0,08 + business × 0,08` |
+| Criminalità | `0,6 − copertura polizia × 0,5 − knob Polizia/100 × 0,08 − copertura carcere × 0,3 + business × 0,08` |
+| Jail | taglia 2, costo 4.000 §, manutenzione 110, energia −20, acqua −15, raggio 44, capacità 500, posti 40, NIMBY 0,02 |
 | Copertura | quota delle zone entro il raggio (distanza euclidea dal centro dell'edificio) |
 | Soccorsi | pompieri 800 § / 4 giorni, polizia 600 § / 3 giorni, riparazioni 900 § / 2 giorni (e −3 giorni alla coda di ricostruzione) |
 | Disastri casuali | primo controllo al giorno 120, poi ogni 600 giorni (`generated % 600 === 120`), probabilità moltiplicata per `eventRate` della difficoltà, scudo `disasterShield` |

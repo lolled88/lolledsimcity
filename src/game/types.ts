@@ -41,7 +41,17 @@ export type BuildingKey =
   | 'microwave'
   | 'desalination'
   | 'treatment'
-  | 'wte';
+  | 'wte'
+  | 'jail'
+  | 'college'
+  | 'small_park'
+  | 'large_park'
+  | 'fountain'
+  | 'park_pond'
+  | 'playground'
+  | 'marina'
+  | 'zoo'
+  | 'sports_park';
 
 export interface RegionMeta {
   id: number;
@@ -95,6 +105,16 @@ export interface CityStats {
   garbageStored: number;
   /** blackout elettrico in corso (domanda sopra capacità per troppi giorni) */
   blackout: boolean;
+  /** vita media attesa 59..90 (dipende dalla salute) */
+  lifeExpectancy: number;
+  /** istruzione EQ dei giovani, degli adulti e degli anziani 0..100 */
+  eqYoung: number;
+  eqAdult: number;
+  eqOld: number;
+  /** quota di popolazione qualificata per il lavoro 0..100 */
+  workforcePct: number;
+  /** attrattiva complessiva della città 0..100 */
+  desirability: number;
 }
 
 export interface BuildingMeta {

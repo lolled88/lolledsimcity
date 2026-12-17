@@ -1,6 +1,6 @@
 import {
-  CODE_BUILDING, ROAD_CODES, isDriveCode, isRoadCode, isZoneCode, roadKindOf, zoneOfCode,
-  type City,
+  CODE_BUILDING, ROAD_CODES, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadKindOf, specialOfCode, zoneOfCode,
+  type City, type SpecialKind,
 } from '@/game/city';
 import { buildingType } from '@/game/buildingTypes';
 import { MAP_W, MAP_H } from '@/game/constants';
@@ -678,8 +678,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     ar: number;
     ac: number;
     depth: number;
-    kind: 'zone' | 'building' | 'wire';
+    kind: 'zone' | 'building' | 'wire' | 'special';
     zone?: ZoneType;
+    /** tipo di zona speciale (discarica, aeroporto, porto) */
+    skind?: SpecialKind;
     lvl?: number;
     key?: string;
     size?: number;
@@ -1775,6 +1777,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             }
           }
         }
+      } else if (isSpecialCode(code)) {
+        // zona speciale (discarica, aeroporto, porto): piastrella con dettagli
+        const sk = specialOfCode(code);
+        if (sk) structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'special', skind: sk });
       } else if (code >= 7 && !isRoadCode(code)) {
         const bld = city.buildings.get(i);
         if (bld) {
@@ -1796,6 +1802,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     const sy = h / 2 + ((st.C - cam.cx) + (st.R - cam.cy)) * hb - tileElevationPx(city, st.ar, st.ac, zoom);
     if (st.kind === 'wire') {
       blit(ctx, getBuildingSprite('wire', 1), sx, sy, zoom);
+    } else if (st.kind === 'special' && st.skind) {
+      drawSpecialZoneTile(ctx, sx, sy, ha, hb, zoom, st.skind, st.r, st.c);
     } else if (st.kind === 'zone' && st.zone) {
       // 16 edifici diversi per zona e livello: 8 stili x 2 fasce di pregio; il
       // valore del quartiere decide se cresce la versione modesta o quella ricca
@@ -2143,6 +2151,90 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
  * Anteprima dinamica sopra la scena base: cursore, trascinamento, impronta
  * dell'edificio e reti in posa. Si disegna ogni frame senza ridisegnare la mappa.
  */
+/** Piastrelle delle zone speciali (WP-05): discarica, aeroporto e porto. */
+function drawSpecialZoneTile(
+  ctx: CanvasRenderingContext2D, sx: number, sy: number, ha: number, hb: number, zoom: number,
+  kind: SpecialKind, r: number, c: number,
+) {
+  if (kind === 'airport') {
+    // pista: asfalto, striscia tratteggiata e soglia bianca
+    ctx.fillStyle = '#6f777f';
+    diamond(ctx, sx, sy, ha * 0.94, hb * 0.94);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(58, 64, 70, 0.55)';
+    ctx.lineWidth = Math.max(0.8, 1 * zoom);
+    diamond(ctx, sx, sy, ha * 0.94, hb * 0.94);
+    ctx.stroke();
+    if (r % 3 === 1) {
+      ctx.strokeStyle = 'rgba(245, 245, 238, 0.85)';
+      ctx.lineWidth = Math.max(1.2, 2.4 * zoom);
+      ctx.setLineDash([Math.max(3, 6 * zoom), Math.max(3, 6 * zoom)]);
+      ctx.beginPath();
+      ctx.moveTo(sx - ha * 0.55, sy + hb * 0.1);
+      ctx.lineTo(sx + ha * 0.55, sy - hb * 0.1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (r % 3 === 0 && c % 4 === 0) {
+      ctx.strokeStyle = 'rgba(240, 240, 232, 0.8)';
+      ctx.lineWidth = Math.max(1, 1.6 * zoom);
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.moveTo(sx + k * ha * 0.16 - ha * 0.12, sy + k * hb * 0.06 + hb * 0.06);
+        ctx.lineTo(sx + k * ha * 0.16 + ha * 0.12, sy + k * hb * 0.06 + hb * 0.06);
+        ctx.stroke();
+      }
+    }
+    return;
+  }
+  if (kind === 'seaport') {
+    // porto: banchina in cemento con assi di legno e pali
+    ctx.fillStyle = '#8a8f92';
+    diamond(ctx, sx, sy, ha * 0.94, hb * 0.94);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(96, 78, 52, 0.5)';
+    ctx.lineWidth = Math.max(0.8, 1 * zoom);
+    for (const k of [-0.45, 0, 0.45]) {
+      ctx.beginPath();
+      ctx.moveTo(sx - ha * 0.9, sy + k * hb);
+      ctx.lineTo(sx + ha * 0.9, sy + k * hb);
+      ctx.stroke();
+    }
+    if (c % 3 === 1) {
+      ctx.fillStyle = '#6a5a3e';
+      ctx.beginPath();
+      ctx.ellipse(sx - ha * 0.4, sy + hb * 0.2, Math.max(1.6, 2.4 * zoom), Math.max(1.2, 2 * zoom), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  // discarica: terra smossa con cumuli di rifiuti e rifiuti sparsi
+  ctx.fillStyle = '#8b7a5f';
+  diamond(ctx, sx, sy, ha * 0.94, hb * 0.94);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(120, 104, 80, 0.75)';
+  diamond(ctx, sx, sy, ha * 0.78, hb * 0.78);
+  ctx.fill();
+  const h1 = hash2i(c, r, 61);
+  const h2 = hash2i(c, r, 63);
+  if (h1 > 0.35) {
+    const rx = (h1 - 0.5) * ha * 0.7;
+    const ry = (h2 - 0.5) * hb * 0.7;
+    ctx.fillStyle = '#6c6350';
+    ctx.beginPath();
+    ctx.ellipse(sx + rx, sy + ry + 2, Math.max(2, 7 * zoom), Math.max(1.4, 4 * zoom), 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(206, 196, 170, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(sx + rx - 2, sy + ry, Math.max(1, 2.4 * zoom), Math.max(0.8, 1.4 * zoom), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (h2 > 0.78) {
+    ctx.fillStyle = '#a64f3f';
+    ctx.fillRect(sx - ha * 0.1, sy - hb * 0.05, Math.max(2, 4 * zoom), Math.max(1.4, 2.4 * zoom));
+  }
+}
+
 export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) {
   const { city, cam, width: w, height: h } = input;
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;

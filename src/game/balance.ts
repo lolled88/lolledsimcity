@@ -284,6 +284,17 @@ const SERVICES = {
   arco: { cost: 0, upkeep: 0, power: -30, water: -20, pollution: 0, radius: 40 },
   ferris: { cost: 0, upkeep: 140, power: -18, water: -8, pollution: 0, radius: 45, jobs: 35 },
   pyramid: { cost: 0, upkeep: 120, power: -12, water: -6, pollution: 0, radius: 40, jobs: 25 },
+  // servizi civici e HEA (WP-05): carcere, college, parchi, fontana, stagno, parco giochi, marina, zoo, parco sportivo
+  jail: { cost: 4000, upkeep: 110, power: -20, water: -15, pollution: 0, radius: 44, capacity: 500, jobs: 40 },
+  college: { cost: 6000, upkeep: 140, power: -25, water: -18, pollution: 0, radius: 44, capacity: 900, jobs: 80 },
+  small_park: { cost: 150, upkeep: 6, power: 0, water: 0, pollution: 0, radius: 12 },
+  large_park: { cost: 800, upkeep: 22, power: 0, water: -6, pollution: 0, radius: 26 },
+  fountain: { cost: 500, upkeep: 10, power: -4, water: -8, pollution: 0, radius: 16 },
+  park_pond: { cost: 300, upkeep: 6, power: 0, water: 0, pollution: 0, radius: 14 },
+  playground: { cost: 400, upkeep: 8, power: 0, water: 0, pollution: 0, radius: 16 },
+  marina: { cost: 5000, upkeep: 120, power: -10, water: -8, pollution: 0.1, radius: 36, capacity: 200, jobs: 60 },
+  zoo: { cost: 9000, upkeep: 240, power: -25, water: -25, pollution: 0.05, radius: 56, capacity: 1200, jobs: 160 },
+  sports_park: { cost: 3500, upkeep: 90, power: -12, water: -10, pollution: 0, radius: 40, capacity: 600, jobs: 50 },
 } satisfies Record<string, StructureBalance>;
 
 /** Acqua e rifiuti (pp. 50-53, 114-120): tubi a 7 tile, pompe, trattamento, dissalazione, discarica, inceneritore, riciclaggio, termovalorizzatore. */
@@ -366,6 +377,12 @@ export const BALANCE = {
       c: [0, 12, 34, 95, 210],
       i: [0, 26, 85, 210],
     },
+    /** zone speciali (WP-05): misura minima, costo e manutenzione per tile */
+    special: {
+      landfill: { label: 'Landfill zone', cost: 25, upkeep: 2, minW: 2, minH: 2 },
+      airport: { label: 'Airport zone', cost: 200, upkeep: 12, minW: 5, minH: 3 },
+      seaport: { label: 'Seaport zone', cost: 140, upkeep: 10, minW: 6, minH: 2 },
+    },
   },
   difficulty: DIFFICULTY_INFO,
   /** soglie di domanda RCI, valore del terreno, aura, copertura e approvazione */
@@ -395,33 +412,52 @@ export const BALANCE = {
       growthPerDay: { min: 1, max: 28, scale: 16 },
       /** sotto questa domanda la zona non cresce */
       growAbove: 0.05,
+      /** valore del quartiere minimo per la densità media e alta (WP-05) */
+      density: { medium: 0.4, high: 0.5 },
     },
     landValue: {
       base: 0.28, parkBonus: 0.025, parkCap: 0.22, utilities: 0.16, pollution: 0.45, traffic: 0.12,
       tourismAds: 0.1, tax: 0.05, plaza: 0.03, cathedral: 0.04, museum: 0.02, tvTower: 0.08,
       ferris: 0.05, pyramid: 0.06, customLandmark: 0.03, garbage: 0.4, business: 0.03,
       aura: 0.12, clean: 0.07, centerRadius: 160, centerMax: 0.16, min: 0, max: 1,
+      /** NIMBY (WP-05): vicini sgraditi che abbassano il valore del terreno */
+      nimby: { jail: 0.02, landfill: 0.025, airport: 0.02, seaport: 0.015, wte: 0.02, incinerator: 0.015 },
     },
     aura: {
       base: 0.35, park: 0.022, plaza: 0.03, cathedral: 0.04, museum: 0.025, library: 0.02, theater: 0.02,
       tvTower: 0.03, ferris: 0.02, pyramid: 0.03, customLandmark: 0.03, pollution: 0.4, garbage: 0.6,
       awareness: 0.08, green: 0.06, business: 0.02, min: 0, max: 1,
+      /** parchi e servizi nuovi (WP-05) */
+      smallPark: 0.01, largePark: 0.028, playground: 0.014, zoo: 0.03, sportsPark: 0.02, marina: 0.014, fountain: 0.01, parkPond: 0.01,
+    },
+    /** HEA (WP-05): vita media, istruzione per età, forza lavoro e attrattiva */
+    hea: {
+      life: { base: 59, span: 31, hospitalBoost: 0.05, eqBoost: 0.04 },
+      eqYoung: { school: 0.55, library: 0.2, playground: 0.12, park: 0.1, education: 0.25 },
+      eqAdult: { education: 0.45, college: 0.35, university: 0.25, library: 0.2, museum: 0.2, decayWithout: 0.7 },
+      eqOld: { library: 0.35, museum: 0.25, park: 0.15, education: 0.2, decayWithout: 0.8 },
+      workforce: { base: 0.35, eqAdult: 0.5, education: 0.15, max: 1 },
+      desirability: { landValue: 0.35, aura: 0.25, pollution: 0.12, crime: 0.1, education: 0.08, garbage: 0.06, services: 0.04 },
+      /** aura minima per il regalo dei cittadini (dialogo gift_cash) */
+      giftAura: 60,
     },
     clean: {
       base: 0.25, wind: 0.08, solar: 0.12, fusion: 0.12, fusionPlant: 0.2, recycling: 0.07, incinerator: 0.03,
       pollution: 0.65, green: 0.18, awareness: 0.1, business: 0.02, education: 0.2, educationBase: 0.4, min: 0, max: 1,
     },
     coverage: {
-      crimeBase: 0.6, police: 0.5, policeBudget: 0.08, business: 0.08,
-      educationBase: 0.25, school: 0.45, university: 0.3, library: 0.22, museum: 0.22,
+      crimeBase: 0.6, police: 0.5, policeBudget: 0.08, business: 0.08, jail: 0.3,
+      educationBase: 0.25, school: 0.45, college: 0.3, university: 0.3, library: 0.22, museum: 0.22,
       healthBase: 0.35, hospital: 0.6, min: 0, max: 1,
     },
     culture: {
       stadium: 0.5, museum: 0.4, theater: 0.35, library: 0.3, cathedral: 0.3, plaza: 0.25, tvTower: 0.2,
+      zoo: 0.3, sportsPark: 0.22, playground: 0.08,
     },
     auraCoverage: {
       park: 0.18, plaza: 0.12, library: 0.1, museum: 0.1, theater: 0.08, cathedral: 0.12, stadium: 0.08,
       crime: 0.2, education: 0.1, educationBase: 0.4, clean: 0.06,
+      smallPark: 0.08, largePark: 0.18, playground: 0.1, zoo: 0.18, sportsPark: 0.12, marina: 0.08,
     },
     approval: {
       base: 0.52, health: 0.25, healthBase: 0.5, education: 0.2, educationBase: 0.4, crime: 0.3, tax: 0.15,

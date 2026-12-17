@@ -70,7 +70,14 @@ pp. 63-65; View Data pp. 65-67.
   Center, **Waste-to-Energy Plant**); icone 🚰 🧪 🛰️ ♻️.
 - **City data**: righe Garbage e **Landfill** con barre di riempimento,
   **Water pollution** e avviso rosso **Blackout** quando la domanda supera la
-  capacità; il ticker dà priorità a blackout e inquinamento dell'acqua.
+  capacità; righe HEA **Life expectancy**, **EQ young · adult · old**,
+  **Workforce** e **Desirability**; il ticker dà priorità a blackout e
+  inquinamento dell'acqua.
+- **Zones** (WP-05): griglia R/C/I × Low/Medium/High, sezione **Special zones**
+  con **Landfill**, **Airport** e **Seaport** (si disegnano trascinando; la
+  striscia in basso dice misura, costo o motivo del divieto), pulsanti
+  **De-zone** e **Demolish**; la nota ricorda che media e alta densità vogliono
+  valore del quartiere (e i tubi).
 
 ## Numeri e regole di interfaccia
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
@@ -97,6 +104,10 @@ griglia dati con valori di aura», «popolazione: lo storico giornaliero cresce 
 resta negli ultimi 48 giorni», «prestazioni: tick sotto i 15ms» (overlay e
 pannelli non rallentano il motore).
 `scratchpad/scenecheck.js` verifica il disegno degli overlay e delle viste.
+In WP-05 si aggiungono 7 verifiche: sprite di carcere e college, parchi e verde
+(parchetto, parco grande, fontana, stagno, parco giochi), marina/zoo/parco
+sportivo, piastrelle di discarica, aeroporto e porto a zona, anteprima blu/rossa
+della zona speciale con misura e costo.
 In WP-04 si aggiungono le verifiche di rendering degli impianti nuovi (4 sprite),
 della discarica disegnata nella scena e dell'alone dorato delle linee
 elettriche nella vista sotterranea; il pannello Budget è verificato da tipi,

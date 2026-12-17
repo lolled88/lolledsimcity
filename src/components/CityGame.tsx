@@ -5,10 +5,10 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode,
-  isZoneCode, roadKindOf, zoneOfCode,
+  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode, isSpecialCode,
+  isZoneCode, roadKindOf, specialOfCode, zoneOfCode,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
-  type RoadVariant,
+  type RoadVariant, type SpecialKind,
 } from '@/game/city';
 import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
@@ -36,9 +36,10 @@ import {
 } from './iso';
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
+type SpecialTool = 'zLandfill' | 'zAirport' | 'zSeaport';
 type TerrainTool = 'raise' | 'lower' | 'level' | 'tree' | 'pond';
 type RoadTool = RoadVariant;
-type Tool = 'pan' | 'query' | 'bulldoze' | 'wire' | 'pipe' | 'subwayrail' | RoadTool | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
+type Tool = 'pan' | 'query' | 'bulldoze' | 'dezone' | 'wire' | 'pipe' | 'subwayrail' | RoadTool | ZoneTool | SpecialTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
 
 /** Varianti di trasporto: strada stretta, strada, viale, superstrada e binari. */
 const ROAD_TOOLS: RoadTool[] = ['road', 'street', 'avenue', 'highway', 'railtrack'];
@@ -57,10 +58,17 @@ const ZONE_TOOLS: Record<ZoneTool, { zone: ZoneType; density: 0 | 1 | 2; label: 
   iH: { zone: 'i', density: 2, label: 'Industrial, high density' },
 };
 const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
+/** Zone speciali (WP-05): discarica, aeroporto e porto, si disegnano trascinando. */
+const SPECIAL_TOOLS: Record<SpecialTool, { kind: SpecialKind; label: string; short: string }> = {
+  zLandfill: { kind: 'landfill', label: 'Landfill zone', short: 'Landfill' },
+  zAirport: { kind: 'airport', label: 'Airport zone', short: 'Airport' },
+  zSeaport: { kind: 'seaport', label: 'Seaport zone', short: 'Seaport' },
+};
+const SPECIAL_TOOL_KEYS = Object.keys(SPECIAL_TOOLS) as SpecialTool[];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
-const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'subwayrail', 'bulldoze', 'raise', 'lower', 'level', 'tree', 'pond'];
+const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...SPECIAL_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'subwayrail', 'bulldoze', 'dezone', 'raise', 'lower', 'level', 'tree', 'pond'];
 
 const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'pan') return '🖐️';
@@ -91,6 +99,10 @@ const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'wire') return '⚡';
   if (tool === 'pipe') return '💧';
   if (tool === 'bulldoze') return '🚜';
+  if (tool === 'dezone') return '🧽';
+  if (tool === 'zLandfill') return '🗑️';
+  if (tool === 'zAirport') return '🛫';
+  if (tool === 'zSeaport') return '⚓';
   if (tool === 'coal') return '⚫';
   if (tool === 'oil') return '🛢️';
   if (tool === 'gas') return '🔥';
@@ -233,7 +245,7 @@ const SECTION_ICON: Record<string, string> = {
 
 const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { title: 'View', desc: 'Pan, query tiles, zoom, center the map and toggle the block grid.' },
   land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Water: dig ponds, lakes and canals with sandy shores. Greenery: plant trees; click a tree again to grow a giant tree.' },
-  zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
+  zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density. Special zones: drag a rectangle for a Landfill (2×2+), an Airport (5×3+, invented 1915, power and water) or a Seaport (6×2+, with a shoreline connected to the map edge). De-zone clears a zone without demolishing it.' },
   transport: { title: 'Transport', desc: 'Roads: road, street, avenue and highway (bridges over water, tunnels through rock). Rail: rail track and train station. Subway: underground subway rail, subway station and subway-to-rail link. Bus & Ramp: bus stop and on-ramp (corner between a highway and a road). Air & Sea: airport and seaport.' },
   utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station, treatment plant, desalination), Power (line and plants, wind, solar, microwave) and Waste (landfill, incinerator, recycling, waste-to-energy).' },
   civic: { title: 'Civic', desc: 'Safety, Health, Education and Parks & Culture services of the city.' },
@@ -246,7 +258,7 @@ const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { t
 function paletteOf(tool: Tool): string {
   if (tool === 'pan' || tool === 'query') return 'view';
   if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return 'land';
-  if (tool in ZONE_TOOLS) return 'zones';
+  if (tool in ZONE_TOOLS || tool in SPECIAL_TOOLS || tool === 'dezone') return 'zones';
   if (tool === 'bulldoze') return 'demolish';
   if (isRoadTool(tool) || tool === 'subwayrail') return 'transport';
   if (tool === 'wire' || tool === 'pipe') return 'utilities';
@@ -389,6 +401,14 @@ function describeTile(city: City, row: number, col: number): { title: string; li
   } else if (isRoadCode(c)) {
     const rk = roadKindOf(c);
     lines.push(rk && rk !== 'road' ? ROAD_INFO[rk].label : 'Road');
+  } else if (isSpecialCode(c)) {
+    const sk = specialOfCode(c);
+    const area = city.specialAreaAt(i);
+    lines.push(`Special zone: ${sk === 'landfill' ? 'Landfill' : sk === 'airport' ? 'Airport' : 'Seaport'} (${area?.tiles.length ?? 1} tiles)`);
+    if (sk === 'landfill' && area) {
+      const fill = city.garbageFills.get(area.o) ?? 0;
+      lines.push(`Garbage stored: ${Math.round(fill).toLocaleString('en-US')} of ${(area.tiles.length * BALANCE.rules.garbage.landfillPerTile).toLocaleString('en-US')} units`);
+    }
   } else if (c >= 7) {
     if (c >= 100) {
       const cb = city.customBuildings[c - 100];
@@ -407,7 +427,7 @@ function describeTile(city: City, row: number, col: number): { title: string; li
 const CONTROLS: [string, string][] = [
   ['Right toolbar', 'Tool palettes: View, Landscape, Zones, Transport, Utilities, Civic, Specials, Dispatch'],
   ['Landscape', 'Raise / lower / level the terrain · create water (ponds, lakes, canals) · plant trees, click again for a giant tree (Demolish clears them and drains dug water)'],
-  ['Zones', 'Residential, Commercial, Industrial: low / medium / high density'],
+  ['Zones', 'Residential, Commercial, Industrial: low / medium / high density · Special zones: Landfill (2×2+), Airport (5×3+, 1915), Seaport (6×2+, shoreline to the map edge) · De-zone'],
   ['Q / W / E', 'Residential zone: low / medium / high density'],
   ['A / S / D', 'Commercial zone: low / medium / high density'],
   ['Z / X / C', 'Industrial zone: low / medium / high density'],
@@ -441,6 +461,11 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
     const z = ZONE_TOOLS[tool as ZoneTool];
     return { type: 'zone', zone: z.zone, density: z.density, row, col };
   }
+  if (tool in SPECIAL_TOOLS) {
+    const sp = SPECIAL_TOOLS[tool as SpecialTool];
+    return { type: 'special', kind: sp.kind, row, col };
+  }
+  if (tool === 'dezone') return { type: 'dezone', row, col };
   if (isRoadTool(tool) || tool === 'wire' || tool === 'pipe' || tool === 'subwayrail' || tool === 'bulldoze'
     || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return { type: tool, row, col };
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
@@ -450,6 +475,21 @@ function toolDetails(tool: Tool) {
   if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
   if (tool === 'query') return { title: 'Query', desc: 'Click a tile to inspect its terrain, zone, building and networks.', lines: [] as string[] };
   if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks, buildings and planted trees.', lines: ['Cost: 1-25 §'] };
+  if (tool === 'dezone') return { title: 'De-zone', desc: 'Clears a zone (residential, commercial, industrial or special) back to empty land without demolishing roads, networks or buildings.', lines: ['Cost: 1 § per tile', 'A landfill zone that still holds garbage cannot be cleared'] };
+  if (tool in SPECIAL_TOOLS) {
+    const sp = SPECIAL_TOOLS[tool as SpecialTool];
+    const spec = BALANCE.zones.special[sp.kind];
+    const extra = sp.kind === 'airport'
+      ? ' Invented in 1915: it brings tourism and noise, and needs power and water.'
+      : sp.kind === 'seaport'
+        ? ' It needs a shoreline with water connected to the map edge: it brings freight and jobs.'
+        : ' It stores garbage until full, lowers land value (NIMBY) and cannot be bulldozed while it holds trash.';
+    return {
+      title: sp.label,
+      desc: `Drag a rectangle of at least ${spec.minW}×${spec.minH} tiles (${spec.minW} wide, ${spec.minH} high) on empty land beside a street, road or avenue.${extra}`,
+      lines: [`Cost: ${spec.cost} § per tile · upkeep ${spec.upkeep} §/month per tile`],
+    };
+  }
   if (isRoadTool(tool)) {
     const info = ROAD_INFO[tool];
     const works = ` Drag across water: bridges are built straight, joining land on both sides (${info.bridge} §). Drag across mountains: a tunnel runs through the rock (${info.tunnel} §).`;
@@ -494,7 +534,7 @@ type DragState =
 
 /** Forma del trascinamento: rettangolo per zone e ruspa, linea per strade, reti e paesaggio. */
 function paintShape(tool: Tool): 'line' | 'rect' {
-  return tool in ZONE_TOOLS || tool === 'bulldoze' ? 'rect' : 'line';
+  return tool in ZONE_TOOLS || tool in SPECIAL_TOOLS || tool === 'bulldoze' || tool === 'dezone' ? 'rect' : 'line';
 }
 
 /**
@@ -1416,6 +1456,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           ghostInfo = n > 0
             ? (cancelling ? 'Release Shift to build' : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`)
             : 'Subway rail already here';
+        } else if (pt in SPECIAL_TOOLS) {
+          const sp = SPECIAL_TOOLS[pt as SpecialTool];
+          const plan = c.canPlaceSpecial(sp.kind, ui.preview.a.row, ui.preview.a.col, ui.preview.b.row, ui.preview.b.col);
+          const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
+          ghostOk = plan.ok;
+          ghostInfo = plan.ok
+            ? (cancelling ? 'Release Shift to build' : `${plan.width}×${plan.height} · § ${plan.cost.toLocaleString('en-US')}`)
+            : (plan.message ?? 'Cannot build this zone here');
         }
       }
       let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;
@@ -1598,6 +1646,19 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const c = cityRef.current;
     if (!c) return;
     const tiles = paintPath(c, drag.tool, drag.start, drag.current);
+    if (drag.tool in SPECIAL_TOOLS) {
+      // zona speciale: si controlla l'intero rettangolo (misura minima, strada, costa)
+      const sp = SPECIAL_TOOLS[drag.tool as SpecialTool];
+      const plan = c.canPlaceSpecial(sp.kind, drag.start.row, drag.start.col, drag.current.row, drag.current.col);
+      if (!plan.ok) {
+        if (plan.message) showNotice(plan.message);
+        return;
+      }
+      const ops: Op[] = plan.tiles.map(([row, col]) => ({ type: 'special', kind: sp.kind, row, col }));
+      applyOps(ops);
+      offerConnections(tiles, drag.tool);
+      return;
+    }
     const ops: Op[] = [];
     for (const [row, col] of tiles) {
       if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) continue;
@@ -1686,6 +1747,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const bt = BUILDINGS[key];
       const plan = city.canPlaceBuilding(key, hover.row, hover.col);
       return { label: bt.label, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: bt.cost };
+    }
+    if (tool in SPECIAL_TOOLS) {
+      const sp = SPECIAL_TOOLS[tool as SpecialTool];
+      const spec = BALANCE.zones.special[sp.kind];
+      const plan = city.canPlaceSpecial(sp.kind, hover.row, hover.col, hover.row, hover.col);
+      return {
+        label: sp.label, size: 1, ok: plan.ok,
+        message: plan.ok ? 'Drag to draw the zone' : (plan.message ?? ''), cost: spec.cost,
+      };
     }
     return null;
   })();
@@ -2132,16 +2202,46 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       </Fragment>
                     ))}
                   </div>
-                  <button
-                    onClick={() => pickTool('bulldoze')}
-                    className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                      tool === 'bulldoze' ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
-                        : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
-                    }`}
-                  >
-                    🚜 Clear zone / demolish <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">B</span>
-                  </button>
-                  <p className="mt-1.5 text-[10px] leading-snug text-[#4a5a84]">Density decides what can grow: low = houses and small shops, medium = apartments and offices, high = towers and big business.</p>
+                  <div className="mb-1 mt-2 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">Special zones</div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {SPECIAL_TOOL_KEYS.map((tk) => (
+                      <button
+                        key={tk}
+                        onClick={() => pickTool(tk)}
+                        onMouseEnter={() => setHoverTool(tk)}
+                        onMouseLeave={() => setHoverTool((h) => (h === tk ? null : h))}
+                        className={`flex flex-col items-center rounded-lg border px-1 py-1 transition ${
+                          tool === tk ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                            : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                        }`}
+                      >
+                        <span className="text-base leading-none">{TOOL_ICON(tk)}</span>
+                        <span className="mt-0.5 text-[8px] font-bold">{SPECIAL_TOOLS[tk].short}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1">
+                    <button
+                      onClick={() => pickTool('dezone')}
+                      className={`flex items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-semibold transition ${
+                        tool === 'dezone' ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                          : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                      }`}
+                    >
+                      🧽 De-zone
+                    </button>
+                    <button
+                      onClick={() => pickTool('bulldoze')}
+                      className={`flex items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] font-semibold transition ${
+                        tool === 'bulldoze' ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                          : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white/90'
+                      }`}
+                    >
+                      🚜 Demolish <span className="rounded bg-[#1b2852]/80 px-1 text-[8px] font-bold text-white">B</span>
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[10px] leading-snug text-[#4a5a84]">Density decides what can grow: low = houses and small shops, medium = apartments and offices (needs land value), high = towers and big business (needs high land value).</p>
+                  <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">Special zones are drawn by dragging: Landfill 2×2+, Airport 5×3+ (invented 1915, power and water), Seaport 6×2+ with water to the map edge. A landfill that holds trash cannot be bulldozed or de-zoned.</p>
                 </>
               )}
               {(openPalette.kind === 'tools' || openPalette.kind === 'land') && openPalette.items && (() => {
@@ -2572,6 +2672,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Clean industry</dt><dd className="tabular-nums text-[#1a274a]">{s.clean}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Life expectancy</dt><dd className="tabular-nums text-[#1a274a]">{s.lifeExpectancy} yrs</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">EQ young · adult · old</dt><dd className="tabular-nums text-[#1a274a]">{s.eqYoung}/{s.eqAdult}/{s.eqOld}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Workforce</dt><dd className="tabular-nums text-[#1a274a]">{s.workforcePct}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Desirability</dt><dd className="tabular-nums text-[#1a274a]">{s.desirability}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
                 <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-[#c9d3ee]"><div className="h-full bg-[#c77a4a]" style={{ width: `${Math.max(0, Math.min(100, s.garbage))}%` }} /></div>
                 <div className="mt-1 flex justify-between"><dt className="text-[#5a6890]">Landfill</dt><dd className="tabular-nums text-[#1a274a]">{s.garbageStored}%</dd></div>
@@ -2599,7 +2703,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <div className={`pointer-events-none absolute bottom-28 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-1 text-[11px] font-semibold shadow-lg backdrop-blur ${hoverPlan.ok ? 'border-emerald-300/50 bg-emerald-950/80 text-emerald-50' : 'border-rose-300/60 bg-rose-950/85 text-rose-50'}`}>
             <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">{hoverPlan.size}×{hoverPlan.size}</span>
             <span>{hoverPlan.label}</span>
-            <span className="opacity-80">{hoverPlan.ok ? `Click to place — § ${hoverPlan.cost.toLocaleString('en-US')}` : hoverPlan.message}</span>
+            <span className="opacity-80">{hoverPlan.ok ? `${tool in SPECIAL_TOOLS ? 'Drag' : 'Click to place'} — § ${hoverPlan.cost.toLocaleString('en-US')}` : hoverPlan.message}</span>
           </div>
         )}
         {/* Coordinate del cursore */}
@@ -3278,6 +3382,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                               <option value="funds">Funds (§)</option>
                               <option value="clean">Clean and green (approval, pollution ≤ 30%)</option>
                               <option value="landvalue">Land value</option>
+                              <option value="education">Education</option>
+                              <option value="health">Life expectancy</option>
+                              <option value="aura">Neighborhood aura</option>
                             </select>
                           </label>
                           <label className="block">

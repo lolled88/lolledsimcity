@@ -9,7 +9,7 @@ import type { CityStats } from './types';
 /** Un mese di gioco dura 4 giorni simulati (come in CityGame). */
 export const DAYS_PER_MONTH = 4;
 
-export type ScenarioGoal = 'population' | 'jobs' | 'approval' | 'funds' | 'clean' | 'landvalue';
+export type ScenarioGoal = 'population' | 'jobs' | 'approval' | 'funds' | 'clean' | 'landvalue' | 'education' | 'health' | 'aura';
 export type ScenarioMedal = 'bronze' | 'silver' | 'gold';
 
 export interface ScenarioDef {
@@ -55,6 +55,21 @@ export const SCENARIOS: ScenarioDef[] = [
     brief: 'Push the average land value to 70%.',
     goal: 'landvalue', target: 70, months: 48, reward: 14000, medal: 'bronze',
   },
+  {
+    id: 'scholars', name: 'City of Scholars',
+    brief: 'Raise the education level of the city to 70%.',
+    goal: 'education', target: 70, months: 48, reward: 15000, medal: 'silver',
+  },
+  {
+    id: 'longlife', name: 'A Long Life',
+    brief: 'Bring life expectancy to 75 years with hospitals and clean air.',
+    goal: 'health', target: 75, months: 60, reward: 16000, medal: 'silver',
+  },
+  {
+    id: 'charming', name: 'Charming City',
+    brief: 'Make the neighborhoods charming: reach 60 aura.',
+    goal: 'aura', target: 60, months: 60, reward: 18000, medal: 'gold',
+  },
 ];
 
 export function scenarioById(id: string): ScenarioDef | null {
@@ -69,6 +84,9 @@ export function scenarioProgress(def: ScenarioDef, stats: CityStats): { current:
   else if (def.goal === 'approval') current = stats.approval;
   else if (def.goal === 'funds') current = stats.funds;
   else if (def.goal === 'landvalue') current = stats.landValue;
+  else if (def.goal === 'education') current = stats.education;
+  else if (def.goal === 'health') current = stats.lifeExpectancy;
+  else if (def.goal === 'aura') current = stats.aura;
   else if (def.goal === 'clean') current = stats.pollution <= 30 ? stats.approval : 0;
   const ratio = Math.max(0, Math.min(1, current / Math.max(1, def.target)));
   return { current: Math.round(current), target: def.target, ratio };

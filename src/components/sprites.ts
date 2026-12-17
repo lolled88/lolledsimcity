@@ -3290,6 +3290,272 @@ function drawWte(g: G, ha: number, hb: number) {
   void t;
 }
 
+function drawJail(g: G, ha: number, hb: number) {
+  // carcere: recinto di cemento, torre di guardia e finestre con sbarre
+  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, '#9a9ca0');
+  fillDiamond(g, 0, 0, ha * 0.86, hb * 0.86, '#b0b2b4');
+  shadowDiamond(g, 22, 7, ha * 0.82, hb * 0.82);
+  const body: RGB = [146, 150, 156];
+  const accent: RGB = [63, 68, 80];
+  const t = civicBox(g, ha, hb, body, accent, 24, { roof: [96, 100, 108] });
+  // sbarre alle finestre
+  g.strokeStyle = 'rgba(40, 44, 54, 0.85)';
+  g.lineWidth = 1.2;
+  for (let k = -3; k <= 3; k++) {
+    const bx = k * 4;
+    g.beginPath(); g.moveTo(bx - ha * 0.22, t + 17); g.lineTo(bx - ha * 0.22, t + 22); g.stroke();
+  }
+  // torre di guardia
+  const tx = ha * 0.44, ty = -hb * 0.34;
+  cylinder(g, tx, ty, 6, 30, [120, 124, 132], { cap: [78, 82, 92] });
+  g.fillStyle = '#3a3f4a';
+  g.fillRect(tx - 8, ty - 40, 16, 8);
+  g.fillStyle = 'rgba(255, 232, 160, 0.85)';
+  g.fillRect(tx - 5, ty - 38, 3, 4);
+  g.fillRect(tx + 2, ty - 38, 3, 4);
+  // recinzione e cancello
+  g.strokeStyle = 'rgba(64, 68, 78, 0.8)';
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(-ha * 0.82, hb * 0.22); g.lineTo(-ha * 0.3, hb * 0.5);
+  g.moveTo(-ha * 0.82, hb * 0.22); g.lineTo(-ha * 0.82, hb * 0.02);
+  g.stroke();
+  drawBox(g, -ha * 0.56, hb * 0.36, 5, 3, 5, [70, 74, 84], { top: [52, 56, 64] });
+  flagpole(g, -ha * 0.62, -hb * 0.3, 28, [70, 90, 150]);
+}
+
+function drawCollege(g: G, ha: number, hb: number) {
+  // college: palazzo con colonne, timpano e campanile
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#bfc2be');
+  fillDiamond(g, 0, 0, ha * 0.88, hb * 0.88, '#d0d2cc');
+  shadowDiamond(g, 26, 8, ha * 0.84, hb * 0.84);
+  const stone: RGB = [214, 210, 200];
+  const accent: RGB = [54, 85, 143];
+  const t = civicBox(g, ha, hb, stone, accent, 30, { roof: [120, 124, 136] });
+  // colonne sul davanti
+  for (const side of [0, 1] as const) {
+    for (const tt of [0.22, 0.4, 0.58, 0.76]) {
+      const a = facePoint(side, 0, 0, ha * 0.7, hb * 0.7, 30, tt, 0.7);
+      const b = facePoint(side, 0, 0, ha * 0.7, hb * 0.7, 30, tt, 1);
+      g.strokeStyle = css(mixc(stone, [150, 146, 138], 0.5));
+      g.lineWidth = 2.6;
+      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    }
+  }
+  // timpano blu e timpano
+  g.fillStyle = css(accent);
+  g.beginPath();
+  g.moveTo(-ha * 0.42, t - 2); g.lineTo(0, t - 14); g.lineTo(ha * 0.42, t - 2); g.closePath(); g.fill();
+  // campanile con orologio
+  const tx = ha * 0.36, ty = -hb * 0.34;
+  cylinder(g, tx, ty, 7, 42, [190, 186, 174], { cap: [110, 116, 130] });
+  g.fillStyle = '#f4f1e6';
+  g.beginPath(); g.arc(tx, ty - 46, 5, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#3a4256'; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(tx, ty - 46); g.lineTo(tx, ty - 50); g.moveTo(tx, ty - 46); g.lineTo(tx + 3, ty - 45); g.stroke();
+  flagpole(g, -ha * 0.58, hb * 0.2, 26, [54, 85, 143]);
+}
+
+function drawSmallPark(g: G, ha: number, hb: number) {
+  // parchetto: prato, vialetto e due alberi
+  fillDiamond(g, 0, 0, ha * 0.94, hb * 0.94, '#79c06f');
+  fillDiamond(g, 0, 0, ha * 0.8, hb * 0.8, '#8ed184');
+  g.strokeStyle = 'rgba(232, 224, 200, 0.85)';
+  g.lineWidth = 3;
+  g.beginPath(); g.moveTo(-ha * 0.55, hb * 0.4); g.lineTo(ha * 0.4, -hb * 0.2); g.stroke();
+  tree(g, -ha * 0.1, hb * 0.12, 11, 1);
+  tree(g, ha * 0.16, -hb * 0.03, 9, 2);
+  // panchina
+  drawBox(g, -ha * 0.36, -hb * 0.14, 4, 2, 3, [176, 140, 96], { top: [140, 110, 74] });
+}
+
+function drawLargePark(g: G, ha: number, hb: number) {
+  // parco grande: prato, laghetto, vialetti e alberi
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#74b96c');
+  fillDiamond(g, 0, 0, ha * 0.88, hb * 0.88, '#88c97e');
+  shadowDiamond(g, 26, 8, ha * 0.82, hb * 0.82);
+  // vialetti incrociati
+  g.strokeStyle = 'rgba(234, 226, 200, 0.85)';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(-ha * 0.8, hb * 0.3); g.lineTo(ha * 0.7, -hb * 0.34);
+  g.moveTo(-ha * 0.4, -hb * 0.5); g.lineTo(ha * 0.3, hb * 0.56);
+  g.stroke();
+  // laghetto
+  g.fillStyle = '#4fb0d8';
+  g.beginPath(); g.ellipse(ha * 0.28, hb * 0.16, 22, 11, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(220, 246, 255, 0.55)';
+  g.beginPath(); g.ellipse(ha * 0.22, hb * 0.12, 8, 3.4, 0, 0, Math.PI * 2); g.fill();
+  tree(g, -ha * 0.36, hb * 0.1, 13, 1);
+  tree(g, -ha * 0.1, -hb * 0.24, 11, 2);
+  tree(g, ha * 0.12, -hb * 0.3, 10, 1);
+  tree(g, -ha * 0.46, -hb * 0.24, 9, 2);
+  // gazebo
+  cylinder(g, -ha * 0.16, hb * 0.38, 5, 3, [196, 184, 160], { cap: [150, 90, 78] });
+}
+
+function drawFountain(g: G, ha: number, hb: number) {
+  // fontana: piazza lastricata, vasca circolare e getto
+  fillDiamond(g, 0, 0, ha * 0.92, hb * 0.92, '#cbc2ae');
+  fillDiamond(g, 0, 0, ha * 0.8, hb * 0.8, '#d8cfba');
+  g.strokeStyle = 'rgba(160, 150, 130, 0.6)';
+  g.lineWidth = 1.2;
+  for (const k of [-0.4, 0, 0.4]) {
+    g.beginPath(); g.moveTo(-ha * 0.7, hb * k); g.lineTo(ha * 0.7, -hb * k); g.stroke();
+  }
+  g.fillStyle = '#9aa0a4';
+  g.beginPath(); g.ellipse(0, -4, 26, 13, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#5fb4e0';
+  g.beginPath(); g.ellipse(0, -6, 22, 10.5, 0, 0, Math.PI * 2); g.fill();
+  // zampillo
+  g.strokeStyle = 'rgba(230, 248, 255, 0.95)';
+  g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(0, -8); g.quadraticCurveTo(-2, -34, 0, -40); g.stroke();
+  g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(-6, -10); g.quadraticCurveTo(-10, -28, -4, -36); g.moveTo(6, -10); g.quadraticCurveTo(10, -28, 4, -36); g.stroke();
+  g.fillStyle = 'rgba(220, 246, 255, 0.6)';
+  g.beginPath(); g.ellipse(0, -6, 12, 5, 0, 0, Math.PI * 2); g.fill();
+  cylinder(g, 0, -8, 4, 10, [206, 202, 192], { cap: [238, 234, 224] });
+}
+
+function drawParkPond(g: G, ha: number, hb: number) {
+  // stagno del parco: erba, acqua e canne
+  fillDiamond(g, 0, 0, ha * 0.93, hb * 0.93, '#7cc274');
+  g.fillStyle = '#3f9ec8';
+  g.beginPath(); g.ellipse(0, 2, ha * 0.5, hb * 0.5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(214, 244, 255, 0.5)';
+  g.beginPath(); g.ellipse(-6, -3, ha * 0.2, hb * 0.16, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(64, 120, 60, 0.9)';
+  g.lineWidth = 1.4;
+  for (const dx of [-18, -12, 16, 21]) {
+    g.beginPath(); g.moveTo(dx, 6); g.lineTo(dx - 1, -8); g.stroke();
+  }
+  tree(g, -ha * 0.52, -hb * 0.2, 8, 1);
+  tree(g, ha * 0.44, -hb * 0.3, 7, 2);
+}
+
+function drawPlayground(g: G, ha: number, hb: number) {
+  // parco giochi: sabbia, scivolo rosso e altalena
+  fillDiamond(g, 0, 0, ha * 0.94, hb * 0.94, '#e0c58a');
+  fillDiamond(g, 0, 0, ha * 0.82, hb * 0.82, '#ecd49c');
+  shadowDiamond(g, 16, 5, ha * 0.7, hb * 0.7);
+  // scivolo
+  g.strokeStyle = '#c65a3a'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(-ha * 0.42, -hb * 0.1); g.lineTo(-ha * 0.1, hb * 0.16); g.stroke();
+  g.strokeStyle = '#8a8f98'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(-ha * 0.44, -hb * 0.1); g.lineTo(-ha * 0.44, hb * 0.1); g.stroke();
+  g.fillStyle = '#e8c84a';
+  g.fillRect(-ha * 0.46, -hb * 0.16, 8, 4);
+  // altalena
+  g.strokeStyle = '#5a6470'; g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(ha * 0.2, hb * 0.2); g.lineTo(ha * 0.3, -hb * 0.2);
+  g.moveTo(ha * 0.6, hb * 0.05); g.lineTo(ha * 0.3, -hb * 0.2);
+  g.stroke();
+  g.strokeStyle = '#c9a43a'; g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(ha * 0.32, -hb * 0.18); g.lineTo(ha * 0.32, -hb * 0.02); g.moveTo(ha * 0.46, -hb * 0.18); g.lineTo(ha * 0.46, -hb * 0.04); g.stroke();
+  g.fillStyle = '#d94f43';
+  g.fillRect(ha * 0.3, -hb * 0.02, 6, 2.4);
+  g.fillRect(ha * 0.44, -hb * 0.04, 6, 2.4);
+  // pallone
+  g.fillStyle = '#4f86c6';
+  g.beginPath(); g.arc(-ha * 0.06, hb * 0.34, 4, 0, Math.PI * 2); g.fill();
+}
+
+function drawMarina(g: G, ha: number, hb: number) {
+  // marina: pontile di legno, barche con alberi e casotto del porto
+  fillDiamond(g, 0, 0, ha * 0.94, hb * 0.94, '#4f9ec4');
+  fillDiamond(g, 0, 0, ha * 0.86, hb * 0.86, '#62b2d4');
+  // pontile
+  g.fillStyle = '#b89a6a';
+  quad(g, [[-ha * 0.2, hb * 0.5], [ha * 0.7, hb * 0.06], [ha * 0.78, hb * 0.2], [-ha * 0.12, hb * 0.66]]);
+  g.fill();
+  g.strokeStyle = 'rgba(96, 74, 44, 0.6)'; g.lineWidth = 1;
+  for (let k = 0; k < 5; k++) {
+    const t = (k + 0.5) / 5;
+    g.beginPath();
+    g.moveTo(-ha * 0.2 + ha * 0.9 * t, hb * 0.5 - hb * 0.44 * t);
+    g.lineTo(-ha * 0.12 + ha * 0.9 * t, hb * 0.66 - hb * 0.46 * t);
+    g.stroke();
+  }
+  // barche
+  for (const [bx, by, col] of [[-ha * 0.34, hb * 0.02, [236, 238, 240]], [-ha * 0.02, -hb * 0.28, [214, 92, 72]]] as [number, number, RGB][]) {
+    g.fillStyle = css(col);
+    g.beginPath(); g.ellipse(bx, by, 11, 5, -0.2, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#e8e2d4'; g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(bx, by - 3); g.lineTo(bx, by - 24); g.stroke();
+    g.fillStyle = 'rgba(246, 246, 240, 0.85)';
+    g.beginPath(); g.moveTo(bx + 1, by - 22); g.lineTo(bx + 9, by - 6); g.lineTo(bx + 1, by - 6); g.closePath(); g.fill();
+  }
+  // casotto del porto
+  const t = drawBox(g, ha * 0.34, hb * 0.12, ha * 0.2, hb * 0.18, 12, [214, 206, 190], { top: [104, 128, 148] });
+  gableRoof(g, ha * 0.34, t, ha * 0.21, hb * 0.19, 6, [104, 128, 148], true);
+  // pali del pontile
+  g.fillStyle = '#6e5a3c';
+  for (const [px, py] of [[-ha * 0.15, hb * 0.55], [ha * 0.3, hb * 0.32], [ha * 0.68, hb * 0.14]] as P[]) g.fillRect(px, py, 3, 8);
+}
+
+function drawZoo(g: G, ha: number, hb: number) {
+  // zoo: grande recinto verde con laghetto, alberi e ingresso ad arco
+  fillDiamond(g, 0, 0, ha * 0.97, hb * 0.97, '#7fbf8c');
+  fillDiamond(g, 0, 0, ha * 0.88, hb * 0.88, '#93cf9c');
+  shadowDiamond(g, 30, 9, ha * 0.84, hb * 0.84);
+  // laghetto
+  g.fillStyle = '#4fa8cc';
+  g.beginPath(); g.ellipse(-ha * 0.2, hb * 0.12, 20, 10, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(214, 244, 255, 0.5)';
+  g.beginPath(); g.ellipse(-ha * 0.24, hb * 0.08, 8, 3, 0, 0, Math.PI * 2); g.fill();
+  // recinto
+  g.strokeStyle = 'rgba(226, 220, 196, 0.85)'; g.lineWidth = 2;
+  g.beginPath(); g.ellipse(ha * 0.06, -hb * 0.04, ha * 0.44, hb * 0.44, 0, 0, Math.PI * 2); g.stroke();
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    const px = ha * 0.06 + Math.cos(a) * ha * 0.44, py = -hb * 0.04 + Math.sin(a) * hb * 0.44;
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px, py - 7); g.stroke();
+  }
+  // alberi e rocce
+  tree(g, -ha * 0.42, -hb * 0.26, 13, 1);
+  tree(g, ha * 0.36, -hb * 0.32, 12, 2);
+  tree(g, -ha * 0.44, hb * 0.3, 11, 2);
+  tree(g, ha * 0.42, hb * 0.36, 10, 1);
+  drawBox(g, ha * 0.1, hb * 0.24, 8, 5, 5, [150, 140, 120], { top: [120, 112, 96] });
+  // ingresso ad arco
+  const gy = hb * 0.62;
+  g.fillStyle = '#c9a86a';
+  g.fillRect(-ha * 0.14, gy - 20, 5, 20);
+  g.fillRect(ha * 0.14, gy - 20, 5, 20);
+  g.beginPath(); g.ellipse(0, gy - 20, 15, 7, 0, Math.PI, 0); g.lineTo(ha * 0.14, gy - 20); g.lineTo(-ha * 0.14, gy - 20); g.closePath(); g.fill();
+  g.fillStyle = '#8a5a3c';
+  g.fillRect(-ha * 0.05, gy - 26, 10, 5);
+}
+
+function drawSportsPark(g: G, ha: number, hb: number) {
+  // parco sportivo: campo verde con righe, pista e piccola tribuna
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#b0b89c');
+  fillDiamond(g, 0, 0, ha * 0.82, hb * 0.82, '#c08a5a');
+  fillDiamond(g, 0, 0, ha * 0.66, hb * 0.66, '#6fb46a');
+  fillDiamond(g, 0, 0, ha * 0.6, hb * 0.6, '#7fc478');
+  // righe del campo
+  g.strokeStyle = 'rgba(246, 246, 238, 0.85)';
+  g.lineWidth = 1.3;
+  g.beginPath(); g.ellipse(0, 0, ha * 0.12, hb * 0.12, 0, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(0, -hb * 0.38); g.lineTo(0, hb * 0.38); g.stroke();
+  g.beginPath(); g.moveTo(-ha * 0.44, 0); g.lineTo(ha * 0.44, 0); g.stroke();
+  // canestro
+  g.strokeStyle = '#a86a3c'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(-ha * 0.44, 0); g.lineTo(-ha * 0.44, -18); g.stroke();
+  g.fillStyle = '#f2f2ec';
+  g.fillRect(-ha * 0.44 - 4, -22, 8, 4);
+  // tribuna
+  const t = drawBox(g, ha * 0.44, -hb * 0.42, ha * 0.24, hb * 0.16, 12, [204, 200, 190], { top: [160, 156, 150] });
+  void t;
+  g.fillStyle = 'rgba(198, 74, 62, 0.85)';
+  quad(g, [[ha * 0.3, -hb * 0.4], [ha * 0.54, -hb * 0.48], [ha * 0.54, -hb * 0.42], [ha * 0.3, -hb * 0.34]]);
+  g.fill();
+  flagpole(g, -ha * 0.56, hb * 0.32, 26, [62, 146, 92]);
+  tree(g, -ha * 0.6, -hb * 0.24, 9, 1);
+}
+
 // ------------------------------------------------------------------ builders
 type Painter = (g: G, ha: number, hb: number) => void;
 
@@ -3307,6 +3573,16 @@ function buildingSpec(key: string, _n: number): { rise: number; paint: Painter }
     case 'desalination': return { rise: 62, paint: drawDesalination };
     case 'microwave': return { rise: 92, paint: drawMicrowave };
     case 'wte': return { rise: 86, paint: drawWte };
+    case 'jail': return { rise: 46, paint: drawJail };
+    case 'college': return { rise: 62, paint: drawCollege };
+    case 'small_park': return { rise: 18, paint: drawSmallPark };
+    case 'large_park': return { rise: 26, paint: drawLargePark };
+    case 'fountain': return { rise: 24, paint: drawFountain };
+    case 'park_pond': return { rise: 16, paint: drawParkPond };
+    case 'playground': return { rise: 22, paint: drawPlayground };
+    case 'marina': return { rise: 28, paint: drawMarina };
+    case 'zoo': return { rise: 48, paint: drawZoo };
+    case 'sports_park': return { rise: 30, paint: drawSportsPark };
     case 'police': return { rise: 40, paint: drawPolice };
     case 'fire': return { rise: 54, paint: drawFire };
     case 'hospital': return { rise: 52, paint: drawHospital };

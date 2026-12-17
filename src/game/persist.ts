@@ -306,7 +306,7 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
     if (typeof sc.id === 'string' && sc.id.length > 0 && Number.isFinite(sc.started) &&
         (sc.status === 'active' || sc.status === 'won' || sc.status === 'lost')) {
       let custom: ScenarioDef | undefined;
-      const goals: ScenarioGoal[] = ['population', 'jobs', 'approval', 'funds', 'clean', 'landvalue'];
+      const goals: ScenarioGoal[] = ['population', 'jobs', 'approval', 'funds', 'clean', 'landvalue', 'education', 'health', 'aura'];
       if (sc.custom && typeof sc.custom === 'object') {
         const cd = sc.custom;
         if (typeof cd.name === 'string' && typeof cd.goal === 'string' && goals.includes(cd.goal as ScenarioGoal) &&

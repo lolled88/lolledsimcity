@@ -1,6 +1,6 @@
 import {
-  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SUBWAY_INFO, borderDir, capacityFor,
-  dirDelta, isDriveCode, isRoadCode, isZoneCode, roadKindOf, type Op,
+  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SPECIAL_CODES, SUBWAY_INFO, borderDir,
+  capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadKindOf, specialOfCode, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
@@ -22,7 +22,7 @@ import { STARTER_TOWNS, starterTownFor } from '../src/game/starterTowns';
 import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
-import { SCENARIOS } from '../src/game/scenarios';
+import { SCENARIOS, scenarioById, scenarioProgress } from '../src/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
@@ -2998,6 +2998,369 @@ async function main() {
       back4.stats.garbageStored === lc.stats.garbageStored &&
       back4.stats.blackout === lc.stats.blackout,
       [back4.loans, back4.garbageFills.get(12345), back4.powerStress]);
+  }
+
+
+  // ------------------------------------------- WP-05: pianificazione, servizi civici e HEA
+  {
+    // catalogo: nuovi edifici civici con codici liberi e misure valide
+    const newKeys = ['jail', 'college', 'small_park', 'large_park', 'fountain', 'park_pond', 'playground', 'marina', 'zoo', 'sports_park'] as const;
+    const nbOk = newKeys.every((k) => !!BUILDINGS[k] && BUILDINGS[k].category === 'civic' && BUILDING_CODE[k] >= 63 && BUILDING_CODE[k] < 100 &&
+      !!BUILDINGS[k].label && !!BUILDINGS[k].desc && BALANCE.buildings[k].radius > 0);
+    check('servizi civici: dieci nuovi edifici (carcere, college, parchi, fontana, stagno, parco giochi, marina, zoo, parco sportivo)',
+      nbOk && BUILDING_CODE.jail === 63 && BUILDING_CODE.sports_park === 72 &&
+      BALANCE.buildings.jail.capacity === 500 && BALANCE.buildings.zoo.jobs === 160,
+      newKeys.map((k) => [k, BUILDING_CODE[k], BUILDINGS[k]?.cost]));
+
+    // ogni nuovo edificio si piazza su terra edificabile (la marina vuole l'acqua accanto)
+    const cc = new City('regione-test', 24, 1);
+    cc.funds = 500000;
+    const CA = findBuildable(cc, 40, 32);
+    const placeOps: Op[] = [];
+    const cr = Math.ceil((CA.r + 1) / 12) * 12, ccol = Math.ceil((CA.c + 1) / 12) * 12;
+    const spots: Record<string, { row: number; col: number }> = {};
+    let slot = 0;
+    for (const k of newKeys) {
+      const sz = BUILDINGS[k].size;
+      if (k === 'marina') continue;
+      const r = snap(cr + Math.floor(slot / 3) * 8, sz), c = snap(ccol + (slot % 3) * 8, sz);
+      slot++;
+      spots[k] = { row: r, col: c };
+      placeOps.push({ type: 'build', key: k, row: r, col: c });
+    }
+    const placed = cc.apply(placeOps);
+    const placedCount = newKeys.filter((k) => k === 'marina' || cc.findBuildings(k).length === 1).length;
+    check('servizi civici: gli edifici nuovi si piazzano con la loro impronta',
+      placed.changed && placedCount === 10, [placed, placedCount, spots]);
+
+    // marina: vuole l'acqua accanto (non si costruisce lontano dall'acqua)
+    const dryMarina = cc.canPlaceBuilding('marina', CA.r, CA.c);
+    let marinaOk = false;
+    for (let sx = 0; sx < 4 && !marinaOk; sx++) for (let sy = 0; sy < 4 && !marinaOk; sy++) {
+      const ci = new City('regione-test', sx, sy);
+      ci.funds = 500000;
+      let spot: { r: number; c: number } | null = null;
+      for (let r = 12; r < MAP_H - 14 && !spot; r += 2) for (let c = 12; c < MAP_W - 14; c += 2) {
+        let ok = true;
+        for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 2; dx++) {
+          const rr = r + dy, ccc = c + dx;
+          if (!ci.isBuildable(rr, ccc) || ci.terrain.tiles[rr * MAP_W + ccc] === T.SNOW || ci.types[rr * MAP_W + ccc] !== 0) { ok = false; break; }
+        }
+        if (!ok) continue;
+        let water = false;
+        for (let dy = -2; dy < 4 && !water; dy++) for (let dx = -2; dx < 4; dx++) {
+          const rr = r + dy, ccc = c + dx;
+          if (rr < 0 || ccc < 0 || rr >= MAP_H || ccc >= MAP_W) continue;
+          if (isWater(ci.terrain.tiles[rr * MAP_W + ccc])) water = true;
+        }
+        if (water) spot = { r, c };
+      }
+      if (!spot) continue;
+      const plan = ci.canPlaceBuilding('marina', spot.r, spot.c);
+      const res = ci.apply([{ type: 'marina', row: spot.r, col: spot.c }]);
+      marinaOk = true;
+      check('marina: vuole l\'acqua accanto e si piazza sul posto giusto',
+        !dryMarina.ok && dryMarina.message === 'A marina must be near water' && plan.ok && res.changed &&
+        ci.findBuildings('marina').length === 1, [dryMarina, plan, res]);
+    }
+    check('marina: trovato un posto vicino all\'acqua', marinaOk);
+
+    // zone speciali: discarica a zona (misura minima 2×2, capacità per tile, blocco ruspa e de-zone)
+    const lz = new City('regione-test', 24, 2);
+    lz.funds = 500000;
+    const LA = findBuildable(lz, 16, 16);
+    const LR = snap(LA.r, 2) + 2, LC = snap(LA.c, 2) + 2;
+    // strada accanto e zona discarica 3×3
+    lz.apply([{ type: 'road', row: LR + 3, col: LC }, { type: 'road', row: LR + 3, col: LC + 1 }, { type: 'road', row: LR + 3, col: LC + 2 }]);
+    const smallLz = lz.canPlaceSpecial('landfill', LR, LC, LR, LC);
+    const noRoadLz = lz.canPlaceSpecial('landfill', LR + 5, LC, LR + 6, LC + 1);
+    const lzOps: Op[] = [];
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) lzOps.push({ type: 'special', kind: 'landfill', row: LR + dy, col: LC + dx });
+    const lzRes = lz.apply(lzOps);
+    const lzAreas = lz.specialAreas();
+    const lzArea = lzAreas[0];
+    const lzTile = LR * MAP_W + LC;
+    const lzIsSpecial = isSpecialCode(lz.types[lzTile]) && specialOfCode(lz.types[lzTile]) === 'landfill';
+    lz.simulate([], []);
+    const lzFill = lzArea ? lz.garbageFills.get(lzArea.o) ?? 0 : 0;
+    const lzBlock = lz.apply([{ type: 'bulldoze', row: LR, col: LC }]);
+    const lzDeBlock = lz.apply([{ type: 'dezone', row: LR + 1, col: LC + 1 }]);
+    // discarica piena: capacità = 9 tile × 1.500 unità, niente prelievo, solo decomposizione
+    if (lzArea) lz.garbageFills.set(lzArea.o, 9 * BALANCE.rules.garbage.landfillPerTile);
+    lz.simulate([], []);
+    const lzFull = lzArea ? lz.garbageFills.get(lzArea.o) ?? 0 : 0;
+    if (lzArea) lz.garbageFills.set(lzArea.o, 0.2);
+    const lzClear = lz.apply([{ type: 'bulldoze', row: LR, col: LC }]);
+    check('discarica a zona: 3×3 (minimo 2×2), capacità 1.500 per tile, blocco ruspa e de-zone con rifiuti',
+      lzIsSpecial && SPECIAL_CODES.landfill === 60 &&
+      !smallLz.ok && /at least 2×2/.test(smallLz.message ?? '') && !noRoadLz.ok && /street, road or avenue/.test(noRoadLz.message ?? '') &&
+      lzRes.changed && lzAreas.length === 1 && lzArea.kind === 'landfill' && lzArea.tiles.length === 9 &&
+      lzFill > 0 && !lzBlock.changed && lzBlock.message === 'The landfill still holds garbage' &&
+      !lzDeBlock.changed && lzDeBlock.message === 'The landfill still holds garbage' &&
+      Math.abs(lzFull - (9 * 1500 - 9 * 1500 * BALANCE.rules.garbage.landfillDecay)) < 2 && lzClear.changed &&
+      !isSpecialCode(lz.types[lzTile]),
+      [smallLz, noRoadLz, lzRes, lzAreas.length, lzFill, lzBlock, lzDeBlock, lzFull, lzClear]);
+
+    // aeroporto a zona: minimo 5×3, anno 1915, corrente e acqua per turismo e posti di lavoro
+    const az = new City('regione-test', 24, 3);
+    az.funds = 500000;
+    const AA = findBuildable(az, 20, 20);
+    const AR = snap(AA.r, 3) + 3, AC = snap(AA.c, 3) + 3;
+    az.apply([{ type: 'road', row: AR - 1, col: AC }, { type: 'road', row: AR - 1, col: AC + 1 }, { type: 'road', row: AR - 1, col: AC + 2 },
+      { type: 'road', row: AR - 1, col: AC + 3 }, { type: 'road', row: AR - 1, col: AC + 4 }]);
+    const smallAz = az.canPlaceSpecial('airport', AR, AC, AR + 2, AC + 3);
+    const noRoadAz = az.canPlaceSpecial('airport', AR + 5, AC, AR + 7, AC + 9);
+    const earlyAz = new City('regione-test', 24, 3, undefined, undefined, 1, 1, { startYear: 1914 })
+      .canPlaceSpecial('airport', AR, AC, AR + 2, AC + 4);
+    const azOps: Op[] = [];
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 5; dx++) azOps.push({ type: 'special', kind: 'airport', row: AR + dy, col: AC + dx });
+    const azRes = az.apply(azOps);
+    // senza corrente né acqua l'aeroporto non porta posti né turismo
+    az.simulate([], []);
+    const azOff = { jobs: az.stats.jobs, rciC: az.rci[1] };
+    // torre della corrente e torre dell'acqua accanto: l'aeroporto si accende
+    const twAz = az.apply([{ type: 'tower', row: AR + 3, col: AC + 2 }]);
+    const wtAz = az.apply([{ type: 'water', row: AR, col: AC + 5 }]);
+    az.simulate([], []);
+    const azOn = { jobs: az.stats.jobs, rciC: az.rci[1] };
+    const azCtrl = new City('regione-test', 24, 3);
+    azCtrl.funds = 500000;
+    azCtrl.apply([{ type: 'road', row: AR - 1, col: AC }, { type: 'road', row: AR - 1, col: AC + 1 }, { type: 'road', row: AR - 1, col: AC + 2 },
+      { type: 'road', row: AR - 1, col: AC + 3 }, { type: 'road', row: AR - 1, col: AC + 4 }]);
+    azCtrl.simulate([], []);
+    check('aeroporto a zona: minimo 5×3, strada accanto, inventato nel 1915; da acceso dà 500 posti e più domanda C',
+      !smallAz.ok && /at least 5×3/.test(smallAz.message ?? '') && !noRoadAz.ok &&
+      /street, road or avenue/.test(noRoadAz.message ?? '') &&
+      earlyAz.message === 'Not invented yet (available in 1915)' &&
+      azRes.changed && az.specialAreas().length === 1 && az.specialAreas()[0].kind === 'airport' &&
+      twAz.changed && wtAz.changed && azOff.jobs === 0 && azOn.jobs >= 500 &&
+      azOn.rciC > azCtrl.rci[1],
+      [smallAz, noRoadAz, earlyAz, azRes, azOff, azOn, azCtrl.rci[1]]);
+
+    // porto a zona: minimo 6×2, linea di costa e acqua collegata al bordo mappa
+    let seaPortOk = false;
+    for (let sx = 30; sx <= 34 && !seaPortOk; sx++) {
+      for (let sy = 1; sy <= 9 && !seaPortOk; sy++) {
+        const ci = new City('regione-test', sx, sy);
+        ci.funds = 500000;
+        let spot: { r: number; c: number } | null = null;
+        for (let r = 4; r < MAP_H - 8 && !spot; r++) for (let c = 4; c < MAP_W - 12; c++) {
+          let ok = true;
+          for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 6; dx++) {
+            const rr = r + dy, ccc = c + dx;
+            if (!ci.isBuildable(rr, ccc) || ci.terrain.tiles[rr * MAP_W + ccc] === T.SNOW || ci.types[rr * MAP_W + ccc] !== 0) { ok = false; break; }
+          }
+          if (!ok) continue;
+          // acqua accanto al lato lungo del rettangolo
+          let shore = false;
+          for (let dx = 0; dx < 6 && !shore; dx++) {
+            if (r > 0 && isWater(ci.terrain.tiles[(r - 1) * MAP_W + c + dx])) shore = true;
+            if (r + 2 < MAP_H && isWater(ci.terrain.tiles[(r + 2) * MAP_W + c + dx])) shore = true;
+          }
+          for (let dy = 0; dy < 2 && !shore; dy++) {
+            if (c > 0 && isWater(ci.terrain.tiles[(r + dy) * MAP_W + c - 1])) shore = true;
+            if (c + 6 < MAP_W && isWater(ci.terrain.tiles[(r + dy) * MAP_W + c + 6])) shore = true;
+          }
+          if (!shore) continue;
+          spot = { r, c };
+        }
+        if (!spot) continue;
+        // strada accanto (sotto il rettangolo)
+        const roadOk = ci.apply([{ type: 'road', row: spot.r + 2, col: spot.c }, { type: 'road', row: spot.r + 2, col: spot.c + 1 },
+          { type: 'road', row: spot.r + 2, col: spot.c + 2 }, { type: 'road', row: spot.r + 2, col: spot.c + 3 },
+          { type: 'road', row: spot.r + 2, col: spot.c + 4 }, { type: 'road', row: spot.r + 2, col: spot.c + 5 }]);
+        const smallSp = ci.canPlaceSpecial('seaport', spot.r, spot.c, spot.r + 1, spot.c + 4);
+        const plan = ci.canPlaceSpecial('seaport', spot.r, spot.c, spot.r + 1, spot.c + 5);
+        if (!plan.ok) continue;
+        const ops: Op[] = [];
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 6; dx++) ops.push({ type: 'special', kind: 'seaport', row: spot.r + dy, col: spot.c + dx });
+        const res = ci.apply(ops);
+        // torre della corrente e torre dell'acqua su tile liberi accanto al porto
+        const used = new Set<number>();
+        const findNear = () => {
+          for (let dy = -1; dy <= 2; dy++) for (let dx = -1; dx <= 6; dx++) {
+            const rr = spot.r + dy, ccc = spot.c + dx;
+            if (rr < 0 || ccc < 0 || rr >= MAP_H || ccc >= MAP_W) continue;
+            if (dy >= 0 && dy <= 1 && dx >= 0 && dx <= 5) continue;
+            const i2 = rr * MAP_W + ccc;
+            if (used.has(i2) || ci.types[i2] !== 0 || ci.terrain.tiles[i2] === T.SNOW || !ci.isBuildable(rr, ccc)) continue;
+            used.add(i2);
+            return { row: rr, col: ccc };
+          }
+          return null;
+        };
+        const twSp = findNear();
+        const wtSp = findNear();
+        if (twSp) ci.apply([{ type: 'tower', row: twSp.row, col: twSp.col }]);
+        if (wtSp) ci.apply([{ type: 'water', row: wtSp.row, col: wtSp.col }]);
+        ci.simulate([], []);
+        const portAreas = ci.specialAreas();
+        // senza porto la domanda industriale è più bassa
+        const ctrl = new City('regione-test', sx, sy);
+        ctrl.funds = 500000;
+        ctrl.simulate([], []);
+        seaPortOk = true;
+        check('porto a zona: minimo 6×2, strada e linea di costa; da acceso dà più domanda industriale',
+          roadOk.changed && !smallSp.ok && /at least 6×2/.test(smallSp.message ?? '') &&
+          res.changed && portAreas.length === 1 && portAreas[0].kind === 'seaport' && portAreas[0].tiles.length === 12 &&
+          ci.rci[2] > ctrl.rci[2] && ci.stats.jobs >= 300,
+          [smallSp, plan, res, portAreas.length, ci.rci[2], ctrl.rci[2], ci.stats.jobs, twSp, wtSp]);
+      }
+    }
+    check('porto a zona: trovata una costa con acqua fino al bordo mappa', seaPortOk);
+
+    // valore del terreno e densità: media e alta crescono solo col valore del quartiere
+    const dz = new City('regione-test', 24, 4);
+    dz.funds = 500000;
+    const DA = findBuildable(dz, 26, 26);
+    const DR = snap(DA.r, 3) + 3, DC = snap(DA.c, 3) + 3;
+    const dzOps: Op[] = [];
+    for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 5; dx++) dzOps.push({ type: 'zone', zone: 'r', density: 2, row: DR + dy, col: DC + dx });
+    for (let dx = 0; dx <= 6; dx++) dzOps.push({ type: 'road', row: DR + 2, col: DC + dx });
+    dzOps.push({ type: 'tower', row: DR - 1, col: DC - 1 });
+    for (let dx = 0; dx <= 6; dx++) dzOps.push({ type: 'wire', row: DR - 1, col: DC + dx });
+    dzOps.push({ type: 'water', row: DR, col: DC + 6 });
+    // le zone ad alta densità vogliono i tubi (altrimenti non sono annaffiate)
+    for (let dx = 0; dx <= 6; dx++) dzOps.push({ type: 'pipe', row: DR, col: DC + dx });
+    const dzRes = dz.apply(dzOps);
+    for (let d = 0; d < 30; d++) dz.simulate([], []);
+    const lvlBefore = dz.zoneTiles.reduce((a, i) => a + dz.levelOf(i), 0);
+    const zonesServed = dz.stats.powered > 80 && dz.stats.watered > 80;
+    // parco accanto alle zone: alza il valore del quartiere e fa crescere le torri
+    const PR2 = snap(DR, 2), PC2 = snap(DC + 8, 2);
+    const parkRes = dz.apply([{ type: 'park', row: PR2 + 2, col: PC2 }]);
+    for (let d = 0; d < 60; d++) dz.simulate([], []);
+    const lvlAfter = dz.zoneTiles.reduce((a, i) => a + dz.levelOf(i), 0);
+    // una zona a bassa densità cresce anche senza parchi
+    const lz2 = new City('regione-test', 24, 5);
+    lz2.funds = 500000;
+    const LB = findBuildable(lz2, 20, 20);
+    const L2R = snap(LB.r, 3) + 3, L2C = snap(LB.c, 3) + 3;
+    const lzOps2: Op[] = [{ type: 'zone', zone: 'r', row: L2R, col: L2C }, { type: 'zone', zone: 'r', row: L2R, col: L2C + 1 },
+      { type: 'road', row: L2R + 1, col: L2C }, { type: 'road', row: L2R + 1, col: L2C + 1 },
+      { type: 'tower', row: L2R - 1, col: L2C }, { type: 'water', row: L2R, col: L2C + 2 },
+      { type: 'wire', row: L2R - 1, col: L2C + 1 }];
+    lz2.apply(lzOps2);
+    for (let d = 0; d < 40; d++) lz2.simulate([], []);
+    const lowLvl = lz2.zoneTiles.reduce((a, i) => a + lz2.levelOf(i), 0);
+    check('densità: le zone ad alta densità crescono solo dove il valore del quartiere è alto (parco)',
+      dzRes.changed && zonesServed && lvlBefore === 0 && parkRes.changed && lvlAfter > 0 && lowLvl > 0,
+      [lvlBefore, lvlAfter, lowLvl, dz.stats.powered, dz.stats.watered, parkRes]);
+
+    // HEA: vita media con ospedale, EQ per età con scuole/college/biblioteche/musei, forza lavoro e attrattiva
+    const mkZoneTown = (sx: number, sy: number) => {
+      const c = new City('regione-test', sx, sy);
+      c.funds = 500000;
+      const Z = findBuildable(c, 34, 16);
+      const R0 = snap(Z.r, 3) + 3, C0 = snap(Z.c, 3) + 3;
+      const ops: Op[] = [];
+      for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 11; dx++) ops.push({ type: 'zone', zone: 'r', row: R0 + dy, col: C0 + dx });
+      for (let dx = 0; dx <= 12; dx++) ops.push({ type: 'road', row: R0 + 2, col: C0 + dx });
+      c.apply(ops);
+      return { c, R0, C0 };
+    };
+    const plainH = mkZoneTown(24, 6);
+    plainH.c.simulate([], []);
+    const baseLife = plainH.c.stats.lifeExpectancy;
+    const baseEqYoung = plainH.c.stats.eqYoung;
+    const baseWork = plainH.c.stats.workforcePct;
+    const baseDes = plainH.c.stats.desirability;
+    const heaC = mkZoneTown(24, 7);
+    const hosp = heaC.c.apply([{ type: 'hospital', row: heaC.R0 + 4, col: heaC.C0 }]);
+    const schoolR = heaC.c.apply([{ type: 'school', row: heaC.R0 + 8, col: heaC.C0 }]);
+    const collegeR = heaC.c.apply([{ type: 'college', row: heaC.R0 + 12, col: heaC.C0 }]);
+    const libR = heaC.c.apply([{ type: 'library', row: heaC.R0 + 16, col: heaC.C0 }]);
+    const musR = heaC.c.apply([{ type: 'museum', row: heaC.R0 + 20, col: heaC.C0 }]);
+    const zooR = heaC.c.apply([{ type: 'zoo', row: heaC.R0 + 24, col: heaC.C0 }]);
+    const parkR = heaC.c.apply([{ type: 'large_park', row: heaC.R0 + 4, col: heaC.C0 + 6 }]);
+    heaC.c.simulate([], []);
+    const hs = heaC.c.stats;
+    // senza biblioteche né musei l'istruzione degli adulti si spegne
+    const noLib = mkZoneTown(24, 8);
+    noLib.c.apply([{ type: 'school', row: noLib.R0 + 4, col: noLib.C0 }, { type: 'college', row: noLib.R0 + 8, col: noLib.C0 }]);
+    noLib.c.simulate([], []);
+    check('HEA: ospedale, scuole, college, biblioteche e musei alzano vita media, EQ per età, forza lavoro e attrattiva',
+      hosp.changed && schoolR.changed && collegeR.changed && libR.changed && musR.changed && zooR.changed && parkR.changed &&
+      baseEqYoung < 10 && hs.lifeExpectancy > baseLife && hs.lifeExpectancy >= 75 && hs.lifeExpectancy <= 90 &&
+      hs.eqYoung > baseEqYoung && hs.eqAdult > 0 && hs.eqOld > 0 && hs.eqAdult > noLib.c.stats.eqAdult &&
+      hs.workforcePct > baseWork && hs.desirability > baseDes && heaC.c.specialAreas().length === 0,
+      [baseLife, hs.lifeExpectancy, baseEqYoung, hs.eqYoung, hs.eqAdult, noLib.c.stats.eqAdult, hs.eqOld, baseWork, hs.workforcePct, baseDes, hs.desirability, [hosp, schoolR, collegeR, libR, musR, zooR, parkR]]);
+
+    // NIMBY: carcere e discarica abbassano il valore; parchi alzano l'attrattiva e regalano soldi con aura alta
+    const nimA = mkZoneTown(24, 9);
+    nimA.c.simulate([], []);
+    const nimB = mkZoneTown(24, 10);
+    const jailRes = nimB.c.apply([{ type: 'jail', row: nimB.R0 + 4, col: nimB.C0 }]);
+    nimB.c.simulate([], []);
+    // dieci piazze: aura alta → regalo dei cittadini (gift_cash)
+    const charm = new City('regione-test', 24, 11);
+    charm.funds = 500000;
+    const CH = findBuildable(charm, 30, 24);
+    const CR = snap(CH.r, 3) + 3, CC2 = snap(CH.c, 3) + 2;
+    const plazaOps: Op[] = [];
+    for (let k = 0; k < 12; k++) plazaOps.push({ type: 'plaza', row: snap(CR + Math.floor(k / 3) * 4, 2), col: snap(CC2 + (k % 3) * 4, 2) });
+    plazaOps.push({ type: 'zone', zone: 'r', row: CR, col: CC2 }, { type: 'zone', zone: 'r', row: CR, col: CC2 + 1 });
+    const plazaRes = charm.apply(plazaOps);
+    charm.generated = 299;
+    charm.simulate([], []);
+    const charmAura = charm.stats.aura;
+    const gift = charm.dialogs.includes('gift_cash');
+    const giftFunds = charm.funds;
+    charm.resolveDialog('gift_cash', true);
+    check('NIMBY e regali: il carcere abbassa il valore del terreno, l\'aura alta porta il regalo dei cittadini',
+      nimA.c.stats.landValue > 0 && jailRes.changed && nimB.c.stats.landValue < nimA.c.stats.landValue &&
+      plazaRes.changed && charmAura >= 60 && gift && charm.funds === giftFunds + 10000 &&
+      !charm.dialogs.includes('gift_cash'),
+      [nimA.c.stats.landValue, nimB.c.stats.landValue, charmAura, gift, giftFunds, charm.funds]);
+
+    // scenari: obiettivi estesi (education, health, aura) e scenario creato dal sindaco
+    const auraDef = scenarioById('charming');
+    const auraProg = auraDef ? scenarioProgress(auraDef, { ...charm.stats, aura: 45 }) : null;
+    const scr = new City('regione-test', 24, 12);
+    const customAura = scr.startCustomScenario({
+      id: 'custom', name: 'Aura goal', brief: 'Reach 50 aura', goal: 'aura', target: 50, months: 48, reward: 2000, medal: 'gold',
+    });
+    check('scenari: obiettivi education, health e aura con avanzamento e scenario del sindaco',
+      SCENARIOS.some((d) => d.goal === 'education') && SCENARIOS.some((d) => d.goal === 'health') &&
+      SCENARIOS.some((d) => d.goal === 'aura') && !!auraDef && auraDef.goal === 'aura' &&
+      auraProg !== null && auraProg.current === 45 && auraProg.target === 60 && auraProg.ratio > 0.7 && auraProg.ratio < 0.8 &&
+      customAura && scr.scenario?.custom?.goal === 'aura',
+      [auraProg, customAura, SCENARIOS.map((d) => d.goal)]);
+
+    // de-zone: toglie una zona R/C/I senza demolire strade o reti
+    const dzc = new City('regione-test', 24, 13);
+    dzc.funds = 100000;
+    const DZ = findBuildable(dzc, 10, 10);
+    dzc.apply([{ type: 'road', row: DZ.r, col: DZ.c }, { type: 'pipe', row: DZ.r, col: DZ.c + 1 },
+      { type: 'zone', zone: 'r', row: DZ.r, col: DZ.c + 1 }]);
+    const emptyDe = dzc.apply([{ type: 'dezone', row: DZ.r + 1, col: DZ.c }]);
+    const deRes = dzc.apply([{ type: 'dezone', row: DZ.r, col: DZ.c + 1 }]);
+    const deIdx = DZ.r * MAP_W + DZ.c + 1;
+    check('de-zone: toglie la zona senza toccare strada e tubo',
+      !emptyDe.changed && emptyDe.message === 'No zone here' && deRes.changed && deRes.cost === 1 &&
+      dzc.types[deIdx] === 0 && dzc.pipes[deIdx] === 1 && isRoadCode(dzc.types[DZ.r * MAP_W + DZ.c]),
+      [emptyDe, deRes, dzc.types[deIdx], dzc.pipes[deIdx]]);
+
+    // salvataggio: le zone speciali (codici 60..62) e i rifiuti restano nel blob e nello stato
+    const sv = new City('regione-test', 24, 14);
+    sv.funds = 500000;
+    const SV = findBuildable(sv, 12, 12);
+    const SR = snap(SV.r, 2) + 2, SC = snap(SV.c, 2) + 2;
+    sv.apply([{ type: 'road', row: SR + 2, col: SC }, { type: 'road', row: SR + 2, col: SC + 1 }]);
+    sv.apply([{ type: 'special', kind: 'landfill', row: SR, col: SC }, { type: 'special', kind: 'landfill', row: SR, col: SC + 1 },
+      { type: 'special', kind: 'landfill', row: SR + 1, col: SC }, { type: 'special', kind: 'landfill', row: SR + 1, col: SC + 1 }]);
+    sv.simulate([], []);
+    const svArea = sv.specialAreas()[0];
+    const svBytes = await encodeCitySave(sv);
+    const svBack = await decodeCitySave('regione-test', 24, 14, svBytes);
+    applyState(svBack, JSON.parse(JSON.stringify(stateOf(sv))));
+    const sbArea = svBack.specialAreas()[0];
+    check('salvataggio: la discarica a zona resta nel blob e con i rifiuti nello stato',
+      isSpecialCode(svBack.types[SR * MAP_W + SC]) && svBack.types[SR * MAP_W + SC] === SPECIAL_CODES.landfill &&
+      !!svArea && !!sbArea && sbArea.kind === 'landfill' && sbArea.tiles.length === 4 &&
+      Math.abs((svBack.garbageFills.get(sbArea.o) ?? 0) - (sv.garbageFills.get(svArea.o) ?? 0)) < 0.01 &&
+      svBack.stats.lifeExpectancy === sv.stats.lifeExpectancy && svBack.stats.desirability === sv.stats.desirability,
+      [svArea, sbArea, sv.garbageFills.get(svArea?.o ?? -1), svBack.garbageFills.get(sbArea?.o ?? -1)]);
   }
 
   if (failures) {
