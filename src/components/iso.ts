@@ -70,6 +70,8 @@ export interface DrawInput {
   showPipes?: boolean;
   /** tipo di tile dell'anteprima: decide l'alone mostrato nella vista sotterranea */
   ghostKind?: 'pipe' | 'wire' | 'other';
+  /** anteprima dell'edificio da piazzare: impronta a terra n×n, esito e sprite fantasma */
+  footprint?: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null;
   /** città vicine nel settore adiacente (per i marcatori sul confine) */
   neighbors?: { sector_x: number; sector_y: number; name?: string }[];
 }
@@ -350,6 +352,42 @@ function drawConstruction(
   ctx.fillRect(cx - bw * 0.38, cy + bh * 0.32, bw * 0.76, Math.max(6, 4.6 * k));
   ctx.fillStyle = '#3a3226';
   ctx.fillRect(cx - bw * 0.3, cy + bh * 0.32 + 1.6 * k, bw * 0.6, Math.max(1.6, 1.4 * k));
+  // tondini di ferro che sporgono dal solaio grezzo
+  ctx.strokeStyle = 'rgba(156, 96, 58, 0.85)';
+  ctx.lineWidth = Math.max(0.8, 1.1 * k);
+  ctx.beginPath();
+  for (let i = -2; i <= 2; i++) {
+    const rx = cx + i * bw * 0.3;
+    const ry = cy - hBuilt + bh - Math.abs(i) * bh * 0.26;
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx, ry - 4.6 * k);
+  }
+  ctx.stroke();
+  // strisce di pericolo gialle e nere lungo i due lati visibili delle fondamenta
+  const edge = (x0: number, y0: number, x1: number, y1: number) => {
+    const seg = 6;
+    ctx.lineWidth = Math.max(1.4, 2.2 * k);
+    for (let i = 0; i < seg; i++) {
+      const t0 = i / seg;
+      const t1 = (i + 0.55) / seg;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(244, 198, 64, 0.92)' : 'rgba(40, 36, 30, 0.88)';
+      ctx.beginPath();
+      ctx.moveTo(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0);
+      ctx.lineTo(x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1);
+      ctx.stroke();
+    }
+  };
+  edge(cx - bw * 1.24, cy, cx, cy + bh * 1.24);
+  edge(cx, cy + bh * 1.24, cx + bw * 1.24, cy);
+  // mucchio di terra di scavo accanto al cantiere
+  ctx.fillStyle = 'rgba(110, 84, 56, 0.92)';
+  ctx.beginPath();
+  ctx.ellipse(cx - bw * 1.62, cy + bh * 0.5, bw * 0.3, bh * 0.36, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(144, 112, 76, 0.9)';
+  ctx.beginPath();
+  ctx.ellipse(cx - bw * 1.62, cy + bh * 0.36, bw * 0.2, bh * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
   // barra di avanzamento
   const barW = Math.max(18 * k, bw * 1.5);
   const barX = cx - barW / 2;
@@ -597,6 +635,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.quadraticCurveTo(sx + wx, sy + wy - hb * 0.22, sx + wx + ha * 0.3, sy + wy);
           ctx.stroke();
         }
+        // riflessi chiari sparsi sull'acqua
+        if (hash2i(c, r, 11) > 0.84) {
+          ctx.fillStyle = 'rgba(226, 246, 255, 0.5)';
+          ctx.beginPath();
+          ctx.ellipse(sx + (hash2i(c, r, 13) - 0.5) * ha * 0.6, sy + (hash2i(c, r, 15) - 0.5) * hb * 0.6, Math.max(1, 2.2 * zoom), Math.max(0.6, 0.9 * zoom), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         // battigia: bordo chiaro lungo le rive
         ctx.strokeStyle = 'rgba(226, 244, 255, 0.6)';
         ctx.lineWidth = Math.max(1.2, 2.2 * zoom);
@@ -622,14 +667,36 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             const ox = (hash2i(c, r, 29) - 0.5) * ha * 0.8;
             const oy = (hash2i(c, r, 37) - 0.5) * hb * 0.8;
             line(ctx, sx + ox, sy + oy, sx + ox + 1.6 * zoom, sy + oy - 2.6 * zoom);
+            if (hash2i(c, r, 24) > 0.55) line(ctx, sx + ox + 1.9 * zoom, sy + oy + 0.8 * zoom, sx + ox + 3 * zoom, sy + oy - 1 * zoom);
+          }
+          if (hash2i(c, r, 25) > 0.8) {
+            ctx.strokeStyle = 'rgba(86, 138, 82, 0.2)';
+            ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
+            const gx = sx + (hash2i(c, r, 26) - 0.5) * ha * 0.7;
+            const gy = sy + (hash2i(c, r, 27) - 0.5) * hb * 0.7;
+            ctx.beginPath();
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx - 1.4 * zoom, gy - 2.2 * zoom);
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx + 1.3 * zoom, gy - 2.4 * zoom);
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx + 0.2 * zoom, gy - 2.8 * zoom);
+            ctx.stroke();
           }
           if (hash2i(c, r, 47) > 0.9) {
             const ox = (hash2i(c, r, 49) - 0.5) * ha * 0.7;
             const oy = (hash2i(c, r, 53) - 0.5) * hb * 0.7;
-            ctx.fillStyle = hash2i(c, r, 59) > 0.55 ? 'rgba(244, 240, 210, 0.75)' : 'rgba(240, 214, 120, 0.7)';
+            const col = hash2i(c, r, 59) > 0.55 ? 'rgba(244, 240, 210, 0.75)' : 'rgba(240, 214, 120, 0.7)';
+            ctx.fillStyle = col;
             ctx.beginPath();
             ctx.arc(sx + ox, sy + oy, Math.max(0.8, 1.1 * zoom), 0, Math.PI * 2);
             ctx.fill();
+            if (hash2i(c, r, 61) > 0.5) {
+              ctx.fillStyle = hash2i(c, r, 63) > 0.5 ? 'rgba(246, 200, 214, 0.7)' : 'rgba(240, 232, 176, 0.7)';
+              ctx.beginPath();
+              ctx.arc(sx + ox + 3.2 * zoom, sy + oy - 1.4 * zoom, Math.max(0.6, 0.85 * zoom), 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         } else if (t === T.ROCK) {
           ctx.strokeStyle = 'rgba(78, 74, 68, 0.35)';
@@ -646,6 +713,17 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.beginPath();
           ctx.arc(sx + (hash2i(c, r, 41) - 0.5) * ha, sy + (hash2i(c, r, 43) - 0.5) * hb, Math.max(1, 1.4 * zoom), 0, Math.PI * 2);
           ctx.fill();
+          if (hash2i(c, r, 44) > 0.6) {
+            // increspature della sabbia
+            ctx.strokeStyle = 'rgba(198, 176, 132, 0.32)';
+            ctx.lineWidth = Math.max(0.8, 1 * zoom);
+            const rx = sx + (hash2i(c, r, 45) - 0.5) * ha * 0.5;
+            const ry = sy + (hash2i(c, r, 46) - 0.5) * hb * 0.5;
+            ctx.beginPath();
+            ctx.moveTo(rx - ha * 0.26, ry);
+            ctx.quadraticCurveTo(rx, ry - hb * 0.3, rx + ha * 0.26, ry);
+            ctx.stroke();
+          }
         } else if (t === T.HIGHWAY) {
           const horiz = terrainR(R, C - 1) === T.HIGHWAY || terrainR(R, C + 1) === T.HIGHWAY;
           const vert = terrainR(R - 1, C) === T.HIGHWAY || terrainR(R + 1, C) === T.HIGHWAY;
@@ -687,6 +765,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           }
         } else if (t === T.GRASS && hash2i(c, r, 73) > 0.975) {
           drawSpeciesTree(ctx, sx, sy, 6 * zoom, hash2i(c, r, 75), zoom);
+        } else if (t === T.SNOW && hash2i(c, r, 77) > 0.8) {
+          // scintillio della neve
+          ctx.fillStyle = 'rgba(250, 254, 255, 0.85)';
+          ctx.beginPath();
+          ctx.arc(sx + (hash2i(c, r, 78) - 0.5) * ha * 0.7, sy + (hash2i(c, r, 79) - 0.5) * hb * 0.7, Math.max(0.7, 0.95 * zoom), 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
@@ -1458,6 +1542,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     ctx.restore();
   }
 
+  // -------------------------------------------- luce e vignetta atmosferica
+  {
+    const vg = ctx.createRadialGradient(w * 0.44, h * 0.34, Math.min(w, h) * 0.28, w * 0.5, h * 0.52, Math.max(w, h) * 0.78);
+    vg.addColorStop(0, 'rgba(255, 240, 204, 0.06)');
+    vg.addColorStop(0.5, 'rgba(20, 34, 58, 0.0)');
+    vg.addColorStop(1, 'rgba(4, 8, 20, 0.34)');
+    ctx.save();
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
   // ------------------------------------------------------- cursore del tile
   if (input.hover) {
     const { row, col } = input.hover;
@@ -1489,6 +1585,66 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  // ---------------------------------------- impronta dell'edificio da piazzare
+  if (input.footprint) {
+    const fp = input.footprint;
+    const n = Math.max(1, fp.size);
+    // tile dell'impronta: verde se si può costruire, rosso se bloccata
+    for (let dy = 0; dy < n; dy++) {
+      for (let dx = 0; dx < n; dx++) {
+        const rr = fp.row + dy;
+        const cc = fp.col + dx;
+        if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+        const [gR, gC] = rotateTile(rot, rr, cc);
+        const gx = w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha;
+        const gy = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, rr, cc, zoom);
+        ctx.fillStyle = fp.ok ? 'rgba(96, 226, 132, 0.30)' : 'rgba(250, 96, 96, 0.32)';
+        diamond(ctx, gx, gy, ha * 0.96, hb * 0.96);
+        ctx.fill();
+        ctx.strokeStyle = fp.ok ? 'rgba(170, 255, 190, 0.95)' : 'rgba(255, 150, 150, 0.95)';
+        ctx.lineWidth = Math.max(1, 1.4 * zoom);
+        ctx.stroke();
+      }
+    }
+    // sprite fantasma dell'edificio alla sua quota
+    const [R0, C0] = rotateTile(rot, fp.row, fp.col);
+    const sx0 = w / 2 + ((C0 - cam.cx) - (R0 - cam.cy)) * ha;
+    const sy0 = h / 2 + ((C0 - cam.cx) + (R0 - cam.cy)) * hb - tileElevationPx(city, fp.row, fp.col, zoom);
+    let spr: Sprite | null = null;
+    if (fp.customId !== undefined) {
+      const cb = city.customBuildings[fp.customId];
+      if (cb) spr = getCustomBuildingSprite(cb.color, cb.accent, cb.height, cb.size, cb.id);
+    } else if (fp.key) {
+      spr = getBuildingSprite(fp.key, n);
+    }
+    if (spr) {
+      ctx.save();
+      ctx.globalAlpha = fp.ok ? 0.58 : 0.32;
+      blit(ctx, spr, sx0, sy0 + (n - 1) * hb, zoom);
+      ctx.restore();
+    }
+    // etichetta della misura n×n sopra l'impronta
+    const zk = Math.max(0.7, Math.min(1.35, zoom));
+    const label = `${n}×${n}`;
+    const lx = sx0;
+    const ly = sy0 - hb - 11 * zk;
+    ctx.save();
+    ctx.font = `700 ${Math.max(10, 12 * zk)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width + 15 * zk;
+    const bh = Math.max(16, 18 * zk);
+    roundRectPath(ctx, lx - tw / 2, ly - bh / 2, tw, bh, 4.5 * zk);
+    ctx.fillStyle = fp.ok ? 'rgba(16, 58, 32, 0.9)' : 'rgba(72, 16, 16, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = fp.ok ? 'rgba(150, 255, 170, 0.95)' : 'rgba(255, 150, 150, 0.95)';
+    ctx.lineWidth = Math.max(1.2, 1.6 * zk);
+    ctx.stroke();
+    ctx.fillStyle = '#f4fff6';
+    ctx.fillText(label, lx, ly + 0.5);
+    ctx.restore();
   }
 }
 

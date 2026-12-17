@@ -1,7 +1,9 @@
 import {
-  City, CODE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, borderDir, dirDelta, isDriveCode, isRoadCode,
-  isZoneCode, roadKindOf, type Op,
+  City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, borderDir, dirDelta, isDriveCode,
+  isRoadCode, isZoneCode, roadKindOf, type Op,
 } from '../src/game/city';
+import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
+import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src/game/terrain';
 import { MAP_H, MAP_W } from '../src/game/constants';
@@ -1086,6 +1088,163 @@ async function main() {
       g.rciR.every((v, i) => v <= (g.rci[i] ?? 0) + 1e-6) &&
       g.rciC.every((v, i) => v <= (g.rci[i] ?? 0) + 1e-6) &&
       g.rciI.every((v, i) => v <= (g.rci[i] ?? 0) + 1e-6));
+  }
+
+  // ------------------------------------------- impronta e anteprima degli edifici
+  {
+    const pc = new City('regione-test', 11, 11);
+    pc.funds = 500000;
+    const A = findBuildable(pc, 16, 16);
+    // l'inceneritore è 3×3: l'origine si aggancia alla griglia del blocco
+    const inc = buildingType('incinerator');
+    const plan = pc.canPlaceBuilding('incinerator', A.r + 1, A.c + 1);
+    const er = Math.floor((A.r + 1) / inc.size) * inc.size;
+    const ec = Math.floor((A.c + 1) / inc.size) * inc.size;
+    check('impronta: l\'inceneritore è 3×3 e l\'origine si aggancia alla griglia',
+      inc.size === 3 && plan.ok && plan.size === 3 && plan.origin.row === er && plan.origin.col === ec,
+      [inc.size, plan]);
+    // l'anteprima combacia con il piazzamento reale
+    const placed = pc.apply([{ type: 'incinerator', row: A.r + 1, col: A.c + 1 }]);
+    const built = [...pc.buildings.values()].find((b) => b.key === 'incinerator');
+    check('impronta: il piazzamento usa la stessa origine dell\'anteprima',
+      placed.changed && !!built && built.o === plan.origin.row * MAP_W + plan.origin.col,
+      [placed, built && built.o, plan]);
+    // un edificio o una strada bloccano il piazzamento: l'anteprima dice perché
+    const blocked = pc.canPlaceBuilding('coal', plan.origin.row, plan.origin.col);
+    check('impronta: l\'anteprima segnala i tile occupati',
+      !blocked.ok && blocked.message === 'Needs empty tiles', blocked);
+    // fondi insufficienti: l'anteprima lo dice prima del clic
+    const poor = new City('regione-test', 11, 12);
+    poor.funds = 100;
+    const B = findBuildable(poor, 12, 12);
+    const noFunds = poor.canPlaceBuilding('coal', B.r, B.c);
+    check('impronta: l\'anteprima controlla anche i fondi',
+      !noFunds.ok && /Insufficient funds/.test(noFunds.message ?? ''), noFunds);
+    // edificio dell'architetto: stessa anteprima con la sua misura
+    const cc2 = new City('regione-test', 11, 12);
+    cc2.funds = 500000;
+    cc2.customBuildings.push({
+      id: 0, name: 'Test Tower', size: 2, height: 60, color: '#886644', accent: '#332211',
+      cost: 500, upkeep: 10, jobs: 20, power: 0, water: 0, pollution: 0, landmark: false,
+    });
+    const C = findBuildable(cc2, 12, 12);
+    const cplan = cc2.canPlaceCustomBuilding(0, C.r, C.c);
+    check('impronta: anche l\'edificio dell\'architetto mostra origine e misura',
+      cplan.ok && cplan.size === 2 && cplan.origin.row === Math.floor(C.r / 2) * 2 && cplan.origin.col === Math.floor(C.c / 2) * 2,
+      cplan);
+  }
+
+  // ------------------------------------------- catalogo delle strutture: quantità, costi e benefici
+  {
+    const keys = Object.keys(BUILDINGS) as Exclude<BuildingKey, ZoneType>[];
+    const codes = keys.map((k) => BUILDING_CODE[k]);
+    check('strutture: ogni edificio del catalogo ha un codice unico',
+      keys.length >= 30 && codes.every((c) => Number.isInteger(c) && c >= 7 && c < CUSTOM_CODE_BASE) &&
+      new Set(codes).size === codes.length,
+      [keys.length, codes.length]);
+    const special = [CODE.r, CODE.c, CODE.i, CODE.road, CODE.wire, CODE.pipe, 40, 41, 42, 43, 44, 45, 50, 51, 52, 53];
+    check('strutture: nessun codice in conflitto con zone, strade e reti',
+      codes.every((c) => !special.includes(c)));
+    const bad = keys.filter((k) => {
+      const b = BUILDINGS[k];
+      return !(Number.isInteger(b.size) && b.size >= 1 && b.size <= 4) ||
+        !(b.cost >= 0 && Number.isFinite(b.cost)) || !(b.upkeep >= 0 && Number.isFinite(b.upkeep)) ||
+        !Number.isFinite(b.power) || !Number.isFinite(b.water) || !Number.isFinite(b.pollution) ||
+        !(b.radius >= 0) || (b.jobs !== undefined && !(b.jobs >= 0)) || !b.desc;
+    });
+    check('strutture: misure, costi e valori di catalogo sono validi', bad.length === 0, bad);
+    const byCat = (cat: string) => keys.filter((k) => BUILDINGS[k].category === cat).length;
+    check('strutture: il catalogo copre tutte le categorie',
+      byCat('power') >= 6 && byCat('water') >= 2 && byCat('utility') >= 3 && byCat('transport') >= 4 &&
+      byCat('civic') >= 9 && byCat('gift') >= 3,
+      [byCat('power'), byCat('water'), byCat('utility'), byCat('transport'), byCat('civic'), byCat('gift')]);
+    const B = BUILDINGS;
+    check('strutture: costi e benefici delle centrali sono coerenti',
+      B.coal.cost < B.gas.cost && B.gas.cost < B.nuclear.cost && B.nuclear.cost < B.fusion.cost &&
+      B.wind.cost < B.solar.cost && B.solar.cost < B.nuclear.cost &&
+      B.wind.power < B.solar.power && B.solar.power < B.gas.power && B.gas.power < B.oil.power &&
+      B.oil.power < B.coal.power && B.coal.power < B.nuclear.power && B.nuclear.power < B.fusion.power &&
+      B.coal.pollution > B.oil.pollution && B.oil.pollution > B.gas.pollution &&
+      B.gas.pollution > B.nuclear.pollution && B.nuclear.pollution > B.wind.pollution &&
+      B.wind.pollution === 0 && B.solar.pollution === 0 && B.fusion.pollution === 0);
+    check('strutture: acqua, servizi e trasporti hanno costi e benefici coerenti',
+      B.pump.power < 0 && B.water.power === 0 && B.pump.water > B.water.water && B.pump.cost > B.water.cost &&
+      B.police.cost === B.fire.cost && B.hospital.cost > B.school.cost && B.school.cost > B.police.cost &&
+      B.airport.cost > B.seaport.cost && B.seaport.cost > B.subway.cost && B.subway.cost > B.rail.cost &&
+      B.airport.jobs! > B.seaport.jobs! && B.seaport.jobs! > B.rail.jobs! &&
+      keys.filter((k) => B[k].landmark).length >= 4 && keys.filter((k) => B[k].radius > 0).length >= 15);
+    // domanda: aeroporto e porto aiutano commercio e industria, la stazione porta pendolari
+    const U = new City('regione-test', 11, 14);
+    U.funds = 500000;
+    U.simulate([], []);
+    const baseRci: [number, number, number] = [U.rci[0], U.rci[1], U.rci[2]];
+    const baseExp = U.stats.expenses;
+    const BA = findBuildable(U, 12, 12);
+    const ap = U.apply([{ type: 'airport', row: BA.r, col: BA.c }]);
+    U.simulate([], []);
+    check('strutture: l\'aeroporto alza la domanda commerciale',
+      ap.changed && U.rci[1] > baseRci[1], [baseRci, U.rci]);
+    const UP = new City('regione-test', 11, 14);
+    UP.funds = 500000;
+    const BP = findBuildable(UP, 12, 12);
+    const pk = UP.apply([{ type: 'park', row: BP.r, col: BP.c }]);
+    UP.simulate([], []);
+    check('strutture: la manutenzione del parco entra nelle spese',
+      pk.changed && UP.stats.expenses > baseExp, [baseExp, UP.stats.expenses]);
+    const R = new City('regione-test', 11, 14);
+    R.funds = 500000;
+    const BR = findBuildable(R, 12, 12);
+    const rs = R.apply([{ type: 'rail', row: BR.r, col: BR.c }]);
+    R.simulate([], []);
+    check('strutture: la stazione ferroviaria porta pendolari e alza la domanda residenziale',
+      rs.changed && R.stats.jobs > 0 && R.rci[0] > baseRci[0], [baseRci, R.rci, R.stats.jobs]);
+    // porto e stazione di pompaggio: servono vicino all'acqua e consumano energia
+    const findSpot = (ci: City, n: number, needWater: boolean) => {
+      for (let r = 12; r < MAP_H - n - 12; r += 2) for (let c = 12; c < MAP_W - n - 12; c += 2) {
+        let ok = true;
+        for (let dy = 0; dy < n && ok; dy++) for (let dx = 0; dx < n; dx++) {
+          const i = (r + dy) * MAP_W + c + dx;
+          if (!ci.isBuildable(r + dy, c + dx) || ci.types[i] !== 0) { ok = false; break; }
+        }
+        if (!ok) continue;
+        if (!needWater) return { r, c };
+        let water = false;
+        for (let dy = -2; dy < n + 2 && !water; dy++) for (let dx = -2; dx < n + 2; dx++) {
+          const rr = r + dy, cc = c + dx;
+          if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+          const tt = ci.terrain.tiles[rr * MAP_W + cc];
+          if (tt === T.WATER || tt === T.RIVER) water = true;
+        }
+        if (water) return { r, c };
+      }
+      return null;
+    };
+    let coast: { city: City; sx: number; sy: number; r: number; c: number } | null = null;
+    for (let sx = 0; sx < 4 && !coast; sx++) {
+      for (let sy = 0; sy < 4 && !coast; sy++) {
+        const ci = new City('regione-test', sx, sy);
+        ci.funds = 500000;
+        const spot = findSpot(ci, 3, true);
+        if (spot) coast = { city: ci, sx, sy, r: spot.r, c: spot.c };
+      }
+    }
+    check('strutture: trovata una costa per porto e stazione di pompaggio', !!coast);
+    if (coast) {
+      const C2 = coast.city;
+      const base = C2.stats.power.demand;
+      const sp = C2.apply([{ type: 'seaport', row: coast.r, col: coast.c }]);
+      const pumpSpot = findSpot(C2, 2, true);
+      const pp = pumpSpot ? C2.apply([{ type: 'pump', row: pumpSpot.r, col: pumpSpot.c }]) : { changed: false };
+      C2.simulate([], []);
+      check('strutture: porto e stazione di pompaggio consumano energia',
+        sp.changed && pp.changed && !!pumpSpot && C2.stats.power.demand >= base + 20 + 25,
+        [base, C2.stats.power.demand, sp, pp, pumpSpot]);
+      const ctl = new City('regione-test', coast.sx, coast.sy);
+      ctl.funds = 500000;
+      ctl.simulate([], []);
+      check('strutture: il porto alza la domanda industriale',
+        sp.changed && C2.rci[2] > ctl.rci[2], [ctl.rci, C2.rci]);
+    }
   }
 
   if (failures) {

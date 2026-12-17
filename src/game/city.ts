@@ -274,6 +274,14 @@ export function capacityFor(z: ZoneType, lvl: number): number {
   return [0, 26, 85, 210][Math.min(3, lvl)];
 }
 
+/** Esito del controllo di piazzamento: origine agganciata alla griglia, misura e motivo. */
+export interface BuildingPlan {
+  ok: boolean;
+  origin: { row: number; col: number };
+  size: number;
+  message?: string;
+}
+
 /**
  * Una città = un settore 256x256 della regione.
  * I settori importati sono connessi: si clicca sul confine e si gioca nella città
@@ -525,31 +533,84 @@ export class City {
     return this.customBuildings.length < before;
   }
 
-  /** Piazza un edificio personalizzato sulla griglia, pagando il costo del progetto. */
-  placeCustomBuilding(id: number, row: number, col: number): { changed: boolean; cost: number; message?: string } {
-    const cb = this.customBuildings.find((b) => b.id === id);
-    if (!cb) return { changed: false, cost: 0, message: 'Custom building not found' };
-    const n = cb.size;
-    if (!this.inBounds(row, col)) return { changed: false, cost: 0 };
+  /**
+   * Controlla dove verrebbe agganciato un edificio e se si può piazzare lì:
+   * usato dal motore e dall'anteprima dell'impronta a terra (misura n×n).
+   */
+  canPlaceBuilding(key: Exclude<BuildingKey, ZoneType>, row: number, col: number): BuildingPlan {
+    const bt = buildingType(key);
+    const n = bt.size;
+    if (!this.inBounds(row, col)) return { ok: false, origin: { row, col }, size: n, message: 'Outside the city limits' };
     const o = Math.floor(row / n) * n * MAP_W + Math.floor(col / n) * n;
     const rows = Math.floor(o / MAP_W);
     const cols = o % MAP_W;
+    const origin = { row: rows, col: cols };
+    const fail = (message: string): BuildingPlan => ({ ok: false, origin, size: n, message });
+    for (let dy = 0; dy < n; dy++) {
+      for (let dx = 0; dx < n; dx++) {
+        if (!this.inBounds(rows + dy, cols + dx)) return fail('Outside the city limits');
+        const i = this.idx(rows + dy, cols + dx);
+        const t = this.types[i];
+        if (isRoadCode(t) || (t >= 7 && !isZoneCode(t))) return fail('Needs empty tiles');
+        const tt = this.terrain.tiles[i];
+        const onWater = isWater(tt);
+        if (onWater && key !== 'seaport' && key !== 'pump') return fail('You cannot build on water');
+        if (tt === T.ROCK) return fail('Rock cannot be built on');
+      }
+    }
+    if (bt.landmark) {
+      let nLand = 0;
+      for (const b of this.buildings.values()) if (bt_landmark(b.bt)) nLand++;
+      if (nLand >= 10) return fail('Maximum 10 landmarks per city');
+    }
+    if (this.funds < bt.cost) return fail('Insufficient funds (' + bt.cost.toLocaleString('en-US') + ')');
+    if (key === 'seaport' || key === 'pump') {
+      let nearWater = false;
+      for (let dy = -2; dy < n + 2 && !nearWater; dy++) for (let dx = -2; dx < n + 2; dx++) {
+        const rr = rows + dy, cc = cols + dx;
+        if (this.inBounds(rr, cc) && isWater(this.terrain.tiles[this.idx(rr, cc)])) nearWater = true;
+      }
+      if (!nearWater) return fail('Must be near a river or the sea');
+    }
+    return { ok: true, origin, size: n };
+  }
+
+  /** Controlla dove verrebbe agganciato un edificio dell'architetto (per l'anteprima). */
+  canPlaceCustomBuilding(id: number, row: number, col: number): BuildingPlan {
+    const cb = this.customBuildings.find((b) => b.id === id);
+    if (!cb) return { ok: false, origin: { row, col }, size: 1, message: 'Custom building not found' };
+    const n = cb.size;
+    if (!this.inBounds(row, col)) return { ok: false, origin: { row, col }, size: n, message: 'Outside the city limits' };
+    const o = Math.floor(row / n) * n * MAP_W + Math.floor(col / n) * n;
+    const rows = Math.floor(o / MAP_W);
+    const cols = o % MAP_W;
+    const origin = { row: rows, col: cols };
+    const fail = (message: string): BuildingPlan => ({ ok: false, origin, size: n, message });
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
-      if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
+      if (!this.inBounds(rows + dy, cols + dx)) return fail('Outside the city limits');
       const i = this.idx(rows + dy, cols + dx);
-      if (this.types[i] !== 0) return { changed: false, cost: 0, message: 'Needs empty tiles' };
+      if (this.types[i] !== 0) return fail('Needs empty tiles');
       const ter = this.terrain.tiles[i];
-      if (ter === T.WATER || ter === T.RIVER) return { changed: false, cost: 0, message: 'You cannot build on water' };
-      if (ter === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
+      if (ter === T.WATER || ter === T.RIVER) return fail('You cannot build on water');
+      if (ter === T.ROCK) return fail('Rock cannot be built on');
     }
     if (cb.landmark) {
       let nLand = 0;
       for (const b of this.buildings.values()) if (bt_landmark(b.bt)) nLand++;
-      if (nLand >= 10) return { changed: false, cost: 0, message: 'Maximum 10 landmarks per city' };
+      if (nLand >= 10) return fail('Maximum 10 landmarks per city');
     }
-    if (this.funds < cb.cost) {
-      return { changed: false, cost: 0, message: 'Insufficient funds (' + cb.cost.toLocaleString('en-US') + ')' };
-    }
+    if (this.funds < cb.cost) return fail('Insufficient funds (' + cb.cost.toLocaleString('en-US') + ')');
+    return { ok: true, origin, size: n };
+  }
+
+  /** Piazza un edificio personalizzato sulla griglia, pagando il costo del progetto. */
+  placeCustomBuilding(id: number, row: number, col: number): { changed: boolean; cost: number; message?: string } {
+    const cb = this.customBuildings.find((b) => b.id === id);
+    if (!cb) return { changed: false, cost: 0, message: 'Custom building not found' };
+    const plan = this.canPlaceCustomBuilding(id, row, col);
+    if (!plan.ok) return { changed: false, cost: 0, message: plan.message };
+    const n = cb.size;
+    const o = plan.origin.row * MAP_W + plan.origin.col;
     const code = CUSTOM_CODE_BASE + cb.id;
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
       const i = o + dy * MAP_W + dx;
@@ -995,35 +1056,9 @@ export class City {
     if (key) {
       const bt = buildingType(key);
       const n = bt.size;
-      if (!this.inBounds(op.row, op.col)) return { changed: false, cost: 0 };
-      const o = Math.floor(op.row / n) * n * MAP_W + Math.floor(op.col / n) * n;
-      const rows = Math.floor(o / MAP_W);
-      const cols = o % MAP_W;
-      for (let dy = 0; dy < n; dy++) {
-        for (let dx = 0; dx < n; dx++) {
-          if (!this.inBounds(rows + dy, cols + dx)) return { changed: false, cost: 0, message: 'Outside the city limits' };
-          const i = this.idx(rows + dy, cols + dx);
-          const t = this.types[i];
-          if (isRoadCode(t) || (t >= 7 && !isZoneCode(t))) return { changed: false, cost: 0 };
-          const onWater = isWater(this.terrain.tiles[i]);
-          if (onWater && key !== 'seaport' && key !== 'pump') return { changed: false, cost: 0, message: 'You cannot build on water' };
-          if (this.terrain.tiles[i] === T.ROCK) return { changed: false, cost: 0, message: 'Rock cannot be built on' };
-        }
-      }
-      if (bt.landmark) {
-        let nLand = 0;
-        for (const b of this.buildings.values()) if (bt_landmark(b.bt)) nLand++;
-        if (nLand >= 10) return { changed: false, cost: 0, message: 'Maximum 10 landmarks per city' };
-      }
-      if (this.funds < bt.cost) return { changed: false, cost: 0, message: 'Insufficient funds (' + bt.cost.toLocaleString('it-IT') + ') ' };
-      if (key === 'seaport' || key === 'pump') {
-        let nearWater = false;
-        for (let dy = -2; dy < n + 2 && !nearWater; dy++) for (let dx = -2; dx < n + 2; dx++) {
-          const rr = rows + dy, cc = cols + dx;
-          if (this.inBounds(rr, cc) && isWater(this.terrain.tiles[this.idx(rr, cc)])) nearWater = true;
-        }
-        if (!nearWater) return { changed: false, cost: 0, message: 'Must be near a river or the sea' };
-      }
+      const plan = this.canPlaceBuilding(key, op.row, op.col);
+      if (!plan.ok) return { changed: false, cost: 0, message: plan.message };
+      const o = plan.origin.row * MAP_W + plan.origin.col;
       const code = BUILDING_CODE[key];
       for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
         const i = o + dy * MAP_W + dx;
@@ -1399,12 +1434,17 @@ export class City {
     let extJobs = 0, extPop = 0;
     let extRciI = 0;
     for (const f of imported) { extJobs += f.jobsAvail; extPop += f.pop; extRciI += f.rci[2]; }
+    // la stazione ferroviaria porta pendolari dalle città vicine (posti di lavoro esterni)
+    for (const b of buildings) if (b.key === 'rail') extJobs += 45;
     const laborApprox = s.population * 0.6 + extPop * 0.6;
     const jobsAvail = Math.max(0, s.jobs + extJobs - laborApprox);
     const taxR = this.knobs[0] / 100, taxC = this.knobs[1] / 100, taxI = this.knobs[2] / 100;
+    // aeroporto e porto: turismo e commercio (più domanda C) e merci per le fabbriche (più domanda I)
+    const tourism = Math.min(0.25, this.countBuildings('airport') * 0.05);
+    const freight = Math.min(0.25, this.countBuildings('seaport') * 0.06);
     const demandR = clamp(0.42 + jobsAvail / Math.max(80, laborApprox * 0.6) - taxR * 0.6 + this.knobs[10] / 100 * 0.25, -0.4, 1);
-    const demandC = clamp(0.34 + laborApprox / 6000 - taxC * 0.5 + this.knobs[11] / 100 * 0.25, -0.4, 1);
-    const demandI = clamp(0.34 + this.knobs[12] / 100 * 0.35 - taxI * 0.5 + extRciI * 0.004, -0.3, 1);
+    const demandC = clamp(0.34 + laborApprox / 6000 - taxC * 0.5 + this.knobs[11] / 100 * 0.25 + tourism, -0.4, 1);
+    const demandI = clamp(0.34 + this.knobs[12] / 100 * 0.35 - taxI * 0.5 + extRciI * 0.004 + freight, -0.3, 1);
     void layers.roadNode;
     const demandBy: Record<ZoneType, number> = { r: demandR, c: demandC, i: demandI };
     for (const zt of ['r', 'c', 'i'] as ZoneType[]) {

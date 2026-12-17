@@ -2,7 +2,7 @@ import { isDriveCode, zoneOfCode, type City } from '@/game/city';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
-import { HA, HB } from './sprites';
+import { buildingRise, HA, HB } from './sprites';
 import { roadElevationPx, tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile } from '@/game/view';
@@ -88,6 +88,23 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     return tt === T.WATER || tt === T.RIVER;
   };
 
+  // ============================================================== ombre delle nuvole
+  for (let k = 0; k < 5; k++) {
+    const seed = hash2i(k * 7 + 1, k * 13 + 3, 501);
+    const cxsh = ((time * (0.008 + seed * 0.006) + seed) % 1.4 - 0.2) * w;
+    const cysh = (0.12 + 0.76 * hash2i(k * 11 + 5, k * 3, 503)) * h + Math.sin(time * 0.07 + k) * h * 0.04;
+    const rx = (0.18 + 0.14 * hash2i(k + 3, k + 9, 505)) * w;
+    const ry = rx * 0.42;
+    const gr = ctx.createRadialGradient(cxsh, cysh, rx * 0.15, cxsh, cysh, rx);
+    gr.addColorStop(0, 'rgba(8, 16, 30, 0.12)');
+    gr.addColorStop(0.6, 'rgba(8, 16, 30, 0.06)');
+    gr.addColorStop(1, 'rgba(8, 16, 30, 0)');
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.ellipse(cxsh, cysh, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // ============================================================== acqua
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
@@ -121,6 +138,18 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (!isWaterR(R, C - 1)) { ctx.beginPath(); ctx.moveTo(sx - ha, sy); ctx.lineTo(sx, sy - hb); ctx.stroke(); }
       if (!isWaterR(R + 1, C)) { ctx.beginPath(); ctx.moveTo(sx - ha, sy); ctx.lineTo(sx, sy + hb); ctx.stroke(); }
       if (!isWaterR(R, C + 1)) { ctx.beginPath(); ctx.moveTo(sx, sy + hb); ctx.lineTo(sx + ha, sy); ctx.stroke(); }
+      // scintillio del sole sull'acqua
+      if (hash2i(c, r, 311) > 0.72) {
+        const tw = Math.sin(time * 2.6 + phase * 2.1);
+        if (tw > 0.3) {
+          const ox2 = Math.sin(time * 0.4 + phase) * ha * 0.3 + (hash2i(c, r, 313) - 0.5) * ha * 0.6;
+          const oy2 = (hash2i(c, r, 317) - 0.5) * hb * 0.6;
+          ctx.fillStyle = `rgba(236, 250, 255, ${(0.28 + 0.5 * tw).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(sx + ox2, sy + oy2, Math.max(1, 2.2 * zoom), Math.max(0.6, 0.9 * zoom), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 
@@ -382,6 +411,38 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     }
   }
 
+  // ============================================================== cantieri in corso
+  for (const b of city.buildings.values()) {
+    const r = Math.floor(b.o / MAP_W);
+    const c = b.o % MAP_W;
+    if (!inView(r, c)) continue;
+    const builtAt = city.ages.get(b.o);
+    const n = b.bt.size;
+    const totalDays = 8 + n * 4;
+    if (builtAt === undefined || city.generated - builtAt >= totalDays) continue;
+    const prog = Math.max(0.05, Math.min(1, (city.generated - builtAt) / totalDays));
+    const [sx, sy] = anchor(r, c, n);
+    const cyBase = sy + (n - 1) * hb;
+    const bw = n * ha * 0.66;
+    const bh = n * hb * 0.66;
+    const cb = b.customId !== undefined ? city.customBuildings[b.customId] : undefined;
+    const maxH = cb ? cb.height : buildingRise(b.key, n);
+    constructionFx(ctx, sx, cyBase, bw, bh, maxH * prog, maxH, zoom, time, hash2i(c, r, 401));
+  }
+  // cantieri delle zone (lotti in crescita)
+  for (const [o, stamp] of city.zoneStamps) {
+    const r = Math.floor(o / MAP_W);
+    const c = o % MAP_W;
+    if (!inView(r, c)) continue;
+    const lvl = city.levelOf(o);
+    const totalDays = 4 + lvl * 2;
+    if (city.generated - stamp >= totalDays) continue;
+    const prog = Math.max(0.05, Math.min(1, (city.generated - stamp) / totalDays));
+    const maxH = lvl >= 4 ? 60 : lvl === 3 ? 44 : lvl === 2 ? 28 : 18;
+    const [sx, sy] = anchor(r, c, 1);
+    constructionFx(ctx, sx, sy, ha * 0.55, hb * 0.55, maxH * prog, maxH, zoom, time, hash2i(c, r, 409));
+  }
+
   // ============================================================== fontane e getti
   for (const b of city.buildings.values()) {
     if (b.key !== 'park' && b.key !== 'plaza') continue;
@@ -478,6 +539,89 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const blimpX = w * (0.12 + 0.76 * fract(time * 0.011 + 0.3));
   const blimpY = h * 0.13 + Math.sin(time * 0.35) * 4;
   drawBlimp(ctx, blimpX, blimpY, zoom * 0.9, time);
+
+  // ============================================================== uccelli
+  for (let k = 0; k < 6; k++) {
+    const seed = hash2i(k * 3 + 7, k * 5 + 1, 511);
+    const bx = ((time * (0.018 + seed * 0.01) + seed * 3.7) % 1.3 - 0.15) * w;
+    const by = (0.1 + 0.35 * hash2i(k + 2, k + 4, 513)) * h + Math.sin(time * 1.4 + k * 2.1) * 9 * zoom;
+    const flap = Math.sin(time * 8 + k * 1.7 + seed * 10);
+    const s2 = (1.8 + seed * 1.4) * Math.max(0.6, Math.min(1.3, zoom));
+    ctx.strokeStyle = 'rgba(18, 26, 40, 0.72)';
+    ctx.lineWidth = Math.max(1, 1.2 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(bx - s2, by - s2 * 0.45 * flap);
+    ctx.quadraticCurveTo(bx - s2 * 0.4, by - s2 * 0.2, bx, by);
+    ctx.quadraticCurveTo(bx + s2 * 0.4, by - s2 * 0.2, bx + s2, by - s2 * 0.45 * flap);
+    ctx.stroke();
+  }
+}
+
+/** Polvere, scintille di saldatura e luce di ingombro di un cantiere in corso. */
+function constructionFx(
+  ctx: CanvasRenderingContext2D, cx: number, cy: number, bw: number, bh: number,
+  hBuilt: number, maxH: number, zoom: number, time: number, seed: number,
+) {
+  // polvere sollevata dal cantiere
+  for (let k = 0; k < 5; k++) {
+    const ph = fract(time * 0.22 + seed * 0.61 + k / 5);
+    const a = (1 - ph) * 0.22;
+    if (a < 0.012) continue;
+    const dx = Math.sin(time * 0.8 + k * 1.9 + seed * 6) * bw * 0.55 + (k - 2) * bw * 0.28;
+    const dy = -ph * (14 + 8 * hash2i(k + 1, Math.floor(seed * 997), 403)) * zoom;
+    ctx.fillStyle = `rgba(202, 186, 158, ${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(cx + dx, cy + dy, (2.4 + ph * 3.2) * zoom, (1.6 + ph * 1.8) * zoom, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // scintille di saldatura sulla struttura in crescita
+  const topY = cy - hBuilt;
+  const blink = Math.sin(time * 9 + seed * 12);
+  if (blink > 0.55) {
+    const sx = cx + Math.sin(seed * 31 + time * 2.1) * bw * 0.5;
+    const sy = topY + Math.cos(seed * 17 + time * 1.3) * bh * 0.3;
+    ctx.fillStyle = `rgba(255, 238, 170, ${(0.55 + 0.4 * blink).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(1.1, 1.7 * zoom), 0, Math.PI * 2);
+    ctx.fill();
+    if (blink > 0.85) {
+      for (let j = 0; j < 3; j++) {
+        const ang = seed * 20 + j * 2.1 + time * 5;
+        ctx.strokeStyle = 'rgba(255, 214, 120, 0.65)';
+        ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(ang) * 4.5 * zoom, sy + Math.sin(ang) * 2.6 * zoom);
+        ctx.stroke();
+      }
+    }
+  }
+  // luce di ingombro lampeggiante in cima alla gru
+  const k = Math.max(0.55, Math.min(1.5, zoom));
+  const fullH = maxH + 10 * k;
+  const craneTop = cy - Math.max(fullH * 0.92, maxH * 0.9) - 14 * k;
+  const lx = cx + bw * 1.55;
+  const on = Math.sin(time * 3.4 + seed * 8) > 0.3;
+  if (on) {
+    ctx.fillStyle = 'rgba(255, 150, 60, 0.26)';
+    ctx.beginPath();
+    ctx.arc(lx, craneTop - 4 * k, Math.max(3, 6 * k), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 176, 88, 0.95)';
+    ctx.beginPath();
+    ctx.arc(lx, craneTop - 4 * k, Math.max(1.2, 2 * k), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // nuvoletta di vapore della gru
+  for (let j = 0; j < 2; j++) {
+    const ph = fract(time * 0.3 + seed * 0.7 + j / 2);
+    const a = (1 - ph) * 0.14;
+    if (a < 0.015) continue;
+    ctx.fillStyle = `rgba(230, 234, 240, ${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(lx + ph * 8 * zoom, craneTop - 8 * k - ph * 12 * zoom, (1.6 + ph * 2.4) * zoom, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, colorIdx: number) {
@@ -521,6 +665,14 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
   ctx.roundRect(-len * 0.48, -wid * 0.36, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
   ctx.roundRect(-len * 0.48, wid * 0.1, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
   ctx.fill();
+  // alone dei fari
+  const head = ctx.createRadialGradient(len * 0.55, 0, 0.3, len * 0.55, 0, len * 0.95);
+  head.addColorStop(0, 'rgba(255, 246, 200, 0.24)');
+  head.addColorStop(1, 'rgba(255, 246, 200, 0)');
+  ctx.fillStyle = head;
+  ctx.beginPath();
+  ctx.ellipse(len * 0.64, 0, len * 0.52, wid * 0.82, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -532,9 +684,13 @@ function smokeStack(ctx: CanvasRenderingContext2D, x: number, yTop: number, zoom
     const r = (3.6 + ph * 9.5) * zoom;
     const px = x + (ph * 16 + Math.sin(time * 1.4 + k + phase) * 2.5) * zoom;
     const py = yTop - ph * 24 * zoom;
-    ctx.fillStyle = `rgba(226, 232, 238, ${alpha.toFixed(3)})`;
+    ctx.fillStyle = `rgba(212, 218, 226, ${(alpha * 0.6).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(242, 246, 250, ${(alpha * 0.75).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(px - r * 0.22, py - r * 0.22, r * 0.62, 0, Math.PI * 2);
     ctx.fill();
   }
 }

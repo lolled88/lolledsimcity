@@ -131,6 +131,14 @@ interface PaletteGroup {
 }
 
 const BUILDING_KEYS = Object.keys(BUILDINGS) as Exclude<BuildingKey, ZoneType>[];
+/** Vero se lo strumento è un edificio del catalogo (non zona, strada, rete o paesaggio). */
+const isBuildingTool = (t: Tool): boolean => (BUILDING_KEYS as string[]).includes(t);
+/** Etichetta della misura (n×n) dell'edificio selezionato, per palette e anteprima. */
+const toolSizeTag = (t: Tool): string | null => {
+  if (!isBuildingTool(t)) return null;
+  const bt = BUILDINGS[t as Exclude<BuildingKey, ZoneType>];
+  return bt ? `${bt.size}×${bt.size}` : null;
+};
 const keysIn = (...cats: BuildingType['category'][]): PaletteItem[] =>
   BUILDING_KEYS.filter((k) => cats.includes(BUILDINGS[k].category)).map((k) => ({
     tool: k as Tool,
@@ -375,6 +383,8 @@ const CONTROLS: [string, string][] = [
   ['Bridges', 'Drag a road across water: straight bridge deck on pillars, land at both ends'],
   ['H / F / P', 'Hospital · Fire station · Police station'],
   ['J / K / T / Y', 'Park · School · Train station · Landfill'],
+  ['Building preview', 'Hover the map: the n×n footprint, the ghost building and whether it can be placed appear before clicking'],
+  ['Structures panel', 'City data → Structures & costs: quantity built, size, cost, upkeep and benefits of every structure'],
   ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
   ['G', 'Block grid overlay'],
   ['O', 'Budget & ordinances'],
@@ -422,12 +432,17 @@ function toolDetails(tool: Tool) {
     return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile · 25 § bridge'] };
   }
   const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
-  const lines = [`Cost: ${bt.cost.toLocaleString('en-US')} §`];
+  const lines = [`Size: ${bt.size}×${bt.size} tiles · Cost: ${bt.cost.toLocaleString('en-US')} §`];
   if (bt.upkeep) lines.push(`Upkeep: ${bt.upkeep} §/month`);
-  if (bt.power) lines.push(`Power: ${bt.power > 0 ? '+' : ''}${bt.power}`);
-  if (bt.water) lines.push(`Water: ${bt.water > 0 ? '+' : ''}${bt.water}`);
-  if (bt.jobs) lines.push(`Jobs: ${bt.jobs}`);
-  if (bt.radius) lines.push(`Radius: ${bt.radius} tiles`);
+  if (bt.power > 0) lines.push(`Power: +${bt.power} (produces)`);
+  else if (bt.power < 0) lines.push(`Power: −${-bt.power} (uses)`);
+  if (bt.water > 0) lines.push(`Water: +${bt.water} (produces)`);
+  else if (bt.water < 0) lines.push(`Water: −${-bt.water} (uses)`);
+  if (bt.jobs) lines.push(`Jobs: +${bt.jobs}`);
+  if (bt.pollution) lines.push(`Pollution: ${Math.round(bt.pollution * 100)}%`);
+  if (bt.radius) lines.push(`Coverage radius: ${bt.radius} tiles`);
+  if (bt.capacity) lines.push(`Capacity: ${bt.capacity}`);
+  if (bt.landmark) lines.push('Landmark: max 10 per city');
   return { title: bt.label, desc: bt.desc, lines };
 }
 
@@ -586,6 +601,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [shareCode, setShareCode] = useState('');
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
+  const [structuresOpen, setStructuresOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -841,7 +857,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
-        setBudgetOpen(false); setAdvisorsOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
+        setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
         setArchitectPlace(null);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
@@ -1098,9 +1114,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (preview) {
       ghost = paintPath(city, preview.tool, preview.a, preview.b).map(([row, col]) => ({ row, col }));
     }
+    // anteprima dell'impronta a terra dell'edificio da piazzare (misura n×n)
+    let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;
+    if (hover) {
+      if (architectPlace !== null) {
+        const plan = city.canPlaceCustomBuilding(architectPlace, hover.row, hover.col);
+        footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, customId: architectPlace };
+      } else if (isBuildingTool(tool)) {
+        const key = tool as Exclude<BuildingKey, ZoneType>;
+        const plan = city.canPlaceBuilding(key, hover.row, hover.col);
+        footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, key };
+      }
+    }
     drawScene(sctx, {
       city, cam, width: size.w, height: size.h, hover, overlay, grid, overlayMax, gridLines, ghost, rot, showPipes, neighbors,
       ghostKind: preview ? (preview.tool === 'pipe' ? 'pipe' : preview.tool === 'wire' ? 'wire' : 'other') : undefined,
+      footprint,
     });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -1108,7 +1137,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
-  }, [city, cam, size, hover, overlay, version, gridLines, preview, rot, showPipes, neighbors]);
+  }, [city, cam, size, hover, overlay, version, gridLines, preview, rot, showPipes, neighbors, tool, architectPlace]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -1356,6 +1385,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const activeGroup = paletteOf(tool);
   const openPalette = openGroup ? PALETTE.find((g) => g.id === openGroup) ?? null : null;
   const query = queryTile ? describeTile(city, queryTile.row, queryTile.col) : null;
+  const hoverPlan = (() => {
+    if (!hover) return null;
+    if (architectPlace !== null) {
+      const cb = city.customBuildings[architectPlace];
+      if (!cb) return null;
+      const plan = city.canPlaceCustomBuilding(architectPlace, hover.row, hover.col);
+      return { label: cb.name, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: cb.cost };
+    }
+    if (isBuildingTool(tool)) {
+      const key = tool as Exclude<BuildingKey, ZoneType>;
+      const bt = BUILDINGS[key];
+      const plan = city.canPlaceBuilding(key, hover.row, hover.col);
+      return { label: bt.label, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: bt.cost };
+    }
+    return null;
+  })();
 
   const zoomBy = (dir: number) => setCam((c) => {
     let idx = 0;
@@ -1725,6 +1770,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       tool === it.tool ? 'border-[#9a7a2a]/60 bg-white/50' : 'border-[#15305a]/40 bg-gradient-to-b from-[#dcecff] to-[#9fbde6]'
                     }`}>{TOOL_ICON(it.tool)}</span>
                     <span className="min-w-0 flex-1 text-[10px] font-semibold leading-tight">{it.label}</span>
+                    {toolSizeTag(it.tool) && (
+                      <span className="shrink-0 rounded border border-[#1b2852]/25 bg-[#1b2852]/10 px-1 py-0.5 text-[8px] font-bold tabular-nums text-[#1b2852]" title="Footprint size">
+                        {toolSizeTag(it.tool)}
+                      </span>
+                    )}
                     {it.key && <span className="shrink-0 rounded bg-[#1b2852]/80 px-1 py-0.5 text-[8px] font-bold text-white">{it.key}</span>}
                   </button>
                 );
@@ -2048,11 +2098,25 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Season</dt><dd className="text-[#1a274a]">{s.season}</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Buildings & zones</dt><dd className="tabular-nums text-[#1a274a]">{s.buildings}</dd></div>
               </dl>
+              <button
+                onClick={() => setStructuresOpen(true)}
+                className="mt-2 w-full rounded-lg border border-[#5f78b8]/50 bg-white/60 px-2 py-1.5 text-[11px] font-semibold text-[#1b2852] transition hover:bg-white/90"
+              >
+                🏢 Structures & costs
+              </button>
             </div>
           )}
         </div>
         )}
 
+        {/* Anteprima dell'edificio: misura e validità del piazzamento */}
+        {hoverPlan && (
+          <div className={`pointer-events-none absolute bottom-28 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-1 text-[11px] font-semibold shadow-lg backdrop-blur ${hoverPlan.ok ? 'border-emerald-300/50 bg-emerald-950/80 text-emerald-50' : 'border-rose-300/60 bg-rose-950/85 text-rose-50'}`}>
+            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">{hoverPlan.size}×{hoverPlan.size}</span>
+            <span>{hoverPlan.label}</span>
+            <span className="opacity-80">{hoverPlan.ok ? `Click to place — § ${hoverPlan.cost.toLocaleString('en-US')}` : hoverPlan.message}</span>
+          </div>
+        )}
         {/* Coordinate del cursore */}
         {hover && (
           <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-[#2c3a60]">
@@ -2118,6 +2182,123 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             </div>
           </div>
         )}
+
+        {/* Pannello delle strutture: quantità, costi e benefici */}
+        {structuresOpen && (() => {
+          const counts = new Map<string, number>();
+          let built = 0, totalUpkeep = 0, totalJobs = 0, powPlus = 0, powMinus = 0, watPlus = 0, watMinus = 0, totalPoll = 0;
+          let customBuilt = 0, landmarksBuilt = 0;
+          for (const b of city.buildings.values()) {
+            built++;
+            counts.set(b.key, (counts.get(b.key) ?? 0) + 1);
+            totalUpkeep += b.bt.upkeep;
+            totalJobs += b.bt.jobs ?? 0;
+            if (b.bt.power > 0) powPlus += b.bt.power; else powMinus += -b.bt.power;
+            if (b.bt.water > 0) watPlus += b.bt.water; else watMinus += -b.bt.water;
+            totalPoll += b.bt.pollution;
+            if (b.customId !== undefined) customBuilt++;
+            if (b.bt.landmark) landmarksBuilt++;
+          }
+          const zoneCount = (z: ZoneType) => city.zoneTiles.reduce((a, i) => a + (city.zoneOf(i) === z ? 1 : 0), 0);
+          const zr = zoneCount('r'), zc = zoneCount('c'), zi = zoneCount('i');
+          const cats: [string, BuildingType['category']][] = [
+            ['Power', 'power'], ['Water', 'water'], ['Waste & utilities', 'utility'],
+            ['Transport', 'transport'], ['Civic services', 'civic'], ['Landmarks & gifts', 'gift'],
+          ];
+          return (
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setStructuresOpen(false)}>
+              <div className="flex max-h-[90%] w-[min(96%,52rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                  <span className="text-sm font-bold text-white">🏢 Structures — quantity, cost and benefit</span>
+                  <button onClick={() => setStructuresOpen(false)} aria-label="Close structures" className="text-[#cfe4f6] hover:text-white">✕</button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto p-3 text-xs">
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2 py-1.5">
+                      <div className="text-[10px] text-[#5a6890]">Structures built</div>
+                      <div className="font-bold tabular-nums text-[#101c3d]">{built}</div>
+                    </div>
+                    <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2 py-1.5">
+                      <div className="text-[10px] text-[#5a6890]">Landmarks</div>
+                      <div className="font-bold tabular-nums text-[#101c3d]">{landmarksBuilt} / 10</div>
+                    </div>
+                    <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2 py-1.5">
+                      <div className="text-[10px] text-[#5a6890]">Architect buildings</div>
+                      <div className="font-bold tabular-nums text-[#101c3d]">{customBuilt}</div>
+                    </div>
+                    <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2 py-1.5">
+                      <div className="text-[10px] text-[#5a6890]">Zones R / C / I</div>
+                      <div className="font-bold tabular-nums text-[#101c3d]">{zr} / {zc} / {zi}</div>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-[#9fb0e0] bg-white/55 px-2 py-1.5 text-[11px] text-[#2c3a60]">
+                    <span>Catalog upkeep: <b className="tabular-nums">{totalUpkeep} §/month</b></span>
+                    <span>Jobs: <b className="tabular-nums">+{totalJobs}</b></span>
+                    <span>Power: <b className="tabular-nums">+{powPlus} / −{powMinus}</b></span>
+                    <span>Water: <b className="tabular-nums">+{watPlus} / −{watMinus}</b></span>
+                    <span>Pollution load: <b className="tabular-nums">{Math.round(totalPoll * 10) / 10}</b></span>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
+                    Catalog values (before taxes, ordinances and network costs). Each structure occupies its footprint n×n and
+                    needs empty, buildable tiles: hover the map to see the footprint and whether it can be placed before clicking.
+                  </p>
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="w-full min-w-[42rem] border-collapse text-[10px]">
+                      <thead>
+                        <tr className="text-left text-[9px] uppercase tracking-wide text-[#3a4a78]">
+                          <th className="px-1 py-1">Structure</th>
+                          <th className="px-1 py-1 text-right">Size</th>
+                          <th className="px-1 py-1 text-right">Built</th>
+                          <th className="px-1 py-1 text-right">Cost §</th>
+                          <th className="px-1 py-1 text-right">Upkeep §</th>
+                          <th className="px-1 py-1 text-right">Power</th>
+                          <th className="px-1 py-1 text-right">Water</th>
+                          <th className="px-1 py-1 text-right">Jobs</th>
+                          <th className="px-1 py-1 text-right">Poll.</th>
+                          <th className="px-1 py-1 text-right">Radius</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cats.map(([label, cat]) => {
+                          const list = BUILDING_KEYS.filter((k) => BUILDINGS[k].category === cat);
+                          if (!list.length) return null;
+                          return (
+                            <Fragment key={cat}>
+                              <tr>
+                                <td colSpan={10} className="bg-[#2b5f8f]/12 px-1 pt-2 pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#1b4a72]">{label} · {list.length}</td>
+                              </tr>
+                              {list.map((k) => {
+                                const bt = BUILDINGS[k];
+                                const n = counts.get(k) ?? 0;
+                                return (
+                                  <tr key={k} className={`border-b border-[#9fb0e0]/40 ${n > 0 ? 'bg-white/45' : ''}`}>
+                                    <td className="px-1 py-1">
+                                      <div className="font-semibold text-[#142040]">{bt.label}{n > 0 ? ` ×${n}` : ''}</div>
+                                      <div className="text-[9px] leading-tight text-[#4a5a84]">{bt.desc}</div>
+                                    </td>
+                                    <td className="px-1 py-1 text-right tabular-nums">{bt.size}×{bt.size}</td>
+                                    <td className="px-1 py-1 text-right font-bold tabular-nums">{n}</td>
+                                    <td className="px-1 py-1 text-right tabular-nums">{bt.cost.toLocaleString('en-US')}</td>
+                                    <td className="px-1 py-1 text-right tabular-nums">{bt.upkeep}</td>
+                                    <td className={`px-1 py-1 text-right tabular-nums ${bt.power > 0 ? 'text-emerald-700' : bt.power < 0 ? 'text-rose-700' : 'text-[#5a6890]'}`}>{bt.power > 0 ? `+${bt.power}` : bt.power}</td>
+                                    <td className={`px-1 py-1 text-right tabular-nums ${bt.water > 0 ? 'text-emerald-700' : bt.water < 0 ? 'text-rose-700' : 'text-[#5a6890]'}`}>{bt.water > 0 ? `+${bt.water}` : bt.water}</td>
+                                    <td className="px-1 py-1 text-right tabular-nums">{bt.jobs ? `+${bt.jobs}` : '—'}</td>
+                                    <td className="px-1 py-1 text-right tabular-nums">{bt.pollution ? `${Math.round(bt.pollution * 100)}%` : '—'}</td>
+                                    <td className="px-1 py-1 text-right tabular-nums">{bt.radius ? `${bt.radius}` : '—'}</td>
+                                  </tr>
+                                );
+                              })}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pannello dei 7 advisor */}
         {advisorsOpen && (
