@@ -484,27 +484,48 @@ interface Region3Grid {
   elev: Float32Array;
 }
 
-function buildRegion3Grid(seed: string): Region3Grid {
+function buildRegion3Grid(previews: TerrainPreview[]): Region3Grid {
   const N = R3_N;
   const tiles = new Uint8Array(N * N);
   const raw = new Float32Array(N * N);
+  const S = MAP_SAMPLES;
+  const blk = Math.max(1, Math.round(S / R3_S));
   for (let sy = 0; sy < SECTORS; sy++) {
     for (let sx = 0; sx < SECTORS; sx++) {
-      const p = previewTerrainDetail(seed, sx, sy, R3_S);
-      for (let y = 0; y < R3_S; y++) {
-        const dst = (sy * R3_S + y) * N + sx * R3_S;
-        for (let x = 0; x < R3_S; x++) {
-          const i = dst + x;
-          const t = p.tiles[y * R3_S + x];
-          tiles[i] = t;
-          raw[i] = t === T.WATER || t === T.RIVER || t === T.SAND ? 0 : p.height[y * R3_S + x];
+      const p = previews[sy * SECTORS + sx];
+      for (let by = 0; by < R3_S; by++) {
+        for (let bx = 0; bx < R3_S; bx++) {
+          let water = 0, river = 0, land = 0, sumH = 0;
+          for (let yy = by * blk; yy < Math.min(S, (by + 1) * blk); yy++) {
+            for (let xx = bx * blk; xx < Math.min(S, (bx + 1) * blk); xx++) {
+              const k = yy * S + xx;
+              const tt = p.tiles[k];
+              if (tt === T.WATER) water++;
+              else if (tt === T.RIVER) river++;
+              else { land++; if (tt !== T.SAND) sumH += p.height[k]; }
+            }
+          }
+          const total = Math.max(1, blk * blk);
+          const R = sy * R3_S + by;
+          const C = sx * R3_S + bx;
+          const i = R * N + C;
+          if (water >= total * 0.42) {
+            tiles[i] = T.WATER;
+            raw[i] = 0;
+          } else if (river >= total * 0.42) {
+            tiles[i] = T.RIVER;
+            raw[i] = 0;
+          } else {
+            tiles[i] = T.GRASS;
+            raw[i] = land > 0 ? sumH / land : 0;
+          }
         }
       }
     }
   }
-  // lisciatura del rilievo (4 passate 3×3): niente colonne, colline morbide
+  // lisciatura del rilievo: colline morbide senza rumore a un tile
   let src = raw;
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     const dst = new Float32Array(N * N);
     for (let y = 0; y < N; y++) {
       const y0 = Math.max(0, y - 1);
@@ -521,14 +542,17 @@ function buildRegion3Grid(seed: string): Region3Grid {
     src = dst;
   }
   const elev = new Float32Array(N * N);
-  for (let i = 0; i < N * N; i++) elev[i] = src[i] * R3_ELEV;
+  for (let i = 0; i < N * N; i++) {
+    const t = tiles[i];
+    elev[i] = t === T.WATER || t === T.RIVER ? 0 : src[i] * R3_ELEV;
+  }
   return { tiles, heights: src, elev };
 }
 
-function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvasElement; grid: Region3Grid } | null {
+function buildRegion3Base(seed: string, lots: RegionLot[], previews: TerrainPreview[]): { canvas: HTMLCanvasElement; grid: Region3Grid } | null {
   if (typeof document === 'undefined') return null;
   const N = R3_N;
-  const grid = buildRegion3Grid(seed);
+  const grid = buildRegion3Grid(previews);
   const canvas = document.createElement('canvas');
   canvas.width = R3_CANVAS;
   canvas.height = R3_CANVAS;
@@ -548,35 +572,31 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
     a[1] + (b[1] - a[1]) * t,
     a[2] + (b[2] - a[2]) * t,
   ];
-  const lowC = [96, 146, 84];
-  const hillC = [76, 124, 76];
-  const rockC = [132, 124, 110];
-  const snowC = [238, 244, 250];
+  const lowC = [104, 156, 90];
+  const hillC = [84, 134, 82];
+  const rockC = [140, 132, 118];
+  const snowC = [240, 246, 252];
   const colorAt = (R: number, C: number): string => {
     const i = R * N + C;
     const t = grid.tiles[i];
     const h = grid.heights[i];
-    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 14));
+    const lum = Math.max(-1, Math.min(1, ((heightAt(R - 1, C) - heightAt(R + 1, C)) + (heightAt(R, C - 1) - heightAt(R, C + 1))) * 12));
     let col: [number, number, number];
     if (t === T.WATER) {
-      col = [32 + h * 24, 84 + h * 34, 140 + h * 40];
-      const m = 1 + lum * 0.14;
+      col = [40 + h * 40, 96 + h * 46, 152 + h * 50];
+      const m = 1 + lum * 0.12;
       col = [col[0] * m, col[1] * m, col[2] * m];
     } else if (t === T.RIVER) {
-      col = [60 + h * 20, 128 + h * 26, 188 + h * 26];
-      const m = 1 + lum * 0.14;
+      col = [68 + h * 30, 136 + h * 32, 196 + h * 30];
+      const m = 1 + lum * 0.12;
       col = [col[0] * m, col[1] * m, col[2] * m];
     } else {
-      // colore continuo per quota: pianura, collina, roccia, neve (niente pixel casuali)
-      if (h < 0.32) col = mix3(lowC, hillC, h / 0.32);
-      else if (h < 0.58) col = [hillC[0], hillC[1], hillC[2]];
-      else if (h < 0.78) col = mix3(hillC, rockC, (h - 0.58) / 0.2);
-      else col = mix3(rockC, snowC, Math.min(1, (h - 0.78) / 0.16));
-      const m = 1 + lum * 0.4;
+      if (h < 0.36) col = mix3(lowC, hillC, h / 0.36);
+      else if (h < 0.64) col = [hillC[0], hillC[1], hillC[2]];
+      else if (h < 0.82) col = mix3(hillC, rockC, (h - 0.64) / 0.18);
+      else col = mix3(rockC, snowC, Math.min(1, (h - 0.82) / 0.14));
+      const m = 1 + lum * 0.36;
       col = [col[0] * m, col[1] * m, col[2] * m];
-      // lieve variazione di colore a bassa frequenza
-      const g = (hash2i(C, R, 71) - 0.5) * 6;
-      col = [col[0] + g, col[1] + g, col[2] + g * 0.6];
     }
     return `rgb(${clampByte(col[0])},${clampByte(col[1])},${clampByte(col[2])})`;
   };
@@ -593,8 +613,8 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
       const y = p.y;
       const t = grid.tiles[i];
       const hRaw = grid.heights[i];
-      const side = (t === T.WATER || t === T.RIVER) ? '#1a3e68'
-        : hRaw > 0.78 ? '#b8c4d0' : hRaw > 0.58 ? '#5c564c' : '#5a4c36';
+      const side = (t === T.WATER || t === T.RIVER) ? '#1c426e'
+        : hRaw > 0.82 ? '#b8c4d0' : hRaw > 0.64 ? '#6a6458' : '#5c523c';
       const eR = elevAt(R + 1, C);
       const eC = elevAt(R, C + 1);
       if (e - eR > 0.6) {
@@ -633,8 +653,8 @@ function buildRegion3Base(seed: string, lots: RegionLot[]): { canvas: HTMLCanvas
   ctx.lineCap = 'round';
   for (const lot of lots) {
     const big = lot.w * lot.h > 1;
-    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.22)' : 'rgba(255, 255, 255, 0.07)';
-    ctx.lineWidth = big ? 1.1 : 0.7;
+    ctx.strokeStyle = big ? 'rgba(253, 230, 138, 0.24)' : 'rgba(255, 255, 255, 0.05)';
+    ctx.lineWidth = big ? 1.05 : 0.55;
     ctx.beginPath();
     const R0 = lot.y * R3_S;
     const R1 = (lot.y + lot.h) * R3_S;
@@ -713,7 +733,7 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     if (mode === '3d') {
       let c3 = cache3Ref.current;
       if (!c3 || c3.key !== seed) {
-        const built = buildRegion3Base(seed, lots);
+        const built = buildRegion3Base(seed, lots, previews);
         if (!built) return;
         c3 = { key: seed, ...built };
         cache3Ref.current = c3;
@@ -759,37 +779,54 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
       }
       if (selectedLot) paintLot(selectedLot, 'rgba(253, 224, 71, 0.22)', '#fde047', 3);
       if (selectedCity) paintLot(plotOf(selectedCity), 'rgba(253, 224, 71, 0.12)', '#fde047', 3, [5, 4]);
+      const placedLabels: [number, number, number, number][] = [];
       for (const c of cities) {
         const pr = plotOf(c);
         const cr = Math.floor((pr.y + pr.h / 2) * R3_S);
         const cc = Math.floor((pr.x + pr.w / 2) * R3_S);
         const p = proj3(cr, cc, elevAt(cr, cc));
         ctx.save();
-        const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 26);
-        glow.addColorStop(0, 'rgba(253, 224, 71, 0.36)');
+        const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 24);
+        glow.addColorStop(0, 'rgba(253, 224, 71, 0.34)');
         glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = glow;
-        ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x, p.y, 24, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(10, 17, 30, 0.92)';
-        ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2;
         ctx.stroke();
         ctx.fillStyle = '#fde047';
-        ctx.fillRect(p.x - 5, p.y + 1.4, 2.4, 4);
-        ctx.fillRect(p.x - 1.6, p.y - 4, 2.6, 9.4);
-        ctx.fillRect(p.x + 1.8, p.y - 1, 2.4, 6.4);
+        ctx.fillRect(p.x - 4.6, p.y + 1.2, 2.2, 3.6);
+        ctx.fillRect(p.x - 1.5, p.y - 3.6, 2.4, 8.4);
+        ctx.fillRect(p.x + 1.7, p.y - 0.9, 2.2, 5.8);
+        ctx.restore();
+      }
+      for (const c of cities) {
+        const pr = plotOf(c);
+        const cr = Math.floor((pr.y + pr.h / 2) * R3_S);
+        const cc = Math.floor((pr.x + pr.w / 2) * R3_S);
+        const p = proj3(cr, cc, elevAt(cr, cc));
         const text = c.name.length > 16 ? `${c.name.slice(0, 15)}…` : c.name;
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const tw = Math.min(132, Math.max(36, ctx.measureText(text).width + 12));
         const bx = p.x - tw / 2;
-        const by = p.y + 16;
+        let by = p.y + 15;
+        // etichette vicine: si spostano in basso per non sovrapporsi
+        for (let tries = 0; tries < 8; tries++) {
+          const clash = placedLabels.some(([lx, ly, lw, lh]) =>
+            bx < lx + lw && lx < bx + tw && by < ly + lh && ly < by + 16);
+          if (!clash) break;
+          by += 18;
+        }
+        placedLabels.push([bx, by, tw, 16]);
+        ctx.save();
         roundRectPath(ctx, bx, by, tw, 16, 6);
-        ctx.fillStyle = 'rgba(8, 14, 26, 0.82)';
+        ctx.fillStyle = 'rgba(8, 14, 26, 0.86)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
         ctx.fillStyle = '#fdecc0';

@@ -849,8 +849,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         } else if (t === T.HIGHWAY) {
           // autostrada regionale a 3 corsie: due carreggiate e spartitraffico verde
           const hw = (rr: number, cc: number) => rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W && tiles[rr * MAP_W + cc] === T.HIGHWAY;
-          const hDir = hw(r, c - 1) || hw(r, c + 1); // direzione di marcia lungo le colonne del mondo
-          const vDir = hw(r - 1, c) || hw(r + 1, c); // direzione di marcia lungo le righe del mondo
+          // direzione della fascia: si guarda a 2 tile per distinguere il verso
+          // dalla larghezza della carreggiata (3 tile) e disegnare un'auto strada vera
+          const hDir = hw(r, c - 2) || hw(r, c + 2); // direzione di marcia lungo le colonne del mondo
+          const vDir = hw(r - 2, c) || hw(r + 2, c); // direzione di marcia lungo le righe del mondo
           const tileScreen = (wr: number, wc: number) => {
             const [Rr, Cc] = rotateTile(rot, wr, wc);
             return { x: sx + ((Cc - C) - (Rr - R)) * ha, y: sy + ((Cc - C) + (Rr - R)) * hb };
