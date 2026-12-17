@@ -92,6 +92,10 @@ export interface BuildingMeta {
 export interface GridSnapshot {
   solar: number[];
   rci: number[];
+  /** domanda delle tre aree (R residenziale, C commerciale, I industriale) */
+  rciR?: number[];
+  rciC?: number[];
+  rciI?: number[];
   pol: number[];
   lv: number[];
   tr: number[];

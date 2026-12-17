@@ -1771,11 +1771,17 @@ export class City {
   }
 
   /** Snapshot 64x64 per la vista dati/overlay. */
-  dataGrid(precomputed?: { pol: Float32Array; lv: Float32Array }): { n: number; solar: number[]; rci: number[]; pol: number[]; lv: number[]; tr: number[]; aura: number[] } {
+  dataGrid(precomputed?: { pol: Float32Array; lv: Float32Array }): {
+    n: number; solar: number[]; rci: number[]; rciR: number[]; rciC: number[]; rciI: number[];
+    pol: number[]; lv: number[]; tr: number[]; aura: number[];
+  } {
     const N = 64;
     const cell = MAP_W / N;
     const solar = new Array(N * N).fill(0);
     const rci = new Array(N * N).fill(0);
+    const rciR = new Array(N * N).fill(0);
+    const rciC = new Array(N * N).fill(0);
+    const rciI = new Array(N * N).fill(0);
     const pol = new Array(N * N).fill(0);
     const lv = new Array(N * N).fill(0);
     const tr = new Array(N * N).fill(0);
@@ -1788,10 +1794,11 @@ export class City {
       const c = this.types[i];
       if (isZoneCode(c)) {
         const zt = this.zoneOf(i)!;
-        const amt = capacityFor(zt, this.levelOf(i));
-        if (zt === 'r') { rci[g] += amt; aura[g] += 0.05 + this.levelOf(i) * 0.02; }
-        else if (zt === 'c') { rci[g] += amt * 1.6; aura[g] += 0.04 + this.levelOf(i) * 0.02; }
-        else { rci[g] += amt * 2.2; aura[g] -= 0.06 + this.levelOf(i) * 0.03; }
+        const lvl = this.levelOf(i);
+        const amt = capacityFor(zt, lvl);
+        if (zt === 'r') { rci[g] += amt; rciR[g] += amt; aura[g] += 0.05 + lvl * 0.02; }
+        else if (zt === 'c') { rci[g] += amt * 1.6; rciC[g] += amt * 1.6; aura[g] += 0.04 + lvl * 0.02; }
+        else { rci[g] += amt * 2.2; rciI[g] += amt * 2.2; aura[g] -= 0.06 + lvl * 0.03; }
       }
       const k = CODE_BUILDING.get(c);
       const customBt = c >= CUSTOM_CODE_BASE && this.customBuildings[c - CUSTOM_CODE_BASE]
@@ -1821,7 +1828,7 @@ export class City {
       }
     }
     void precomputed;
-    return { n: N, solar, rci, pol, lv, tr, aura };
+    return { n: N, solar, rci, rciR, rciC, rciI, pol, lv, tr, aura };
   }
 }
 

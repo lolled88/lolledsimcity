@@ -24,7 +24,7 @@ export const MAX_ZOOM = 2.2;
 const ELEV_STEP = 7;
 const ELEV_LEVELS = 10;
 
-export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'net' | 'aura';
+export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'rciR' | 'rciC' | 'rciI' | 'net' | 'aura';
 
 export interface Camera {
   cx: number;
@@ -42,6 +42,9 @@ export interface OverlayMax {
   lv: number;
   tr: number;
   rci: number;
+  rciR?: number;
+  rciC?: number;
+  rciI?: number;
   aura?: number;
 }
 
@@ -440,6 +443,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const maxLv = input.overlayMax.lv || 1;
   const maxTr = input.overlayMax.tr || 1;
   const maxRci = input.overlayMax.rci || 1;
+  const maxRciR = input.overlayMax.rciR || 1;
+  const maxRciC = input.overlayMax.rciC || 1;
+  const maxRciI = input.overlayMax.rciI || 1;
   const maxAura = input.overlayMax.aura || 1;
   const ovAlpha = (v: number) => 0.08 + Math.min(0.62, Math.round(Math.max(0, Math.min(1, v)) * 7) * 0.088);
 
@@ -917,7 +923,22 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (overlay === 'pol') a = ovAlpha(grid.pol[gi] / maxPol);
         else if (overlay === 'lv') { a = ovAlpha(grid.lv[gi] / maxLv); col = 'rgba(34,197,94,'; }
         else if (overlay === 'tr') { a = ovAlpha(grid.tr[gi] / maxTr); col = 'rgba(168,85,247,'; }
-        else if (overlay === 'rci') { a = ovAlpha(grid.rci[gi] / maxRci); col = 'rgba(56,189,248,'; }
+        else if (overlay === 'rci' || overlay === 'rciR' || overlay === 'rciC' || overlay === 'rciI') {
+          const rArr = grid.rciR;
+          const cArr = grid.rciC;
+          const iArr = grid.rciI;
+          if (overlay === 'rciR') { a = ovAlpha((rArr?.[gi] ?? 0) / maxRciR); col = 'rgba(74,222,128,'; }
+          else if (overlay === 'rciC') { a = ovAlpha((cArr?.[gi] ?? 0) / maxRciC); col = 'rgba(56,189,248,'; }
+          else if (overlay === 'rciI') { a = ovAlpha((iArr?.[gi] ?? 0) / maxRciI); col = 'rgba(251,191,36,'; }
+          else if (rArr && cArr && iArr) {
+            const rv = rArr[gi] / maxRciR;
+            const cv = cArr[gi] / maxRciC;
+            const iv = iArr[gi] / maxRciI;
+            if (rv >= cv && rv >= iv && rv > 0) { a = ovAlpha(rv); col = 'rgba(74,222,128,'; }
+            else if (cv >= iv && cv > 0) { a = ovAlpha(cv); col = 'rgba(56,189,248,'; }
+            else if (iv > 0) { a = ovAlpha(iv); col = 'rgba(251,191,36,'; }
+          } else { a = ovAlpha(grid.rci[gi] / maxRci); col = 'rgba(56,189,248,'; }
+        }
         else if (overlay === 'aura') {
           a = ovAlpha(Math.max(0, grid.aura?.[gi] ?? 0) / maxAura);
           col = (grid.aura?.[gi] ?? 0) < 0 ? 'rgba(244,63,94,' : 'rgba(244,114,182,';

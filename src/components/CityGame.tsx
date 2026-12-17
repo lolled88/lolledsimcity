@@ -355,7 +355,7 @@ const CONTROLS: [string, string][] = [
   ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
   ['G', 'Block grid overlay'],
   ['O', 'Budget & ordinances'],
-  ['M', 'City data (normal, networks, land value, pollution, traffic, RCI)'],
+  ['M', 'City data (normal, networks, land value, pollution, traffic, RCI maps)'],
   ['1–5 · + / −', 'Zoom levels'],
   ['? / ÷ · < / >', 'Pause · game speed'],
   ['Arrows · Space', 'Pan view · center on cursor'],
@@ -466,6 +466,34 @@ function RciBar({ label, value, color }: { label: string; value: number; color: 
       <span className="text-[10px] text-[#44547c]">{label}</span>
       <span className="text-[10px] tabular-nums text-[#2c3a60]">{Math.round(v * 100)}</span>
     </div>
+  );
+}
+
+/** Indicatore RCI compatto sempre visibile nella barra in basso (stile SC3000). */
+function MiniRci({ rci, onOpen }: { rci: [number, number, number]; onOpen: () => void }) {
+  const bars: [string, string, number][] = [['R', '#22c55e', rci[0]], ['C', '#38bdf8', rci[1]], ['I', '#f59e0b', rci[2]]];
+  return (
+    <button
+      onClick={onOpen}
+      title={`RCI demand — R ${Math.round(rci[0] * 100)} · C ${Math.round(rci[1] * 100)} · I ${Math.round(rci[2] * 100)}. Click to cycle: all areas, R, C, I, off.`}
+      aria-label="RCI demand: click to cycle the area maps"
+      className="flex shrink-0 items-end gap-1 rounded border border-[#4a64a8]/45 bg-white/50 px-1.5 py-0.5 transition hover:bg-white/80"
+    >
+      {bars.map(([label, color, value]) => {
+        const v = Math.max(-1, Math.min(1, value));
+        return (
+          <span key={label} className="flex flex-col items-center">
+            <span className="relative block h-5 w-2.5 overflow-hidden rounded-sm border border-[#4a64a8]/25 bg-[#eef2fd]">
+              <span className="absolute left-0 top-1/2 h-px w-full bg-[#1b2852]/30" />
+              {v >= 0
+                ? <span className="absolute bottom-1/2 left-0 w-full" style={{ height: `${Math.max(2, v * 50)}%`, background: color }} />
+                : <span className="absolute left-0 top-1/2 w-full bg-rose-500" style={{ height: `${Math.max(2, -v * 50)}%` }} />}
+            </span>
+            <span className="text-[7px] font-bold leading-none text-[#1b2852]">{label}</span>
+          </span>
+        );
+      })}
+    </button>
   );
 }
 
@@ -781,7 +809,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === '<' || key === ',') { setSpeed((sp) => (sp > 1 ? ((sp - 1) as 1 | 2 | 3) : 1)); return; }
       if (key === 'm') {
         setOverlay((o) => {
-          const list: OverlayKind[] = ['none', 'net', 'lv', 'pol', 'tr', 'rci', 'aura'];
+          const list: OverlayKind[] = ['none', 'net', 'lv', 'pol', 'tr', 'rci', 'rciR', 'rciC', 'rciI', 'aura'];
           const i = list.indexOf(o);
           return list[(i + 1) % list.length];
         });
@@ -992,20 +1020,29 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!sctx) return;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     let grid: GridSnapshot | null = null;
-    let overlayMax: OverlayMax = { pol: 1, lv: 1, tr: 1, rci: 1, aura: 1 };
+    let overlayMax: OverlayMax = { pol: 1, lv: 1, tr: 1, rci: 1, rciR: 1, rciC: 1, rciI: 1, aura: 1 };
     if (overlay !== 'none') {
       const g = city.dataGrid();
       grid = g;
-      let mPol = 0, mLv = 0, mTr = 0, mRci = 0, mAura = 0;
+      let mPol = 0, mLv = 0, mTr = 0, mRci = 0, mRciR = 0, mRciC = 0, mRciI = 0, mAura = 0;
       const auraArr = g.aura ?? [];
+      const rArr = g.rciR ?? [];
+      const cArr = g.rciC ?? [];
+      const iArr = g.rciI ?? [];
       for (let i = 0; i < g.pol.length; i++) {
         if (g.pol[i] > mPol) mPol = g.pol[i];
         if (g.lv[i] > mLv) mLv = g.lv[i];
         if (g.tr[i] > mTr) mTr = g.tr[i];
         if (g.rci[i] > mRci) mRci = g.rci[i];
+        if (rArr[i] > mRciR) mRciR = rArr[i];
+        if (cArr[i] > mRciC) mRciC = cArr[i];
+        if (iArr[i] > mRciI) mRciI = iArr[i];
         if (auraArr[i] > mAura) mAura = auraArr[i];
       }
-      overlayMax = { pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1, aura: mAura || 1 };
+      overlayMax = {
+        pol: mPol || 1, lv: mLv || 1, tr: mTr || 1, rci: mRci || 1,
+        rciR: mRciR || 1, rciC: mRciC || 1, rciI: mRciI || 1, aura: mAura || 1,
+      };
     }
     let ghost: TileCoord[] | null = null;
     if (preview) {
@@ -1302,6 +1339,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       setOpenSection(g.items?.find((it) => it.section)?.section ?? null);
     }
   };
+  /** Ciclo rapido dalle barre RCI: tutte le aree, R, C, I, normale. */
+  const cycleDemandOverlay = () => {
+    setOpenGroup(null);
+    setOverlay((o) => (o === 'rci' ? 'rciR' : o === 'rciR' ? 'rciC' : o === 'rciC' ? 'rciI' : o === 'rciI' ? 'none' : 'rci'));
+  };
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
@@ -1369,12 +1411,19 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <span className="hidden rounded border border-[#5f78b8]/40 bg-white/40 px-1.5 py-0.5 text-[11px] text-[#253a6a] md:inline">
             sector ({meta?.sx},{meta?.sy}) · {meta?.region}
           </span>
+          <span
+            title="Residents living in the city"
+            className="shrink-0 rounded border border-[#4a64a8]/45 bg-white/55 px-2 py-0.5 text-xs font-extrabold text-[#14224c]"
+          >
+            Pop: {Math.round(s.population).toLocaleString('en-US')}
+          </span>
         </div>
         <div className="flex items-center gap-2 text-sm tabular-nums">
           <span className="rounded border border-[#4a64a8]/45 bg-white/45 px-2 py-0.5 text-xs font-semibold text-[#18264f]">{MONTHS[city.month]} {city.year}</span>
           <span className={`rounded border border-[#b8862a]/50 bg-[#fff4c8]/70 px-2 py-0.5 text-xs font-extrabold ${fundsColor === 'text-rose-300' ? 'text-rose-700' : 'text-[#6a4a10]'}`}>§ {Math.round(city.funds).toLocaleString('en-US')}</span>
           <span className="hidden text-[11px] font-semibold text-emerald-800 sm:inline">+{s.income}</span>
           <span className="hidden text-[11px] font-semibold text-rose-800 sm:inline">−{s.expenses}</span>
+          <MiniRci rci={city.rci} onOpen={cycleDemandOverlay} />
         </div>
         <div className="ml-auto flex items-center gap-1.5">
           <div className="flex overflow-hidden rounded-lg border border-white/10">
@@ -1896,7 +1945,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   <option value="pol">Pollution</option>
                   <option value="lv">Land value</option>
                   <option value="tr">Traffic</option>
-                  <option value="rci">RCI demand</option>
+                  <option value="rci">RCI demand (all areas)</option>
+                  <option value="rciR">Residential demand (R)</option>
+                  <option value="rciC">Commercial demand (C)</option>
+                  <option value="rciI">Industrial demand (I)</option>
                   <option value="aura">Neighborhood aura</option>
                   <option value="net">Networks (water & power)</option>
                 </select>
@@ -1917,10 +1969,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 </div>
               </div>
 
-              <div className="mt-2 flex items-end justify-around rounded-lg border border-[#9fb0e0] bg-white/60 px-2 py-2">
-                <RciBar label="R" value={city.rci[0]} color="bg-emerald-400" />
-                <RciBar label="C" value={city.rci[1]} color="bg-sky-400" />
-                <RciBar label="I" value={city.rci[2]} color="bg-amber-400" />
+              <div className="mt-2 rounded-lg border border-[#9fb0e0] bg-white/60 px-2 py-2">
+                <div className="mb-1 text-center text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">RCI demand — what the city wants</div>
+                <div className="flex items-end justify-around">
+                  <RciBar label="R" value={city.rci[0]} color="bg-emerald-400" />
+                  <RciBar label="C" value={city.rci[1]} color="bg-sky-400" />
+                  <RciBar label="I" value={city.rci[2]} color="bg-amber-400" />
+                </div>
+                <p className="mt-1 text-center text-[9px] leading-snug text-[#4a5a84]">
+                  Positive = citizens want more of that land; negative = there is too much. Click the RCI bars in the bottom bar to cycle the demand maps.
+                </p>
               </div>
 
               <dl className="mt-2 space-y-1 text-[11px]">

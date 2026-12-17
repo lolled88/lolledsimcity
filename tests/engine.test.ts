@@ -842,6 +842,26 @@ async function main() {
     applyState(cp, JSON.parse(JSON.stringify(st)));
     check('cantiere: le marcature si rileggono', cp.zoneStamps.get(zi) === zc.generated);
   }
+  {
+    const rc = new City('regione-test', 9, 7);
+    const A = findBuildable(rc, 8, 8);
+    rc.apply([
+      { type: 'zone', zone: 'r', row: A.r, col: A.c },
+      { type: 'zone', zone: 'c', row: A.r + 2, col: A.c },
+      { type: 'zone', zone: 'i', row: A.r + 4, col: A.c },
+    ]);
+    rc.promote(A.r * MAP_W + A.c, 1);
+    rc.promote((A.r + 2) * MAP_W + A.c, 2);
+    rc.promote((A.r + 4) * MAP_W + A.c, 3);
+    const g = rc.dataGrid();
+    check('RCI: la griglia distingue residenziale, commerciale e industriale',
+      Array.isArray(g.rciR) && Array.isArray(g.rciC) && Array.isArray(g.rciI) &&
+      g.rciR.some((v) => v > 0) && g.rciC.some((v) => v > 0) && g.rciI.some((v) => v > 0));
+    check('RCI: i valori delle tre aree restano dentro il totale',
+      g.rciR.every((v, i) => v <= (g.rci[i] ?? 0) + 1e-6) &&
+      g.rciC.every((v, i) => v <= (g.rci[i] ?? 0) + 1e-6) &&
+      g.rciI.every((v, i) => v <= (g.rci[i] ?? 0) + 1e-6));
+  }
 
   if (failures) {
     console.log(`\n${failures} test falliti`);
