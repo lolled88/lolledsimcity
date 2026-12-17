@@ -16,7 +16,7 @@ import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
   cleanCityTerrain, previewTerrainDetail, REGION_PRESETS, regionOptions, regionRiverPaths, regionRoutes,
-  sectorTerrainKind, tileElevation,
+  sectorTerrainKind, tileElevation, isWater, isSeaWater,
 } from '../src/game/terrain';
 import { STARTER_TOWNS, starterTownFor } from '../src/game/starterTowns';
 import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
@@ -44,6 +44,7 @@ function findBuildable(city: City, h: number, w: number, step = 2) {
     let ok = true;
     for (let dr = -2; dr < h + 6 && ok; dr++) for (let dc = -2; dc < w + 6 && ok; dc++) {
       if (!city.isBuildable(r + dr, c + dc)) ok = false;
+      if (city.terrain.tiles[(r + dr) * MAP_W + c + dc] === T.SNOW) ok = false;
     }
     if (ok) return { r, c };
   }
@@ -68,10 +69,21 @@ function buildCity(city: City) {
     if (r === roadRow || c === roadCol) continue;
     zones.push({ type: 'zone', zone: c > A.c + 42 ? 'c' : r < A.r + 16 ? 'i' : 'r', row: r, col: c });
   }
+  // tubi: linea orizzontale lungo la strada e colonne ogni 12 tile (le zone
+  // sono tutte entro 7 tile da un tubo alimentato, non a catena)
   const pipes: Op[] = [];
   for (let c = A.c; c < A.c + 70; c++) pipes.push({ type: 'pipe', row: roadRow + 1, col: c });
+  for (const dc of [7, 19, 31, 43, 55, 67]) {
+    for (let r = A.r; r < A.r + 62; r++) pipes.push({ type: 'pipe', row: r, col: A.c + dc });
+  }
+  // linee elettriche: colonne ogni 11 tile e linea in cima, collegate alla
+  // centrale (ogni zona è entro 5 tile da una linea alimentata)
   const wires: Op[] = [];
-  for (let r = roadRow; r < coalRow; r++) wires.push({ type: 'wire', row: r, col: coalCol });
+  for (let c = A.c; c < A.c + 72; c++) wires.push({ type: 'wire', row: A.r, col: c });
+  for (const dc of [5, 16, 27, 38, 49, 60, 71]) {
+    for (let r = A.r; r < A.r + 63; r++) wires.push({ type: 'wire', row: r, col: A.c + dc });
+  }
+  for (let r = A.r; r <= coalRow; r++) wires.push({ type: 'wire', row: r, col: coalCol });
   const res = {
     coal: city.apply([{ type: 'coal', row: coalRow, col: coalCol }]),
     water: city.apply([{ type: 'water', row: roadRow + 1, col: A.c + 3 }]),
@@ -157,6 +169,14 @@ async function main() {
   city2.generated = city.generated;
   city2.knobs = city.knobs.slice();
   city2.knobAnchors = city.knobAnchors.slice();
+  city2.garbageFills = new Map(city.garbageFills);
+  city2.powerStress = city.powerStress;
+  city2.loans = city.loans.map((l) => ({ ...l }));
+  // come il salvataggio dello stato: statistiche, rifiuti e domanda ripartono da qui
+  city2.stats = { ...city.stats, grid: null, history: city.stats.history.slice() };
+  city2.garbage = city.garbage;
+  city2.rci = [city.rci[0], city.rci[1], city.rci[2]];
+  city2.business = city.business;
   city2.rebuild();
   check('edifici ricreati dopo il reload', city2.buildings.size === city.buildings.size, [city2.buildings.size, city.buildings.size]);
   check('zone ricreate dopo il reload', city2.zoneTiles.length === city.zoneTiles.length);
@@ -2039,8 +2059,8 @@ async function main() {
   // invenzioni: elenco per anno e prossima invenzione (wizard e pannello opzioni)
   {
     check('invenzioni: inventedBy e nextInvention seguono gli anni',
-      inventedBy(1899).length === 0 && inventedBy(1900).length === 2 && inventedBy(1954).length === 5 &&
-      inventedBy(1959).length === 6 && inventedBy(1960).length === 7 && inventedBy(3000).length === Object.keys(INVENTIONS).length &&
+      inventedBy(1899).length === 0 && inventedBy(1900).length === 2 && inventedBy(1954).length === 6 &&
+      inventedBy(1959).length === 7 && inventedBy(1960).length === 8 && inventedBy(3000).length === Object.keys(INVENTIONS).length &&
       nextInvention(1899)?.key === 'coal' && nextInvention(1899)?.year === 1900 &&
       nextInvention(1950)?.key === 'gas' && nextInvention(1950)?.year === 1955 &&
       nextInvention(2050) === null && nextInvention(3000) === null,
@@ -2585,6 +2605,399 @@ async function main() {
       longB.res.cost === 12 * ROAD_INFO.road.bridge + 2 * ROAD_INFO.road.cost &&
       longBack.bridgeInfo(li)?.kind === 'suspended' && longBack.bridgeInfo(li)?.span === 12,
       [longB.res.cost, longBack.bridgeInfo(li)]);
+  }
+
+
+  // ------------------------------------------- WP-04: utilities, finanze e ambiente
+  {
+    // mare: solo i seed con l'opzione "sea" hanno acqua salata; laghi e fiumi restano dolci
+    const seaSeed = encodeRegionSeed('0123456789abcdef', { ...DEFAULT_REGION_OPTIONS, sea: 0.85, water: 0.6, river: 0.4 });
+    let seaSpot: { city: City; r: number; c: number; seaR: number; seaC: number } | null = null;
+    const near = [[47, 47], [46, 47], [47, 46], [46, 46], [45, 45], [48, 48], [47, 48], [48, 47], [45, 46], [46, 45]];
+    for (const [sx, sy] of near) {
+      if (seaSpot) break;
+      const ci = new City(seaSeed, sx, sy);
+      for (let r = 5; r < MAP_H - 8 && !seaSpot; r++) for (let c = 5; c < MAP_W - 9 && !seaSpot; c++) {
+        let ok = true;
+        for (let dy = 0; dy < 4 && ok; dy++) for (let dx = 0; dx < 3; dx++) {
+          const rr = r + dy, cc = c + dx;
+          if (ci.terrain.tiles[rr * MAP_W + cc] === T.SNOW || ci.types[rr * MAP_W + cc] !== 0 ||
+              !ci.isBuildable(rr, cc)) { ok = false; break; }
+        }
+        if (!ok) continue;
+        let seaR = -1, seaC = -1, fresh = false;
+        for (let dy = -2; dy < 5; dy++) for (let dx = -2; dx < 4; dx++) {
+          const rr = r + dy, cc = c + dx;
+          if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+          if (!isWater(ci.terrain.tiles[rr * MAP_W + cc])) continue;
+          if (ci.isSeaAt(rr, cc)) { if (seaR < 0) { seaR = rr; seaC = cc; } } else fresh = true;
+        }
+        if (seaR >= 0 && !fresh) seaSpot = { city: ci, r, c, seaR, seaC };
+      }
+    }
+    // un lago dello stesso seed resta acqua dolce (non è mare)
+    let lakeOk = false;
+    for (const [sx, sy] of near) {
+      if (lakeOk) break;
+      const ci = new City(seaSeed, sx, sy);
+      for (let r = 0; r < MAP_H && !lakeOk; r++) for (let c = 0; c < MAP_W; c++) {
+        if (!isWater(ci.terrain.tiles[r * MAP_W + c]) || ci.isSeaAt(r, c)) continue;
+        lakeOk = !isSeaWater(seaSeed, sx * SECTOR_W + c, sy * SECTOR_H + r) && !ci.isSeaAt(r, c);
+        break;
+      }
+    }
+    check('mare: il seed con l\'opzione mare ha acqua salata e i laghi restano dolci',
+      seaSpot !== null && seaSpot.city.isSeaAt(seaSpot.seaR, seaSpot.seaC) &&
+      isSeaWater(seaSeed, seaSpot.city.sx * SECTOR_W + seaSpot.seaC, seaSpot.city.sy * SECTOR_H + seaSpot.seaR) &&
+      lakeOk && isSeaWater(seaSeed, 0, 0) === false && !isSeaWater('regione-test', 100, 100),
+      seaSpot && [seaSpot.city.sx, seaSpot.city.sy, seaSpot.r, seaSpot.c, seaSpot.seaR, seaSpot.seaC, lakeOk]);
+
+    if (seaSpot) {
+      const sc = seaSpot.city;
+      sc.funds = 500000;
+      // la stazione di pompaggio vuole acqua dolce: sul mare serve il dissalatore
+      const pumpOnSea = sc.canPlaceBuilding('pump', seaSpot.r, seaSpot.c);
+      const desPlan = sc.canPlaceBuilding('desalination', seaSpot.r, seaSpot.c);
+      const tw = sc.apply([{ type: 'tower', row: seaSpot.r + 3, col: seaSpot.c }]);
+      const des = sc.apply([{ type: 'desalination', row: seaSpot.r, col: seaSpot.c }]);
+      const desB = [...sc.buildings.values()].find((b) => b.key === 'desalination');
+      sc.simulate([], []);
+      const poweredOk = desB ? sc.siteLayers().waterBuildings.has(desB.o) : false;
+      const capPowered = sc.stats.water.cap;
+      // senza corrente il dissalatore non produce acqua
+      if (desB) sc.apply([{ type: 'bulldoze', row: seaSpot.r + 3, col: seaSpot.c }]);
+      sc.simulate([], []);
+      const poweredNo = desB ? sc.siteLayers().waterBuildings.has(desB.o) : false;
+      const capUnpowered = sc.stats.water.cap;
+      check('dissalazione: sul mare si costruisce il dissalatore (1960), non la pompa; rende solo se alimentato',
+        !pumpOnSea.ok && /fresh water/.test(pumpOnSea.message ?? '') &&
+        desPlan.ok && tw.changed && des.changed && !!desB &&
+        poweredOk && !poweredNo && capPowered > capUnpowered + 2000,
+        [pumpOnSea, desPlan, tw, des, poweredOk, poweredNo, capPowered, capUnpowered]);
+    }
+
+    // elettricità: catena entro 5 tile, linea elettrica che porta corrente a distanza e irradia 5 tile
+    const ec = new City('regione-test', 20, 20);
+    ec.funds = 500000;
+    const EA = findBuildable(ec, 40, 40);
+    const ER = snap(EA.r, 3) + 3, EC = snap(EA.c, 3) + 3;
+    const coalRes = ec.apply([{ type: 'coal', row: ER, col: EC }]);
+    const w1 = ec.apply([{ type: 'water', row: ER + 2, col: EC + 7 }]);
+    const w2 = ec.apply([{ type: 'water', row: ER + 2, col: EC + 12 }]);
+    const w3 = ec.apply([{ type: 'water', row: ER + 2, col: EC + 18 }]);
+    const zOps: Op[] = [
+      { type: 'zone', zone: 'r', row: ER + 5, col: EC + 1 },
+      { type: 'zone', zone: 'r', row: ER + 8, col: EC + 1 },
+    ];
+    ec.apply(zOps);
+    const lay1 = ec.siteLayers();
+    const z5i = (ER + 5) * MAP_W + EC + 1;
+    const z6i = (ER + 8) * MAP_W + EC + 1;
+    const w1o = (ER + 2) * MAP_W + EC + 7;
+    const w2o = (ER + 2) * MAP_W + EC + 12;
+    const w3o = (ER + 2) * MAP_W + EC + 18;
+    check('elettricità: catena entro 5 tile (zona a 5 sì, a 6 no; torri in catena)',
+      coalRes.changed && w1.changed && w2.changed && w3.changed &&
+      lay1.powered[z5i] === 1 && lay1.powered[z6i] === 0 &&
+      lay1.poweredBuildings.has(w1o) && lay1.poweredBuildings.has(w2o) && !lay1.poweredBuildings.has(w3o),
+      [lay1.powered[z5i], lay1.powered[z6i], [...lay1.poweredBuildings]]);
+    const wireOps: Op[] = [];
+    for (let dx = 4; dx <= 28; dx++) wireOps.push({ type: 'wire', row: ER, col: EC + dx });
+    for (let dy = 1; dy <= 28; dy++) wireOps.push({ type: 'wire', row: ER + dy, col: EC + 28 });
+    const wireRes = ec.apply(wireOps);
+    ec.apply([
+      { type: 'zone', zone: 'c', row: ER + 28, col: EC + 33 },
+      { type: 'zone', zone: 'c', row: ER + 28, col: EC + 34 },
+      { type: 'zone', zone: 'c', row: ER + 28, col: EC + 4 },
+    ]);
+    const lay2 = ec.siteLayers();
+    const wz5 = (ER + 28) * MAP_W + EC + 33;
+    const wz6 = (ER + 28) * MAP_W + EC + 34;
+    const wfar = (ER + 28) * MAP_W + EC + 4;
+    check('elettricità: la linea elettrica porta corrente a distanza e irradia 5 tile',
+      wireRes.changed && lay2.powered[wz5] === 1 && lay2.powered[wz6] === 0 && lay2.powered[wfar] === 0 &&
+      lay2.wireReach[(ER + 20) * MAP_W + EC + 28] === 1,
+      [lay2.powered[wz5], lay2.powered[wz6], lay2.powered[wfar], lay2.wireReach[(ER + 20) * MAP_W + EC + 28]]);
+
+    // acqua: i tubi alimentati annaffiano entro 7 tile, non a catena
+    const wc = new City('regione-test', 20, 21);
+    wc.funds = 500000;
+    const WA = findBuildable(wc, 32, 32);
+    wc.apply([{ type: 'water', row: WA.r + 10, col: WA.c + 2 }]);
+    const wp: Op[] = [];
+    for (let dx = 3; dx <= 8; dx++) wp.push({ type: 'pipe', row: WA.r + 10, col: WA.c + dx });
+    for (let dx = 3; dx <= 8; dx++) wp.push({ type: 'pipe', row: WA.r + 20, col: WA.c + 20 + dx });
+    const wpRes = wc.apply(wp);
+    wc.apply([
+      { type: 'zone', zone: 'r', row: WA.r + 10, col: WA.c + 15 },
+      { type: 'zone', zone: 'r', row: WA.r + 10, col: WA.c + 16 },
+      { type: 'zone', zone: 'r', row: WA.r + 20, col: WA.c + 24 },
+    ]);
+    const wlay = wc.siteLayers();
+    const wa15 = wlay.watered[(WA.r + 10) * MAP_W + WA.c + 15];
+    const wa16 = wlay.watered[(WA.r + 10) * MAP_W + WA.c + 16];
+    const waFar = wlay.watered[(WA.r + 20) * MAP_W + WA.c + 24];
+    check('acqua: i tubi annaffiano entro 7 tile (non a catena) e solo se alimentati',
+      wpRes.changed && wa15 === 1 && wa16 === 0 && waFar === 0 &&
+      wlay.wetPipes[(WA.r + 10) * MAP_W + WA.c + 8] === 1 &&
+      wlay.wetPipes[(WA.r + 20) * MAP_W + WA.c + 24] === 0,
+      [wa15, wa16, waFar]);
+
+    // trattamento acque: riduce l'inquinamento dell'acqua
+    const envc = new City('regione-test', 20, 22);
+    envc.funds = 500000;
+    const CA = findBuildable(envc, 22, 30);
+    const iz: Op[] = [];
+    for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) iz.push({ type: 'zone', zone: 'i', row: CA.r + dy, col: CA.c + dx });
+    envc.apply(iz);
+    for (const i of [...envc.zoneTiles]) { envc.promote(i, 3); envc.promote(i, 3); }
+    const cRow = snap(CA.r + 10, 3);
+    envc.apply([{ type: 'coal', row: cRow, col: snap(CA.c, 3) }, { type: 'water', row: cRow, col: snap(CA.c, 3) + 4 }]);
+    envc.simulate([], []);
+    const pollDirty = envc.stats.waterPollution;
+    const trRes = envc.apply([{ type: 'treatment', row: snap(CA.r + 14, 2), col: snap(CA.c, 2) }]);
+    envc.simulate([], []);
+    const pollClean = envc.stats.waterPollution;
+    check('trattamento acque: riduce l\'inquinamento dell\'acqua (industrie sporcano)',
+      pollDirty > 15 && trRes.changed && pollClean < pollDirty &&
+      buildingType('treatment').year === INVENTIONS.treatment && BALANCE.utilities.treatment.year === 1935,
+      [pollDirty, pollClean, trRes]);
+
+    // efficienza delle pompe: l'acqua sporca riduce la produzione, il trattamento la recupera
+    let pumpOk = false;
+    for (let sx = 0; sx < 4 && !pumpOk; sx++) for (let sy = 0; sy < 4 && !pumpOk; sy++) {
+      const ci = new City('regione-test', sx, sy);
+      ci.funds = 500000;
+      let spot: { r: number; c: number } | null = null;
+      for (let r = 14; r < MAP_H - 12 && !spot; r += 2) for (let c = 14; c < MAP_W - 12 && !spot; c += 2) {
+        let ok = true;
+        for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3; dx++) {
+          const rr = r + dy, cc = c + dx;
+          if (ci.terrain.tiles[rr * MAP_W + cc] === T.SNOW || ci.types[rr * MAP_W + cc] !== 0 ||
+              !ci.isBuildable(rr, cc)) { ok = false; break; }
+        }
+        if (!ok) continue;
+        let water = false;
+        for (let dy = -2; dy < 5 && !water; dy++) for (let dx = -2; dx < 5; dx++) {
+          const rr = r + dy, cc = c + dx;
+          if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+          if (isWater(ci.terrain.tiles[rr * MAP_W + cc])) water = true;
+        }
+        if (water) spot = { r, c };
+      }
+      if (!spot) continue;
+      let ZA: { r: number; c: number };
+      try { ZA = findBuildable(ci, 8, 8); } catch { continue; }
+      const pb = ci.canPlaceBuilding('pump', spot.r, spot.c);
+      const pRes = ci.apply([
+        { type: 'pump', row: spot.r, col: spot.c },
+        { type: 'tower', row: pb.origin.row, col: pb.origin.col + 2 },
+      ]);
+      if (!pRes.changed) continue;
+      const pz: Op[] = [];
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) pz.push({ type: 'zone', zone: 'i', row: ZA.r + dy, col: ZA.c + dx });
+      ci.apply(pz);
+      for (const i of [...ci.zoneTiles]) { ci.promote(i, 3); ci.promote(i, 3); }
+      const pumpB = [...ci.buildings.values()].find((b) => b.key === 'pump');
+      ci.simulate([], []);
+      const capDirty = ci.stats.water.cap;
+      const wpDirty = ci.stats.waterPollution;
+      let TB: { r: number; c: number };
+      try { TB = findBuildable(ci, 4, 4); } catch { continue; }
+      const tr2 = ci.apply([{ type: 'treatment', row: TB.r, col: TB.c }]);
+      ci.simulate([], []);
+      const capClean = ci.stats.water.cap;
+      pumpOk = true;
+      check('inquinamento acqua: la pompa sporca rende meno e il trattamento la aiuta',
+        wpDirty > 10 && tr2.changed && ci.stats.waterPollution < wpDirty && capClean > capDirty &&
+        !!pumpB && ci.siteLayers().waterBuildings.has(pumpB.o),
+        [wpDirty, ci.stats.waterPollution, capDirty, capClean]);
+    }
+    check('inquinamento acqua: trovata una città con la stazione di pompaggio vicino all\'acqua', pumpOk);
+
+    // discarica: capacità per tile, stoccaggio, decomposizione e blocco della ruspa
+    const gc = new City('regione-test', 20, 23);
+    gc.funds = 500000;
+    const GA = findBuildable(gc, 12, 12);
+    const gres = gc.apply([{ type: 'landfill', row: GA.r, col: GA.c }]);
+    const landfillB = [...gc.buildings.values()].find((b) => b.key === 'landfill');
+    const capL = landfillB ? landfillB.bt.size * landfillB.bt.size * BALANCE.rules.garbage.landfillPerTile : 0;
+    const lo = landfillB?.o ?? 0;
+    const lrow = Math.floor(lo / MAP_W), lcol = lo % MAP_W;
+    gc.simulate([], []);
+    const fill1 = landfillB ? gc.garbageFills.get(lo) ?? 0 : 0;
+    if (landfillB) gc.garbageFills.set(lo, 1000);
+    gc.simulate([], []);
+    const storedPct = gc.stats.garbageStored;
+    const fillMid = landfillB ? gc.garbageFills.get(lo) ?? 0 : 0;
+    if (landfillB) gc.garbageFills.set(lo, capL);
+    gc.simulate([], []);
+    const fillFull = landfillB ? gc.garbageFills.get(lo) ?? 0 : 0;
+    const blockFull = gc.apply([{ type: 'bulldoze', row: lrow, col: lcol }]);
+    if (landfillB) gc.garbageFills.set(lo, 0.2);
+    const clearIt = gc.apply([{ type: 'bulldoze', row: lrow, col: lcol }]);
+    check('discarica: capacità 4 × 1.500 unità, stoccaggio, decomposizione e blocco della ruspa',
+      gres.changed && !!landfillB && capL === 6000 && fill1 > 0 &&
+      fillMid > 1000 && storedPct > 15 && fillFull < capL &&
+      Math.abs(fillFull - (capL - capL * BALANCE.rules.garbage.landfillDecay)) < 1 &&
+      !blockFull.changed && blockFull.message === 'The landfill still holds garbage' && clearIt.changed,
+      [capL, fill1, fillMid, storedPct, fillFull, blockFull, clearIt]);
+
+    // centrali: usura della produzione, sovraccarico, blackout ed esplosione
+    const oldPlant = new City('regione-test', 20, 25);
+    oldPlant.funds = 1000000;
+    const OA = findBuildable(oldPlant, 12, 12);
+    const opRes = oldPlant.apply([{ type: 'coal', row: OA.r, col: OA.c }]);
+    const coalB = [...oldPlant.buildings.values()].find((b) => b.key === 'coal');
+    oldPlant.simulate([], []);
+    const capNewPlant = oldPlant.stats.power.cap;
+    oldPlant.generated = 365 * 30;
+    if (coalB) oldPlant.ages.set(coalB.o, 0);
+    oldPlant.simulate([], []);
+    const capOldPlant = oldPlant.stats.power.cap;
+
+    const uc = new City('regione-test', 20, 24);
+    uc.funds = 1000000;
+    const UA = findBuildable(uc, 46, 46);
+    const uz: Op[] = [];
+    for (let dy = 0; dy < 40; dy++) for (let dx = 0; dx < 40; dx++) uz.push({ type: 'zone', zone: 'i', row: UA.r + dy, col: UA.c + dx });
+    uc.apply(uz);
+    for (const i of [...uc.zoneTiles]) { uc.promote(i, 3); uc.promote(i, 3); }
+    uc.simulate([], []);
+    const stress1 = uc.powerStress;
+    const noBlackout = uc.stats.blackout;
+    uc.powerStress = BALANCE.rules.powerStress.blackoutDays - 1;
+    uc.simulate([], []);
+    const blackoutOn = uc.stats.blackout;
+    const suppliedDark = uc.stats.power.supplied;
+    const demandDark = uc.stats.power.demand;
+    check('centrali: l\'usura abbassa la produzione e il sovraccarico porta al blackout',
+      opRes.changed && !!coalB && capOldPlant < capNewPlant &&
+      stress1 >= 1 && !noBlackout && blackoutOn && suppliedDark < demandDark &&
+      BALANCE.rules.powerStress.blackoutDays === 60 && BALANCE.rules.powerStress.explodeDays === 120,
+      [capNewPlant, capOldPlant, stress1, noBlackout, blackoutOn, suppliedDark, demandDark]);
+
+    const xc = new City('regione-test', 20, 26);
+    xc.funds = 1000000;
+    const XA = findBuildable(xc, 50, 46);
+    const xz: Op[] = [];
+    for (let dy = 0; dy < 40; dy++) for (let dx = 0; dx < 40; dx++) xz.push({ type: 'zone', zone: 'i', row: XA.r + dy, col: XA.c + dx });
+    xc.apply(xz);
+    for (const i of [...xc.zoneTiles]) { xc.promote(i, 3); xc.promote(i, 3); }
+    const xcoal = xc.apply([{ type: 'coal', row: XA.r + 42, col: XA.c }]);
+    xc.powerStress = BALANCE.rules.powerStress.explodeDays - 1;
+    xc.simulate([], []);
+    const exploded = xc.rebuildQueue.some((q) => q.key === 'coal');
+    check('centrali: dopo 120 giorni di sovraccarico esplode una centrale e il contatore si azzera',
+      xcoal.changed && exploded && xc.powerStress === 0 && xc.findBuildings('coal').length === 0,
+      [xcoal, exploded, xc.powerStress, xc.findBuildings('coal').length]);
+
+    // prestiti: importo, massimo 3, rata mensile, rimborso, quote sui ricavi e proiezione
+    const lc = new City('regione-test', 20, 27);
+    lc.funds = 20000;
+    const tooSmall = lc.takeLoan(500);
+    const tooBig = lc.takeLoan(60000);
+    const l1 = lc.takeLoan(10000);
+    const fundsAfter = lc.funds;
+    const l2 = lc.takeLoan(20000);
+    const l3 = lc.takeLoan(30000);
+    const l4 = lc.takeLoan(5000);
+    const pay = lc.loans[0]?.payment ?? 0;
+    const principal0 = lc.loans[0]?.principal ?? 0;
+    const others = new City('regione-test', 20, 28);
+    others.funds = 20000;
+    lc.simulate([], []);
+    others.simulate([], []);
+    for (let d = 0; d < 3; d++) { lc.simulate([], []); others.simulate([], []); }
+    const loan0 = lc.loans[0];
+    const expLoan = lc.stats.expenses;
+    const expPlain = others.stats.expenses;
+    const proj = lc.yearProjection();
+    const projOk = proj === Math.round((lc.stats.income - lc.stats.expenses) * 4 * (12 - lc.month));
+    const principalBefore = loan0?.principal ?? 0;
+    const fundsBeforeRepay = lc.funds;
+    const repaid = lc.repayLoan(0);
+    // con i ricavi della città la rata non può superare il 25% delle entrate
+    const shareRefused = lc.takeLoan(40000);
+    check('prestiti: 1.000–50.000 §, massimo 3, rata mensile nel bilancio, rimborso e quota sui ricavi',
+      !tooSmall.ok && !tooBig.ok && l1.ok && l2.ok && l3.ok && !l4.ok &&
+      lc.loans.length === 2 && fundsAfter === 30000 && pay > 0 && principal0 === 10000 &&
+      !!loan0 && loan0.monthsLeft === BALANCE.finance.loans.months - 1 && loan0.principal < principal0 &&
+      expLoan > expPlain && projOk && !shareRefused.ok && /25%/.test(shareRefused.message ?? '') &&
+      repaid && lc.funds === fundsBeforeRepay - principalBefore && lc.loans.length === 2,
+      [tooSmall, tooBig, l1, l2, l3, l4, loan0, expLoan, expPlain, proj, shareRefused, repaid]);
+
+    // ordinanze, tasse col valore del terreno e business deals
+    const plainF = new City('regione-test', 20, 29);
+    plainF.funds = 500000;
+    findBuildable(plainF, 14, 14);
+    const parkF = new City('regione-test', 20, 30);
+    parkF.funds = 500000;
+    const KF = findBuildable(parkF, 14, 14);
+    const PR = snap(KF.r, 2) + 2, PC = snap(KF.c, 2) + 2;
+    const parkOps: Op[] = [];
+    for (let k2 = 0; k2 < 4; k2++) parkOps.push({ type: 'park', row: PR + (k2 % 2) * 2, col: PC + Math.floor(k2 / 2) * 2 });
+    const pRes = parkF.apply(parkOps);
+    plainF.simulate([], []);
+    parkF.simulate([], []);
+    const lvPlain = plainF.stats.landValue, lvPark = parkF.stats.landValue;
+    const incPlain = plainF.stats.income, incPark = parkF.stats.income;
+    plainF.knobs.fill(0);
+    plainF.simulate([], []);
+    const expZero = plainF.stats.expenses, incZero = plainF.stats.income;
+    plainF.knobs.fill(100);
+    plainF.simulate([], []);
+    const expFull = plainF.stats.expenses, incFull = plainF.stats.income;
+    plainF.knobs.fill(50);
+    plainF.business = 0;
+    plainF.simulate([], []);
+    const incBiz0 = plainF.stats.income;
+    plainF.business = 2;
+    plainF.simulate([], []);
+    const incBiz2 = plainF.stats.income;
+    check('finanze: ordinanze con costo e incasso, tasse col valore del terreno, business deals',
+      pRes.changed && lvPark > lvPlain && incPark > incPlain &&
+      expFull > expZero && incFull > incZero && incBiz2 > incBiz0 &&
+      BALANCE.finance.businessDealDaily > 0 && Object.keys(BALANCE.finance.ordinances).length === 19,
+      [lvPlain, lvPark, incPlain, incPark, expZero, expFull, incZero, incFull, incBiz0, incBiz2]);
+
+    // invenzioni e catalogo: trattamento 1935, dissalazione 1960, termovalorizzatore 2000, microonde 2020
+    const early = new City('regione-test', 20, 31, undefined, undefined, 1, 1, { startYear: 1950 });
+    const earlyDes = early.canPlaceBuilding('desalination', 100, 100);
+    const earlyWte = early.canPlaceBuilding('wte', 100, 100);
+    const earlyTr = new City('regione-test', 20, 31, undefined, undefined, 1, 1, { startYear: 1934 }).canPlaceBuilding('treatment', 100, 100);
+    const earlyMw = early.canPlaceBuilding('microwave', 100, 100);
+    check('invenzioni: trattamento 1935, dissalazione 1960, termovalorizzatore 2000, microonde 2020',
+      inventionYear('treatment') === 1935 && inventionYear('desalination') === 1960 &&
+      inventionYear('wte') === INVENTIONS.waste_to_energy && inventionYear('microwave') === 2020 &&
+      earlyDes.message === 'Not invented yet (available in 1960)' &&
+      earlyWte.message === 'Not invented yet (available in 2000)' &&
+      earlyTr.message === 'Not invented yet (available in 1935)' &&
+      earlyMw.message === 'Not invented yet (available in 2020)' &&
+      buildingType('microwave').power > buildingType('nuclear').power &&
+      buildingType('microwave').power < buildingType('fusion').power &&
+      buildingType('wte').power > 0 && buildingType('treatment').power < 0 &&
+      buildingType('desalination').water > buildingType('pump').water &&
+      BUILDING_CODE.microwave === 54 && BUILDING_CODE.desalination === 55 &&
+      BUILDING_CODE.treatment === 56 && BUILDING_CODE.wte === 57 &&
+      BUILDINGS.microwave.category === 'power' && BUILDINGS.desalination.category === 'water' &&
+      BUILDINGS.treatment.category === 'water' && BUILDINGS.wte.category === 'utility',
+      [inventionYear('treatment'), earlyDes, earlyWte, earlyTr, earlyMw]);
+
+    // salvataggio: prestiti, rifiuti in discarica e sovraccarico restano
+    lc.powerStress = 7;
+    lc.garbageFills.set(12345, 321);
+    const st4 = JSON.parse(JSON.stringify(stateOf(lc)));
+    const back4 = new City('regione-test', 20, 27);
+    applyState(back4, st4);
+    check('salvataggio: prestiti, discarica e sovraccarico restano dopo il reload',
+      back4.loans.length === lc.loans.length &&
+      back4.loans[0].principal === Math.round(lc.loans[0].principal) &&
+      back4.garbageFills.get(12345) === 321 && back4.powerStress === 7 &&
+      back4.stats.waterPollution === lc.stats.waterPollution &&
+      back4.stats.garbageStored === lc.stats.garbageStored &&
+      back4.stats.blackout === lc.stats.blackout,
+      [back4.loans, back4.garbageFills.get(12345), back4.powerStress]);
   }
 
   if (failures) {

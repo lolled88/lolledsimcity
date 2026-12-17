@@ -13,23 +13,32 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   e **centro di riciclaggio** (recupera parte dei rifiuti); la discarica piena
   abbassa l'approvazione e il valore del terreno; l'ordinanza di raccolta
   differenziata (knob 18) aumenta lo smaltimento.
-- **Acqua** (WP-04): scarichi industriali e impianti sporcano l'acqua e riducono
-  l'efficienza delle pompe; trattamento acque (1935) e dissalazione (1960)
-  migliorano.
+- **Acqua**: scarichi industriali, inceneritori, discariche e
+  termovalorizzatori sporcano l'acqua e riducono l'efficienza di pompe e
+  dissalatori; il **trattamento acque** (1935) e i parchi la puliscono; la
+  **dissalazione** (1960) porta acqua dolce dal mare.
+- **Discarica**: è un edificio 2×2 con una capacità di 4 × 1.500 unità di
+  rifiuti; finché contiene più di mezzo punto di rifiuti la ruspa è bloccata;
+  la decomposizione giornaliera è lo 0,2% del contenuto.
 - **Accordi**: si possono vendere o comprare rifiuti con i vicini.
 
 ## Numeri nostri (`BALANCE.rules.garbage`, `BALANCE.thresholds`)
 | Voce | Valore |
 | --- | --- |
 | Rifiuti in ingresso | `abitanti × 0,016 + posti C × 0,008 + posti I × 0,018 + contratti × 4` |
-| Rifiuti smaltiti | `(discariche × 16 + inceneritori × 30 + riciclaggi × 14) × (0,55 + knob Rifiuti/100 × 0,9)` |
+| Rifiuti smaltiti | `(inceneritori × 30 + riciclaggi × 14 + termovalorizzatori × 50) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio + decomposizione |
+| Discarica | capacità `lato² × 1.500` (2×2 = 6.000 unità), prelievo 16/giorno (× fattore knob), decomposizione 0,2%/giorno, riempimento mostrato in `stats.garbageStored` (0..100%) |
 | Compravendita vicini | vendita 10 di smaltimento e +85 §/giorno; acquisto +12 di smaltimento e −95 §/giorno |
-| Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100 |
+| Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
 | Penalità rifiuti | oltre 50: `(rifiuti − 50) / 50 × 0,18` (su approvazione, land value e aura) |
 | Avviso rifiuti | dialogo `garbage` oltre 70 |
 | Inquinamento aria | `(fabbriche + industrie × 0,01) / 50 + vicini × 0,12 + traffico × 0,15`; industrie `(1 + livello) × (1 − knob 24 × 0,4)`; centrali `(1 − knob 22 × 0,3)` |
+| Inquinamento acqua | `0,05 + industrie × 0,006 + inceneritori × 0,05 + discariche × 0,06 + termovalorizzatori × 0,04 − trattamento × 0,12 − parchi × 0,004` (0..1, in `stats.waterPollution` 0..100) |
 | Industria pulita `clean` | base 0,25 + eolico 0,08 + solare 0,12 + fusione 0,12 + reattore 0,2 + riciclaggio 0,07 + inceneritore 0,03 − inquinamento 0,65 + regolamenti + istruzione |
-| Discarica come edificio | taglia 2, costo 1.500 §, manutenzione 80, inquinamento 0,9 (WP-05: zona discarica con capacità) |
+| Discarica come edificio | taglia 2, costo 1.500 §, manutenzione 80, inquinamento 0,9, capacità 6.000 unità |
+| Trattamento acque | taglia 2, costo 3.000 §, manutenzione 110, energia −25, anno 1935, raggio 50 |
+| Dissalazione | taglia 3, costo 12.000 §, manutenzione 220, energia −60, acqua +2.500, anno 1960 (sul mare) |
+| Termovalorizzatore | taglia 3, costo 16.000 §, manutenzione 260, energia +600, posti 80, inquinamento 0,25, anno 2000 |
 | Inceneritore | taglia 3, costo 9.000 §, manutenzione 190, energia +320, inquinamento 0,35, anno 1920 |
 | Riciclaggio | taglia 2, costo 2.500 §, manutenzione 95, energia −8, acqua −6, posti 40, anno 1970 |
 
@@ -40,7 +49,11 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
 - Disastri spenti: l'incendio di un inceneritore non si innesca da solo.
-- Trattamento acque, dissalazione, discarica a zona: WP-04/WP-05.
+- Discarica piena (6.000 unità): prelievo 0, solo decomposizione; ruspa bloccata
+  finché il contenuto supera 0,5 (`The landfill still holds garbage`).
+- Nessuna discarica: `garbageFills` resta vuoto e `garbageStored` è 0.
+- Inquinamento acqua a 1: pompe e dissalatori rendono il 60%; a 0 il 100%.
+- Discarica a zona: WP-05.
 
 ## Test
 `tests/engine.test.ts`: «trucchi: greencity pulisce i rifiuti e alza i
@@ -49,5 +62,9 @@ regolamenti verdi», «industria pulita: una turbina eolica alza la quota pulita
 manutenzione del parco entra nelle spese», «bilancio: il catalogo legge costi,
 uscite, raggi, capacità e anni da BALANCE», «bilancio: le centrali hanno anno di
 invenzione, vita e produzione coerenti», «round-trip del salvataggio» (lo stato
-dei rifiuti resta). In WP-04 si aggiungono i test di discarica a zona,
-inceneritore in fiamme, trattamento acque, dissalazione e accordi rifiuti.
+dei rifiuti resta). In WP-04 si aggiungono i test di «discarica: capacità 4 ×
+1.500 unità, stoccaggio, decomposizione e blocco della ruspa», «trattamento
+acque: riduce l'inquinamento dell'acqua», «inquinamento acqua: la pompa sporca
+rende meno e il trattamento la aiuta», «dissalazione: sul mare si costruisce il
+dissalatore (1960), non la pompa» e «salvataggio: prestiti, discarica e
+sovraccarico restano dopo il reload».

@@ -2,7 +2,7 @@ import {
   MAP_W, MAP_H, TILE, POWER_CAPACITY, WATER_CAPACITY_KCU, LEVELS, INDUSTRIAL_LEVELS, METERS_PER_TILE,
   SECTOR_W, SECTOR_H, MAX_PLOT, setCitySize,
 } from './constants';
-import { T, generateTerrainArea, isWater, tileElevation, type Terrain } from './terrain';
+import { T, generateTerrainArea, isSeaWater, isWater, tileElevation, type Terrain } from './terrain';
 import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
 import type { BuildingKey, CityStats, ZoneType } from './types';
@@ -105,7 +105,7 @@ export const BUILDING_CODE: Record<Exclude<BuildingKey, ZoneType>, number> = {
   school: 16, university: 17, park: 18, landfill: 19, seaport: 20, airport: 21, rail: 22, subway: 23,
   arco: 24, fusion_plant: 25, stadium: 26, cathedral: 27, museum: 28, theater: 29, library: 30,
   wind: 31, solar: 32, incinerator: 33, tv_tower: 34, plaza: 35, nuclear: 36, oil: 37, recycling: 38, ferris: 39, pyramid: 46,
-  busstop: 47, subway_rail: 48, onramp: 49,
+  busstop: 47, subway_rail: 48, onramp: 49, microwave: 54, desalination: 55, treatment: 56, wte: 57,
 };
 export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
   Object.entries(BUILDING_CODE).map(([k, v]) => [v, k as Exclude<BuildingKey, ZoneType>]),
@@ -258,6 +258,18 @@ export interface CustomBuilding {
 export const CUSTOM_CODE_BASE = 100;
 export const MAX_CUSTOM = 10;
 
+/** Prestito cittadino (cap. 88-89): rata mensile, mesi rimasti e tasso annuo. */
+export interface CityLoan {
+  /** importo ancora da rimborsare */
+  principal: number;
+  /** rata mensile (capitale + interessi) */
+  payment: number;
+  /** mesi rimasti */
+  monthsLeft: number;
+  /** tasso annuo applicato (0,06 = 6%) */
+  rate: number;
+}
+
 /** Operazione di gioco. Edifici: { type: 'coal' | 'tower' | 'park' | ... } */
 /**
  * Strumenti di paesaggio: alza, abbassa, livella il terreno, pianta alberi
@@ -277,6 +289,29 @@ export type Op = (
 export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost' | 'deal_expired' | 'transport_strike';
 
 function bt_landmark(b: BuildingType) { return !!b.landmark; }
+
+/** Offset dei tile in un cerchio di raggio `radius` (cache per raggio). */
+const COVER_CACHE = new Map<number, [number, number][]>();
+function coverOffsets(radius: number): [number, number][] {
+  let offs = COVER_CACHE.get(radius);
+  if (!offs) {
+    offs = [];
+    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy <= radius * radius) offs.push([dy, dx]);
+    }
+    COVER_CACHE.set(radius, offs);
+  }
+  return offs;
+}
+
+/** Accende `field` su tutti i tile entro `radius` (cerchio) dal tile `i`. */
+function stampCover(field: Uint8Array, i: number, radius: number) {
+  const r = Math.floor(i / MAP_W), c = i % MAP_W;
+  for (const [dy, dx] of coverOffsets(radius)) {
+    const rr = r + dy, cc = c + dx;
+    if (rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W) field[rr * MAP_W + cc] = 1;
+  }
+}
 
 export function clamp(v: number, a: number, b: number) {
   return v < a ? a : v > b ? b : v;
@@ -342,6 +377,12 @@ export class City {
   contracts: CityDeal[] = [];
   /** progetti personalizzati dell'architetto (cap. 34), fino a 10 */
   customBuildings: CustomBuilding[] = [];
+  /** prestiti attivi (cap. 88-89), fino a 3 */
+  loans: CityLoan[] = [];
+  /** rifiuti stoccati in ogni discarica (indice dell'edificio → unità) */
+  garbageFills: Map<number, number> = new Map();
+  /** giorni consecutivi di domanda elettrica sopra la capacità (blackout a 60, esplosione a 120) */
+  powerStress = 0;
   /** giorni di protezione dai disastri attivati da un codice segreto */
   disasterShield = 0;
   /** scenario in corso (cap. 32): obiettivo a tempo con medaglia e premio */
@@ -523,6 +564,68 @@ export class City {
     return { openBudget: this.funds < 0 };
   }
 
+  /** Proiezione di fine anno: (entrate − uscite) × 4 giorni al mese × mesi rimasti. */
+  yearProjection(): number {
+    return Math.round((this.stats.income - this.stats.expenses) * 4 * (12 - this.month));
+  }
+
+  /**
+   * Chiede un prestito (cap. 88-89): importo tra 1.000 e 50.000 §, massimo 3
+   * prestiti attivi, rata mensile entro il 25% delle entrate della città.
+   */
+  takeLoan(amount: number): { ok: boolean; message?: string } {
+    const fl = BALANCE.finance.loans;
+    if (!Number.isFinite(amount) || amount < fl.min || amount > fl.max) {
+      return { ok: false, message: `Loans range from ${fl.min.toLocaleString('en-US')} to ${fl.max.toLocaleString('en-US')} §` };
+    }
+    if (this.loans.length >= fl.maxLoans) {
+      return { ok: false, message: `At most ${fl.maxLoans} loans can be active` };
+    }
+    const r = fl.rateAnnual / 12;
+    const n = fl.months;
+    const payment = Math.round((amount * (r * Math.pow(1 + r, n))) / (Math.pow(1 + r, n) - 1));
+    const income = this.stats.income;
+    if (income > 0 && payment > income * fl.maxShareOfIncome) {
+      return { ok: false, message: `The monthly payment would exceed ${Math.round(fl.maxShareOfIncome * 100)}% of the city income` };
+    }
+    this.loans.push({ principal: amount, payment, monthsLeft: n, rate: fl.rateAnnual });
+    this.funds += amount;
+    return { ok: true };
+  }
+
+  /** Rimborsa subito il capitale residuo di un prestito (se i fondi bastano). */
+  repayLoan(index: number): boolean {
+    const ln = this.loans[index];
+    if (!ln) return false;
+    if (this.funds < ln.principal) return false;
+    this.funds -= ln.principal;
+    this.loans.splice(index, 1);
+    return true;
+  }
+
+  /** Rata mensile dei prestiti: si paga ogni 4 giorni (un mese), il capitale cala. */
+  private payLoansMonthly(): number {
+    let paid = 0;
+    const kept: CityLoan[] = [];
+    for (const ln of this.loans) {
+      const interest = ln.principal * (ln.rate / 12);
+      const due = Math.min(ln.payment, Math.round(ln.principal + interest));
+      paid += due;
+      ln.principal = Math.max(0, Math.round((ln.principal - (due - interest)) * 100) / 100);
+      ln.monthsLeft--;
+      if (ln.monthsLeft > 0 && ln.principal > 0.5) kept.push(ln);
+    }
+    this.loans = kept;
+    return paid;
+  }
+
+  /** Vero se il tile è mare aperto (acqua salata): serve a dissalatori e pompe. */
+  isSeaAt(row: number, col: number): boolean {
+    if (!this.inBounds(row, col)) return false;
+    if (!isWater(this.terrain.tiles[this.idx(row, col)])) return false;
+    return isSeaWater(this.seed, this.sx * SECTOR_W + col, this.sy * SECTOR_H + row);
+  }
+
   // --------------------------------------------- Building Architect Plus (cap. 34)
   /** Tipo di edificio per un progetto personalizzato dell'architetto. */
   customBuildingType(cb: CustomBuilding): BuildingType {
@@ -618,13 +721,25 @@ export class City {
       if (nLand >= BALANCE.rules.maxLandmarks) return fail(`Maximum ${BALANCE.rules.maxLandmarks} landmarks per city`);
     }
     if (this.funds < bt.cost) return fail('Insufficient funds (' + bt.cost.toLocaleString('en-US') + ')');
-    if (key === 'seaport' || key === 'pump') {
-      let nearWater = false;
-      for (let dy = -2; dy < n + 2 && !nearWater; dy++) for (let dx = -2; dx < n + 2; dx++) {
+    if (key === 'seaport' || key === 'pump' || key === 'desalination') {
+      let nearWater = false, nearSea = false, nearFresh = false;
+      for (let dy = -2; dy < n + 2; dy++) for (let dx = -2; dx < n + 2; dx++) {
         const rr = rows + dy, cc = cols + dx;
-        if (this.inBounds(rr, cc) && isWater(this.terrain.tiles[this.idx(rr, cc)])) nearWater = true;
+        if (!this.inBounds(rr, cc) || !isWater(this.terrain.tiles[this.idx(rr, cc)])) continue;
+        nearWater = true;
+        if (isSeaWater(this.seed, this.sx * SECTOR_W + cc, this.sy * SECTOR_H + rr)) nearSea = true;
+        else nearFresh = true;
       }
-      if (!nearWater) return fail('Must be near a river or the sea');
+      if (key === 'desalination') {
+        if (!nearSea) return fail('A desalination plant must be near the sea');
+      } else if (key === 'pump') {
+        // la stazione di pompaggio vuole acqua dolce: sul mare serve un dissalatore
+        if (!nearFresh) {
+          return fail(nearWater ? 'A pumping station needs fresh water (build a desalination plant on the sea)' : 'Must be near a river or the lake');
+        }
+      } else if (!nearWater) {
+        return fail('Must be near a river or the sea');
+      }
     }
     // trasporti pubblici: fermata bus su strada, stazione metro su binario,
     // raccordo metro-rotaia su binario + rotaia, on-ramp su angolo superstrada/strada
@@ -941,6 +1056,7 @@ export class City {
       power: { supplied: 0, demand: 0, cap: POWER_CAPACITY }, water: { supplied: 0, demand: 0, cap: WATER_CAPACITY_KCU },
       employed: 0, jobs: 0, traffic: 0, pollution: 0, landValue: 0, approval: 60,
       powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0, aura: 0, clean: 0,
+      waterPollution: 0, garbageStored: 0, blackout: false,
     };
   }
 
@@ -1787,9 +1903,13 @@ export class City {
     if (this.bedrock(i) && this.types[i] === 0) this.emptyLand.push(i);
   }
 
-  bulldoze(i: number) {
+  bulldoze(i: number, force = false) {
     const b = this.buildings.get(i);
-    if (!b) return { changed: false, cost: 0 };
+    if (!b) return { changed: false, cost: 0 } as { changed: boolean; cost: number; message?: string };
+    // una discarica che contiene ancora rifiuti non si demolisce: va svuotata
+    if (b.key === 'landfill' && !force && (this.garbageFills.get(i) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) {
+      return { changed: false, cost: 0, message: 'The landfill still holds garbage' };
+    }
     const s = b.bt.size;
     for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) {
       const j = i + dy * MAP_W + dx;
@@ -1798,8 +1918,9 @@ export class City {
     }
     this.buildings.delete(i);
     this.ages.delete(i);
+    this.garbageFills.delete(i);
     this.stats.buildings--;
-    return { changed: true, cost: 25 };
+    return { changed: true, cost: 25 } as { changed: boolean; cost: number; message?: string };
   }
 
   // =====================================================================
@@ -1809,47 +1930,98 @@ export class City {
   /** Reti servite (energia, acqua, strade): usata dalla simulazione e dalla vista sotterranea. */
   siteLayers() {
     const buildings = [...this.buildings.values()];
-    const powerNodes: number[] = [];
-    for (const b of buildings) if (b.bt.power > 0 || b.key === 'tower') powerNodes.push(b.o);
-    const powerRaw = this.flood(powerNodes, (i) => {
-      const c = this.types[i];
-      if (this.wires[i] === 1) return true;
-      if (isZoneCode(c)) return true;
-      if (isRoadCode(c)) return true;
-      if (c >= CUSTOM_CODE_BASE) return true;
-      if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway'; }
-      return false;
-    });
-    const wNodes: number[] = [];
-    for (const b of buildings) if (b.bt.water > 0) for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) wNodes.push(b.o + dy * MAP_W + dx);
-    const waterRaw = this.flood(wNodes, (i) => {
-      const c = this.types[i];
-      if (this.pipes[i] === 1) return true;
-      if (isZoneCode(c)) return true;
-      if (isRoadCode(c)) return true;
-      if (c >= CUSTOM_CODE_BASE) return true;
-      if (c >= 7) { const k = CODE_BUILDING.get(c); return !!k && k !== 'rail' && k !== 'subway' && k !== 'landfill'; }
-      return false;
-    });
-    // le zone sono servite se un loro vicino (anche diagonale) tocca la rete
-    const zoneServed = (reach: Uint8Array) => {
-      const served = new Uint8Array(TILE);
-      for (const i of this.zoneTiles) {
-        // il tile è servito se la rete passa in casa sua/adiacente o se confina con un edificio della rete
-        let ok = false;
-        for (const j of this.neighbors8(i)) if (reach[j] === 1) { ok = true; break; }
-        if (ok) served[i] = 1;
+    const rules = BALANCE.rules;
+    const powerR = rules.powerRadius;
+    const wireR = rules.wireRadius ?? rules.powerRadius;
+    const waterR = rules.waterRadius;
+
+    // --- energia: gli edifici alimentati accendono quelli entro 5 tile (catena);
+    //     le linee elettriche portano energia a qualsiasi distanza e irradiano
+    //     5 tile lungo il percorso (le strade non conducono).
+    const powerCover = new Uint8Array(TILE);
+    const poweredBuildings = new Set<number>();
+    const energize = (b: Building) => {
+      if (poweredBuildings.has(b.o)) return;
+      poweredBuildings.add(b.o);
+      for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
+        stampCover(powerCover, b.o + dy * MAP_W + dx, powerR);
       }
-      return served;
     };
+    for (const b of buildings) if (b.bt.power > 0 || b.key === 'tower') energize(b);
+    let wireReach: Uint8Array = new Uint8Array(TILE);
+    for (let pass = 0; pass < 3; pass++) {
+      const seeds: number[] = [];
+      for (let i = 0; i < TILE; i++) if (this.wires[i] === 1 && powerCover[i] === 1) seeds.push(i);
+      if (seeds.length) {
+        wireReach = this.flood(seeds, (i) => this.wires[i] === 1);
+        const wireCover = new Uint8Array(TILE);
+        for (let i = 0; i < TILE; i++) if (wireReach[i] === 1) stampCover(wireCover, i, wireR);
+        for (let i = 0; i < TILE; i++) if (wireCover[i] === 1) powerCover[i] = 1;
+      }
+      let grew = false;
+      for (const b of buildings) {
+        if (poweredBuildings.has(b.o)) continue;
+        let hit = false;
+        for (let dy = 0; dy < b.bt.size && !hit; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
+          if (powerCover[b.o + dy * MAP_W + dx] === 1) { hit = true; break; }
+        }
+        if (hit) { energize(b); grew = true; }
+      }
+      if (!grew && pass > 0) break;
+    }
+
+    // --- acqua: torri, pompe e dissalatori sono sorgenti (pompe e dissalatori
+    //     solo se alimentati); i tubi alimentati annaffiano entro 7 tile, non a
+    //     catena. Le zone a densità media o alta vogliono i tubi.
+    const waterBuildings = new Set<number>();
+    const sourceTiles: number[] = [];
+    for (const b of buildings) {
+      if (b.bt.water <= 0) continue;
+      if ((b.key === 'pump' || b.key === 'desalination') && !poweredBuildings.has(b.o)) continue;
+      waterBuildings.add(b.o);
+      for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
+        sourceTiles.push(b.o + dy * MAP_W + dx);
+      }
+    }
+    const pipeSeeds: number[] = [];
+    for (const i of sourceTiles) {
+      const r = Math.floor(i / MAP_W), c = i % MAP_W;
+      if (c > 0 && this.pipes[i - 1] === 1) pipeSeeds.push(i - 1);
+      if (c < MAP_W - 1 && this.pipes[i + 1] === 1) pipeSeeds.push(i + 1);
+      if (r > 0 && this.pipes[i - MAP_W] === 1) pipeSeeds.push(i - MAP_W);
+      if (r < MAP_H - 1 && this.pipes[i + MAP_W] === 1) pipeSeeds.push(i + MAP_W);
+    }
+    const wetPipes = pipeSeeds.length ? this.flood(pipeSeeds, (i) => this.pipes[i] === 1) : new Uint8Array(TILE);
+    const wetCover = new Uint8Array(TILE);
+    for (const i of sourceTiles) stampCover(wetCover, i, waterR);
+    for (let i = 0; i < TILE; i++) if (wetPipes[i] === 1) stampCover(wetCover, i, waterR);
+    const dense = this.zoneTiles.some((i) => densityOfCode(this.types[i]) >= 1);
+    let pipeCover: Uint8Array | null = null;
+    if (dense) {
+      pipeCover = new Uint8Array(TILE);
+      for (let i = 0; i < TILE; i++) if (wetPipes[i] === 1) stampCover(pipeCover, i, waterR);
+    }
+    const powered = new Uint8Array(TILE);
+    const watered = new Uint8Array(TILE);
+    for (const i of this.zoneTiles) {
+      if (powerCover[i] === 1) powered[i] = 1;
+      if (wetCover[i] !== 1) continue;
+      if (pipeCover && densityOfCode(this.types[i]) >= 1 && pipeCover[i] !== 1) continue;
+      watered[i] = 1;
+    }
+
     const roadSeeds: number[] = [];
     for (let i = 0; i < TILE; i++) if (isAccessRoad(this.types[i])) roadSeeds.push(i);
     const roads = this.flood(roadSeeds, (i) => isAccessRoad(this.types[i]));
     return {
-      powered: zoneServed(powerRaw),
-      watered: zoneServed(waterRaw),
-      roads,
+      powered, watered, roads,
       roadNode: (i: number) => isAccessRoad(this.types[i]),
+      powerRaw: powerCover,
+      wireReach,
+      wetPipes,
+      wetCover,
+      poweredBuildings,
+      waterBuildings,
     };
   }
 
@@ -1970,8 +2142,26 @@ export class City {
       return Math.max(0.25, 1 - (years / span) * 0.75);
     };
     const hasRegion = imported.length + exported.length > 0;
+    const gb = BALANCE.rules.garbage;
+    // inquinamento dell'acqua: industrie, inceneritori, discariche e
+    // termovalorizzatori sporcano; trattamento e parchi puliscono
+    let fabs = 0;
+    for (const i of this.zoneTiles) if (this.zoneOf(i) === 'i') fabs += (1 + this.levelOf(i)) * (1 - this.knobs[24] / 100 * 0.4);
+    const parks = this.countBuildings('park') + this.freeParks();
+    const waterPoll = clamp(
+      gb.waterBase + fabs * gb.waterIndustry + this.countBuildings('incinerator') * gb.waterIncinerator +
+      this.countBuildings('landfill') * gb.waterLandfill + this.countBuildings('wte') * gb.waterWte -
+      this.countBuildings('treatment') * gb.waterTreatment - parks * gb.waterParks,
+      0, 1);
+    const pumpEff = 1 - waterPoll * gb.waterPumpLoss;
     let powerCap = (POWER_CAPACITY + buildings.reduce((a, b) => a + Math.max(0, b.bt.power) * ageFactor(b), 0)) * wear;
-    let waterCap = (WATER_CAPACITY_KCU + buildings.reduce((a, b) => a + Math.max(0, b.bt.water) * ageFactor(b), 0)) * wear;
+    // l'acqua arriva solo dagli impianti attivi: torri, pompe e dissalatori
+    // alimentati; l'inquinamento riduce l'efficienza di pompe e dissalatori
+    let waterCap = (WATER_CAPACITY_KCU + buildings.reduce((a, b) => {
+      if (b.bt.water <= 0 || !layers.waterBuildings.has(b.o)) return a;
+      const eff = b.key === 'pump' || b.key === 'desalination' ? pumpEff : 1;
+      return a + b.bt.water * ageFactor(b) * eff;
+    }, 0)) * wear;
     if (hasRegion && this.deals.power === 1) powerCap += 250;
     if (hasRegion && this.deals.water === 1) waterCap += 200;
     // --- accordi commerciali con i vicini (cap. 25): scadenza e capacità acquistata
@@ -2002,8 +2192,28 @@ export class City {
       else { powerDemand += 1.4 + lvl * 0.7; waterDemand += capacityFor('i', lvl) * 0.25; }
     }
     for (const b of buildings) { powerDemand += Math.max(0, -b.bt.power); waterDemand += Math.max(0, -b.bt.water); }
-    s.power = { supplied: Math.round(powerDemand * poweredRatio), demand: Math.round(powerDemand), cap: Math.round(powerCap) };
+    // sovraccarico elettrico: dopo 60 giorni di domanda sopra la capacità
+    // scatta il blackout progressivo; dopo 120 giorni esplode una centrale
+    const ps = BALANCE.rules.powerStress;
+    if (powerDemand > powerCap) this.powerStress++;
+    else this.powerStress = Math.max(0, this.powerStress - 1);
+    const blackout = this.powerStress >= ps.blackoutDays;
+    const supplyFactor = blackout
+      ? Math.max(ps.supplyMin, 1 - ((this.powerStress - ps.blackoutDays) / Math.max(1, ps.explodeDays - ps.blackoutDays)) * (1 - ps.supplyMin))
+      : 1;
+    s.power = { supplied: Math.round(powerDemand * poweredRatio * supplyFactor), demand: Math.round(powerDemand), cap: Math.round(powerCap) };
     s.water = { supplied: Math.round(Math.min(waterDemand, waterCap) * wateredRatio), demand: Math.round(waterDemand), cap: Math.round(waterCap) };
+    s.blackout = blackout;
+    if (this.powerStress >= ps.explodeDays) {
+      const plants = buildings.filter((b) => b.bt.power > 0 && b.key !== 'tower');
+      if (plants.length > 0) {
+        const victim = plants[Math.floor(rng() * plants.length)];
+        this.rebuildQueue.push({ o: victim.o, key: victim.key, days: ps.rebuildDays });
+        this.bulldoze(victim.o, true);
+      }
+      this.powerStress = 0;
+      this.stats.approval = Math.max(0, this.stats.approval - ps.approvalHit);
+    }
     const fin = BALANCE.finance;
     let dealIncome = 0;
     let dealCost = 0;
@@ -2048,20 +2258,38 @@ export class City {
     const traffic = clamp(cars / Math.max(160, capacity), 0, 1);
     let pollSrc = 0;
     for (const b of buildings) pollSrc += b.bt.pollution * (1 - this.knobs[22] / 100 * 0.3);
-    let fabs = 0;
-    for (const i of this.zoneTiles) if (this.zoneOf(i) === 'i') fabs += (1 + this.levelOf(i)) * (1 - this.knobs[24] / 100 * 0.4);
     const extPol = exported.reduce((a, c) => a + c.lastFlow.pol, 0) / Math.max(1, exported.length + 1);
     const pollution = clamp((pollSrc + fabs * 0.01) / 50 + extPol * 0.12 + traffic * 0.15 - transit.share * 0.04, 0, 1);
-    const parks = this.countBuildings('park') + this.freeParks();
-    // rifiuti: si accumulano con la città e vanno smaltiti in discarica/termovalorizzatore
-    const gb = BALANCE.rules.garbage;
+    // rifiuti: si accumulano con la città; inceneritori, riciclaggio e
+    // termovalorizzatori li bruciano, le discariche li stoccano fino alla
+    // capacità (4 tile × 1.500 unità) e li decompongono lentamente
     const garbageIn = pop * gb.inPop + jobsC * gb.inJobsC + jobsI * gb.inJobsI + contractGarbageLoad;
-    let garbageOut = (this.countBuildings('landfill') * gb.outLandfill + this.countBuildings('incinerator') * gb.outIncinerator + this.countBuildings('recycling') * gb.outRecycling) * (gb.knobBase + this.knobs[18] / 100 * gb.knobScale);
+    const gKnob = gb.knobBase + this.knobs[18] / 100 * gb.knobScale;
+    let garbageOut = (this.countBuildings('incinerator') * gb.outIncinerator + this.countBuildings('recycling') * gb.outRecycling +
+      this.countBuildings('wte') * gb.outWte) * gKnob;
+    const landfillList = buildings.filter((b) => b.key === 'landfill');
+    const liveFills = new Set(landfillList.map((b) => b.o));
+    for (const o of [...this.garbageFills.keys()]) if (!liveFills.has(o)) this.garbageFills.delete(o);
+    let stored = 0, storedCap = 0;
+    for (const b of landfillList) {
+      const cap = b.bt.size * b.bt.size * gb.landfillPerTile;
+      let fill = clamp(this.garbageFills.get(b.o) ?? 0, 0, cap);
+      const take = Math.min(Math.max(0, cap - fill), gb.outLandfill * gKnob);
+      fill += take;
+      const decay = fill * gb.landfillDecay;
+      fill = Math.max(0, fill - decay);
+      garbageOut += take + decay;
+      this.garbageFills.set(b.o, fill);
+      stored += fill;
+      storedCap += cap;
+    }
     for (const dl of this.contracts) if (dl.mode === 'buy' && dl.resource === 'garbage') garbageOut += gb.dealBuy;
     if (hasRegion && this.deals.garbage === -1) { dealIncome += fin.dealSell.garbage; garbageOut += gb.dealSell; }
     else if (hasRegion && this.deals.garbage === 1) { dealCost += fin.dealBuy.garbage; }
     this.garbage = clamp(this.garbage + (garbageIn - garbageOut) / Math.max(1, gb.days), 0, 100);
     const garbagePenalty = this.garbage > gb.penaltyFrom ? ((this.garbage - gb.penaltyFrom) / (100 - gb.penaltyFrom)) * gb.penaltyScale : 0;
+    s.waterPollution = Math.round(waterPoll * 100);
+    s.garbageStored = storedCap > 0 ? Math.round((stored / storedCap) * 100) : 0;
     // effetto centro città: chi costruisce vicino al centro ha valore del terreno più alto
     const lvT = th.landValue;
     let avgDist = 0;
@@ -2131,7 +2359,22 @@ export class City {
     // --- bilancio
     const buildings2 = buildings;
     const tax = fin.tax;
-    const taxIncome = pop * tax.pop * taxR * tax.popMul + jobsC * tax.jobsC * taxC * tax.jobsCMul + jobsI * tax.jobsI * taxI * tax.jobsIMul + tax.base;
+    // tasse = aliquota × (abitanti, posti C e posti I) × valore del terreno
+    const taxBase = pop * tax.pop * taxR * tax.popMul + jobsC * tax.jobsC * taxC * tax.jobsCMul + jobsI * tax.jobsI * taxI * tax.jobsIMul + tax.base;
+    const taxIncome = taxBase * (tax.landValueBase + landValue * tax.landValueBoost);
+    // ordinanze (knob 13..31): costo e incasso giornalieri in base alla percentuale
+    let ordinanceCost = 0, ordinanceIncome = 0;
+    for (let i = 13; i <= 31; i++) {
+      const o = fin.ordinances[i];
+      if (!o) continue;
+      const pct = (this.knobs[i] ?? 0) / 100;
+      ordinanceCost += o.cost * pct;
+      ordinanceIncome += o.income * pct;
+    }
+    // business deals (casinò, prigione): stipendio giornaliero
+    const dealBusiness = fin.businessDealDaily * this.business;
+    // prestiti: la rata si paga ogni 4 giorni (un mese)
+    const loanDue = this.generated % 4 === 3 ? this.payLoansMonthly() : 0;
     const k = (i: number) => fin.knobMin + this.knobs[i] / 100 * fin.knobRange;
     const count = (key: Exclude<BuildingKey, ZoneType>) => buildings2.filter((b) => b.key === key).length;
     const fixedExpenses: Record<string, true> = {
@@ -2152,8 +2395,9 @@ export class City {
       (count('school') * up.school.upkeep + count('university') * up.university.upkeep) * k(7) + count('park') * up.park.upkeep * k(8) +
       count('landfill') * up.landfill.upkeep + count('seaport') * up.seaport.upkeep + count('airport') * up.airport.upkeep +
       transitExpenses +
-      powerCap * fin.powerUpkeep + waterCap * fin.waterUpkeep + pop * fin.populationUpkeep * (this.knobs[9] / 100) + taxIncome * this.knobs[21] / 100 * fin.welfare + extraUpkeep + dealCost;
-    const income = Math.round(taxIncome + dealIncome);
+      powerCap * fin.powerUpkeep + waterCap * fin.waterUpkeep + pop * fin.populationUpkeep * (this.knobs[9] / 100) + taxIncome * this.knobs[21] / 100 * fin.welfare + extraUpkeep + dealCost +
+      ordinanceCost + loanDue;
+    const income = Math.round(taxIncome + dealIncome + ordinanceIncome + dealBusiness);
     s.income = income;
     s.expenses = Math.round(expenses2);
 

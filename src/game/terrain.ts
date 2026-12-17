@@ -304,6 +304,19 @@ export function sectorTerrainKind(seed: string, sx: number, sy: number): number 
   return terrainKindAt(seed, sx * SECTOR_W + (SECTOR_W >> 1), sy * SECTOR_H + (SECTOR_H >> 1));
 }
 
+/**
+ * Vero se il tile in coordinate mondo (wx, wy) è mare aperto: acqua salata
+ * dell'opzione `sea` del wizard, non un lago o un fiume. I dissalatori si
+ * costruiscono solo sul mare; le stazioni di pompaggio vogliono acqua dolce.
+ */
+export function isSeaWater(seed: string, wx: number, wy: number): boolean {
+  const climate = climateOf(seed);
+  if (!climate || climate.sea <= 0) return false;
+  const n = seedNumber(seed);
+  if (seaDrop(n, wx, wy, climate.sea) <= 0) return false;
+  return baseTileAt(n, wx, wy, climate).tile === T.WATER;
+}
+
 /** Punti normalizzati 0..1 dei due fiumi regionali, per il tracciato vettoriale. */
 export function regionRiverPaths(seed: string, samples = 512): { x: number; y: number }[][] {
   return regionRoutes(seed, samples).rivers;

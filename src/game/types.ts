@@ -37,7 +37,11 @@ export type BuildingKey =
   | 'pyramid'
   | 'busstop'
   | 'subway_rail'
-  | 'onramp';
+  | 'onramp'
+  | 'microwave'
+  | 'desalination'
+  | 'treatment'
+  | 'wte';
 
 export interface RegionMeta {
   id: number;
@@ -85,6 +89,12 @@ export interface CityStats {
   aura: number;
   /** quota di industria pulita 0..100 (rinnovabili, riciclaggio, poca aria sporca) */
   clean: number;
+  /** inquinamento dell'acqua 0..100 (industrie, inceneritori e discariche; lo abbassa il trattamento) */
+  waterPollution: number;
+  /** riempimento delle discariche 0..100 del totale della capacità */
+  garbageStored: number;
+  /** blackout elettrico in corso (domanda sopra capacità per troppi giorni) */
+  blackout: boolean;
 }
 
 export interface BuildingMeta {

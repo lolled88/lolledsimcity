@@ -3199,6 +3199,97 @@ function drawPyramid(g: G, ha: number, hb: number) {
   tree(g, ha * 0.58, -hb * 0.2, 6.5, 2);
 }
 
+function drawTreatment(g: G, ha: number, hb: number) {
+  // impianto di trattamento acque: vasche circolari e edificio di servizio
+  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, '#93a8a4');
+  fillDiamond(g, 0, 0, ha * 0.87, hb * 0.87, '#a6bab4');
+  shadowDiamond(g, 18, 6, ha * 0.84, hb * 0.84);
+  const basins: [number, number, number][] = [[-ha * 0.36, hb * 0.1, 0.22], [ha * 0.22, -hb * 0.06, 0.2]];
+  for (const [x, y, r] of basins) {
+    g.fillStyle = '#6c7d7a';
+    g.beginPath(); g.ellipse(x, y, ha * r, hb * r, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#5fc4e8';
+    g.beginPath(); g.ellipse(x, y - 3, ha * r * 0.82, hb * r * 0.82, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(230, 248, 255, 0.65)'; g.lineWidth = 1.4;
+    g.beginPath(); g.ellipse(x, y - 3, ha * r * 0.5, hb * r * 0.5, 0, 0, Math.PI * 2); g.stroke();
+  }
+  const body: RGB = [206, 220, 214];
+  const t = drawBox(g, -ha * 0.1, -hb * 0.46, ha * 0.4, hb * 0.34, 16, body, { top: [96, 150, 140] });
+  windowGrid(g, -ha * 0.1, -hb * 0.46, ha * 0.4, hb * 0.34, 16, 3, 1, { dark: [72, 108, 120], lit: [255, 232, 160], litChance: 0.35, seed: 211, padT: 0.1, padV: 0.2 });
+  g.fillStyle = '#2f8a7c';
+  g.fillRect(-ha * 0.1 - 6, t - 2, 12, 3);
+  tree(g, ha * 0.6, hb * 0.24, 7, 1);
+}
+
+function drawDesalination(g: G, ha: number, hb: number) {
+  // dissalatore sulla costa: capannone, vasche a gradoni e condotta verso il mare
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#b9c2c2');
+  fillDiamond(g, 0, 0, ha * 0.88, hb * 0.88, '#cfd8d6');
+  shadowDiamond(g, 26, 8, ha * 0.82, hb * 0.82);
+  const body: RGB = [196, 214, 222];
+  const t = drawBox(g, -ha * 0.2, -hb * 0.14, ha * 0.42, hb * 0.38, 20, body, { top: [120, 160, 180] });
+  windowGrid(g, -ha * 0.2, -hb * 0.14, ha * 0.42, hb * 0.38, 20, 4, 1, { dark: [66, 104, 124], lit: [255, 232, 160], litChance: 0.3, seed: 231, padT: 0.08, padV: 0.24 });
+  for (let k = 0; k < 3; k++) {
+    const vx = ha * 0.1 + k * 9, vy = hb * 0.16 + k * 6;
+    g.fillStyle = '#8a9a9e';
+    g.beginPath(); g.ellipse(vx, vy, 14, 8, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = k % 2 ? '#7fd8f4' : '#9ee6f8';
+    g.beginPath(); g.ellipse(vx, vy - 2, 11, 6, 0, 0, Math.PI * 2); g.fill();
+  }
+  g.strokeStyle = '#2f78b4'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(-ha * 0.55, hb * 0.44); g.lineTo(ha * 0.28, hb * 0.62); g.stroke();
+  g.strokeStyle = 'rgba(255, 255, 255, 0.3)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(-ha * 0.55, hb * 0.44 - 2); g.lineTo(ha * 0.28, hb * 0.62 - 2); g.stroke();
+  cylinder(g, -ha * 0.44, -hb * 0.2, 6, 22, [188, 200, 206], { bands: true, cap: [110, 128, 138] });
+  void t;
+}
+
+function drawMicrowave(g: G, ha: number, hb: number) {
+  // centrale a microonde: piatto ricevente inclinato e fabbricato di conversione
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#c8ced2');
+  fillDiamond(g, 0, 0, ha * 0.88, hb * 0.88, '#dde3e6');
+  shadowDiamond(g, 26, 8, ha * 0.84, hb * 0.84);
+  const body: RGB = [214, 224, 232];
+  const t = drawBox(g, ha * 0.16, hb * 0.12, ha * 0.36, hb * 0.34, 18, body, { top: [140, 158, 176] });
+  windowGrid(g, ha * 0.16, hb * 0.12, ha * 0.36, hb * 0.34, 18, 4, 2, { dark: [76, 100, 130], lit: [255, 236, 170], litChance: 0.45, seed: 241, padT: 0.08, padV: 0.14 });
+  const px = -ha * 0.22, py = -hb * 0.08;
+  cylinder(g, px, py, 7, 30, [176, 186, 196], { cap: [128, 140, 152] });
+  g.save();
+  g.translate(px, py - 34);
+  g.rotate(-0.55);
+  g.fillStyle = '#e8eef2';
+  g.beginPath(); g.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#8a98a8'; g.lineWidth = 2;
+  g.beginPath(); g.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#5a6a80';
+  g.beginPath(); g.ellipse(0, 0, 5, 3, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#b6c2ce'; g.lineWidth = 1.4;
+  for (const dx of [-15, -5, 5, 15]) { g.beginPath(); g.moveTo(dx, -7); g.lineTo(dx * 0.4, 0); g.stroke(); }
+  g.restore();
+  g.fillStyle = 'rgba(150, 220, 255, 0.16)';
+  g.beginPath(); g.moveTo(px - 6, py - 36); g.lineTo(px - 16, py - 96); g.lineTo(px + 16, py - 96); g.lineTo(px + 6, py - 36); g.closePath(); g.fill();
+  void t;
+}
+
+function drawWte(g: G, ha: number, hb: number) {
+  // termovalorizzatore: forno, caldaia, camino con vapore e nastro dei rifiuti
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, '#9c9e9a');
+  fillDiamond(g, 0, 0, ha * 0.88, hb * 0.88, '#adafa8');
+  shadowDiamond(g, 26, 8, ha * 0.84, hb * 0.84);
+  const body: RGB = [166, 176, 182];
+  const t = drawBox(g, -ha * 0.18, -hb * 0.14, ha * 0.5, hb * 0.44, 22, mixc(body, [196, 204, 208], 0.4), { top: [110, 122, 130] });
+  windowGrid(g, -ha * 0.18, -hb * 0.14, ha * 0.5, hb * 0.44, 22, 4, 2, { dark: [70, 92, 104], lit: [255, 214, 130], litChance: 0.38, seed: 251, padT: 0.08, padV: 0.14 });
+  g.fillStyle = 'rgba(255, 150, 60, 0.92)';
+  g.beginPath(); g.ellipse(-ha * 0.18, -hb * 0.14 - 9, 8, 4, 0, 0, Math.PI * 2); g.fill();
+  cylinder(g, ha * 0.42, hb * 0.16, 10, 28, [150, 166, 176], { bands: true, cap: [108, 122, 132] });
+  cylinder(g, ha * 0.56, -hb * 0.18, 6, 46, [136, 144, 150], { bands: true, cap: [76, 82, 88] });
+  smoke(g, ha * 0.56, -hb * 0.18 - 46, 8);
+  g.strokeStyle = '#59636c'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(-ha * 0.68, hb * 0.36); g.lineTo(-ha * 0.4, hb * 0.24); g.stroke();
+  drawBox(g, -ha * 0.66, hb * 0.42, 8, 5, 6, [96, 104, 110], { top: [72, 78, 84] });
+  void t;
+}
+
 // ------------------------------------------------------------------ builders
 type Painter = (g: G, ha: number, hb: number) => void;
 
@@ -3212,6 +3303,10 @@ function buildingSpec(key: string, _n: number): { rise: number; paint: Painter }
     case 'tower': return { rise: 60, paint: drawTower };
     case 'water': return { rise: 54, paint: drawWaterTower };
     case 'pump': return { rise: 34, paint: drawPump };
+    case 'treatment': return { rise: 44, paint: drawTreatment };
+    case 'desalination': return { rise: 62, paint: drawDesalination };
+    case 'microwave': return { rise: 92, paint: drawMicrowave };
+    case 'wte': return { rise: 86, paint: drawWte };
     case 'police': return { rise: 40, paint: drawPolice };
     case 'fire': return { rise: 54, paint: drawFire };
     case 'hospital': return { rise: 52, paint: drawHospital };

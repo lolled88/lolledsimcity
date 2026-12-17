@@ -5,6 +5,7 @@ import {
   emptyFlows,
   type CityConnection,
   type CityDeal,
+  type CityLoan,
   type CityFlows,
   type CustomBuilding,
   type DialogKind,
@@ -13,7 +14,7 @@ import { decodeCity, deflate, encodeCity, inflate } from './codec';
 import type { ScenarioDef, ScenarioGoal } from './scenarios';
 import { SECTOR_W, SECTOR_H, setCitySize } from './constants';
 import { generateTerrainArea } from './terrain';
-import { DIFFICULTY_INFO, cleanCityOptions, type CityOptions } from './balance';
+import { BALANCE, DIFFICULTY_INFO, cleanCityOptions, type CityOptions } from './balance';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 
 // ---------------------------------------------------------------------------
@@ -41,6 +42,12 @@ export interface CityState {
   contracts?: CityDeal[];
   /** progetti dell'architetto (cap. 34), fino a 10 */
   customBuildings?: CustomBuilding[];
+  /** prestiti attivi (cap. 88-89), fino a 3 */
+  loans?: CityLoan[];
+  /** rifiuti stoccati nelle discariche (indice dell'edificio → unità) */
+  garbageFills?: Record<string, number>;
+  /** giorni di sovraccarico elettrico (blackout a 60, esplosione a 120) */
+  powerStress?: number;
   /** giorni di crescita recenti delle zone (fasi di costruzione) */
   zoneStamps?: Record<string, number>;
   /** scenario in corso o concluso (cap. 32), anche creato dal sindaco (cap. 33) */
@@ -74,6 +81,9 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     connections: [],
     contracts: [],
     customBuildings: [],
+    loans: [],
+    garbageFills: {},
+    powerStress: 0,
     zoneStamps: {},
     scenario: null,
     seenEvents: [],
@@ -104,6 +114,9 @@ export function stateOf(city: City): CityState {
     connections: city.connections.map((c) => ({ ...c, tiles: c.tiles.map((t) => ({ ...t })) })),
     contracts: city.contracts.map((d) => ({ ...d })),
     customBuildings: city.customBuildings.map((b) => ({ ...b })),
+    loans: city.loans.map((l) => ({ ...l })),
+    garbageFills: Object.fromEntries(city.garbageFills),
+    powerStress: city.powerStress,
     zoneStamps: Object.fromEntries(
       [...city.zoneStamps.entries()]
         .filter(([, day]) => city.generated - day <= 64)
@@ -259,6 +272,34 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
     city.customBuildings.sort((a, b) => a.id - b.id);
     if (rebuilt) city.rebuild();
   }
+  city.loans = [];
+  if (Array.isArray(state.loans)) {
+    for (const raw of state.loans) {
+      if (!raw || typeof raw !== 'object') continue;
+      const ln = raw as Partial<CityLoan>;
+      if (!Number.isFinite(ln.principal) || (ln.principal as number) <= 0) continue;
+      if (!Number.isFinite(ln.payment) || (ln.payment as number) <= 0) continue;
+      if (!Number.isFinite(ln.monthsLeft) || (ln.monthsLeft as number) <= 0) continue;
+      if (city.loans.length >= BALANCE.finance.loans.maxLoans) break;
+      city.loans.push({
+        principal: Math.min(50000, Math.round(ln.principal as number)),
+        payment: Math.min(5000, Math.round(ln.payment as number)),
+        monthsLeft: Math.min(BALANCE.finance.loans.months, Math.round(ln.monthsLeft as number)),
+        rate: Math.max(0.01, Math.min(0.25, finite(ln.rate, BALANCE.finance.loans.rateAnnual))),
+      });
+    }
+  }
+  city.garbageFills = new Map();
+  if (state.garbageFills && typeof state.garbageFills === 'object') {
+    for (const [k, v] of Object.entries(state.garbageFills)) {
+      const o = Number(k);
+      if (!Number.isInteger(o) || o < 0 || o >= 256 * 256) continue;
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) continue;
+      if (city.garbageFills.size >= 600) break;
+      city.garbageFills.set(o, Math.min(100000, v));
+    }
+  }
+  city.powerStress = Math.max(0, Math.min(1000, Math.round(finite(state.powerStress, 0))));
   city.scenario = null;
   if (state.scenario && typeof state.scenario === 'object') {
     const sc = state.scenario as Partial<{ id: string; started: number; status: string; custom: Partial<ScenarioDef> }>;

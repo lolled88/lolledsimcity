@@ -27,7 +27,12 @@ pp. 63-65; View Data pp. 65-67.
 - `CityGame.tsx`: barra in alto con nome, settore, popolazione, fondi, data,
   RCI e velocità; palette a destra (View, Landscape, Zones, Transport,
   Utilities, Civic, Specials, Dispatch, Demolish) con sottosezioni; pannello
-  Budget/Ordinances (32 knob in Taxes, Services, Subsidies, Ordinances);
+  **Budget & ordinances** a due facciate **Income** / **Expenditures**
+  (`budgetTab`): Income con proiezione di fine anno (verde/rosso), tasse,
+  sussidi, accordi con i vicini, contratti commerciali e **prestiti**
+  (importo, Richiedi prestito, elenco con rata/mesi e Rimborsa); Expenditures
+  con i budget di servizio e il **marcatore azzurro del livello ottimale** e le
+  **19 ordinanze** (knob 13..31) con il costo annuo;
   pannelli City data, Structures & costs, Advisors, News, Help, Scenario,
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
   `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
@@ -59,11 +64,19 @@ pp. 63-65; View Data pp. 65-67.
 - **Ticker**: `cityNews` sceglie la notizia in base allo stato della città;
   le notizie del calendario restano visibili 16 giorni; il pannello News apre
   la lista.
+- **Utilities** (WP-04): sezioni Water (Water Pipe, Water Tower, Pumping
+  Station, **Water Treatment Plant**, **Desalination Plant**), Power (Power Line,
+  centrali, **Microwave Power Plant**) e Waste (Landfill, Incinerator, Recycling
+  Center, **Waste-to-Energy Plant**); icone 🚰 🧪 🛰️ ♻️.
+- **City data**: righe Garbage e **Landfill** con barre di riempimento,
+  **Water pollution** e avviso rosso **Blackout** quando la domanda supera la
+  capacità; il ticker dà priorità a blackout e inquinamento dell'acqua.
 
 ## Numeri e regole di interfaccia
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
-- Ticker: priorità a emergenze (rifiuti > 65, blackout < 60%, inquinamento >
-  60, traffico > 70) poi notizie di colore.
+- Ticker: priorità a emergenze (rifiuti > 65, blackout elettrico, blackout <
+  60%, inquinamento dell'acqua > 60, inquinamento > 60, traffico > 70) poi
+  notizie di colore.
 - Overlay: scala di trasparenza 0,08–0,70 in 8 passi (`ovAlpha`).
 - Mappa dati: 64×64 celle su qualunque misura di lotto (256×256 … 768×512 tile).
 - Pannello Budget: 4 sezioni; `BUDGET_KNOBS` = 9 (tasse, servizi, sussidi).
@@ -84,5 +97,9 @@ griglia dati con valori di aura», «popolazione: lo storico giornaliero cresce 
 resta negli ultimi 48 giorni», «prestazioni: tick sotto i 15ms» (overlay e
 pannelli non rallentano il motore).
 `scratchpad/scenecheck.js` verifica il disegno degli overlay e delle viste.
+In WP-04 si aggiungono le verifiche di rendering degli impianti nuovi (4 sprite),
+della discarica disegnata nella scena e dell'alone dorato delle linee
+elettriche nella vista sotterranea; il pannello Budget è verificato da tipi,
+lint e test del motore su prestiti, ordinanze e proiezione di fine anno.
 In WP-06 si aggiungono i test di ticker (priorità e colori), query estesa,
 nuove mappe dati, snapshot e hide toolbars.

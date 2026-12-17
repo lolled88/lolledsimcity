@@ -14,8 +14,13 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   spostano domanda, inquinamento, ricavi e spese.
 - **Budget ottimale**: per ogni dipartimento esiste un livello consigliato (il
   marcatore azzurro nella finestra Budget).
-- **Prestiti** (WP-04): si chiedono e si rimborsano dal Budget, con tasso annuo,
-  durata in mesi e rata massima legata ai ricavi.
+- **Prestiti**: si chiedono e si rimborsano dal Budget, con tasso annuo,
+  durata in mesi e rata massima legata ai ricavi (25%).
+- **Ordinanze** (knob 13..31): ogni regolamento ha un costo e un eventuale
+  incasso giornaliero; la percentuale si regola da 0 a 100% e a fine anno il
+  Budget mostra il costo annuo.
+- **Business deals** (casinò, prigione): ogni accordo attivo porta uno
+  stipendio giornaliero.
 - **Accordi con i vicini** (cap. 25): vendita o acquisto di energia, acqua e
   rifiuti; durata 2 anni; si incassa l'eccedenza prodotta, si paga la capacità
   comprata; penale per disdetta.
@@ -23,14 +28,17 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 ## Numeri nostri (`BALANCE.finance`, `BALANCE.rules`)
 | Voce | Valore |
 | --- | --- |
-| Tasse | `pop × 0,55 × aliquotaR × 2 + postiC × 0,9 × aliquotaC × 1,4 + postiI × 0,7 × aliquotaI × 1,2 + 60` |
+| Tasse | `(pop × 0,55 × aliquotaR × 2 + postiC × 0,9 × aliquotaC × 1,4 + postiI × 0,7 × aliquotaI × 1,2 + 60) × (0,8 + valore del terreno × 0,5)` |
 | Spese di servizio | `costo × (0,4 + knob/100 × 1,2)` (polizia 55, vigili 55, ospedale 160, scuola 90, università 300, parco 12) |
 | Manutenzione | centrali e rete elettrica `0,04 × capacità`, acqua `0,12 × capacità`, popolazione `0,02 × abitanti × knob Welfare`, università `0,02 × tasse × knob`, rifiuti/trasporti/porto/aeroporto dal catalogo |
 | Sussidi | quota domanda: edilizia 0,25, commercio 0,25, industria 0,35 (knob 10–12) |
 | Accordi con i vicini | vendita energia `min(300, eccedenza) × 0,12`; vendita acqua `eccedenza × 0,08`; rifiuti venduti 85; acquisto energia 160, acqua 70, rifiuti 95 |
 | Contratti (2 anni) | vendita energia `min(240, eccedenza) × 0,10 × rate`; acqua `min(220, eccedenza) × 0,07 × rate`; rifiuti 45; acquisto 90 / 55 / 40 |
 | Penale disdetta | 300 § (`cancelDealFee`) |
-| Prestiti (WP-04) | tasso 6% annuo, 120 mesi, rata ≤ 25% dei ricavi, massimo 3 prestiti |
+| Prestiti | 1.000–50.000 §, tasso 6% annuo, 120 mesi, rata ≤ 25% dei ricavi, massimo 3 prestiti; rata ogni 4 giorni (un mese) |
+| Proiezione di fine anno | `(entrate − uscite) × 4 giorni al mese × (12 − mese)` |
+| Business deals | `40 §/giorno × business` (casinò e prigione) |
+| Ordinanze | 19 voci (knob 13..31): costo e incasso giornalieri al 100%; es. Pubblicità turistica 35/15, Leggi telecomunicazioni 15/12, Rifiuti 28, Ambiente 18 (knob 23), Iniziative verdi 25 (knob 28) |
 | Budget ottimale (marcatore) | 50% per ogni dipartimento (polizia, vigili, sanità, istruzione, parchi, trasporti, utility) |
 
 ## Casi limite
@@ -43,7 +51,15 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Rinegoziazione: proposta se ci sono accordi attivi, dopo 730 giorni
   dall'ultimo accordo e a `generated % 240 === 30`.
 - Disdetta di un contratto inesistente: nessun addebito.
-- Fondi negativi e prestiti: WP-04; per ora nessun prestito viene concesso.
+- Prestito fuori misura (meno di 1.000 o più di 50.000 §), quarto prestito o
+  rata oltre il 25% delle entrate: rifiutato con un messaggio, i fondi non
+  cambiano.
+- Rimborso: si paga subito il capitale residuo se i fondi bastano, altrimenti
+  `repayLoan` restituisce false; la rata mensile entra nelle uscite del giorno
+  in cui `generated % 4 === 3`, il capitale cala di rata − interessi e a fine
+  durata il prestito esce.
+- Ordinanze a 0%: costo e incasso zero; a 100%: costo e incasso pieni.
+- Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
 `tests/engine.test.ts`: «accordi: firma di un contratto di vendita energia»,

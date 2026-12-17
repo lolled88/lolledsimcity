@@ -77,7 +77,7 @@ export function lookOf(v: unknown, fallback: GraphicsLook = 'classic'): Graphics
 
 export type InventionKey =
   | 'coal' | 'oil' | 'subway' | 'airport' | 'incinerator' | 'gas' | 'desalination' | 'nuclear'
-  | 'recycling' | 'wind' | 'solar' | 'waste_to_energy' | 'microwave' | 'fusion';
+  | 'recycling' | 'wind' | 'solar' | 'waste_to_energy' | 'microwave' | 'fusion' | 'treatment';
 
 /** Anno in cui l'edificio diventa disponibile (prima non si costruisce). */
 export const INVENTIONS: Record<InventionKey, number> = {
@@ -86,6 +86,7 @@ export const INVENTIONS: Record<InventionKey, number> = {
   subway: 1912,
   airport: 1915,
   incinerator: 1920,
+  treatment: 1935,
   gas: 1955,
   desalination: 1960,
   nuclear: 1965,
@@ -99,6 +100,8 @@ export const INVENTIONS: Record<InventionKey, number> = {
 
 /** Anno di invenzione di un edificio (null se è sempre disponibile). */
 export function inventionYear(key: string): number | null {
+  // il termovalorizzatore usa il nome breve dell'edificio, l'invenzione è quella del 2000
+  if (key === 'wte') return INVENTIONS.waste_to_energy;
   return Object.prototype.hasOwnProperty.call(INVENTIONS, key) ? INVENTIONS[key as InventionKey] : null;
 }
 
@@ -245,7 +248,7 @@ export interface RoadBalance {
 }
 
 /** Centrali elettriche (pp. 50-53, 114-120): anno, costi, uscita, inquinamento, usura. */
-export type PlantKey = 'coal' | 'oil' | 'gas' | 'nuclear' | 'wind' | 'solar' | 'fusion' | 'fusion_plant' | 'tower';
+export type PlantKey = 'coal' | 'oil' | 'gas' | 'nuclear' | 'wind' | 'solar' | 'microwave' | 'fusion' | 'fusion_plant' | 'tower';
 export interface PlantBalance extends StructureBalance {
   /** anni di vita prima che la produzione cali al 25% */
   life: number;
@@ -257,6 +260,7 @@ const PLANTS: Record<PlantKey, PlantBalance> = {
   nuclear: { cost: 20000, upkeep: 500, power: 2500, water: 0, pollution: 0.18, radius: 96, year: INVENTIONS.nuclear, life: 50 },
   wind: { cost: 4500, upkeep: 45, power: 450, water: 0, pollution: 0, radius: 60, year: INVENTIONS.wind, life: 40 },
   solar: { cost: 11000, upkeep: 70, power: 700, water: 0, pollution: 0, radius: 80, year: INVENTIONS.solar, life: 40 },
+  microwave: { cost: 30000, upkeep: 600, power: 3500, water: 0, pollution: 0.05, radius: 96, year: INVENTIONS.microwave, life: 50 },
   fusion: { cost: 45000, upkeep: 900, power: 5000, water: 0, pollution: 0, radius: 96, year: INVENTIONS.fusion, life: 80 },
   fusion_plant: { cost: 60000, upkeep: 0, power: 8000, water: 0, pollution: 0, radius: 120, life: 200 },
   tower: { cost: 120, upkeep: 2, power: 0, water: 0, pollution: 0, radius: 42, life: 45 },
@@ -282,13 +286,16 @@ const SERVICES = {
   pyramid: { cost: 0, upkeep: 120, power: -12, water: -6, pollution: 0, radius: 40, jobs: 25 },
 } satisfies Record<string, StructureBalance>;
 
-/** Acqua e rifiuti (pp. 50-53, 114-120): tubi a 7 tile, pompe, discarica, inceneritore, riciclaggio. */
+/** Acqua e rifiuti (pp. 50-53, 114-120): tubi a 7 tile, pompe, trattamento, dissalazione, discarica, inceneritore, riciclaggio, termovalorizzatore. */
 const UTILITIES = {
   water: { cost: 250, upkeep: 8, power: 0, water: 500, pollution: 0, radius: 40 },
   pump: { cost: 1600, upkeep: 60, power: -25, water: 2200, pollution: 0, radius: 54 },
+  treatment: { cost: 3000, upkeep: 110, power: -25, water: 0, pollution: 0, radius: 50, year: INVENTIONS.treatment },
+  desalination: { cost: 12000, upkeep: 220, power: -60, water: 2500, pollution: 0, radius: 50, year: INVENTIONS.desalination },
   landfill: { cost: 1500, upkeep: 80, power: 0, water: 0, pollution: 0.9, radius: 6 },
   incinerator: { cost: 9000, upkeep: 190, power: 320, water: 0, pollution: 0.35, radius: 60, year: INVENTIONS.incinerator, life: 45 },
   recycling: { cost: 2500, upkeep: 95, power: -8, water: -6, pollution: 0, radius: 40, jobs: 40, year: INVENTIONS.recycling },
+  wte: { cost: 16000, upkeep: 260, power: 600, water: 0, pollution: 0.25, radius: 60, jobs: 80, year: INVENTIONS.waste_to_energy, life: 45 },
 } satisfies Record<string, StructureBalance>;
 
 /** Trasporti (pp. 48-50, 93-96): stazione, metropolitana, porto e aeroporto. */
@@ -314,6 +321,32 @@ const ROADS = {
 /** Tutte le strutture non-zona: il catalogo di buildingTypes legge i numeri qui. */
 const BUILDINGS_BALANCE: Record<BuildingBalanceKey, StructureBalance> = {
   ...PLANTS, ...SERVICES, ...UTILITIES, ...TRANSPORT_BUILDINGS,
+};
+
+/**
+ * Ordinanze (pp. 359-362, knob 13..31): costo e incasso giornalieri al 100%.
+ * Nel Budget si mostra il costo annuo (× 365 × percentuale del regolamento).
+ */
+const ORDINANCES: Record<number, { cost: number; income: number }> = {
+  13: { cost: 15, income: 0 },  // Pollution Regulation
+  14: { cost: 20, income: 0 },  // Land Elasticity
+  15: { cost: 18, income: 0 },  // Building Code
+  16: { cost: 22, income: 0 },  // Fire Prevention
+  17: { cost: 12, income: 0 },  // Parks Regulation
+  18: { cost: 28, income: 0 },  // Waste Management
+  19: { cost: 35, income: 15 }, // Tourism Advertising
+  20: { cost: 15, income: 0 },  // Traffic Regulation
+  21: { cost: 25, income: 0 },  // University Budget
+  22: { cost: 12, income: 0 },  // Energy Regulation
+  23: { cost: 18, income: 0 },  // Environmental Awareness
+  24: { cost: 22, income: 0 },  // Factory Limits
+  25: { cost: 15, income: 12 }, // Telecom Laws
+  26: { cost: 20, income: 0 },  // Development Costs
+  27: { cost: 10, income: 0 },  // Tax Evasion
+  28: { cost: 25, income: 0 },  // Green Initiatives
+  29: { cost: 18, income: 0 },  // Port Regulation
+  30: { cost: 15, income: 0 },  // Aviation Regulation
+  31: { cost: 12, income: 0 },  // Growth Code
 };
 
 export const BALANCE = {
@@ -399,7 +432,7 @@ export const BALANCE = {
   /** finanze (pp. 65-67, 86-92): formula tasse, spese, accordi, prestiti e budget ottimale */
   finance: {
     /** tasse = abitanti × pop × aliquota + posti C × jobsC × aliquota + posti I × jobsI × aliquota + base */
-    tax: { pop: 0.55, popMul: 2, jobsC: 0.9, jobsCMul: 1.4, jobsI: 0.7, jobsIMul: 1.2, base: 60 },
+    tax: { pop: 0.55, popMul: 2, jobsC: 0.9, jobsCMul: 1.4, jobsI: 0.7, jobsIMul: 1.2, base: 60, landValueBase: 0.8, landValueBoost: 0.5 },
     /** spese di servizio: costo × (knobMin + knob/100 × knobRange) */
     knobMin: 0.4, knobRange: 1.2,
     powerUpkeep: 0.04, waterUpkeep: 0.12, populationUpkeep: 0.02, welfare: 0.02,
@@ -408,8 +441,12 @@ export const BALANCE = {
     contractSell: { power: { cap: 240, rate: 0.1 }, water: { cap: 220, rate: 0.07 }, garbage: 45 },
     contractBuy: { power: 90, water: 55, garbage: 40 },
     cancelDealFee: 300,
+    /** entrata giornaliera di ogni business deal (casinò, prigione) */
+    businessDealDaily: 40,
     /** prestiti (WP-04): tasso annuo, mesi, rata massima sui ricavi, prestiti attivi massimi */
-    loans: { rateAnnual: 0.06, months: 120, maxShareOfIncome: 0.25, maxLoans: 3 },
+    loans: { rateAnnual: 0.06, months: 120, maxShareOfIncome: 0.25, maxLoans: 3, min: 1000, max: 50000 },
+    /** ordinanze (knob 13..31): costo e incasso giornalieri al 100% */
+    ordinances: ORDINANCES,
     /** livello di budget ottimale per dipartimento (0..100): il marcatore azzurro del Budget */
     optimum: { police: 50, fire: 50, health: 50, education: 50, parks: 50, transport: 50, utilities: 50 },
   },
@@ -432,8 +469,8 @@ export const BALANCE = {
   },
   /** regole generali (raggi, costi degli strumenti, soccorsi, rifiuti, disastri) */
   rules: {
-    /** energia: catena entro 5 tile; acqua: tubi entro 7 tile; accesso stradale: 3 tile */
-    powerRadius: 5, waterRadius: 7, roadAccessRadius: 3,
+    /** energia: catena entro 5 tile; linea elettrica: alone 5 tile; acqua: tubi entro 7 tile; accesso stradale: 3 tile */
+    powerRadius: 5, wireRadius: 5, waterRadius: 7, roadAccessRadius: 3,
     wireCost: 5, pipeCost: 5,
     terrain: { raise: 6, lower: 6, level: 7, tree: 12, giantTree: 12, clearTree: 4, clearGiantTree: 6, pond: 15, drain: 8 },
     maxLandmarks: 10, maxCustomBuildings: 10,
@@ -446,16 +483,23 @@ export const BALANCE = {
     disaster: { firstDay: 120, every: 600, period: 600 },
     /** declassamento delle zone senza servizi: ogni quanti giorni e con quale probabilità */
     decayEvery: 5, decayChance: 0.25,
+    /** sovraccarico elettrico: blackout dopo giorni, esplosione dopo giorni, quota minima servita */
+    powerStress: { blackoutDays: 60, explodeDays: 120, supplyMin: 0.35, approvalHit: 5, rebuildDays: 12 },
     /** offerte e rinnovo degli accordi con i vicini */
     offerEvery: 300, offerFrom: 30,
     dealRenegotiateDays: 730, dealRenegotiateEvery: 240, dealRenegotiateDay: 30,
     /** rifiuti: ingresso per abitante e posti di lavoro, uscita per impianto */
     garbage: {
       inPop: 0.016, inJobsC: 0.008, inJobsI: 0.018,
-      outLandfill: 16, outIncinerator: 30, outRecycling: 14,
+      outLandfill: 16, outIncinerator: 30, outRecycling: 14, outWte: 50,
+      /** capacità di ogni tile di discarica (unità di rifiuti) e decomposizione giornaliera */
+      landfillPerTile: 1500, landfillDecay: 0.002, landfillBulldoze: 0.5,
       knobBase: 0.55, knobScale: 0.9, days: 60,
       penaltyFrom: 50, penaltyScale: 0.18, alert: 70,
       dealSell: 10, dealBuy: 12,
+      /** inquinamento dell'acqua: base, industrie, inceneritori, discariche, termovalorizzatori, trattamento, parchi */
+      waterBase: 0.05, waterIndustry: 0.006, waterIncinerator: 0.05, waterLandfill: 0.06, waterWte: 0.04,
+      waterTreatment: 0.12, waterParks: 0.004, waterPumpLoss: 0.4,
     },
   },
 } as const;

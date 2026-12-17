@@ -1990,8 +1990,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const isPipe = city.pipes[i] === 1;
         const isWire = city.wires[i] === 1;
         const isSubway = city.subway[i] === 1;
-        const isWaterB = key === 'water' || key === 'pump';
-        const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar';
+        const isWaterB = key === 'water' || key === 'pump' || key === 'desalination' || key === 'treatment';
+        const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar' || key === 'microwave' || key === 'wte';
         const isSubwayB = key === 'subway' || key === 'subway_rail';
         if (!isPipe && !isWire && !isSubway && !isWaterB && !isPowerB && !isSubwayB) continue;
         const p = screenAt(R, C, r, c);
@@ -2047,6 +2047,17 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.stroke();
           ctx.restore();
         } else if (isPipe || isWire || isSubway) {
+          // le linee elettriche irradiano 5 tile lungo il percorso (alone dorato)
+          if (isWire) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.scale(1, HB / HA);
+            ctx.fillStyle = 'rgba(255, 208, 92, 0.055)';
+            ctx.beginPath();
+            ctx.arc(0, 0, 5 * ha, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
           // alone locale: la rete copre i tile adiacenti
           for (const [on, col] of [[isPipe, 'rgba(72, 190, 255, 0.12)'], [isWire, 'rgba(255, 208, 92, 0.10)'], [isSubway, 'rgba(190, 120, 255, 0.12)']] as const) {
             if (!on) continue;

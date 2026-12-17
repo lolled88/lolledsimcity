@@ -99,6 +99,10 @@ const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'wind') return '🌀';
   if (tool === 'solar') return '☀️';
   if (tool === 'water' || tool === 'pump') return '💧';
+  if (tool === 'desalination') return '🚰';
+  if (tool === 'treatment') return '🧪';
+  if (tool === 'microwave') return '🛰️';
+  if (tool === 'wte') return '♻️';
   if (tool === 'police') return '🚓';
   if (tool === 'fire') return '🚒';
   if (tool === 'hospital') return '🏥';
@@ -231,7 +235,7 @@ const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { t
   land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Water: dig ponds, lakes and canals with sandy shores. Greenery: plant trees; click a tree again to grow a giant tree.' },
   zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
   transport: { title: 'Transport', desc: 'Roads: road, street, avenue and highway (bridges over water, tunnels through rock). Rail: rail track and train station. Subway: underground subway rail, subway station and subway-to-rail link. Bus & Ramp: bus stop and on-ramp (corner between a highway and a road). Air & Sea: airport and seaport.' },
-  utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station), Power (line and plants, wind, solar) and Waste (landfill, incinerator, recycling).' },
+  utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station, treatment plant, desalination), Power (line and plants, wind, solar, microwave) and Waste (landfill, incinerator, recycling, waste-to-energy).' },
   civic: { title: 'Civic', desc: 'Safety, Health, Education and Parks & Culture services of the city.' },
   specials: { title: 'Specials', desc: 'Landmarks: City Arch, Ferris Wheel, Crystal Pyramid, TV Tower, Cathedral, Museum and the S.C. 3000 Reactor.' },
   dispatch: { title: 'Dispatch', desc: 'Send the fire brigade, police or rescue teams during an emergency.' },
@@ -252,6 +256,12 @@ function paletteOf(tool: Tool): string {
   if (cat === 'gift') return 'specials';
   return 'civic';
 }
+
+/** Livello ottimale (marcatore azzurro) dei budget di servizio: knob 3..8. */
+const SERVICE_OPTIMUM: Partial<Record<number, number>> = {
+  3: BALANCE.finance.optimum.transport, 4: BALANCE.finance.optimum.police, 5: BALANCE.finance.optimum.fire,
+  6: BALANCE.finance.optimum.health, 7: BALANCE.finance.optimum.education, 8: BALANCE.finance.optimum.parks,
+};
 
 const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: string; reject?: string }> = {
   gift_arco: { title: 'A gift from the Foundation', body: 'The Foundation wants to donate the City Arch: a monument that will bring a big image boost. Do you accept?', accept: 'Accept the Arch', reject: 'Refuse' },
@@ -300,8 +310,9 @@ function advisorText(role: string, s: CityStats, city: City): string {
       return `Traffic at ${s.traffic}%: watch the main junctions.`;
     case 'Environment':
       if (s.garbage > 60) return `Garbage at ${s.garbage}%: a landfill or incinerator is needed.`;
+      if (s.waterPollution > 55) return `Water pollution at ${s.waterPollution}%: build a water treatment plant.`;
       if (s.pollution > 55) return 'Pollution is high: add parks and move industry.';
-      return 'Air and garbage under control.';
+      return 'Air, water and garbage under control.';
     case 'Planning':
       if (s.landValue < 35) return 'Land value is low: parks, plazas and services will raise it.';
       if (city.rci[0] > 60) return 'Strong residential demand: zone new areas.';
@@ -314,6 +325,7 @@ function advisorText(role: string, s: CityStats, city: City): string {
       if (s.approval < 45) return 'Approval is low: listen to citizens and improve services.';
       return `Education ${s.education}%, approval ${s.approval}%.`;
     default:
+      if (s.blackout) return 'Blackout: demand is above capacity, build more plants.';
       if (s.powered < 80) return `Power at ${s.powered}%: add plants and power lines.`;
       if (s.watered < 80) return `Water at ${s.watered}%: water towers and pipes.`;
       return `Power ${s.powered}% and water ${s.watered}%: networks efficient.`;
@@ -325,7 +337,9 @@ function cityNews(s: CityStats, city: City) {
     return { headline: city.calendarNews, body: city.calendarNewsBody ?? '', advisor: 'Events' };
   }
   if (s.garbage > 65) return { headline: 'Garbage emergency in the city', body: 'Trash is piling up in the neighborhoods: citizens ask for a landfill or incinerator.', advisor: 'Environment' };
+  if (s.blackout) return { headline: 'Blackout: the power grid is overloaded', body: 'Demand has been above capacity for weeks: build more plants before one blows up.', advisor: 'Utilities' };
   if (s.powered < 60) return { headline: 'Blackout: the city goes dark', body: 'Power is missing: build a plant and connect it with power lines.', advisor: 'Utilities' };
+  if (s.waterPollution > 60) return { headline: 'Water pollution rising', body: 'Waste water is dirtying the lake: a Water Treatment Plant and fewer incinerators will clean it.', advisor: 'Environment' };
   if (s.pollution > 60) return { headline: 'Smog and pollution', body: 'Air quality is getting worse: parks and environmental ordinances can help.', advisor: 'Environment' };
   if (s.traffic > 70) return { headline: 'Traffic gridlocked at rush hour', body: 'Roads are saturated: add new roads or a subway.', advisor: 'Transport' };
   const fun = [
@@ -697,6 +711,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   useEffect(() => { hoverRef.current = hover; }, [hover]);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [budgetOpen, setBudgetOpen] = useState(false);
+  const [budgetTab, setBudgetTab] = useState<'income' | 'expenses'>('income');
+  const [loanAmount, setLoanAmount] = useState(10000);
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [customName, setCustomName] = useState('My Scenario');
   const [customGoal, setCustomGoal] = useState<ScenarioGoal>('population');
@@ -1765,6 +1781,42 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     syncAudio(saved);
     playEffect('click');
   };
+  const projection = city.yearProjection();
+  const knobRow = (i: number, label: string, opts: { optimum?: number; suffix?: string } = {}) => {
+    const pct = Math.round(city.knobs[i] ?? 50);
+    return (
+      <label key={i} className="mb-1 block last:mb-0">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[#2c3a60]">{label}</span>
+          <span className="tabular-nums text-[#44547c]">{pct}%</span>
+        </div>
+        <div className="relative">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={pct}
+            onChange={(e) => {
+              const c = cityRef.current;
+              if (!c) return;
+              c.knobs[i] = Number(e.target.value);
+              dirtyRef.current = true;
+              setVersion((v) => v + 1);
+            }}
+            className="h-1.5 w-full accent-sky-400"
+          />
+          {opts.optimum !== undefined && (
+            <span
+              title={`Optimum ${opts.optimum}%`}
+              className="pointer-events-none absolute top-[-2px] h-2.5 w-0.5 rounded bg-sky-500"
+              style={{ left: `calc(${Math.max(0, Math.min(100, opts.optimum))}% - 1px)` }}
+            />
+          )}
+        </div>
+        {opts.suffix && <div className="text-right text-[9px] tabular-nums leading-tight text-[#5a6890]">{opts.suffix}</div>}
+      </label>
+    );
+  };
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#080d17] text-slate-100">
@@ -2238,11 +2290,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Pannello dati / bilancio (nascosto mentre e' aperta una sottopalette) */}
         {!openPalette && (
-        <div className="absolute right-[5rem] top-2 z-20 w-60">
+        <div className="absolute right-[5.5rem] top-2 z-20 w-72">
           {budgetOpen ? (
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/96 to-[#cfd9f8]/96 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
-                <span className="font-semibold text-white">Budget & ordinances</span>
+                <span className="font-semibold text-white">Budget &amp; ordinances</span>
                 <button onClick={() => setBudgetOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -2256,122 +2308,204 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     <div className="font-bold text-rose-700">−{s.expenses} §</div>
                   </div>
                 </div>
-                <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
-                  <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Neighbor deals</div>
-                  {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([k, label]) => (
-                    <div key={k} className="mb-1 flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#23305a]">{label}</span>
-                      <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[10px]">
-                        {([[-1, 'Sell'], [0, '—'], [1, 'Buy']] as const).map(([v, lbl]) => (
-                          <button
-                            key={lbl}
-                            onClick={() => {
-                              const c = cityRef.current;
-                              if (!c) return;
-                              c.deals[k] = v;
-                              c.dealsSince = c.generated;
-                              dirtyRef.current = true;
-                              setVersion((x) => x + 1);
-                            }}
-                            className={`px-1.5 py-0.5 ${city.deals[k] === v ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
+                <div className="grid grid-cols-2 overflow-hidden rounded border border-[#5f78b8]/50 text-[10px] font-semibold">
+                  <button
+                    onClick={() => setBudgetTab('income')}
+                    className={`py-1 ${budgetTab === 'income' ? 'bg-[#f3c75b] text-[#1c3046]' : 'bg-white/55 text-[#2c3a60] hover:bg-white/85'}`}
+                  >
+                    Income
+                  </button>
+                  <button
+                    onClick={() => setBudgetTab('expenses')}
+                    className={`py-1 ${budgetTab === 'expenses' ? 'bg-[#f3c75b] text-[#1c3046]' : 'bg-white/55 text-[#2c3a60] hover:bg-white/85'}`}
+                  >
+                    Expenditures
+                  </button>
+                </div>
+                {budgetTab === 'income' ? (
+                  <>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-0.5 flex items-center justify-between">
+                        <span className="font-bold text-[#4a3410]">End-of-year projection</span>
+                        <span className={`font-bold tabular-nums ${projection >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                          {projection >= 0 ? '+' : '−'}{Math.abs(projection).toLocaleString('en-US')} §
+                        </span>
                       </div>
+                      <p className="text-[10px] leading-snug text-[#4a5a84]">(Income − expenses) × 4 days a month × months left in the year.</p>
                     </div>
-                  ))}
-                  <p className="text-[10px] text-[#4a5a84]">Active only with neighboring cities in the region.</p>
-                </div>
-                <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
-                  <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Business deals with neighbors</div>
-                  {neighbors.length === 0 ? (
-                    <p className="text-[10px] text-[#4a5a84]">Found a city in a neighboring sector to sign trade contracts.</p>
-                  ) : (
-                    neighbors.map((nb) => (
-                      <div key={`${nb.sector_x}:${nb.sector_y}`} className="mb-1.5 rounded border border-[#9fb0e0] bg-white/55 p-1.5 last:mb-0">
-                        <div className="text-[10px] font-bold text-[#23305a]">
-                          {nb.name ?? 'Neighbor'} <span className="font-normal text-[#5a6890]">({nb.sector_x},{nb.sector_y})</span>
-                        </div>
-                        {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([res, label]) => {
-                          const dl = city.contracts.find((d) => d.neighborX === nb.sector_x && d.neighborY === nb.sector_y && d.resource === res);
-                          return (
-                            <div key={res} className="mt-0.5 flex items-center justify-between gap-1">
-                              <span className="text-[10px] text-[#2c3a60]">
-                                {label}{dl ? ` · ${Math.max(1, Math.ceil(dl.daysLeft / 4))} mo` : ''}
-                              </span>
-                              <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[9px]">
-                                {([['sell', 'Sell'], ['buy', 'Buy']] as const).map(([m, lbl]) => {
-                                  const active = dl?.mode === m;
-                                  return (
-                                    <button
-                                      key={m}
-                                      onClick={() => {
-                                        const c = cityRef.current;
-                                        if (!c) return;
-                                        if (active) {
-                                          c.cancelDeal(nb.sector_x, nb.sector_y, res);
-                                          showNotice(`Deal cancelled with ${nb.name ?? 'the neighbor'} (−300 § fee).`);
-                                        } else if (!c.signDeal({ id: nb.id, name: nb.name, sx: nb.sector_x, sy: nb.sector_y }, res, m)) {
-                                          showNotice('At most 6 business deals can be active: cancel one first.');
-                                          return;
-                                        }
-                                        dirtyRef.current = true;
-                                        setVersion((v) => v + 1);
-                                      }}
-                                      className={`px-1.5 py-0.5 transition ${active ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
-                                    >
-                                      {lbl}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))
-                  )}
-                  <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
-                    Contracts last 2 years (24 months). Selling earns from your surplus (power and water) or takes a neighbor&apos;s trash for a fee;
-                    buying adds capacity (power +200, water +160) or sends your trash away for a daily fee. Max 6 active deals.
-                  </p>
-                </div>
-                {([
-                  ['Taxes', 0, 3],
-                  ['Services', 3, 9],
-                  ['Subsidies', 9, 13],
-                  ['Ordinances', 13, KNOB_NAMES.length],
-                ] as const).map(([title, from, to]) => (
-                  <div key={title} className="mb-2 last:mb-0">
-                    <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-[9px] font-bold uppercase tracking-wide text-[#3a4a78]">{title}</div>
-                    {KNOB_NAMES.slice(from, to).map(([label], j) => {
-                      const i = from + j;
-                      return (
-                        <label key={label} className="mb-1 block last:mb-0">
-                          <div className="mb-0.5 flex items-center justify-between">
-                            <span className="text-[#2c3a60]">{label}</span>
-                            <span className="tabular-nums text-[#44547c]">{Math.round(city.knobs[i] ?? 50)}%</span>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Taxes</div>
+                      {[0, 1, 2].map((i) => knobRow(i, KNOB_NAMES[i][0]))}
+                    </div>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Subsidies</div>
+                      {[10, 11, 12].map((i) => knobRow(i, KNOB_NAMES[i][0]))}
+                    </div>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Neighbor deals</div>
+                      {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([k, label]) => (
+                        <div key={k} className="mb-1 flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#23305a]">{label}</span>
+                          <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[10px]">
+                            {([[-1, 'Sell'], [0, '—'], [1, 'Buy']] as const).map(([v, lbl]) => (
+                              <button
+                                key={lbl}
+                                onClick={() => {
+                                  const c = cityRef.current;
+                                  if (!c) return;
+                                  c.deals[k] = v;
+                                  c.dealsSince = c.generated;
+                                  dirtyRef.current = true;
+                                  setVersion((x) => x + 1);
+                                }}
+                                className={`px-1.5 py-0.5 ${city.deals[k] === v ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
                           </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={Math.round(city.knobs[i] ?? 50)}
-                            onChange={(e) => {
-                              const c = cityRef.current;
-                              if (!c) return;
-                              c.knobs[i] = Number(e.target.value);
-                              dirtyRef.current = true;
-                              setVersion((v) => v + 1);
-                            }}
-                            className="h-1.5 w-full accent-sky-400"
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-                ))}
+                        </div>
+                      ))}
+                      <p className="text-[10px] text-[#4a5a84]">Active only with neighboring cities in the region.</p>
+                    </div>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Business deals with neighbors</div>
+                      {neighbors.length === 0 ? (
+                        <p className="text-[10px] text-[#4a5a84]">Found a city in a neighboring sector to sign trade contracts.</p>
+                      ) : (
+                        neighbors.map((nb) => (
+                          <div key={`${nb.sector_x}:${nb.sector_y}`} className="mb-1.5 rounded border border-[#9fb0e0] bg-white/55 p-1.5 last:mb-0">
+                            <div className="text-[10px] font-bold text-[#23305a]">
+                              {nb.name ?? 'Neighbor'} <span className="font-normal text-[#5a6890]">({nb.sector_x},{nb.sector_y})</span>
+                            </div>
+                            {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([res, label]) => {
+                              const dl = city.contracts.find((d) => d.neighborX === nb.sector_x && d.neighborY === nb.sector_y && d.resource === res);
+                              return (
+                                <div key={res} className="mt-0.5 flex items-center justify-between gap-1">
+                                  <span className="text-[10px] text-[#2c3a60]">
+                                    {label}{dl ? ` · ${Math.max(1, Math.ceil(dl.daysLeft / 4))} mo` : ''}
+                                  </span>
+                                  <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[9px]">
+                                    {([['sell', 'Sell'], ['buy', 'Buy']] as const).map(([m, lbl]) => {
+                                      const active = dl?.mode === m;
+                                      return (
+                                        <button
+                                          key={m}
+                                          onClick={() => {
+                                            const c = cityRef.current;
+                                            if (!c) return;
+                                            if (active) {
+                                              c.cancelDeal(nb.sector_x, nb.sector_y, res);
+                                              showNotice(`Deal cancelled with ${nb.name ?? 'the neighbor'} (−300 § fee).`);
+                                            } else if (!c.signDeal({ id: nb.id, name: nb.name, sx: nb.sector_x, sy: nb.sector_y }, res, m)) {
+                                              showNotice('At most 6 business deals can be active: cancel one first.');
+                                              return;
+                                            }
+                                            dirtyRef.current = true;
+                                            setVersion((v) => v + 1);
+                                          }}
+                                          className={`px-1.5 py-0.5 transition ${active ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
+                                        >
+                                          {lbl}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))
+                      )}
+                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
+                        Contracts last 2 years (24 months). Selling earns from your surplus (power and water) or takes a neighbor&apos;s trash for a fee;
+                        buying adds capacity (power +200, water +160) or sends your trash away for a daily fee. Max 6 active deals.
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Loans</div>
+                      {city.loans.length === 0 ? (
+                        <p className="mb-1 text-[10px] text-[#4a5a84]">No active loans.</p>
+                      ) : (
+                        city.loans.map((ln, i) => (
+                          <div key={i} className="mb-1 flex items-center justify-between gap-1 rounded border border-[#9fb0e0] bg-white/55 px-1.5 py-1">
+                            <span className="text-[10px] leading-tight text-[#23305a]">
+                              <span className="font-bold tabular-nums">{Math.round(ln.principal).toLocaleString('en-US')} §</span>
+                              <span className="block text-[#5a6890]">{ln.payment} §/mo · {ln.monthsLeft} mo</span>
+                            </span>
+                            <button
+                              onClick={() => {
+                                const c = cityRef.current;
+                                if (!c) return;
+                                if (c.repayLoan(i)) {
+                                  playEffect('click');
+                                  showNotice(`Loan repaid: ${Math.round(ln.principal).toLocaleString('en-US')} §`);
+                                } else showNotice('Not enough funds to repay the loan.');
+                                dirtyRef.current = true;
+                                setVersion((v) => v + 1);
+                              }}
+                              className="rounded border border-[#5f78b8]/50 bg-[#8ea5e8] px-1.5 py-0.5 text-[10px] text-white transition hover:bg-[#a7baf2]"
+                            >
+                              Repay
+                            </button>
+                          </div>
+                        ))
+                      )}
+                      <div className="mt-1 flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={BALANCE.finance.loans.min}
+                          max={BALANCE.finance.loans.max}
+                          step={1000}
+                          value={loanAmount}
+                          onChange={(e) => setLoanAmount(Number(e.target.value))}
+                          className="w-full rounded border border-[#7fb2d8]/50 bg-white/70 px-1.5 py-0.5 text-[10px] text-[#18264f] outline-none"
+                        />
+                        <button
+                          onClick={() => {
+                            const c = cityRef.current;
+                            if (!c) return;
+                            const r = c.takeLoan(loanAmount);
+                            if (r.ok) {
+                              playEffect('click');
+                              showNotice(`Loan taken: +${loanAmount.toLocaleString('en-US')} § at ${Math.round(BALANCE.finance.loans.rateAnnual * 100)}% a year.`);
+                            } else showNotice(r.message ?? 'The loan was refused.');
+                            dirtyRef.current = true;
+                            setVersion((v) => v + 1);
+                          }}
+                          className="shrink-0 rounded border border-[#5f78b8]/50 bg-[#8ea5e8] px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-[#a7baf2]"
+                        >
+                          Take loan
+                        </button>
+                      </div>
+                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
+                        {BALANCE.finance.loans.min.toLocaleString('en-US')}–{BALANCE.finance.loans.max.toLocaleString('en-US')} §, {Math.round(BALANCE.finance.loans.rateAnnual * 100)}% a year,
+                        {BALANCE.finance.loans.months} months, payment up to {Math.round(BALANCE.finance.loans.maxShareOfIncome * 100)}% of income, max {BALANCE.finance.loans.maxLoans} loans.
+                        The monthly payment is charged every 4 days.
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Services</div>
+                      {([3, 4, 5, 6, 7, 8] as const).map((i) => knobRow(i, KNOB_NAMES[i][0], { optimum: SERVICE_OPTIMUM[i] }))}
+                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">The blue marker shows the optimum level of each department budget.</p>
+                    </div>
+                    <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                      <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Ordinances</div>
+                      {Array.from({ length: KNOB_NAMES.length - 13 }, (_, j) => 13 + j).map((i) => {
+                        const o = BALANCE.finance.ordinances[i];
+                        const pct = Math.round(city.knobs[i] ?? 0);
+                        const annual = Math.round((o?.cost ?? 0) * (pct / 100) * 365);
+                        const yearly = Math.round((o?.income ?? 0) * (pct / 100) * 365);
+                        return knobRow(i, KNOB_NAMES[i][0], {
+                          suffix: annual > 0 ? `−${annual.toLocaleString('en-US')} §/yr${yearly > 0 ? ` +${yearly.toLocaleString('en-US')} §/yr` : ''}` : '',
+                        });
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -2439,6 +2573,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
+                <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-[#c9d3ee]"><div className="h-full bg-[#c77a4a]" style={{ width: `${Math.max(0, Math.min(100, s.garbage))}%` }} /></div>
+                <div className="mt-1 flex justify-between"><dt className="text-[#5a6890]">Landfill</dt><dd className="tabular-nums text-[#1a274a]">{s.garbageStored}%</dd></div>
+                <div className="mt-0.5 h-1 w-full overflow-hidden rounded bg-[#c9d3ee]"><div className="h-full bg-[#7a6a58]" style={{ width: `${Math.max(0, Math.min(100, s.garbageStored))}%` }} /></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Water pollution</dt><dd className={`tabular-nums ${s.waterPollution > 55 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.waterPollution}%</dd></div>
+                {s.blackout && (
+                  <div className="mt-1 rounded border border-rose-300 bg-rose-50 px-1.5 py-1 text-[10px] font-bold text-rose-700">⚡ Blackout: power demand above capacity</div>
+                )}
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Season</dt><dd className="text-[#1a274a]">{s.season}</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Buildings & zones</dt><dd className="tabular-nums text-[#1a274a]">{s.buildings}</dd></div>
               </dl>
