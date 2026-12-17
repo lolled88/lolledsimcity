@@ -1,4 +1,5 @@
 import { Pool, type QueryResult, type QueryResultRow } from 'pg';
+import { MAX_PLOT, REGION_SECTORS } from '@/game/constants';
 
 // ---------------------------------------------------------------------------
 // Postgres (Neon / Supabase / Vercel Marketplace). Il pool è riusato tra le
@@ -59,8 +60,10 @@ CREATE INDEX IF NOT EXISTS regions_user_idx ON regions(user_id);
 CREATE TABLE IF NOT EXISTS cities (
   id uuid PRIMARY KEY,
   region_id integer NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
-  sector_x smallint NOT NULL CHECK (sector_x >= 0 AND sector_x < 16),
-  sector_y smallint NOT NULL CHECK (sector_y >= 0 AND sector_y < 16),
+  sector_x smallint NOT NULL CHECK (sector_x >= 0 AND sector_x < ${REGION_SECTORS}),
+  sector_y smallint NOT NULL CHECK (sector_y >= 0 AND sector_y < ${REGION_SECTORS}),
+  plot_w smallint NOT NULL DEFAULT 1 CHECK (plot_w >= 1 AND plot_w <= ${MAX_PLOT}),
+  plot_h smallint NOT NULL DEFAULT 1 CHECK (plot_h >= 1 AND plot_h <= ${MAX_PLOT}),
   name text NOT NULL,
   data bytea,
   state jsonb NOT NULL,
@@ -68,6 +71,27 @@ CREATE TABLE IF NOT EXISTS cities (
   UNIQUE (region_id, sector_x, sector_y)
 );
 CREATE INDEX IF NOT EXISTS cities_region_idx ON cities(region_id);
+DO $$
+BEGIN
+  ALTER TABLE cities ADD COLUMN IF NOT EXISTS plot_w smallint NOT NULL DEFAULT 1;
+  ALTER TABLE cities ADD COLUMN IF NOT EXISTS plot_h smallint NOT NULL DEFAULT 1;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_sector_x_check' AND pg_get_constraintdef(oid) LIKE '%< ${REGION_SECTORS}%') THEN
+    ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_sector_x_check;
+    ALTER TABLE cities ADD CONSTRAINT cities_sector_x_check CHECK (sector_x >= 0 AND sector_x < ${REGION_SECTORS});
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_sector_y_check' AND pg_get_constraintdef(oid) LIKE '%< ${REGION_SECTORS}%') THEN
+    ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_sector_y_check;
+    ALTER TABLE cities ADD CONSTRAINT cities_sector_y_check CHECK (sector_y >= 0 AND sector_y < ${REGION_SECTORS});
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_plot_w_check') THEN
+    ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_plot_w_check;
+    ALTER TABLE cities ADD CONSTRAINT cities_plot_w_check CHECK (plot_w >= 1 AND plot_w <= ${MAX_PLOT});
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cities_plot_h_check') THEN
+    ALTER TABLE cities DROP CONSTRAINT IF EXISTS cities_plot_h_check;
+    ALTER TABLE cities ADD CONSTRAINT cities_plot_h_check CHECK (plot_h >= 1 AND plot_h <= ${MAX_PLOT});
+  END IF;
+END $$;
 `;
 
 async function createSchema() {

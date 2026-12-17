@@ -11,7 +11,7 @@ import Logo from './Logo';
 // ---------------------------------------------------------------------------
 
 const FEATURES: [string, string, string][] = [
-  ['🗺️', '16 × 16 sectors', 'One continuous landscape of up to 256 cities.'],
+  ['🗺️', '32 × 32 sectors', 'One continuous landscape of up to 1,024 city plots, from small towns to rectangular metropolises.'],
   ['⚡', 'Living simulation', 'Power, water, traffic, pollution and land value.'],
   ['🚧', 'Neighbor deals', 'Sell power and water, trade and connect your cities.'],
   ['💾', 'Cloud saves', 'Pick up your region from any browser.'],

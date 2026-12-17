@@ -1,11 +1,11 @@
-import { isDriveCode, zoneOfCode, type City } from '@/game/city';
+import { ROAD_CODES, isDriveCode, zoneOfCode, type City } from '@/game/city';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
 import { buildingRise, HA, HB } from './sprites';
 import { roadElevationPx, tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
-import { blockOrigin, unrotateTile } from '@/game/view';
+import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -55,6 +55,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const tiles = city.terrain.tiles;
   const types = city.types;
 
+  const rotR = viewRows(rot);
+  const rotC = viewCols(rot);
   const s0 = cam.cx + cam.cy;
   const d0 = cam.cx - cam.cy;
   const uMax = (w / 2 + 70 * zoom) / ha;
@@ -76,7 +78,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     return projRC(R0, C0, ar, ac);
   };
   const worldR = (R: number, C: number): number => {
-    if (R < 0 || C < 0 || R >= MAP_W || C >= MAP_W) return -1;
+    if (R < 0 || C < 0 || R >= rotR || C >= rotC) return -1;
     const [wr, wc] = unrotateTile(rot, R, C);
     return wr * MAP_W + wc;
   };
@@ -111,7 +113,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const t = tiles[r * MAP_W + c];
       if (t !== T.WATER && t !== T.RIVER) continue;
@@ -203,14 +205,14 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (!isDriveCode(types[i])) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
-        if (Rn >= MAP_W || Cn >= MAP_W) continue;
+        if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (!isDriveCode(types[nr * MAP_W + nc])) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
@@ -244,14 +246,14 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (!isDriveCode(types[i])) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
-        if (Rn >= MAP_W || Cn >= MAP_W) continue;
+        if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (!isDriveCode(types[nr * MAP_W + nc])) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
@@ -283,14 +285,14 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (tiles[i] !== T.RAIL) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
-        if (Rn >= MAP_W || Cn >= MAP_W) continue;
+        if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
         const [nr, nc] = unrotateTile(rot, Rn, Cn);
         if (tiles[nr * MAP_W + nc] !== T.RAIL) continue;
         const roll = hash2i(c, r, 281 + dir[0] * 5 + dir[1] * 11);
@@ -305,6 +307,41 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const forward = seed < 0.5;
         for (let k = 0; k < 3; k++) {
           const along = forward ? t0 - k * 0.05 : 1 - t0 + k * 0.05;
+          if (along < -0.05 || along > 1.05) continue;
+          drawTrainCar(ctx, ax + dx * along, ay + dy * along, angle, zoom, k === 0 ? 0 : 1);
+        }
+      }
+    }
+  }
+
+  // ============================================================== treni sui binari della città
+  for (let s = sMin; s <= sMax; s++) {
+    for (let d = dMax; d >= dMin; d--) {
+      if (((s + d) & 1) !== 0) continue;
+      const R = (s - d) >> 1;
+      const C = (s + d) >> 1;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
+      const [r, c] = unrotateTile(rot, R, C);
+      const i = r * MAP_W + c;
+      if (types[i] !== ROAD_CODES.railtrack) continue;
+      for (const dir of [[0, 1], [1, 0]] as P[]) {
+        const Rn = R + dir[0];
+        const Cn = C + dir[1];
+        if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
+        const [nr, nc] = unrotateTile(rot, Rn, Cn);
+        if (types[nr * MAP_W + nc] !== ROAD_CODES.railtrack) continue;
+        const roll = hash2i(c, r, 321 + dir[0] * 5 + dir[1] * 11);
+        if (roll > 0.2) continue;
+        const [ax, ay] = projRC(R, C, r, c);
+        const [bx, by] = projRC(Rn, Cn, nr, nc);
+        const dx = bx - ax;
+        const dy = by - ay;
+        const angle = Math.atan2(dy, dx);
+        const seed = hash2i(c + 5, r + 9, 323 + dir[0] * 5 + dir[1] * 11);
+        const t0 = fract(time * (0.06 + seed * 0.03) + hash2i(c, r, 327 + dir[0]));
+        const forward = seed < 0.5;
+        for (let k = 0; k < 3; k++) {
+          const along = forward ? t0 - k * 0.06 : 1 - t0 + k * 0.06;
           if (along < -0.05 || along > 1.05) continue;
           drawTrainCar(ctx, ax + dx * along, ay + dy * along, angle, zoom, k === 0 ? 0 : 1);
         }
@@ -337,12 +374,12 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const t = tiles[r * MAP_W + c];
       if (t !== T.WATER && t !== T.RIVER) continue;
       const port = nearPort(r, c);
-      const coast = !port && nearCoast(r, c, 3);
+      const coast = !port && t === T.WATER && nearCoast(r, c, 3);
       if (!port && !coast) continue; // niente barche in mezzo al mare aperto
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         // rotta dritta di ROUTE tile tutta sull'acqua
@@ -354,8 +391,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         }
         if (!ok) continue;
         const roll = hash2i(c, r, 291 + dir[0] * 5 + dir[1] * 11);
-        if (port) { if (roll > 0.34) continue; }
-        else if (roll > 0.07) continue;
+        if (port) { if (roll > 0.3) continue; }
+        else if (roll > 0.022) continue;
         const seed = hash2i(c + 3, r + 7, 293 + dir[0] * 5 + dir[1] * 11);
         const speed = 0.018 + seed * 0.014;
         const ph = fract(time * speed + hash2i(c, r, 297 + dir[0]));
@@ -378,7 +415,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       if (zoneOfCode(types[i]) !== 'i') continue;
@@ -494,13 +531,32 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     ctx.arc(bx, by, 2.2 * zoom, 0, Math.PI * 2);
     ctx.fill();
   }
+  // riflessi che corrono sulle vetrate dei grattacieli
+  for (const b of city.buildings.values()) {
+    const key = b.key;
+    if (key !== 'tv_tower' && key !== 'hospital' && key !== 'university') continue;
+    const r = Math.floor(b.o / MAP_W);
+    const c = b.o % MAP_W;
+    if (!inView(r, c)) continue;
+    const n = b.bt.size;
+    const [sx, sy] = anchor(r, c, n);
+    const cyBase = sy + (n - 1) * hb;
+    const rise = buildingRise(key, n);
+    const ph = fract(time * 0.12 + hash2i(c, r, 341));
+    if (ph > 0.22) continue;
+    const gy = cyBase - rise * (0.25 + 0.6 * (ph / 0.22));
+    ctx.fillStyle = 'rgba(226, 244, 255, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(sx, gy, n * ha * 0.22, Math.max(1.2, 2 * zoom), -0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // luci sulle torri residenziali/commerciali alte
   for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       const zone = zoneOfCode(types[i]);

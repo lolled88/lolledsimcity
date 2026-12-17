@@ -7,7 +7,7 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 | Parte | Capitolo | Pagine | Contenuto | Stato in Metropolis 3000 |
 | --- | --- | --- | --- | --- |
 | Intro | Introduction | 1–6 | Filosofia del gioco, il ruolo del sindaco | Documentato nel README |
-| Parte 1 — Introduction to City Creation | 1. New City Options | 8–11 | Scelta del sito, terreno, città nuova | **Fatto**: settore 256×256 rigenerato dal seed, 16×16 settori nella regione |
+| Parte 1 — Introduction to City Creation | 1. New City Options | 8–11 | Scelta del sito, terreno, città nuova | **Fatto**: regione 32×32 settori (1.024 lotti), città di 256×256, 512×256, 256×512 o 512×512 tile (lotti rettangolari), terreno rigenerato dal seed, reset/eliminazione città e regione |
 | | 2. Basic Landscaping | 12–17 | Alzare/abbassare/livellare, alberi | **Fatto**: raise/lower/level/tree, quota e spiagge |
 | | 3. Basic City Building | 18–50 | Strade, zone R/C/I, energia, acqua, servizi | **Fatto**: strade con rampe e ponti, zone con densità, reti, edifici |
 | | 4. Vital Information | 51–61 | Bilancio, finestre informative, query | **Fatto**: bilancio, query tile, pannello dati, ticker |
@@ -98,6 +98,15 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 - `./tests/run.sh` (motore puro, incluso il round-trip dei collegamenti e dei lotti rettangolari)
 - `scenecheck.js` (rendering: lotti 2×1…4×4, vista sotterranea, cartelli dei collegamenti, varianti street/avenue/highway/railtrack, pali sopra zone e strade, overlay reti, anteprima della linea, impronta n×n verde/rossa con fantasma, vignetta, cantieri animati, uccelli e ombre delle nuvole)
 - `node --test tests/e2e.mjs` sul sito pubblicato (API: `incoming` dei vicini e `connections` nello stato)
+
+## 8. Revisione 4 — anteprima più chiara, quartieri pieni, mappe pulite, regione 32×32 e lotti di città
+
+1. **Anteprima dell'impronta più visibile**: tile verdi/rossi più marcati (42-44% di riempimento, bordo 1.9 px), contorno tratteggiato dell'intero lotto n×n, fantasma dell'edificio e targhetta `n×n` più grande; la barra di stato in basso mostra nome, misura, costo o motivo del divieto, e la palette indica la misura di ogni edificio.
+2. **Recinzione e grafica dei cantieri**: area di cantiere in terra battuta con ghiaia e sassi, recinzione arancione con paletti e rete, impalcature con assi, diagonali e rete verde, pilastri in cemento, bucature delle finestre ai piani bassi, casseforme in legno, tondini sul solaio, gru a traliccio con cabina, contrappeso, carrello e trave appesa, baracca di cantiere, mucchio di terra e cataste di materiali; animazioni di polvere, scintille, luce arancione e vapore sulla gru.
+3. **Le zone usano lo spazio**: l'accesso stradale vale fino a **3 tile** di distanza (strada, via o viale), quindi crescono anche le file di zone dietro la prima strada; restano escluse le zone oltre i 3 tile.
+4. **Mappe ripulite**: il fiume non lascia più lingue di sabbia né canali chiari in mezzo a laghi e mare (sfocia e basta), il colore dell'acqua è continuo su larga scala (niente mosaico di tile), meno barche a vela (solo su acque aperte vicino alla costa, 2,2% per tratto), autostrade regionali disegnate come vere autostrade a 3 corsie con spartitraffico verde, corsie tratteggiate e bordi, ferrovie regionali con massicciata, traversine e due rotaie, rilievo ammorbidito con una lisciatura 4-2-1 (meno gradini a un tile).
+5. **Regione 32×32 e lotti di città**: la regione passa a **32×32 settori** (1.024 lotti); ogni città può essere fondata su un lotto 1×1 (256×256), 2×1 (512×256), 1×2 (256×512) o 2×2 (512×512) tile, anche rettangolare. Il motore, il codec (v6 con dimensioni), il terreno cucito dai settori, la rotazione della vista, il minimap, i confini, i collegamenti in attesa e l'API leggono le dimensioni del lotto; l'anteprima in regione mostra il rettangolo del lotto e segnala sovrapposizioni o fuori regione.
+6. **Reset ed eliminazione**: dalla vista regione si può **resettare una città** (`POST /api/cities/[id]/reset`: mappa e stato ripartono da zero, nome e lotto restano), **eliminare una città** (`DELETE /api/cities/[id]`) o **eliminare la regione** (`DELETE /api/regions/[id]`) con conferma in linea. Lo schema Postgres aggiunge `plot_w`/`plot_h` e allarga i limiti dei settori a 32 con migrazione automatica.
 
 ## 7. Revisione 3 — impronta in anteprima, catalogo verificato, grafica e cantieri animati
 

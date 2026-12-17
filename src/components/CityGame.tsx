@@ -5,7 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, borderDir, dirDelta, isRoadCode,
+  City, CODE_BUILDING, KNOB_NAMES, ROAD_INFO, borderDir, isRoadCode,
   isZoneCode, roadKindOf, zoneOfCode,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
   type RoadVariant,
@@ -328,11 +328,13 @@ const TERRAIN_NAMES: Record<number, string> = {
 function nearestWater(city: City): { row: number; col: number } | null {
   let best: { row: number; col: number } | null = null;
   let bd = Infinity;
+  const mx = city.w / 2;
+  const my = city.h / 2;
   for (let i = 0; i < city.terrain.tiles.length; i++) {
     const t = city.terrain.tiles[i];
     if (t !== 4 && t !== 5) continue;
     const row = Math.floor(i / MAP_W), col = i % MAP_W;
-    const d = Math.hypot(row - 128, col - 128);
+    const d = Math.hypot(row - my, col - mx);
     if (d < bd) { bd = d; best = { row, col }; }
   }
   return best;
@@ -543,7 +545,7 @@ function MiniRci({ rci, onOpen }: { rci: [number, number, number]; onOpen: () =>
 export default function CityGame({ cityId, onExit, onLogout }: { cityId: string; onExit: () => void; onLogout: () => void }) {
   const [city, setCity] = useState<City | null>(null);
   const cityRef = useRef<City | null>(null);
-  const [meta, setMeta] = useState<{ name: string; sx: number; sy: number; region: string } | null>(null);
+  const [meta, setMeta] = useState<{ name: string; sx: number; sy: number; region: string; pw: number; ph: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
@@ -637,7 +639,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         if (!res.ok || !data.id || !data.seed) throw new Error(data.error ?? 'City not found.');
         const c = data.data
           ? await decodeCitySave(data.seed, data.sector_x ?? 0, data.sector_y ?? 0, base64ToBytes(data.data))
-          : new City(data.seed, data.sector_x ?? 0, data.sector_y ?? 0);
+          : new City(data.seed, data.sector_x ?? 0, data.sector_y ?? 0, undefined, undefined, data.plot_w ?? 1, data.plot_h ?? 1);
         applyState(c, data.state);
         c.rebuild();
         if (!alive) return;
@@ -668,9 +670,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           if (got) dirtyRef.current = true;
         }
         cityRef.current = c;
-        setMeta({ name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '' });
+        setMeta({
+          name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '',
+          pw: c.plotW, ph: c.plotH,
+        });
         const water = nearestWater(c);
-        setCam({ cx: water ? (water.col + 128) / 2 : 128, cy: water ? (water.row + 128) / 2 : 128, zoom: 1 });
+        setCam({ cx: water ? (water.col + c.w / 2) / 2 : c.w / 2, cy: water ? (water.row + c.h / 2) / 2 : c.h / 2, zoom: 1 });
         setCity(c);
         bump();
       } catch (e) {
@@ -930,15 +935,27 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const ask = (neighbors: CityNeighbor[]) => {
       const groups = new Map<string, AskGroup>();
       for (const bt of borderTiles) {
-        const [dx, dy] = dirDelta(bt.dir);
-        const nx = meta.sx + dx;
-        const ny = meta.sy + dy;
-        if (c.connections.some((cn) => !cn.incoming && cn.dir === bt.dir && cn.kind === kind && cn.neighborX === nx && cn.neighborY === ny)) continue;
-        const n = neighbors.find((nb) => nb.sector_x === nx && nb.sector_y === ny);
-        const key = `${bt.dir}:${kind}:${nx}:${ny}`;
+        // settore adiacente oltre il confine del lotto della città
+        const rowSector = Math.floor(bt.row / 256);
+        const colSector = Math.floor(bt.col / 256);
+        let nx = meta.sx;
+        let ny = meta.sy;
+        if (bt.dir === 'E') nx = meta.sx + meta.pw;
+        else if (bt.dir === 'W') nx = meta.sx - 1;
+        else if (bt.dir === 'N') ny = meta.sy - 1;
+        else ny = meta.sy + meta.ph;
+        if (bt.dir === 'N' || bt.dir === 'S') nx = meta.sx + colSector;
+        else ny = meta.sy + rowSector;
+        // la città vicina può avere un lotto più grande: si cerca quella che copre il settore
+        const n = neighbors.find((nb) => nx >= nb.sector_x && nx < nb.sector_x + (nb.plot_w ?? 1) &&
+          ny >= nb.sector_y && ny < nb.sector_y + (nb.plot_h ?? 1));
+        const sx = n ? n.sector_x : nx;
+        const sy = n ? n.sector_y : ny;
+        if (c.connections.some((cn) => !cn.incoming && cn.dir === bt.dir && cn.kind === kind && cn.neighborX === sx && cn.neighborY === sy)) continue;
+        const key = `${bt.dir}:${kind}:${sx}:${sy}`;
         const g = groups.get(key) ?? (n
           ? { dir: bt.dir, kind, neighbor: { id: n.id, name: n.name, sx: n.sector_x, sy: n.sector_y }, tiles: [], pending: false }
-          : { dir: bt.dir, kind, neighbor: { sx: nx, sy: ny }, tiles: [], pending: true });
+          : { dir: bt.dir, kind, neighbor: { sx, sy }, tiles: [], pending: true });
         g.tiles.push({ row: bt.row, col: bt.col });
         groups.set(key, g);
       }
@@ -1176,7 +1193,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.fillStyle = '#0a1422';
     ctx.fillRect(0, 0, cv.width, cv.height);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const [wr, wc] = unrotateTile(rot, y * 4, x * 4);
+      const [wr, wc] = unrotateTile(rot, Math.min(MAP_H - 1, Math.floor((y * MAP_H) / S)), Math.min(MAP_W - 1, Math.floor((x * MAP_W) / S)));
       const i = wr * MAP_W + wc;
       const t = city.terrain.tiles[i];
       if (t === 4 || t === 5) ctx.fillStyle = '#2f6ea8';
@@ -1206,7 +1223,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.strokeStyle = '#ffe36a';
     ctx.lineWidth = 1.5;
     const r0 = Math.max(0, cam.cy - 24), c0 = Math.max(0, cam.cx - 24);
-    ctx.strokeRect((c0 / 256) * cv.width, (r0 / 256) * cv.height, (48 / 256) * cv.width, (48 / 256) * cv.height);
+    ctx.strokeRect((c0 / MAP_W) * cv.width, (r0 / MAP_H) * cv.height, (48 / MAP_W) * cv.width, (48 / MAP_H) * cv.height);
   }, [city, version, cam, rot]);
 
   // ----------------------------------------------------------- interazione
@@ -1451,8 +1468,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           height={96}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
-            const x = ((e.clientX - r.left) / r.width) * 256;
-            const y = ((e.clientY - r.top) / r.height) * 256;
+            const x = ((e.clientX - r.left) / r.width) * MAP_W;
+            const y = ((e.clientY - r.top) / r.height) * MAP_H;
             setCam((c) => clampCamera({ ...c, cx: x, cy: y }));
           }}
           aria-label="Minimap: click to move the view"
@@ -1474,7 +1491,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             ⟲
           </button>
           <button
-            onClick={() => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 }))}
+            onClick={() => setCam((c) => clampCamera({ ...c, cx: city.w / 2, cy: city.h / 2 }))}
             aria-label="Center map"
             className="flex h-5 w-6 items-center justify-center rounded-full border-2 border-[#33478a] bg-gradient-to-b from-[#a9bbf2] to-[#6379c8] text-xs font-bold text-white shadow"
           >
@@ -1686,7 +1703,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     { icon: '🔍', label: 'Query tile', hint: '', active: tool === 'query', run: () => pickTool('query') },
                     { icon: '➕', label: 'Zoom in', hint: '+', active: false, run: () => zoomBy(1) },
                     { icon: '➖', label: 'Zoom out', hint: '−', active: false, run: () => zoomBy(-1) },
-                    { icon: '◎', label: 'Center map', hint: 'Space', active: false, run: () => setCam((c) => clampCamera({ ...c, cx: 128, cy: 128 })) },
+                    { icon: '◎', label: 'Center map', hint: 'Space', active: false, run: () => setCam((c) => clampCamera({ ...c, cx: MAP_W / 2, cy: MAP_H / 2 })) },
                     { icon: '▦', label: 'Block grid', hint: 'G', active: gridLines, run: () => setGridLines((v) => !v) },
                     { icon: '⟲', label: 'Rotate left', hint: 'Shift+←', active: false, run: () => rotateView(-1) },
                     { icon: '⟳', label: 'Rotate right', hint: 'Shift+→', active: false, run: () => rotateView(1) },

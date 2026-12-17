@@ -21,6 +21,9 @@ export interface RegionCitySummary {
   name: string;
   sector_x: number;
   sector_y: number;
+  /** lotto della città in settori (1x1, 2x1, 1x2, 2x2) */
+  plot_w?: number;
+  plot_h?: number;
   updated_at: string;
   population: number;
   funds: number;
@@ -39,6 +42,8 @@ export interface CityNeighbor {
   name?: string;
   sector_x: number;
   sector_y: number;
+  plot_w?: number;
+  plot_h?: number;
   lastFlow: CityFlows | null;
 }
 
@@ -47,6 +52,8 @@ export interface CityPayload {
   name: string;
   sector_x: number;
   sector_y: number;
+  plot_w?: number;
+  plot_h?: number;
   region_id: number;
   region_name: string;
   seed: string;

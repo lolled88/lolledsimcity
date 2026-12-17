@@ -1,5 +1,8 @@
-import { MAP_W, MAP_H, TILE, POWER_CAPACITY, WATER_CAPACITY_KCU, LEVELS, INDUSTRIAL_LEVELS, METERS_PER_TILE } from './constants';
-import { T, generateTerrain, isWater, tileElevation, type Terrain } from './terrain';
+import {
+  MAP_W, MAP_H, TILE, POWER_CAPACITY, WATER_CAPACITY_KCU, LEVELS, INDUSTRIAL_LEVELS, METERS_PER_TILE,
+  SECTOR_W, SECTOR_H, MAX_PLOT, setCitySize,
+} from './constants';
+import { T, generateTerrainArea, isWater, tileElevation, type Terrain } from './terrain';
 import { buildingType, type BuildingType } from './buildingTypes';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { makeRng } from './rng';
@@ -257,13 +260,25 @@ export function clamp(v: number, a: number, b: number) {
   return v < a ? a : v > b ? b : v;
 }
 
-function hasRoadNeighbor(types: Uint8Array, i: number) {
+/**
+ * Accesso stradale delle zone (stile SimCity 3000): una strada, via o viale
+ * entro 3 tile in linea d'aria basta a far sviluppare il lotto, così anche le
+ * file di zone dietro la prima strada possono crescere e usare lo spazio.
+ */
+function hasRoadAccess(types: Uint8Array, i: number, radius = 3) {
   const row = Math.floor(i / MAP_W);
   const col = i % MAP_W;
-  if (col > 0 && isAccessRoad(types[i - 1])) return true;
-  if (col < MAP_W - 1 && isAccessRoad(types[i + 1])) return true;
-  if (row > 0 && isAccessRoad(types[i - MAP_W])) return true;
-  if (row < MAP_H - 1 && isAccessRoad(types[i + MAP_W])) return true;
+  for (let d = 1; d <= radius; d++) {
+    for (let dr = -d; dr <= d; dr++) {
+      const dc = d - Math.abs(dr);
+      for (const sx of dc === 0 ? [0] : [dc, -dc]) {
+        const rr = row + dr;
+        const cc = col + sx;
+        if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+        if (isAccessRoad(types[rr * MAP_W + cc])) return true;
+      }
+    }
+  }
   return false;
 }
 
@@ -298,10 +313,15 @@ export class City {
   levB: Uint8Array;
   levR: Uint8Array;
   levC: Uint8Array;
+  /** dimensioni del lotto di città: settori (plotW x plotH) e tile (w x h) */
+  readonly plotW: number;
+  readonly plotH: number;
+  readonly w: number;
+  readonly h: number;
   /** condutture dell'acqua sotterranee: 1 = tubo, indipendenti dalla superficie */
-  pipes: Uint8Array = new Uint8Array(TILE);
+  pipes!: Uint8Array;
   /** linee elettriche: 1 = palo/linea, indipendenti dalla superficie */
-  wires: Uint8Array = new Uint8Array(TILE);
+  wires!: Uint8Array;
   /** giorno dell'ultima crescita di ogni zona (per le fasi di costruzione) */
   zoneStamps: Map<number, number> = new Map();
 
@@ -347,16 +367,25 @@ export class City {
   lastIncome = 0;
   lastExpenses = 0;
 
-  constructor(seed: string, sx: number, sy: number, levels?: Partial<ZoneLevels>, terrain?: Terrain) {
+  constructor(seed: string, sx: number, sy: number, levels?: Partial<ZoneLevels>, terrain?: Terrain, plotW = 1, plotH = 1) {
     this.seed = seed;
     this.sx = sx;
     this.sy = sy;
+    // lotti di città: 1x1 (settore), 2x1, 1x2, 2x2 (anche rettangolari)
+    this.plotW = Math.max(1, Math.min(MAX_PLOT, Math.round(plotW)));
+    this.plotH = Math.max(1, Math.min(MAX_PLOT, Math.round(plotH)));
+    this.w = this.plotW * SECTOR_W;
+    this.h = this.plotH * SECTOR_H;
+    // le dimensioni attive della mappa valgono per tutto il motore e il renderer
+    setCitySize(this.w, this.h);
     this.types = new Uint8Array(TILE);
     this.levA = levels?.levA ?? new Uint8Array(TILE);
     this.levB = levels?.levB ?? new Uint8Array(TILE);
     this.levR = levels?.levR ?? new Uint8Array(TILE);
     this.levC = levels?.levC ?? new Uint8Array(TILE);
-    this.terrain = terrain ?? generateTerrain(seed, sx, sy);
+    this.pipes = new Uint8Array(TILE);
+    this.wires = new Uint8Array(TILE);
+    this.terrain = terrain ?? generateTerrainArea(seed, sx, sy, this.plotW, this.plotH);
     this.stats = this.blankStats();
     this.rebuild();
   }
@@ -729,19 +758,21 @@ export class City {
   /** Valore dell'area (0..1) attorno a un tile: decide quali edifici crescono nel quartiere. */
   valueAt(row: number, col: number): number {
     if (row < 0 || col < 0 || row >= MAP_H || col >= MAP_W) return 0.3;
-    return this.localValue[(row >> 3) * 32 + (col >> 3)];
+    const bw = Math.max(1, MAP_W >> 3);
+    return this.localValue[(row >> 3) * bw + (col >> 3)] ?? 0.3;
   }
 
   /** Ricalcola il valore del quartiere: parchi, servizi e monumenti alzano, fabbriche e centrali abbassano. */
   private updateLocalValue() {
-    const G = 32;
-    const v = new Float32Array(G * G).fill(0.3);
+    const GB = Math.max(1, MAP_W >> 3);
+    const GH = Math.max(1, MAP_H >> 3);
+    const v = new Float32Array(GB * GH).fill(0.3);
     const add = (br: number, bc: number, rad: number, w: number) => {
-      const r0 = Math.max(0, br - rad), r1 = Math.min(G - 1, br + rad);
-      const c0 = Math.max(0, bc - rad), c1 = Math.min(G - 1, bc + rad);
+      const r0 = Math.max(0, br - rad), r1 = Math.min(GH - 1, br + rad);
+      const c0 = Math.max(0, bc - rad), c1 = Math.min(GB - 1, bc + rad);
       for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
         const d = Math.hypot(r - br, c - bc);
-        if (d <= rad) v[r * G + c] += w * (1 - d / (rad + 1));
+        if (d <= rad) v[r * GB + c] += w * (1 - d / (rad + 1));
       }
     };
     for (const b of this.buildings.values()) {
@@ -757,7 +788,7 @@ export class City {
     for (const i of this.zoneTiles) {
       const lvl = this.levelOf(i);
       if (lvl <= 0) continue;
-      const g = (Math.floor(i / MAP_W) >> 3) * G + ((i % MAP_W) >> 3);
+      const g = (Math.floor(i / MAP_W) >> 3) * GB + ((i % MAP_W) >> 3);
       v[g] += (this.zoneOf(i) === 'i' ? -0.014 : 0.022) * lvl;
     }
     const global = this.stats.landValue ? this.stats.landValue / 100 : 0.3;
@@ -1428,7 +1459,7 @@ export class City {
     const wateredZones = layers.watered;
     const roadReach = layers.roads;
     const buildings = [...this.buildings.values()];
-    const siteOk = (i: number) => poweredZones[i] === 1 && wateredZones[i] === 1 && (roadReach[i] === 1 || hasRoadNeighbor(this.types, i));
+    const siteOk = (i: number) => poweredZones[i] === 1 && wateredZones[i] === 1 && (roadReach[i] === 1 || hasRoadAccess(this.types, i));
 
     // --- crescita ed evoluzione delle zone
     let extJobs = 0, extPop = 0;
@@ -1509,7 +1540,7 @@ export class City {
     // --- copertura
     let connected = 0, poweredN = 0, wateredN = 0;
     for (const i of this.zoneTiles) {
-      if (roadReach[i] || hasRoadNeighbor(this.types, i)) connected++;
+      if (roadReach[i] || hasRoadAccess(this.types, i)) connected++;
       if (poweredZones[i]) poweredN++;
       if (wateredZones[i]) wateredN++;
     }
@@ -1897,7 +1928,8 @@ export class City {
     pol: number[]; lv: number[]; tr: number[]; aura: number[];
   } {
     const N = 64;
-    const cell = MAP_W / N;
+    const cellW = MAP_W / N;
+    const cellH = MAP_H / N;
     const solar = new Array(N * N).fill(0);
     const rci = new Array(N * N).fill(0);
     const rciR = new Array(N * N).fill(0);
@@ -1909,7 +1941,7 @@ export class City {
     const aura = new Array(N * N).fill(0);
     for (let i = 0; i < TILE; i++) {
       const row = Math.floor(i / MAP_W), col = i % MAP_W;
-      const g = Math.floor(row / cell) * N + Math.floor(col / cell);
+      const g = Math.floor(row / cellH) * N + Math.floor(col / cellW);
       const t = this.terrain.tiles[i];
       if (t === T.WATER || t === T.RIVER) solar[g] = 1;
       const c = this.types[i];
@@ -1939,10 +1971,10 @@ export class City {
             const goodAura = k === 'park' || k === 'plaza' || k === 'library' || k === 'museum' || k === 'theater' ||
               k === 'cathedral' || k === 'stadium' || k === 'tv_tower' || k === 'ferris' || k === 'pyramid' || k === 'arco' ||
               (customBt?.landmark === true);
-            const g2 = Math.floor(y2 / cell) * N + Math.floor(x2 / cell);
-            pol[g2] += ((v * 3) / (1 + d2 / 30)) / (cell * cell);
-            lv[g2] += ((1 - v) * 1.5) / (cell * cell);
-            aura[g2] += ((goodAura ? 1.6 : bt.pollution > 0 ? -1.2 * v : 0.3) / (1 + d2 / 30)) / (cell * cell);
+            const g2 = Math.floor(y2 / cellH) * N + Math.floor(x2 / cellW);
+            pol[g2] += ((v * 3) / (1 + d2 / 30)) / (cellW * cellH);
+            lv[g2] += ((1 - v) * 1.5) / (cellW * cellH);
+            aura[g2] += ((goodAura ? 1.6 : bt.pollution > 0 ? -1.2 * v : 0.3) / (1 + d2 / 30)) / (cellW * cellH);
             tr[g2] += 0.02;
           }
         }

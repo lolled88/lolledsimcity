@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
+import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
 import { hash2i } from '@/game/rng';
 import {
   previewTerrainDetail, regionRiverPaths, sectorTerrainKind, T, type TerrainPreview,
@@ -8,14 +10,14 @@ import {
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
 
 // ---------------------------------------------------------------------------
-// Lista regioni + vista regione 16x16 settori (anteprime del terreno continue,
+// Lista regioni + vista regione (SECTORS x SECTORS settori, anteprime del terreno continue,
 // rilievo ombreggiato, fiumi e collegamenti, città fondate, fondazione di nuove
 // città, ingresso nel settore).
 // ---------------------------------------------------------------------------
 
 type RGB = [number, number, number];
 
-const SECTORS = 16;
+const SECTORS = REGION_SECTORS;
 
 const TERRAIN_LABEL: Record<number, string> = {
   [T.GRASS]: 'Plains',
@@ -80,7 +82,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-semibold text-white">Your regions</h2>
-          <p className="mt-1 text-sm text-slate-400">Every region is a continuous world of 16×16 sectors (256 cities linked together).</p>
+          <p className="mt-1 text-sm text-slate-400">Every region is a continuous world of {SECTORS}×{SECTORS} sectors ({SECTORS * SECTORS} city plots linked together).</p>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -192,7 +194,7 @@ function RegionThumb({ seed }: { seed: string }) {
 const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
 /**
- * Costruisce l'immagine del terreno dell'intera regione (16×16 settori):
+ * Costruisce l'immagine del terreno dell'intera regione (32×32 settori):
  * colore per tipo di terreno e quota, spiagge e acque basse lungo le rive,
  * rilievo con luce da nord-ovest. `samples` è il numero di campioni per settore.
  */
@@ -461,13 +463,15 @@ function drawRegionOverlays(ctx: CanvasRenderingContext2D, rivers: { x: number; 
   ctx.restore();
 }
 
-const MAP_SAMPLES = 48; // campioni per settore della mappa di sfondo (768×768)
+const MAP_SAMPLES = 24; // campioni per settore della mappa di sfondo (768×768 a 32 settori)
 const MAP_CANVAS = 1024; // risoluzione interna del canvas della vista regione
 
-function RegionCanvas({ seed, cities, selected, onSelect }: {
+function RegionCanvas({ seed, cities, selected, plotW, plotH, onSelect }: {
   seed: string;
   cities: RegionCitySummary[];
   selected: { x: number; y: number } | null;
+  plotW: number;
+  plotH: number;
   onSelect: (sx: number, sy: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -521,10 +525,26 @@ function RegionCanvas({ seed, cities, selected, onSelect }: {
     ctx.drawImage(base.canvas, 0, 0, C, C);
     drawRegionOverlays(ctx, base.rivers, C);
 
-    // --- città fondate: medaglione con mini skyline
+    // --- città fondate: lotto (anche grande o rettangolare) e medaglione skyline
     for (const c of cities) {
-      const x = (c.sector_x + 0.5) * SP;
-      const y = (c.sector_y + 0.5) * SP;
+      const pr = plotOf(c);
+      const rx = pr.x * SP;
+      const ry = pr.y * SP;
+      const rw = pr.w * SP;
+      const rh = pr.h * SP;
+      ctx.save();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.08)';
+      roundRectPath(ctx, rx + 2, ry + 2, rw - 4, rh - 4, 7);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      roundRectPath(ctx, rx + 2, ry + 2, rw - 4, rh - 4, 7);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      const x = (c.sector_x + pr.w / 2) * SP;
+      const y = (c.sector_y + pr.h / 2) * SP;
       const glow = ctx.createRadialGradient(x, y, 2, x, y, 30);
       glow.addColorStop(0, 'rgba(253, 224, 71, 0.32)');
       glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
@@ -557,15 +577,32 @@ function RegionCanvas({ seed, cities, selected, onSelect }: {
       ctx.stroke();
       ctx.restore();
     }
-    if (hover && (!selected || hover.x !== selected.x || hover.y !== selected.y)) {
-      roundRectPath(ctx, hover.x * SP + 3, hover.y * SP + 3, SP - 6, SP - 6, 8);
-      ctx.fillStyle = 'rgba(255,255,255,0.07)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    if (hover) {
+      // anteprima del lotto da fondare (misura scelta) se il settore è libero
+      const occupied = cities.some((c) => plotContains(plotOf(c), hover.x, hover.y));
+      if (!occupied) {
+        const fits = hover.x + plotW <= SECTORS && hover.y + plotH <= SECTORS;
+        const mine = { x: hover.x, y: hover.y, w: plotW, h: plotH };
+        const clash = cities.some((c) => plotsOverlap(plotOf(c), mine));
+        ctx.save();
+        ctx.fillStyle = fits && !clash ? 'rgba(56, 189, 248, 0.2)' : 'rgba(244, 63, 94, 0.2)';
+        roundRectPath(ctx, hover.x * SP + 3, hover.y * SP + 3, plotW * SP - 6, plotH * SP - 6, 8);
+        ctx.fill();
+        ctx.strokeStyle = fits && !clash ? '#38bdf8' : '#fb7185';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (!selected || hover.x !== selected.x || hover.y !== selected.y) {
+        roundRectPath(ctx, hover.x * SP + 3, hover.y * SP + 3, SP - 6, SP - 6, 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.07)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
-  }, [seed, previews, cities, selected, hover]);
+  }, [seed, previews, cities, selected, hover, plotW, plotH]);
 
   function sectorAt(e: MouseEvent<HTMLCanvasElement>) {
     const cv = e.currentTarget;
@@ -579,7 +616,8 @@ function RegionCanvas({ seed, cities, selected, onSelect }: {
   }
 
   const hoverKind = hover ? sectorKinds[hover.y * SECTORS + hover.x] : null;
-  const hoverCity = hover ? cities.some((c) => c.sector_x === hover.x && c.sector_y === hover.y) : false;
+  const hoverPlot = hover ? cities.find((c) => plotContains(plotOf(c), hover.x, hover.y)) : undefined;
+  const hoverCity = !!hoverPlot;
 
   return (
     <div className="relative">
@@ -607,7 +645,7 @@ function RegionCanvas({ seed, cities, selected, onSelect }: {
           {hoverCity && (
             <>
               <span className="text-slate-500">·</span>
-              <span className="text-amber-300">City</span>
+              <span className="text-amber-300">{hoverPlot?.name ?? 'City'}{hoverPlot && (plotOf(hoverPlot).w > 1 || plotOf(hoverPlot).h > 1) ? ` (${plotOf(hoverPlot).w}×${plotOf(hoverPlot).h})` : ''}</span>
             </>
           )}
         </div>
@@ -626,7 +664,12 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ x: number; y: number } | null>(null);
   const [cityName, setCityName] = useState('New City');
+  const [plotW, setPlotW] = useState(1);
+  const [plotH, setPlotH] = useState(1);
   const [pending, setPending] = useState(false);
+  const [localKey, setLocalKey] = useState(0);
+  const [confirm, setConfirm] = useState<null | 'reset' | 'deleteCity' | 'deleteRegion'>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -638,16 +681,18 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
         if (!alive) return;
         setDetail({ region: data.region, cities: data.cities ?? [] });
         setError(null);
+        setConfirm(null);
       } catch (e) {
         if (!alive) return;
         setError(e instanceof Error ? e.message : 'Region not found.');
       }
     })();
     return () => { alive = false; };
-  }, [regionId, refreshKey]);
+  }, [regionId, refreshKey, localKey]);
 
+  // la città selezionata è quella il cui lotto contiene il settore cliccato
   const selectedCity = useMemo(
-    () => detail?.cities.find((c) => c.sector_x === selected?.x && c.sector_y === selected?.y) ?? null,
+    () => detail?.cities.find((c) => !!selected && plotContains(plotOf(c), selected.x, selected.y)) ?? null,
     [detail, selected],
   );
   const selectedTerrain = useMemo(() => {
@@ -659,13 +704,17 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     if (!selected || pending) return;
     const n = cityName.trim();
     if (n.length < 1) { setError('Give the city a name.'); return; }
+    if (selected.x + plotW > SECTORS || selected.y + plotH > SECTORS) {
+      setError('The city lot does not fit in the region: choose a free sector or a smaller lot.');
+      return;
+    }
     setPending(true);
     setError(null);
     try {
       const res = await fetch(`/api/regions/${regionId}/cities`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: n, sector_x: selected.x, sector_y: selected.y }),
+        body: JSON.stringify({ name: n, sector_x: selected.x, sector_y: selected.y, plot_w: plotW, plot_h: plotH }),
       });
       const data = (await res.json().catch(() => ({}))) as { city?: { id: string }; error?: string };
       if (!res.ok || !data.city) throw new Error(data.error ?? 'Founding failed.');
@@ -677,6 +726,57 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     }
   }
 
+  /** Reset della città: mappa e stato ripartono da zero, nome e lotto restano. */
+  async function resetCity(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/cities/${id}/reset`, { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Reset failed.');
+      setLocalKey((k) => k + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Reset failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Elimina la città: il suo lotto torna libero nella regione. */
+  async function deleteCity(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/cities/${id}`, { method: 'DELETE' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Delete failed.');
+      setSelected(null);
+      setLocalKey((k) => k + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Elimina l'intera regione (con tutte le sue città). */
+  async function deleteRegion() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/regions/${regionId}`, { method: 'DELETE' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Delete failed.');
+      onBack();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed.');
+      setBusy(false);
+    }
+  }
+
   const legend: [string, string][] = [
     ['#58884e', 'Plains'], ['#2a5a3a', 'Forest'], ['#7e7868', 'Rocky hills'], ['#d3c397', 'Beach'],
     ['#3a78ae', 'Lake'], ['#5094cd', 'River'], ['#e8f0f8', 'Snow'],
@@ -685,10 +785,34 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-5 overflow-y-auto px-4 py-6 lg:flex-row">
       <div className="min-w-0 flex-1 lg:max-w-[min(100%,calc(100dvh-10rem))]">
-        <div className="mb-3 flex items-center gap-3">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
           <button onClick={onBack} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/10">← Regions</button>
           <h2 className="truncate text-xl font-semibold text-white">{detail?.region.name ?? 'Region'}</h2>
-          {detail && <span className="hidden text-xs text-slate-500 sm:inline">seed {detail.region.seed}</span>}
+          {detail && <span className="hidden text-xs text-slate-500 sm:inline">seed {detail.region.seed} · {SECTORS}×{SECTORS} sectors</span>}
+          <div className="ml-auto flex items-center gap-2">
+            {confirm === 'deleteRegion' ? (
+              <>
+                <span className="text-xs text-rose-200">Delete the whole region and its cities?</span>
+                <button
+                  onClick={() => void deleteRegion()}
+                  disabled={busy}
+                  className="rounded-lg border border-rose-400/40 bg-rose-500/25 px-3 py-1.5 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/40 disabled:opacity-50"
+                >
+                  {busy ? 'Deleting…' : 'Yes, delete region'}
+                </button>
+                <button onClick={() => setConfirm(null)} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/10">
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => setConfirm('deleteRegion')}
+                className="rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200 transition hover:bg-rose-500/20"
+              >
+                Delete region
+              </button>
+            )}
+          </div>
         </div>
 
         {error && (
@@ -701,15 +825,17 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               seed={detail.region.seed}
               cities={detail.cities}
               selected={selected}
-              onSelect={(x, y) => { setSelected({ x, y }); setError(null); }}
+              plotW={plotW}
+              plotH={plotH}
+              onSelect={(x, y) => { setSelected({ x, y }); setError(null); setConfirm(null); }}
             />
             {detail.cities.map((c) => (
               <div
                 key={c.id}
                 className="pointer-events-none absolute rounded bg-slate-950/75 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 shadow"
                 style={{
-                  left: `${((c.sector_x + 0.5) / SECTORS) * 100}%`,
-                  top: `${((c.sector_y + 0.5) / SECTORS) * 100}%`,
+                  left: `${((c.sector_x + (c.plot_w ?? 1) / 2) / SECTORS) * 100}%`,
+                  top: `${((c.sector_y + (c.plot_h ?? 1) / 2) / SECTORS) * 100}%`,
                   transform: 'translate(-50%, 14px)',
                 }}
               >
@@ -759,6 +885,9 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                       {selectedCity.month + 1}/{selectedCity.year} · {selectedCity.population.toLocaleString('en-US')} residents
                     </div>
                     <div className="text-xs text-slate-500">Funds: § {selectedCity.funds.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+                    <div className="mt-1 text-[11px] text-slate-400">
+                      Lot: {(selectedCity.plot_w ?? 1)}×{(selectedCity.plot_h ?? 1)} sectors · {((selectedCity.plot_w ?? 1) * SECTOR_W)}×{((selectedCity.plot_h ?? 1) * SECTOR_H)} tiles
+                    </div>
                   </div>
                   <button
                     onClick={() => onOpenCity(selectedCity.id)}
@@ -766,10 +895,72 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                   >
                     Play in this city →
                   </button>
+                  {confirm === 'reset' ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => void resetCity(selectedCity.id)}
+                        disabled={busy}
+                        className="flex-1 rounded-lg border border-amber-400/40 bg-amber-500/20 px-2 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-50"
+                      >
+                        {busy ? 'Resetting…' : 'Yes, reset city'}
+                      </button>
+                      <button onClick={() => setConfirm(null)} className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-200 hover:bg-white/10">Cancel</button>
+                    </div>
+                  ) : confirm === 'deleteCity' ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => void deleteCity(selectedCity.id)}
+                        disabled={busy}
+                        className="flex-1 rounded-lg border border-rose-400/40 bg-rose-500/25 px-2 py-1.5 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/40 disabled:opacity-50"
+                      >
+                        {busy ? 'Deleting…' : 'Yes, delete city'}
+                      </button>
+                      <button onClick={() => setConfirm(null)} className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-200 hover:bg-white/10">Cancel</button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setConfirm('reset')}
+                        className="flex-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-200 transition hover:bg-white/10"
+                      >
+                        Reset city
+                      </button>
+                      <button
+                        onClick={() => setConfirm('deleteCity')}
+                        className="flex-1 rounded-lg border border-rose-400/25 bg-rose-500/10 px-2 py-1.5 text-xs text-rose-200 transition hover:bg-rose-500/20"
+                      >
+                        Delete city
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="mt-4 space-y-2">
                   <p className="text-xs text-slate-400">Free sector: found a new city here. Its land, river and highways will connect to the neighboring sectors.</p>
+                  <div>
+                    <div className="mb-1 text-[11px] text-slate-400">City lot: choose the size (bigger lots can be rectangular)</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        [1, 1, 'Small 1×1', '256×256'],
+                        [2, 1, 'Wide 2×1', '512×256'],
+                        [1, 2, 'Tall 1×2', '256×512'],
+                        [2, 2, 'Metropolis 2×2', '512×512'],
+                      ] as [number, number, string, string][]).map(([w, h, label, tiles]) => (
+                        <button
+                          key={`${w}x${h}`}
+                          onClick={() => { setPlotW(w); setPlotH(h); }}
+                          className={`rounded-lg border px-2 py-1.5 text-left text-[11px] transition ${
+                            plotW === w && plotH === h
+                              ? 'border-sky-400 bg-sky-500/25 text-white'
+                              : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="block font-semibold">{label}</span>
+                          <span className="block text-[10px] text-slate-400">{tiles} tiles · {w}×{h} sectors</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <input
                     value={cityName}
                     onChange={(e) => setCityName(e.target.value)}
@@ -804,7 +995,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                     className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-slate-200 transition hover:bg-white/5"
                   >
                     <span className="truncate">{c.name}</span>
-                    <span className="shrink-0 text-xs text-slate-500">({c.sector_x},{c.sector_y}) · {c.population.toLocaleString('en-US')}</span>
+                    <span className="shrink-0 text-xs text-slate-500">({c.sector_x},{c.sector_y}){(c.plot_w ?? 1) > 1 || (c.plot_h ?? 1) > 1 ? ` ${c.plot_w ?? 1}×${c.plot_h ?? 1}` : ''} · {c.population.toLocaleString('en-US')}</span>
                   </button>
                 </li>
               ))}

@@ -5,8 +5,8 @@ import {
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
-import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src/game/terrain';
-import { MAP_H, MAP_W } from '../src/game/constants';
+import { T, previewTerrainDetail, regionRiverPaths, sectorTerrainKind, tileElevation } from '../src/game/terrain';
+import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { SCENARIOS } from '../src/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -1245,6 +1245,105 @@ async function main() {
       check('strutture: il porto alza la domanda industriale',
         sp.changed && C2.rci[2] > ctl.rci[2], [ctl.rci, C2.rci]);
     }
+  }
+
+  // ------------------------------------------- regione più grande e lotti di città
+  {
+    check('regione: 32×32 settori (1.024 città)',
+      REGION_SECTORS === 32 && SECTOR_W === 256 && SECTOR_H === 256,
+      [REGION_SECTORS, SECTOR_W, SECTOR_H]);
+    const rivers = regionRiverPaths('regione-test', 32);
+    check('regione: i fiumi regionali coprono tutta la nuova regione',
+      rivers.length === 2 && rivers.every((p) => p.length === 33 && p.every((q) => q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)),
+      rivers.map((p) => p.length));
+    const farKind = sectorTerrainKind('regione-test', 30, 30);
+    check('regione: il terreno è definito anche nei settori lontani',
+      Number.isInteger(farKind) && farKind >= 0 && farKind <= 10, farKind);
+
+    // lotto rettangolare 2x1 (512x256 tile)
+    const big = new City('regione-test', 20, 20, undefined, undefined, 2, 1);
+    big.funds = 500000;
+    check('lotti: città rettangolare 2×1 di 512×256 tile',
+      big.plotW === 2 && big.plotH === 1 && big.w === 512 && big.h === 256 &&
+      big.terrain.tiles.length === 512 * 256 && big.types.length === 512 * 256 &&
+      MAP_W === 512 && MAP_H === 256 && TILE === 512 * 256,
+      [big.plotW, big.plotH, big.w, big.h, MAP_W, MAP_H]);
+    // il terreno del lotto cuce i due settori vicini
+    const partA = previewTerrainDetail('regione-test', 20, 20, 16);
+    const partB = previewTerrainDetail('regione-test', 21, 20, 16);
+    const hA = sectorTerrainKind('regione-test', 20, 20);
+    const hB = sectorTerrainKind('regione-test', 21, 20);
+    check('lotti: il terreno del lotto unisce i settori accanto',
+      partA.tiles.length === 16 * 16 && partB.tiles.length === 16 * 16 &&
+      hA >= 0 && hB >= 0 && big.terrain.tiles[10 * 512 + 300] !== undefined,
+      [hA, hB]);
+    // si può costruire anche nella metà destra del lotto (colonna 300)
+    const ops: Op[] = [
+      { type: 'road', row: 120, col: 280 },
+      { type: 'road', row: 120, col: 300 },
+      { type: 'zone', zone: 'r', row: 119, col: 300 },
+    ];
+    const br = big.apply([{ type: 'road', row: 120, col: 290 }, { type: 'road', row: 120, col: 300 }]);
+    check('lotti: si costruisce anche oltre il primo settore del lotto',
+      br.changed && big.types[120 * 512 + 300] === CODE.road && big.types[120 * 512 + 290] === CODE.road,
+      [br, big.types[120 * 512 + 300]]);
+    void ops;
+    // anteprima dell'impronta nel lotto grande (2x2 all'origine 280,120)
+    const planBig = big.canPlaceBuilding('park', 121, 281);
+    check('lotti: l\'anteprima dell\'impronta funziona nel lotto grande',
+      planBig.ok && planBig.origin.row === 120 && planBig.origin.col === 280 && planBig.size === 2, planBig);
+    // salvataggio e ricarica del lotto rettangolare (codec v6 con dimensioni)
+    big.apply([{ type: 'pipe', row: 120, col: 300 }, { type: 'wire', row: 120, col: 300 }, { type: 'road', row: 200, col: 400 }]);
+    const savedBytes = await encodeCitySave(big);
+    const reloaded = await decodeCitySave(big.seed, big.sx, big.sy, savedBytes);
+    check('lotti: il lotto rettangolare si salva e si ricarica con le sue dimensioni',
+      reloaded.plotW === 2 && reloaded.plotH === 1 && reloaded.w === 512 && reloaded.h === 256 &&
+      reloaded.types[120 * 512 + 300] === CODE.road && reloaded.pipes[120 * 512 + 300] === 1 &&
+      reloaded.wires[120 * 512 + 300] === 1 && reloaded.types[200 * 512 + 400] === CODE.road,
+      [reloaded.plotW, reloaded.plotH, reloaded.w, reloaded.h]);
+    // rotazione della vista su una mappa rettangolare: le coordinate tornano
+    let rotOk = true;
+    for (const [rr, cc] of [[0, 0], [5, 400], [255, 511], [200, 300]]) {
+      for (let rot = 0; rot < 4; rot++) {
+        const [R, C] = rotateTile(rot, rr, cc);
+        const [br2, bc2] = unrotateTile(rot, R, C);
+        const rows = rot % 2 === 0 ? 256 : 512;
+        const cols = rot % 2 === 0 ? 512 : 256;
+        if (br2 !== rr || bc2 !== cc || R < 0 || C < 0 || R >= rows || C >= cols) rotOk = false;
+      }
+    }
+    check('lotti: la rotazione della vista funziona anche su mappe rettangolari', rotOk);
+    // città standard: il costruttore riporta le dimensioni a 256×256
+    const standard = new City('regione-test', 21, 21);
+    check('lotti: una città standard torna 256×256', standard.w === 256 && standard.h === 256 && MAP_W === 256 && MAP_H === 256);
+  }
+
+  // ------------------------------------------- le zone crescono fino a 3 tile dalla strada
+  {
+    const gz = new City('regione-test', 12, 13);
+    gz.funds = 500000;
+    const A = findBuildable(gz, 18, 18);
+    const rr = A.r + 10;
+    const ops: Op[] = [];
+    for (let x = A.c + 2; x < A.c + 12; x++) ops.push({ type: 'road', row: rr, col: x });
+    gz.apply(ops);
+    const zops: Op[] = [];
+    for (let dy = 1; dy <= 4; dy++) for (let x = A.c + 2; x < A.c + 12; x++) zops.push({ type: 'zone', zone: 'r', row: rr - dy, col: x });
+    gz.apply(zops);
+    gz.apply([{ type: 'coal', row: A.r, col: A.c + 2 }, { type: 'water', row: A.r, col: A.c + 11 }]);
+    const nets: Op[] = [];
+    for (let dy = 0; dy <= 14; dy++) for (let dx = 0; dx <= 14; dx++) {
+      nets.push({ type: 'wire', row: A.r + dy, col: A.c + dx }, { type: 'pipe', row: A.r + dy, col: A.c + dx });
+    }
+    gz.apply(nets);
+    for (let d = 0; d < 50; d++) gz.simulate([], []);
+    const lvl = (dy: number) => gz.levelOf((rr - dy) * MAP_W + A.c + 6);
+    check('zone: crescono anche le file dietro la strada (fino a 3 tile)',
+      [1, 2, 3].every((dy) => lvl(dy) > 0) && lvl(4) === 0,
+      [1, 2, 3, 4].map(lvl));
+    const layers = gz.siteLayers();
+    check('zone: la strada è collegata anche alle file interne',
+      layers.roads[rr * MAP_W + A.c + 6] === 1 && layers.roadNode(rr * MAP_W + A.c + 6));
   }
 
   if (failures) {

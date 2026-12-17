@@ -1,15 +1,33 @@
 // ---------------------------------------------------------------------------
-// Una "città" qui è un settore di una REGIONE MOLTO GRANDE: fino a 16x16 settori
-// (256 città interconnettibili), ognuna con 256x256 tile. I settori confinanti
-// condividono energia, acqua, traffico, inquinamento e domanda casa/lavoro.
+// Una "città" qui è un'area di tile di una REGIONE MOLTO GRANDE: fino a
+// 32x32 settori (1.024 città interconnettibili). Ogni settore è 256x256 tile;
+// una città può occupare un lotto di più settori (1x1, 2x1, 1x2, 2x2), anche
+// rettangolare: le dimensioni attive della mappa sono MAP_W x MAP_H e si
+// impostano con setCitySize prima di costruire/renderizzare una città.
 // ---------------------------------------------------------------------------
 
-export const MAP_W = 256;
-export const MAP_H = 256;
-export const SECTOR = 16;
-export const TILE = MAP_W * MAP_H;
+/** Settori per lato della regione (32x32 = 1.024 città). */
+export const REGION_SECTORS = 32;
+/** Lato di un settore in tile (sempre 256x256). */
+export const SECTOR_W = 256;
+export const SECTOR_H = 256;
+export const SECTOR_TILE = SECTOR_W * SECTOR_H;
+/** Lato massimo di un lotto di città, in settori. */
+export const MAX_PLOT = 2;
 
-export const METERS_PER_TILE = 8; // 1 tile ≈ 8 m → città ≈ 2,1 km × 2,1 km
+/** Dimensioni attive della città (mappa corrente): si aggiornano con setCitySize. */
+export let MAP_W = SECTOR_W;
+export let MAP_H = SECTOR_H;
+export let TILE = MAP_W * MAP_H;
+export const SECTOR = 16;
+
+export function setCitySize(w: number, h: number) {
+  MAP_W = Math.max(1, Math.round(w));
+  MAP_H = Math.max(1, Math.round(h));
+  TILE = MAP_W * MAP_H;
+}
+
+export const METERS_PER_TILE = 8; // 1 tile ≈ 8 m → settore ≈ 2,1 km × 2,1 km
 
 export const POWER_CAPACITY = 1200;
 export const WATER_CAPACITY_KCU = 700;

@@ -1,4 +1,4 @@
-import { MAP_W, MAP_H, TILE } from './constants';
+import { REGION_SECTORS, SECTOR_W, SECTOR_H, SECTOR_TILE } from './constants';
 import { fbm, valueNoise2D } from './rng';
 
 // Tipi di tile del terreno (8 bit, deflazione con RLE)
@@ -27,8 +27,8 @@ export interface Terrain {
 
 // Il fiume attraversa l'intera regione da nord a sud: il suo centro è in
 // coordinate MONDO, quindi passa da un settore all'altro senza scalini.
-const RIVER_WORLD_X = 8.5 * MAP_W;
-const RIVER_WORLD_Y = 8.5 * MAP_H;
+const RIVER_WORLD_X = 8.5 * SECTOR_W;
+const RIVER_WORLD_Y = 8.5 * SECTOR_H;
 
 function seedNumber(seed: string) {
   let h = 0;
@@ -74,11 +74,15 @@ function baseTileAt(seedNum: number, wx: number, wy: number): { tile: number; he
 
   const dx = Math.abs(wx - riverCenterX(seedNum, wy));
   const dy = Math.abs(wy - riverCenterY(seedNum, wx));
-  if (dx <= 1.6 || dy <= 1.6) {
-    tile = T.RIVER;
-  } else if ((dx <= 3.8 || dy <= 3.8) && tile !== T.RIVER) {
-    tile = T.SAND;
-    height = 0;
+  // il fiume attraversa la terraferma e sfocia nel lago/mare senza lasciare
+  // lingue di sabbia in mezzo all'acqua
+  if (tile !== T.WATER) {
+    if (dx <= 1.6 || dy <= 1.6) {
+      tile = T.RIVER;
+    } else if (dx <= 3.8 || dy <= 3.8) {
+      tile = T.SAND;
+      height = 0;
+    }
   }
   return { tile, height, raw };
 }
@@ -90,14 +94,14 @@ export function terrainKindAt(seed: string, wx: number, wy: number): number {
 
 /** Tipo di tile dominante del settore (campione al centro), per le etichette. */
 export function sectorTerrainKind(seed: string, sx: number, sy: number): number {
-  return terrainKindAt(seed, sx * MAP_W + (MAP_W >> 1), sy * MAP_H + (MAP_H >> 1));
+  return terrainKindAt(seed, sx * SECTOR_W + (SECTOR_W >> 1), sy * SECTOR_H + (SECTOR_H >> 1));
 }
 
 /** Punti normalizzati 0..1 dei due fiumi regionali, per il tracciato vettoriale. */
 export function regionRiverPaths(seed: string, samples = 160): { x: number; y: number }[][] {
   const seedNum = seedNumber(seed);
-  const W = 16 * MAP_W;
-  const H = 16 * MAP_H;
+  const W = REGION_SECTORS * SECTOR_W;
+  const H = REGION_SECTORS * SECTOR_H;
   const vertical: { x: number; y: number }[] = [];
   const horizontal: { x: number; y: number }[] = [];
   for (let i = 0; i <= samples; i++) {
@@ -118,31 +122,79 @@ export function regionRiverPaths(seed: string, samples = 160): { x: number; y: n
  */
 export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
   const seedNum = seedNumber(seed);
-  const tiles = new Uint8Array(TILE);
-  const height = new Float32Array(TILE);
-  const ox = sx * MAP_W;
-  const oy = sy * MAP_H;
+  const tiles = new Uint8Array(SECTOR_TILE);
+  const height = new Float32Array(SECTOR_TILE);
+  const ox = sx * SECTOR_W;
+  const oy = sy * SECTOR_H;
   const hRow = sy % 2 === 1;
   const hCol = sx % 2 === 1;
   const railRow = sy % 4 === 0;
   const railCol = sx % 4 === 0;
 
-  for (let y = 0; y < MAP_H; y++) {
+  for (let y = 0; y < SECTOR_H; y++) {
     const wy = oy + y;
-    for (let x = 0; x < MAP_W; x++) {
+    for (let x = 0; x < SECTOR_W; x++) {
       const wx = ox + x;
-      const i = y * MAP_W + x;
+      const i = y * SECTOR_W + x;
       const { tile, height: e } = baseTileAt(seedNum, wx, wy);
       height[i] = e;
       let t = tile;
       // autostrade regionali: una orizzontale sulle righe dispari di settori e
       // una verticale sulle colonne dispari, così si collegano tra i settori.
-      if (hRow && y >= (MAP_H >> 1) - 1 && y <= (MAP_H >> 1) + 1) t = T.HIGHWAY;
-      if (hCol && x >= (MAP_W >> 1) - 1 && x <= (MAP_W >> 1) + 1) t = T.HIGHWAY;
+      if (hRow && y >= (SECTOR_H >> 1) - 1 && y <= (SECTOR_H >> 1) + 1) t = T.HIGHWAY;
+      if (hCol && x >= (SECTOR_W >> 1) - 1 && x <= (SECTOR_W >> 1) + 1) t = T.HIGHWAY;
       // ferrovia interregionale: corsia singola sulle bande multiple di 4
-      if (railRow && y === (MAP_H >> 2)) t = T.RAIL;
-      if (railCol && x === Math.floor((MAP_W * 3) / 4)) t = T.RAIL;
+      if (railRow && y === (SECTOR_H >> 2)) t = T.RAIL;
+      if (railCol && x === Math.floor((SECTOR_W * 3) / 4)) t = T.RAIL;
       tiles[i] = t;
+    }
+  }
+  // lisciatura leggera del rilievo (4-2-1): riduce i gradini di un solo tile
+  // mantenendo la continuità tra settori vicini
+  const src = height.slice();
+  const rawH = (wy2: number, wx2: number) => {
+    if (wy2 >= oy && wy2 < oy + SECTOR_H && wx2 >= ox && wx2 < ox + SECTOR_W) {
+      return src[(wy2 - oy) * SECTOR_W + (wx2 - ox)];
+    }
+    return baseTileAt(seedNum, wx2, wy2).height;
+  };
+  for (let y = 0; y < SECTOR_H; y++) {
+    const wy = oy + y;
+    for (let x = 0; x < SECTOR_W; x++) {
+      const i = y * SECTOR_W + x;
+      const t = tiles[i];
+      if (t === T.WATER || t === T.RIVER || t === T.SAND) {
+        if (t === T.WATER) height[i] = 0;
+        continue;
+      }
+      const wx = ox + x;
+      const s2 = rawH(wy - 1, wx) + rawH(wy + 1, wx) + rawH(wy, wx - 1) + rawH(wy, wx + 1);
+      const d2 = rawH(wy - 1, wx - 1) + rawH(wy - 1, wx + 1) + rawH(wy + 1, wx - 1) + rawH(wy + 1, wx + 1);
+      height[i] = Math.max(0, Math.min(1, (src[i] * 4 + s2 * 2 + d2) / 16));
+    }
+  }
+  return { tiles, height };
+}
+
+/**
+ * Terreno di una città-lotto di plotW x plotH settori (anche rettangolare):
+ * cuce i settori vicini in un'unica mappa continua di tile.
+ */
+export function generateTerrainArea(seed: string, sx: number, sy: number, plotW = 1, plotH = 1): Terrain {
+  const w = plotW * SECTOR_W;
+  const h = plotH * SECTOR_H;
+  if (plotW === 1 && plotH === 1) return generateTerrain(seed, sx, sy);
+  const tiles = new Uint8Array(w * h);
+  const height = new Float32Array(w * h);
+  for (let dy = 0; dy < plotH; dy++) {
+    for (let dx = 0; dx < plotW; dx++) {
+      const part = generateTerrain(seed, sx + dx, sy + dy);
+      for (let y = 0; y < SECTOR_H; y++) {
+        const src = y * SECTOR_W;
+        const dst = (dy * SECTOR_H + y) * w + dx * SECTOR_W;
+        tiles.set(part.tiles.subarray(src, src + SECTOR_W), dst);
+        height.set(part.height.subarray(src, src + SECTOR_W), dst);
+      }
     }
   }
   return { tiles, height };
@@ -162,9 +214,9 @@ export function previewTerrainDetail(seed: string, sx: number, sy: number, n = 1
   const seedNum = seedNumber(seed);
   const tiles = new Uint8Array(n * n);
   const height = new Float32Array(n * n);
-  const ox = sx * MAP_W;
-  const oy = sy * MAP_H;
-  const step = MAP_W / n;
+  const ox = sx * SECTOR_W;
+  const oy = sy * SECTOR_H;
+  const step = SECTOR_W / n;
   for (let y = 0; y < n; y++) {
     const wy = oy + Math.floor((y + 0.5) * step);
     for (let x = 0; x < n; x++) {

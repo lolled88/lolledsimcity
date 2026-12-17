@@ -3,7 +3,8 @@
 City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessun asset, nome o dato del gioco originale: tutto è originale). Pensato per risolvere i due limiti delle mappe classiche: **mappe troppo piccole** e **città non collegate tra loro**.
 
 - Ogni città è un settore **256×256 tile** (≈ 2×2 km) generato in modo deterministico dal seed.
-- Una regione è una griglia **16×16 settori** (fino a **256 città**), con terreno continuo: laghi, altopiani e un **fiume che attraversa i confini** dei settori; autostrade e ferrovie regionali proseguono da un settore all'altro.
+- Una regione è una griglia **32×32 settori** (fino a **1.024 lotti di città**), con terreno continuo: laghi, altopiani e un **fiume che attraversa i confini** dei settori; autostrade e ferrovie regionali proseguono da un settore all'altro.
+- Ogni città occupa un **lotto** di 1×1, 2×1, 1×2 o 2×2 settori (anche rettangolare): 256×256, 512×256, 256×512 o 512×512 tile, con terreno cucito dai settori vicini. Dalla vista regione si può **resettare una città** o **eliminare una città o l'intera regione**.
 - I settori confinanti si scambiano flussi (energia, acqua, inquinamento, traffico, domanda RCI) ad ogni salvataggio.
 - Simulazione giorno per giorno (RCI, servizi, bilancio, advisor, regali, disastri), 32 regolamenti/tasse, vista dati sovrapposta, pannello bilancio.
 - Accesso solo per **utenti registrati** (email + password); ogni utente vede e modifica solo le proprie regioni.
@@ -11,7 +12,7 @@ City builder isometrico per il web, ispirato nello spirito a SimCity 3000 (nessu
 ## Come si gioca
 
 1. Registrati o accedi dalla pagina iniziale.
-2. Crea una regione (nome libero) e entra: vedrai la mappa 16×16 dei settori con l'anteprima del terreno.
+2. Crea una regione (nome libero) e entra: vedrai la mappa 32×32 dei settori con l'anteprima del terreno; scegli il settore e la misura del lotto della città (1×1, 2×1, 1×2, 2×2).
 3. Clicca un settore libero e **fonda una città**; oppure apri una città esistente.
 4. Nella città: barra a sinistra per zone (R/C/I), strade, cavi, tubi, edifici e demolitore; pannello a destra con i dati della città; rotella per lo zoom, trascina con la mano (o barra spaziatrice / tasto destro) per spostarti; `Bilancio` per tasse e regolamenti; `Salva` (e autosalvataggio ogni 15 s) per salvare su Postgres.
 

@@ -96,7 +96,7 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   const city2Id = c2.json.city.id;
   const dup = await c.post(`/api/regions/${regionId}/cities`, { name: 'Doppia', sector_x: 7, sector_y: 7 });
   assert.equal(dup.status, 409);
-  const oob = await c.post(`/api/regions/${regionId}/cities`, { name: 'Fuori', sector_x: 16, sector_y: 0 });
+  const oob = await c.post(`/api/regions/${regionId}/cities`, { name: 'Fuori', sector_x: 32, sector_y: 0 });
   assert.equal(oob.status, 400);
 
   const detail = await c.get(`/api/regions/${regionId}`);
@@ -150,6 +150,63 @@ test('flusso completo: regione, città, salvataggio, vicini, permessi e logout',
   assert.equal(neighborCity.json.incoming[0].kind, 'road');
   assert.equal(neighborCity.json.incoming[0].neighborName, 'Alfa');
   assert.deepEqual(neighborCity.json.incoming[0].tiles, [{ row: 20, col: 0 }]);
+
+  // regione più grande: un settore lontano (30, 30) è valido
+  const far = await c.post(`/api/regions/${regionId}/cities`, { name: 'Lontana', sector_x: 30, sector_y: 30 });
+  assert.equal(far.status, 200);
+  assert.equal(far.json.city.plot_w, 1);
+  assert.equal(far.json.city.plot_h, 1);
+
+  // lotti diversi di città: grande rettangolare 2×1 e controllo delle sovrapposizioni
+  const gamma = await c.post(`/api/regions/${regionId}/cities`, { name: 'Gamma', sector_x: 12, sector_y: 12, plot_w: 2, plot_h: 1 });
+  assert.equal(gamma.status, 200);
+  assert.equal(gamma.json.city.plot_w, 2);
+  assert.equal(gamma.json.city.plot_h, 1);
+  const gammaId = gamma.json.city.id;
+  const overlap = await c.post(`/api/regions/${regionId}/cities`, { name: 'Dentro', sector_x: 13, sector_y: 12 });
+  assert.equal(overlap.status, 409);
+  const gammaDetail = await c.get(`/api/regions/${regionId}`);
+  const gammaRow = gammaDetail.json.cities.find((x) => x.id === gammaId);
+  assert.equal(gammaRow.plot_w, 2);
+  assert.equal(gammaRow.plot_h, 1);
+  const gammaFull = await c.get(`/api/cities/${gammaId}`);
+  assert.equal(gammaFull.json.plot_w, 2);
+  assert.equal(gammaFull.json.plot_h, 1);
+  // il lotto non deve uscire dalla regione
+  const tooBig = await c.post(`/api/regions/${regionId}/cities`, { name: 'Enorme', sector_x: 31, sector_y: 2, plot_w: 2, plot_h: 1 });
+  assert.equal(tooBig.status, 400);
+
+  // vicino a est del lotto di Gamma: il confine lungo è condiviso e il collegamento entra dal suo lato ovest
+  const delta = await c.post(`/api/regions/${regionId}/cities`, { name: 'Delta', sector_x: 14, sector_y: 12 });
+  assert.equal(delta.status, 200);
+  const deltaId = delta.json.city.id;
+  const gammaConnected = await c.get(`/api/cities/${deltaId}`);
+  assert.equal(gammaConnected.json.neighbors.length, 1);
+  assert.equal(gammaConnected.json.neighbors[0].id, gammaId);
+  assert.equal(gammaConnected.json.neighbors[0].plot_w, 2);
+  const gammaSaveState = {
+    ...baseFlow,
+    connections: [{ dir: 'E', kind: 'road', neighborX: 14, neighborY: 12, neighborId: deltaId, neighborName: 'Delta', tiles: [{ row: 10, col: 511 }] }],
+  };
+  assert.equal((await c.put(`/api/cities/${gammaId}`, { data, state: gammaSaveState })).status, 200);
+  const deltaIncoming = await c.get(`/api/cities/${deltaId}`);
+  assert.equal(deltaIncoming.json.incoming.length, 1);
+  assert.equal(deltaIncoming.json.incoming[0].dir, 'W');
+  assert.equal(deltaIncoming.json.incoming[0].kind, 'road');
+  assert.deepEqual(deltaIncoming.json.incoming[0].tiles, [{ row: 10, col: 0 }]);
+
+  // reset di una città: mappa e stato ripartono da zero, nome e lotto restano
+  assert.equal((await c.post(`/api/cities/${gammaId}/reset`)).status, 200);
+  const gammaReset = await c.get(`/api/cities/${gammaId}`);
+  assert.equal(gammaReset.json.data, null);
+  assert.equal(gammaReset.json.state.funds, 30000);
+  assert.equal(gammaReset.json.name, 'Gamma');
+  assert.equal(gammaReset.json.plot_w, 2);
+  // eliminazione di una città: il settore torna libero
+  assert.equal((await c.del(`/api/cities/${deltaId}`)).status, 200);
+  assert.equal((await c.get(`/api/cities/${deltaId}`)).status, 404);
+  const afterDelete = await c.post(`/api/regions/${regionId}/cities`, { name: 'Delta bis', sector_x: 14, sector_y: 12 });
+  assert.equal(afterDelete.status, 200);
 
   const other = new Client();
   const otherReg = await other.post('/api/auth/register', { name: 'Altro', email: `e2e-alt-${uid}@example.com`, password: 'password123' });

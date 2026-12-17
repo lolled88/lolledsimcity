@@ -10,6 +10,8 @@ interface CityRow {
   name: string;
   sector_x: number;
   sector_y: number;
+  plot_w: number;
+  plot_h: number;
   updated_at: Date;
   state: Partial<CityState> | null;
 }
@@ -28,7 +30,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     );
     if (!reg.rows.length) return Response.json({ error: 'Region not found.' }, { status: 404 });
     const rows = await query<CityRow>(
-      'SELECT id, name, sector_x, sector_y, updated_at, state FROM cities WHERE region_id = $1 ORDER BY sector_y, sector_x',
+      'SELECT id, name, sector_x, sector_y, plot_w, plot_h, updated_at, state FROM cities WHERE region_id = $1 ORDER BY sector_y, sector_x',
       [id],
     );
     const cities: RegionCitySummary[] = rows.rows.map((c) => {
@@ -39,6 +41,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         name: c.name,
         sector_x: c.sector_x,
         sector_y: c.sector_y,
+        plot_w: c.plot_w,
+        plot_h: c.plot_h,
         updated_at: new Date(c.updated_at).toISOString(),
         population: Number(stats?.population ?? 0),
         funds: Number(st.funds ?? 0),

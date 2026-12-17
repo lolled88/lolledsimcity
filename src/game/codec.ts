@@ -2,10 +2,11 @@
 // Formato di salvataggio (sempre DEFLATE, per stare comodamente in una colonna
 // `bytea` di Postgres anche a mappa piena). Il formato è "knobs" + RLE:
 //   4 byte  magic "SC3W"
-//   1 byte  versione (5; il decoder accetta anche la 2, la 3 e la 4)
+//   1 byte  versione (6; il decoder accetta anche la 2, la 3, la 4 e la 5)
 //   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato, bit3 = condutture, bit4 = elettricità)
+//   se versione 6: varint width, varint height (mappa anche rettangolare, es. 512×256)
 //   varint  length(mappa)
-//   4 * 65536 byte  levA levB levR levC (contatore di livello per tile, 0..3)
+//   4 * width*height byte  levA levB levR levC (contatore di livello per tile, 0..3)
 //   mappa   = coppie (varint runs, byte valore) di tile
 //   se bit3: RLE delle condutture (1 = tubo dell'acqua sotterraneo)
 //   se bit4: RLE dell'elettricità (1 = linea elettrica)
@@ -14,11 +15,12 @@
 // A valle: zlib (node) o DecompressionStream (browser).
 // ---------------------------------------------------------------------------
 
-import { TILE } from './constants';
+import { MAP_W, MAP_H } from './constants';
 import { KNOB_COUNT } from './city';
 
 const MAGIC = 0x53433357; // SC3W
-const VERSION = 5;
+const VERSION = 6;
+const MAX_DIM = 1024;
 const VERSION_MIN = 2;
 const F_TERRAIN = 4;
 const F_PIPES = 8;
@@ -40,7 +42,11 @@ export interface SavedKnob {
 export function encodeCity(
   types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array,
   knobs?: SavedKnob[], terrain?: SavedTerrain, pipes?: Uint8Array, wires?: Uint8Array,
+  width = MAP_W, height = MAP_H,
 ): Uint8Array {
+  const W = Math.max(1, Math.round(width));
+  const H = Math.max(1, Math.round(height));
+  const TILE = W * H;
   // dimensione massima: header + 4 livelli + RLE peggiore (2 byte per tile) * 5 + knob
   const buf = new Uint8Array(32 + TILE * 16 + KNOB_COUNT * 4);
   let p = 0;
@@ -74,6 +80,8 @@ export function encodeCity(
   buf[p++] = VERSION;
   buf[p++] = (includeKnobs ? 2 : 0) | (includeTerrain ? F_TERRAIN : 0) |
     (includePipes ? F_PIPES : 0) | (includeWires ? F_WIRES : 0);
+  varint(W);
+  varint(H);
   varint(TILE);
   for (const lev of [levA, levB, levR, levC]) {
     for (let i = 0; i < TILE; i++) buf[p++] = lev[i] & 0xff;
@@ -107,6 +115,9 @@ export interface DecodedCity {
   pipes?: Uint8Array;
   /** linee elettriche (1 = palo/linea) */
   wires?: Uint8Array;
+  /** dimensioni della mappa decodificata (in tile) */
+  width: number;
+  height: number;
 }
 
 export function decodeCity(buf: Uint8Array): DecodedCity {
@@ -131,6 +142,14 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
   const version = u8();
   if (version < VERSION_MIN || version > VERSION) throw new Error('Versione salvataggio non supportata: ' + version);
   const flags = u8();
+  let width = 256;
+  let height = 256;
+  if (version >= 6) {
+    width = readVarint();
+    height = readVarint();
+    if (width < 16 || height < 16 || width > MAX_DIM || height > MAX_DIM) throw new Error('Dimensione mappa non valida');
+  }
+  const TILE = width * height;
   const len = readVarint();
   if (len !== TILE) throw new Error('Dimensione mappa non compatibile');
   const levels = [new Uint8Array(TILE), new Uint8Array(TILE), new Uint8Array(TILE), new Uint8Array(TILE)];
@@ -179,7 +198,7 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
     for (let i = 0; i < TILE; i++) height[i] = hq[i] / 255;
     terrain = { tiles, height };
   }
-  return { types, levA, levB, levR, levC, knobs, terrain, pipes, wires };
+  return { types, levA, levB, levR, levC, knobs, terrain, pipes, wires, width, height };
 }
 
 export function typeToCode(t: string): number {

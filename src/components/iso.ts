@@ -11,7 +11,7 @@ import {
 } from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
 import { lotCandidates } from '@/game/lots';
-import { blockOrigin, pickTile, rotateTile, unrotateTile } from '@/game/view';
+import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
 
@@ -73,7 +73,7 @@ export interface DrawInput {
   /** anteprima dell'edificio da piazzare: impronta a terra n×n, esito e sprite fantasma */
   footprint?: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null;
   /** città vicine nel settore adiacente (per i marcatori sul confine) */
-  neighbors?: { sector_x: number; sector_y: number; name?: string }[];
+  neighbors?: { sector_x: number; sector_y: number; name?: string; plot_w?: number; plot_h?: number }[];
 }
 
 type RGB = [number, number, number];
@@ -128,12 +128,14 @@ function terrainPalette(season: [number, number, number]) {
     sandRamp: ramp([224, 206, 160]),
     /** acqua liscia: colore continuo tra profondo e chiaro, più chiaro vicino alla riva */
     waterStyle: (r: number, c: number, nearLand: boolean, river: boolean): string => {
-      const t = 0.5 + 0.28 * Math.sin(r * 0.37 + c * 0.13) + 0.22 * Math.sin(c * 0.29 - r * 0.11 + 1.7);
+      // colore continuo su larga scala: niente mosaico di tile, solo onde morbide
+      const t = 0.5 + 0.10 * Math.sin(r * 0.045 + c * 0.03) + 0.08 * Math.sin(c * 0.038 - r * 0.026 + 1.7) +
+        0.05 * Math.sin((r + c) * 0.021 + 0.6);
       const deep: RGB = river ? [44, 104, 162] : [24, 66, 116];
       const mid: RGB = river ? [66, 134, 190] : [38, 92, 148];
       const shal: RGB = river ? [94, 162, 210] : [60, 124, 174];
       let col = mix(deep, mid, Math.max(0, Math.min(1, t)));
-      if (nearLand) col = mix(col, shal, 0.6);
+      if (nearLand) col = mix(col, shal, 0.55);
       return css(col);
     },
     asphalt: css([74, 78, 84]),
@@ -244,7 +246,23 @@ function drawConstruction(
   const k = Math.max(0.55, Math.min(1.5, zoom));
   const prog = Math.max(0, Math.min(1, p));
   const fullH = maxH + 10 * k;
-  // fondamenta
+  const hBuilt = Math.max(3, maxH * Math.max(0.08, prog));
+  // area di cantiere: terra battuta, ghiaia e sassi
+  ctx.fillStyle = 'rgba(126, 108, 82, 0.55)';
+  diamond(ctx, cx, cy + 2 * k, bw * 1.5, bh * 1.5);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(152, 130, 98, 0.5)';
+  diamond(ctx, cx, cy + 0.8 * k, bw * 1.38, bh * 1.38);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(96, 82, 62, 0.5)';
+  for (let i = 0; i < 7; i++) {
+    const gx = cx + (((i * 37) % 13) / 13 - 0.5) * bw * 2.1;
+    const gy = cy + (((i * 53) % 11) / 11 - 0.35) * bh * 2.0;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, Math.max(0.8, 1.4 * k), Math.max(0.5, 0.8 * k), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // fondamenta in cemento
   ctx.fillStyle = 'rgba(118, 114, 104, 0.94)';
   diamond(ctx, cx, cy, bw * 1.24, bh * 1.24);
   ctx.fill();
@@ -252,7 +270,45 @@ function drawConstruction(
   ctx.lineWidth = Math.max(1, 1.2 * k);
   diamond(ctx, cx, cy, bw * 1.24, bh * 1.24);
   ctx.stroke();
-  // pali del ponteggio
+  ctx.strokeStyle = 'rgba(176, 172, 160, 0.6)';
+  ctx.lineWidth = Math.max(0.8, 1 * k);
+  diamond(ctx, cx, cy, bw * 1.1, bh * 1.1);
+  ctx.stroke();
+  // recinzione di cantiere lungo i due lati frontali
+  const fenceEdge = (x0: number, y0: number, x1: number, y1: number) => {
+    ctx.strokeStyle = 'rgba(232, 112, 48, 0.5)';
+    ctx.lineWidth = Math.max(2.2, 3.4 * k);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 - 2 * k);
+    ctx.lineTo(x1, y1 - 2 * k);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(246, 246, 240, 0.45)';
+    ctx.lineWidth = Math.max(0.7, 0.9 * k);
+    for (let i = 1; i < 6; i++) {
+      const tt = i / 6;
+      const px = x0 + (x1 - x0) * tt;
+      const py = y0 + (y1 - y0) * tt;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 2 * k);
+      ctx.lineTo(px, py - 9 * k);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(210, 96, 40, 0.85)';
+    ctx.lineWidth = Math.max(1.4, 2 * k);
+    for (let i = 0; i <= 6; i++) {
+      const tt = i / 6;
+      const px = x0 + (x1 - x0) * tt;
+      const py = y0 + (y1 - y0) * tt;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 2 * k);
+      ctx.lineTo(px, py - 9 * k);
+      ctx.stroke();
+    }
+  };
+  fenceEdge(cx - bw * 1.3, cy + bh * 0.02, cx, cy + bh * 1.32);
+  fenceEdge(cx, cy + bh * 1.32, cx + bw * 1.3, cy + bh * 0.02);
+
+  // impalcature: pali, piattaforme, diagonali e rete di protezione
   const post = (x: number, y: number, topY: number, w: number) => {
     ctx.strokeStyle = 'rgba(72, 58, 42, 0.9)';
     ctx.lineWidth = Math.max(1.3, (2.2 + w) * k);
@@ -261,35 +317,90 @@ function drawConstruction(
     ctx.lineWidth = Math.max(0.8, (1.2 + w * 0.4) * k);
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, topY); ctx.stroke();
   };
-  const topLimit = cy - fullH;
-  post(cx, cy - bh * 1.05, topLimit, 0.4);
-  post(cx - bw * 1.05, cy, topLimit, 0.4);
-  post(cx + bw * 1.05, cy, topLimit, 0.4);
-  // struttura parziale che cresce con l'avanzamento
-  const hBuilt = Math.max(3, maxH * Math.max(0.08, prog));
+  const scaffoldTop = cy - Math.max(hBuilt + 9 * k, fullH * 0.55);
+  const scafH = Math.max(8 * k, cy - scaffoldTop);
+  post(cx, cy - bh * 1.08, cy - fullH * 0.95, 0.4);
+  post(cx - bw * 1.08, cy, cy - fullH * 0.88, 0.4);
+  post(cx + bw * 1.08, cy, cy - fullH * 0.88, 0.4);
+  post(cx, cy + bh * 1.08, scaffoldTop, 0.8);
+  const levels = 4;
+  for (let lv = 0; lv < levels; lv++) {
+    const yL = cy - ((lv + 0.6) / levels) * scafH;
+    const yR = yL + bh * 1.08;
+    ctx.strokeStyle = 'rgba(228, 198, 138, 0.92)';
+    ctx.lineWidth = Math.max(1, 1.4 * k);
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 1.08, yL); ctx.lineTo(cx, yR);
+    ctx.moveTo(cx + bw * 1.08, yL); ctx.lineTo(cx, yR);
+    ctx.stroke();
+    // assi della piattaforma
+    ctx.strokeStyle = 'rgba(246, 220, 160, 0.85)';
+    ctx.lineWidth = Math.max(1.6, 2.4 * k);
+    ctx.beginPath();
+    ctx.moveTo(cx - bw * 1.0, yL - 1.5 * k); ctx.lineTo(cx, yR - 1.5 * k);
+    ctx.moveTo(cx + bw * 1.0, yL - 1.5 * k); ctx.lineTo(cx, yR - 1.5 * k);
+    ctx.stroke();
+    if (lv < levels - 1) {
+      const yL2 = cy - ((lv + 1.6) / levels) * scafH;
+      ctx.strokeStyle = 'rgba(190, 164, 114, 0.6)';
+      ctx.lineWidth = Math.max(0.7, 0.9 * k);
+      ctx.beginPath();
+      ctx.moveTo(cx - bw * 1.08, yL); ctx.lineTo(cx - bw * 1.08, yL2);
+      ctx.moveTo(cx + bw * 1.08, yL); ctx.lineTo(cx + bw * 1.08, yL2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(196, 170, 120, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(cx - bw * 1.08, yL); ctx.lineTo(cx, yR + 3 * k);
+      ctx.moveTo(cx + bw * 1.08, yL); ctx.lineTo(cx, yR + 3 * k);
+      ctx.stroke();
+    }
+  }
+  // rete verde di protezione sul lato destro
+  ctx.fillStyle = 'rgba(72, 150, 96, 0.2)';
+  quad(ctx, [[cx, cy + bh * 1.02], [cx + bw * 1.02, cy], [cx + bw * 1.02, cy - hBuilt * 0.92], [cx, cy + bh * 1.02 - hBuilt * 0.92]]);
+  ctx.fill();
+
+  // struttura in crescita: pilastri, solai e facciate
   const leftPts: [number, number][] = [[cx - bw, cy], [cx - bw, cy - hBuilt], [cx, cy - hBuilt + bh], [cx, cy + bh]];
   const rightPts: [number, number][] = [[cx + bw, cy], [cx + bw, cy - hBuilt], [cx, cy - hBuilt + bh], [cx, cy + bh]];
   ctx.fillStyle = rgbShade(wall, 1.08);
-  quad(ctx, leftPts);
-  ctx.fill();
+  quad(ctx, leftPts); ctx.fill();
   ctx.fillStyle = rgbShade(wall, 0.76);
-  quad(ctx, rightPts);
-  ctx.fill();
-  // piani in costruzione
+  quad(ctx, rightPts); ctx.fill();
+  // pilastri in cemento agli spigoli
+  ctx.strokeStyle = 'rgba(168, 164, 154, 0.9)';
+  ctx.lineWidth = Math.max(1.4, 2.1 * k);
+  ctx.beginPath();
+  ctx.moveTo(cx - bw, cy); ctx.lineTo(cx - bw, cy - hBuilt);
+  ctx.moveTo(cx + bw, cy); ctx.lineTo(cx + bw, cy - hBuilt);
+  ctx.moveTo(cx, cy + bh); ctx.lineTo(cx, cy + bh - hBuilt);
+  ctx.stroke();
+  // piani in costruzione e bucature delle finestre
   const floors = Math.max(1, Math.round(hBuilt / (10 * k)));
-  ctx.strokeStyle = 'rgba(36, 30, 24, 0.24)';
-  ctx.lineWidth = Math.max(0.6, 0.9 * k);
   for (let f = 1; f < floors; f++) {
     const yOff = (f / floors) * hBuilt;
+    ctx.strokeStyle = 'rgba(36, 30, 24, 0.26)';
+    ctx.lineWidth = Math.max(0.6, 0.9 * k);
     ctx.beginPath();
     ctx.moveTo(cx - bw, cy - yOff); ctx.lineTo(cx, cy - yOff + bh);
     ctx.moveTo(cx + bw, cy - yOff); ctx.lineTo(cx, cy - yOff + bh);
     ctx.stroke();
+    if (f <= floors - 1) {
+      ctx.fillStyle = 'rgba(30, 40, 54, 0.5)';
+      const ww = Math.max(2, bw * 0.26);
+      const hh = Math.max(1.6, 2.6 * k);
+      ctx.fillRect(cx - bw * 0.5 - ww / 2, cy - yOff + bh * 0.5 - hh, ww, hh);
+      ctx.fillRect(cx + bw * 0.5 - ww / 2, cy - yOff + bh * 0.72 - hh, ww, hh);
+    }
   }
   // solaio grezzo e travi del piano successivo
   ctx.fillStyle = rgbShade(acc, 0.92);
   diamond(ctx, cx, cy - hBuilt, bw, bh);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(70, 64, 56, 0.55)';
+  ctx.lineWidth = Math.max(0.8, 1 * k);
+  diamond(ctx, cx, cy - hBuilt, bw, bh);
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(246, 206, 126, 0.9)';
   ctx.lineWidth = Math.max(1, 1.2 * k);
   ctx.beginPath();
@@ -298,61 +409,15 @@ function drawConstruction(
     ctx.moveTo(cx - bw * 0.92, y); ctx.lineTo(cx + bw * 0.92, y);
   }
   ctx.stroke();
-  // traverse e diagonali del ponteggio sui lati visibili
-  const levels = 3;
-  for (let lv = 0; lv < levels; lv++) {
-    const y = cy - ((lv + 0.5) / levels) * fullH;
-    ctx.strokeStyle = 'rgba(228, 198, 138, 0.92)';
-    ctx.lineWidth = Math.max(0.8, 1.2 * k);
-    ctx.beginPath();
-    ctx.moveTo(cx - bw * 1.05, y); ctx.lineTo(cx, y + bh * 1.05);
-    ctx.moveTo(cx + bw * 1.05, y); ctx.lineTo(cx, y + bh * 1.05);
-    ctx.stroke();
-    if (lv < levels - 1) {
-      const y2 = cy - ((lv + 1) / levels) * fullH;
-      ctx.strokeStyle = 'rgba(190, 164, 114, 0.55)';
-      ctx.beginPath();
-      ctx.moveTo(cx - bw * 1.05, y); ctx.lineTo(cx - bw * 1.05, y2);
-      ctx.moveTo(cx + bw * 1.05, y); ctx.lineTo(cx + bw * 1.05, y2);
-      ctx.stroke();
-    }
-  }
-  post(cx, cy + bh * 1.05, cy - Math.max(hBuilt, fullH * 0.72), 0.8);
-  // gru a torre
-  const craneX = cx + bw * 1.55;
-  const craneBase = cy - bh * 0.15;
-  const craneTop = cy - Math.max(fullH * 0.92, maxH * 0.9) - 14 * k;
-  ctx.strokeStyle = '#6c5a3e';
-  ctx.lineWidth = Math.max(1.8, 3 * k);
-  ctx.beginPath(); ctx.moveTo(craneX, craneBase); ctx.lineTo(craneX, craneTop); ctx.stroke();
-  ctx.strokeStyle = '#f1c64a';
-  ctx.lineWidth = Math.max(1, 1.8 * k);
-  ctx.beginPath(); ctx.moveTo(craneX, craneBase); ctx.lineTo(craneX, craneTop); ctx.stroke();
-  const jib = Math.max(bw * 1.5, 22 * k);
-  ctx.strokeStyle = '#5c4c34';
-  ctx.lineWidth = Math.max(2, 3.2 * k);
-  ctx.beginPath(); ctx.moveTo(craneX - jib * 0.35, craneTop); ctx.lineTo(craneX + jib, craneTop); ctx.stroke();
-  ctx.strokeStyle = '#f6d264';
-  ctx.lineWidth = Math.max(1, 1.8 * k);
-  ctx.beginPath(); ctx.moveTo(craneX - jib * 0.35, craneTop); ctx.lineTo(craneX + jib, craneTop); ctx.stroke();
-  ctx.fillStyle = '#e9b83a';
-  ctx.fillRect(craneX - 3.5 * k, craneTop - 4 * k, 7 * k, 7 * k);
-  ctx.fillStyle = '#7a6a52';
-  ctx.fillRect(craneX - jib * 0.35 - 5 * k, craneTop - 2.5 * k, 6 * k, 5 * k);
-  // cavo e carico
-  const hookX = craneX + jib * (0.55 + 0.12 * Math.sin(prog * Math.PI));
-  const hookY = craneTop + Math.max(7 * k, (maxH - hBuilt) * 0.5 + 6 * k);
-  ctx.strokeStyle = 'rgba(70, 62, 50, 0.9)';
-  ctx.lineWidth = Math.max(0.8, 1 * k);
-  ctx.beginPath(); ctx.moveTo(hookX, craneTop); ctx.lineTo(hookX, hookY); ctx.stroke();
-  ctx.fillStyle = '#d9a12f';
-  ctx.fillRect(hookX - 2.4 * k, hookY, 4.8 * k, 3.4 * k);
-  // cartello di cantiere
-  ctx.fillStyle = '#f6d264';
-  ctx.fillRect(cx - bw * 0.38, cy + bh * 0.32, bw * 0.76, Math.max(6, 4.6 * k));
-  ctx.fillStyle = '#3a3226';
-  ctx.fillRect(cx - bw * 0.3, cy + bh * 0.32 + 1.6 * k, bw * 0.6, Math.max(1.6, 1.4 * k));
-  // tondini di ferro che sporgono dal solaio grezzo
+  // casseforme in legno ai piedi della struttura
+  ctx.strokeStyle = 'rgba(168, 124, 78, 0.8)';
+  ctx.lineWidth = Math.max(1.2, 1.8 * k);
+  ctx.beginPath();
+  ctx.moveTo(cx - bw * 1.02, cy - 2 * k); ctx.lineTo(cx - bw * 1.02, cy - 7 * k);
+  ctx.moveTo(cx + bw * 1.02, cy - 2 * k); ctx.lineTo(cx + bw * 1.02, cy - 7 * k);
+  ctx.moveTo(cx, cy + bh * 1.02 - 2 * k); ctx.lineTo(cx, cy + bh * 1.02 - 7 * k);
+  ctx.stroke();
+  // tondini di ferro sul solaio grezzo
   ctx.strokeStyle = 'rgba(156, 96, 58, 0.85)';
   ctx.lineWidth = Math.max(0.8, 1.1 * k);
   ctx.beginPath();
@@ -363,31 +428,86 @@ function drawConstruction(
     ctx.lineTo(rx, ry - 4.6 * k);
   }
   ctx.stroke();
-  // strisce di pericolo gialle e nere lungo i due lati visibili delle fondamenta
-  const edge = (x0: number, y0: number, x1: number, y1: number) => {
-    const seg = 6;
-    ctx.lineWidth = Math.max(1.4, 2.2 * k);
-    for (let i = 0; i < seg; i++) {
-      const t0 = i / seg;
-      const t1 = (i + 0.55) / seg;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(244, 198, 64, 0.92)' : 'rgba(40, 36, 30, 0.88)';
-      ctx.beginPath();
-      ctx.moveTo(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0);
-      ctx.lineTo(x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1);
-      ctx.stroke();
-    }
-  };
-  edge(cx - bw * 1.24, cy, cx, cy + bh * 1.24);
-  edge(cx, cy + bh * 1.24, cx + bw * 1.24, cy);
-  // mucchio di terra di scavo accanto al cantiere
+
+  // gru a torre con traliccio, cabina, contrappeso, carrello e carico
+  const craneX = cx + bw * 1.55;
+  const craneBase = cy - bh * 0.15;
+  const craneTop = cy - Math.max(fullH * 0.92, maxH * 0.9) - 14 * k;
+  ctx.fillStyle = 'rgba(80, 70, 54, 0.35)';
+  ctx.beginPath(); ctx.ellipse(craneX, craneBase + 2 * k, 7 * k, 3 * k, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5c4c34';
+  ctx.lineWidth = Math.max(2, 3 * k);
+  ctx.beginPath(); ctx.moveTo(craneX - 2.6 * k, craneBase); ctx.lineTo(craneX - 2.6 * k, craneTop); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(craneX + 2.6 * k, craneBase); ctx.lineTo(craneX + 2.6 * k, craneTop); ctx.stroke();
+  ctx.strokeStyle = 'rgba(241, 198, 74, 0.95)';
+  ctx.lineWidth = Math.max(1, 1.5 * k);
+  ctx.beginPath();
+  for (let y = craneBase - 4 * k; y > craneTop + 4 * k; y -= 8 * k) {
+    ctx.moveTo(craneX - 2.6 * k, y); ctx.lineTo(craneX + 2.6 * k, y - 8 * k);
+    ctx.moveTo(craneX + 2.6 * k, y); ctx.lineTo(craneX - 2.6 * k, y - 8 * k);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#e9b83a';
+  ctx.fillRect(craneX - 4 * k, craneTop + 10 * k, 8 * k, 7 * k);
+  ctx.fillStyle = 'rgba(150, 210, 240, 0.9)';
+  ctx.fillRect(craneX - 2.6 * k, craneTop + 11.4 * k, 5.2 * k, 3.6 * k);
+  const jib = Math.max(bw * 1.5, 22 * k);
+  ctx.strokeStyle = '#5c4c34';
+  ctx.lineWidth = Math.max(2, 3.2 * k);
+  ctx.beginPath(); ctx.moveTo(craneX - jib * 0.35, craneTop); ctx.lineTo(craneX + jib, craneTop); ctx.stroke();
+  ctx.strokeStyle = '#f6d264';
+  ctx.lineWidth = Math.max(1, 1.8 * k);
+  ctx.beginPath(); ctx.moveTo(craneX - jib * 0.35, craneTop); ctx.lineTo(craneX + jib, craneTop); ctx.stroke();
+  ctx.strokeStyle = 'rgba(246, 210, 100, 0.7)';
+  ctx.lineWidth = Math.max(0.7, 0.9 * k);
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const x = craneX + jib * (i / 5) * 0.95;
+    ctx.moveTo(x, craneTop); ctx.lineTo(x + jib * 0.08, craneTop - 5 * k);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#7a6a52';
+  ctx.fillRect(craneX - jib * 0.35 - 6 * k, craneTop - 3 * k, 7 * k, 6 * k);
+  const hookX = craneX + jib * (0.55 + 0.12 * Math.sin(prog * Math.PI));
+  const hookY = craneTop + Math.max(8 * k, (maxH - hBuilt) * 0.5 + 8 * k);
+  ctx.fillStyle = '#d9a12f';
+  ctx.fillRect(hookX - 3 * k, craneTop - 1 * k, 6 * k, 3 * k);
+  ctx.strokeStyle = 'rgba(70, 62, 50, 0.9)';
+  ctx.lineWidth = Math.max(0.8, 1 * k);
+  ctx.beginPath(); ctx.moveTo(hookX, craneTop); ctx.lineTo(hookX, hookY); ctx.stroke();
+  ctx.fillStyle = '#d9a12f';
+  ctx.fillRect(hookX - 2.4 * k, hookY, 4.8 * k, 3.4 * k);
+  ctx.fillStyle = 'rgba(92, 100, 110, 0.95)';
+  ctx.fillRect(hookX - 8 * k, hookY + 3.4 * k, 16 * k, 3 * k);
+  ctx.fillStyle = 'rgba(180, 186, 194, 0.9)';
+  ctx.fillRect(hookX - 7 * k, hookY + 3.4 * k, 14 * k, 1 * k);
+
+  // baracca di cantiere, mucchio di terra e materiali
+  const sxCabin = cx - bw * 1.62;
+  const syCabin = cy + bh * 0.35;
+  ctx.fillStyle = 'rgba(232, 232, 226, 0.95)';
+  ctx.fillRect(sxCabin - 10 * k, syCabin - 9 * k, 20 * k, 11 * k);
+  ctx.fillStyle = 'rgba(56, 122, 170, 0.95)';
+  ctx.fillRect(sxCabin - 10 * k, syCabin - 11.5 * k, 20 * k, 3 * k);
+  ctx.fillStyle = 'rgba(30, 36, 44, 0.85)';
+  ctx.fillRect(sxCabin - 8 * k, syCabin - 6.5 * k, 4 * k, 5 * k);
+  ctx.fillStyle = 'rgba(150, 204, 236, 0.9)';
+  ctx.fillRect(sxCabin + 1 * k, syCabin - 7.5 * k, 7 * k, 4.4 * k);
   ctx.fillStyle = 'rgba(110, 84, 56, 0.92)';
-  ctx.beginPath();
-  ctx.ellipse(cx - bw * 1.62, cy + bh * 0.5, bw * 0.3, bh * 0.36, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx - bw * 1.62, cy + bh * 1.0, bw * 0.34, bh * 0.4, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(144, 112, 76, 0.9)';
-  ctx.beginPath();
-  ctx.ellipse(cx - bw * 1.62, cy + bh * 0.36, bw * 0.2, bh * 0.24, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx - bw * 1.62, cy + bh * 0.85, bw * 0.22, bh * 0.26, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(196, 188, 168, 0.95)';
+  ctx.fillRect(cx + bw * 1.38, cy + bh * 0.75, 9 * k, 4 * k);
+  ctx.fillRect(cx + bw * 1.38, cy + bh * 0.75 - 4 * k, 9 * k, 4 * k);
+  ctx.fillStyle = 'rgba(188, 112, 72, 0.95)';
+  for (let i = 0; i < 3; i++) ctx.fillRect(cx + bw * 1.5 + i * 3.4 * k, cy + bh * 1.05, 3 * k, 2.6 * k);
+
+  // cartello di cantiere
+  ctx.fillStyle = '#f6d264';
+  ctx.fillRect(cx - bw * 0.38, cy + bh * 0.32, bw * 0.76, Math.max(6, 4.6 * k));
+  ctx.fillStyle = '#3a3226';
+  ctx.fillRect(cx - bw * 0.3, cy + bh * 0.32 + 1.6 * k, bw * 0.6, Math.max(1.6, 1.4 * k));
   // barra di avanzamento
   const barW = Math.max(18 * k, bw * 1.5);
   const barX = cx - barW / 2;
@@ -473,8 +593,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const ovAlpha = (v: number) => 0.08 + Math.min(0.62, Math.round(Math.max(0, Math.min(1, v)) * 7) * 0.088);
 
   // accessori in coordinate ruotate (schermo): il tile del mondo si ottiene con unrotateTile
+  const rotR = viewRows(rot);
+  const rotC = viewCols(rot);
   const worldAt = (R: number, C: number): number => {
-    if (R < 0 || C < 0 || R >= MAP_W || C >= MAP_W) return -1;
+    if (R < 0 || C < 0 || R >= rotR || C >= rotC) return -1;
     const [wr, wc] = unrotateTile(rot, R, C);
     return wr * MAP_W + wc;
   };
@@ -529,7 +651,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
-      if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+      if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
       const [r, c] = unrotateTile(rot, R, C);
       const i = r * MAP_W + c;
       const t = tiles[i];
@@ -619,13 +741,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.fillStyle = pal.waterStyle(r, c, landNear, t === T.RIVER);
         diamond(ctx, sx, sy, gha, ghb);
         ctx.fill();
-        // riflesso morbido e onde lunghe (posizione legata al tile: continua tra i tile)
-        const ph = r * 0.9 + c * 0.35;
-        const shimmer = 0.05 + 0.05 * Math.sin(ph * 1.7);
-        ctx.fillStyle = `rgba(226, 244, 255, ${Math.max(0, shimmer).toFixed(3)})`;
-        quad(ctx, [[sx - ha * 0.55, sy - hb * 0.05], [sx + ha * 0.05, sy - hb * 0.42], [sx + ha * 0.55, sy - hb * 0.05], [sx - ha * 0.05, sy + hb * 0.32]]);
-        ctx.fill();
-        if (hash2i(c, r, 5) > 0.55) {
+        // onde statiche sparse (posizione legata al tile: continua tra i tile)
+        if (hash2i(c, r, 5) > 0.72) {
           ctx.strokeStyle = 'rgba(214, 238, 255, 0.18)';
           ctx.lineWidth = Math.max(1, 1.3 * zoom);
           const wx = (hash2i(c, r, 7) - 0.5) * ha * 0.5;
@@ -725,34 +842,119 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.stroke();
           }
         } else if (t === T.HIGHWAY) {
-          const horiz = terrainR(R, C - 1) === T.HIGHWAY || terrainR(R, C + 1) === T.HIGHWAY;
-          const vert = terrainR(R - 1, C) === T.HIGHWAY || terrainR(R + 1, C) === T.HIGHWAY;
-          ctx.strokeStyle = 'rgba(244, 208, 96, 0.85)';
-          ctx.lineWidth = Math.max(1.4, 2.2 * zoom);
-          ctx.setLineDash([6 * zoom, 6 * zoom]);
-          if (horiz) line(ctx, sx - ha * 0.5, sy - hb * 0.5, sx + ha * 0.5, sy + hb * 0.5);
-          if (vert) line(ctx, sx + ha * 0.5, sy - hb * 0.5, sx - ha * 0.5, sy + hb * 0.5);
-          ctx.setLineDash([]);
-        } else if (t === T.RAIL) {
-          const horiz = terrainR(R, C - 1) === T.RAIL || terrainR(R, C + 1) === T.RAIL;
-          const vert = terrainR(R - 1, C) === T.RAIL || terrainR(R + 1, C) === T.RAIL;
-          ctx.strokeStyle = 'rgba(58, 44, 30, 0.75)';
-          ctx.lineWidth = Math.max(1.2, 2 * zoom);
-          const track = (x0: number, y0: number, x1: number, y1: number) => {
-            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          // autostrada regionale a 3 corsie: due carreggiate e spartitraffico verde
+          const hw = (rr: number, cc: number) => rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W && tiles[rr * MAP_W + cc] === T.HIGHWAY;
+          const hDir = hw(r, c - 1) || hw(r, c + 1); // direzione di marcia lungo le colonne del mondo
+          const vDir = hw(r - 1, c) || hw(r + 1, c); // direzione di marcia lungo le righe del mondo
+          const tileScreen = (wr: number, wc: number) => {
+            const [Rr, Cc] = rotateTile(rot, wr, wc);
+            return { x: sx + ((Cc - C) - (Rr - R)) * ha, y: sy + ((Cc - C) + (Rr - R)) * hb };
           };
-          if (horiz) {
-            track(sx - ha * 0.5, sy - hb * 0.5 - 2 * zoom, sx + ha * 0.55, sy + hb * 0.55 - 2 * zoom);
-            track(sx - ha * 0.5, sy - hb * 0.5 + 2 * zoom, sx + ha * 0.55, sy + hb * 0.55 + 2 * zoom);
+          const halfV = (wr: number, wc: number) => {
+            const p = tileScreen(wr, wc);
+            return { x: (p.x - sx) / 2, y: (p.y - sy) / 2 };
+          };
+          const lane = (alongC: boolean, midSide: number, outerSide: number) => {
+            // halfD: metà tile lungo la marcia; halfN: metà tile di traverso
+            const halfD = alongC ? halfV(r, c + 1) : halfV(r + 1, c);
+            const halfN = alongC ? halfV(r + 1, c) : halfV(r, c + 1);
+            const pt = (t2: number, n: number) => ({
+              x: sx + halfD.x * (t2 * 2 - 1) + halfN.x * n,
+              y: sy + halfD.y * (t2 * 2 - 1) + halfN.y * n,
+            });
+            if (midSide === 0) {
+              // spartitraffico al centro della fascia
+              const a0 = pt(0.05, 0), a1 = pt(0.95, 0);
+              const wAcross = Math.hypot(halfN.x * 0.36, halfN.y * 0.36);
+              ctx.strokeStyle = 'rgba(86, 132, 78, 0.95)';
+              ctx.lineWidth = Math.max(2.2, wAcross);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+              ctx.strokeStyle = 'rgba(224, 228, 232, 0.85)';
+              ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+              for (const sg of [-0.22, 0.22]) {
+                const b0 = pt(0.04, sg), b1 = pt(0.96, sg);
+                ctx.beginPath(); ctx.moveTo(b0.x, b0.y); ctx.lineTo(b1.x, b1.y); ctx.stroke();
+              }
+              return;
+            }
+            // carreggiata: linea bianca tratteggiata e bordi
+            ctx.strokeStyle = 'rgba(236, 238, 232, 0.8)';
+            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+            for (const s0 of [0.1, 0.38, 0.66]) {
+              const a0 = pt(s0, 0), a1 = pt(s0 + 0.16, 0);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+            }
+            const outer = outerSide * 0.43;
+            const inner = outerSide * -0.43;
+            const o0 = pt(0.03, outer), o1 = pt(0.97, outer);
+            ctx.strokeStyle = 'rgba(244, 246, 240, 0.85)';
+            ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+            ctx.beginPath(); ctx.moveTo(o0.x, o0.y); ctx.lineTo(o1.x, o1.y); ctx.stroke();
+            const i0 = pt(0.03, inner), i1 = pt(0.97, inner);
+            ctx.strokeStyle = 'rgba(244, 214, 96, 0.75)';
+            ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
+            ctx.beginPath(); ctx.moveTo(i0.x, i0.y); ctx.lineTo(i1.x, i1.y); ctx.stroke();
+          };
+          if (hDir) {
+            // fascia orizzontale nel mondo: il centro è dove anche nord e sud sono autostrada
+            const mid = hw(r - 1, c) && hw(r + 1, c);
+            const north = hw(r - 1, c);
+            const south = hw(r + 1, c);
+            lane(true, mid ? 0 : 1, north && !south ? 1 : -1);
           }
-          if (vert) {
-            track(sx + ha * 0.5, sy - hb * 0.5 - 2 * zoom, sx - ha * 0.55, sy + hb * 0.55 - 2 * zoom);
-            track(sx + ha * 0.5, sy - hb * 0.5 + 2 * zoom, sx - ha * 0.55, sy + hb * 0.55 + 2 * zoom);
+          if (vDir) {
+            const mid = hw(r, c - 1) && hw(r, c + 1);
+            const west = hw(r, c - 1);
+            const east = hw(r, c + 1);
+            lane(false, mid ? 0 : 1, west && !east ? 1 : -1);
           }
-          ctx.strokeStyle = 'rgba(206, 210, 214, 0.75)';
-          ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          if (horiz) track(sx - ha * 0.5, sy - hb * 0.5, sx + ha * 0.55, sy + hb * 0.55);
-          if (vert) track(sx + ha * 0.5, sy - hb * 0.5, sx - ha * 0.55, sy + hb * 0.55);
+          if (!hDir && !vDir) {
+            ctx.strokeStyle = 'rgba(236, 238, 232, 0.7)';
+            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+            ctx.beginPath(); ctx.moveTo(sx - ha * 0.3, sy); ctx.lineTo(sx + ha * 0.3, sy); ctx.stroke();
+          }
+        } else if (t === T.RAIL) {
+          // ferrovia regionale: massicciata, traversine e due rotaie
+          const rl = (rr: number, cc: number) => rr >= 0 && cc >= 0 && rr < MAP_H && cc < MAP_W && tiles[rr * MAP_W + cc] === T.RAIL;
+          const hDir = rl(r, c - 1) || rl(r, c + 1);
+          const vDir = rl(r - 1, c) || rl(r + 1, c);
+          const tileScreen = (wr: number, wc: number) => {
+            const [Rr, Cc] = rotateTile(rot, wr, wc);
+            return { x: sx + ((Cc - C) - (Rr - R)) * ha, y: sy + ((Cc - C) + (Rr - R)) * hb };
+          };
+          const halfV = (wr: number, wc: number) => {
+            const p = tileScreen(wr, wc);
+            return { x: (p.x - sx) / 2, y: (p.y - sy) / 2 };
+          };
+          const track = (alongC: boolean) => {
+            const halfD = alongC ? halfV(r, c + 1) : halfV(r + 1, c);
+            const halfN = alongC ? halfV(r + 1, c) : halfV(r, c + 1);
+            const pt = (t2: number, n: number) => ({
+              x: sx + halfD.x * (t2 * 2 - 1) + halfN.x * n,
+              y: sy + halfD.y * (t2 * 2 - 1) + halfN.y * n,
+            });
+            // traversine
+            ctx.strokeStyle = 'rgba(52, 38, 26, 0.85)';
+            ctx.lineWidth = Math.max(1.1, 1.7 * zoom);
+            for (let i = 1; i < 8; i++) {
+              const t2 = i / 8;
+              const a0 = pt(t2, -0.34), a1 = pt(t2, 0.34);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+            }
+            // due rotaie d'acciaio
+            for (const n of [-0.18, 0.18]) {
+              const a0 = pt(0.01, n), a1 = pt(0.99, n);
+              ctx.strokeStyle = 'rgba(42, 48, 56, 0.95)';
+              ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+              ctx.strokeStyle = 'rgba(206, 214, 222, 0.92)';
+              ctx.lineWidth = Math.max(0.7, 1 * zoom);
+              ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+            }
+          };
+          if (hDir) track(true);
+          if (vDir) track(false);
+          if (!hDir && !vDir) track(true);
         } else if (t === T.FOREST || t === T.TREES) {
           const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.7;
           const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.5;
@@ -1131,7 +1333,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       // --- overlay dati
       if (overlay !== 'none' && overlay !== 'net' && grid) {
         const N = 64;
-        const gi = Math.floor(r / (MAP_W / N)) * N + Math.floor(c / (MAP_W / N));
+        const gi = Math.floor(r / (MAP_H / N)) * N + Math.floor(c / (MAP_W / N));
         let a = 0;
         let col = 'rgba(239,68,68,';
         if (overlay === 'pol') a = ovAlpha(grid.pol[gi] / maxPol);
@@ -1346,16 +1548,37 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     ctx.setLineDash([]);
     ctx.shadowBlur = 0;
     ctx.restore();
+    // lotti di città: il confine è quello del lotto (plotW x plotH settori)
+    const aw = city.plotW;
+    const ah = city.plotH;
     for (const nb of input.neighbors) {
-      const dx = nb.sector_x - city.sx;
-      const dy = nb.sector_y - city.sy;
-      if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
-      const dir = dx === 1 ? 'E' : dx === -1 ? 'W' : dy === 1 ? 'S' : 'N';
+      const nbx = nb.sector_x;
+      const nby = nb.sector_y;
+      const nbw = Math.max(1, nb.plot_w ?? 1);
+      const nbh = Math.max(1, nb.plot_h ?? 1);
+      const ovY0 = Math.max(city.sy, nby);
+      const ovY1 = Math.min(city.sy + ah, nby + nbh);
+      const ovX0 = Math.max(city.sx, nbx);
+      const ovX1 = Math.min(city.sx + aw, nbx + nbw);
+      let dir: 'N' | 'E' | 'S' | 'W' | null = null;
+      let rr = 0;
+      let cc = 0;
+      if (nbx === city.sx + aw && ovY1 > ovY0) {
+        dir = 'E'; cc = MAP_W - 1; rr = Math.floor(((ovY0 + ovY1) / 2 - city.sy) * 256);
+      } else if (nbx + nbw === city.sx && ovY1 > ovY0) {
+        dir = 'W'; cc = 0; rr = Math.floor(((ovY0 + ovY1) / 2 - city.sy) * 256);
+      } else if (nby === city.sy + ah && ovX1 > ovX0) {
+        dir = 'S'; rr = MAP_H - 1; cc = Math.floor(((ovX0 + ovX1) / 2 - city.sx) * 256);
+      } else if (nby + nbh === city.sy && ovX1 > ovX0) {
+        dir = 'N'; rr = 0; cc = Math.floor(((ovX0 + ovX1) / 2 - city.sx) * 256);
+      }
+      if (!dir) continue;
+      rr = Math.max(0, Math.min(MAP_H - 1, rr));
+      cc = Math.max(0, Math.min(MAP_W - 1, cc));
       const connected = city.connections.some((cn) =>
-        !cn.incoming && cn.neighborX === nb.sector_x && cn.neighborY === nb.sector_y);
+        !cn.incoming && cn.neighborX >= nbx && cn.neighborX < nbx + nbw &&
+        cn.neighborY >= nby && cn.neighborY < nby + nbh);
       if (connected) continue;
-      const rr = dir === 'N' ? 0 : dir === 'S' ? MAP_H - 1 : 128;
-      const cc = dir === 'W' ? 0 : dir === 'E' ? MAP_W - 1 : 128;
       const [hR, hC] = rotateTile(rot, rr, cc);
       const px = w / 2 + ((hC - cam.cx) - (hR - cam.cy)) * ha;
       const py = h / 2 + ((hC - cam.cx) + (hR - cam.cy)) * hb - tileElevationPx(city, rr, cc, zoom);
@@ -1394,7 +1617,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (((s + d) & 1) !== 0) continue;
         const R = (s - d) >> 1;
         const C = (s + d) >> 1;
-        if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+        if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
         const [r, c] = unrotateTile(rot, R, C);
         const i = r * MAP_W + c;
         if (!isZoneCode(types[i])) continue;
@@ -1417,7 +1640,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (((s + d) & 1) !== 0) continue;
         const R = (s - d) >> 1;
         const C = (s + d) >> 1;
-        if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+        if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
         const [r, c] = unrotateTile(rot, R, C);
         const i = r * MAP_W + c;
         const code = types[i];
@@ -1470,7 +1693,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           for (const [dR, dC] of [[-1, 0], [0, 1], [1, 0], [0, -1]] as const) {
             const RR = R + dR;
             const CC = C + dC;
-            if (RR < 0 || CC < 0 || RR >= MAP_W || CC >= MAP_W) continue;
+            if (RR < 0 || CC < 0 || RR >= rotR || CC >= rotC) continue;
             const [nr, nc] = unrotateTile(rot, RR, CC);
             const nj = nr * MAP_W + nc;
             const q = screenAt(RR, CC, nr, nc);
@@ -1497,7 +1720,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (((s + d) & 1) !== 0) continue;
         const R = (s - d) >> 1;
         const C = (s + d) >> 1;
-        if (R < 0 || R >= MAP_W || C < 0 || C >= MAP_W) continue;
+        if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
         const [r, c] = unrotateTile(rot, R, C);
         const i = r * MAP_W + c;
         const isPipe = city.pipes[i] === 1;
@@ -1600,16 +1823,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const [gR, gC] = rotateTile(rot, rr, cc);
         const gx = w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha;
         const gy = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, rr, cc, zoom);
-        ctx.fillStyle = fp.ok ? 'rgba(96, 226, 132, 0.30)' : 'rgba(250, 96, 96, 0.32)';
-        diamond(ctx, gx, gy, ha * 0.96, hb * 0.96);
+        ctx.fillStyle = fp.ok ? 'rgba(96, 226, 132, 0.42)' : 'rgba(250, 96, 96, 0.44)';
+        diamond(ctx, gx, gy, ha * 0.97, hb * 0.97);
         ctx.fill();
-        ctx.strokeStyle = fp.ok ? 'rgba(170, 255, 190, 0.95)' : 'rgba(255, 150, 150, 0.95)';
-        ctx.lineWidth = Math.max(1, 1.4 * zoom);
+        ctx.strokeStyle = fp.ok ? 'rgba(190, 255, 208, 0.98)' : 'rgba(255, 176, 176, 0.98)';
+        ctx.lineWidth = Math.max(1.4, 1.9 * zoom);
         ctx.stroke();
       }
     }
     // sprite fantasma dell'edificio alla sua quota
-    const [R0, C0] = rotateTile(rot, fp.row, fp.col);
+    const [R0, C0] = blockOrigin(rot, fp.row, fp.col, n, n);
     const sx0 = w / 2 + ((C0 - cam.cx) - (R0 - cam.cy)) * ha;
     const sy0 = h / 2 + ((C0 - cam.cx) + (R0 - cam.cy)) * hb - tileElevationPx(city, fp.row, fp.col, zoom);
     let spr: Sprite | null = null;
@@ -1625,24 +1848,42 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       blit(ctx, spr, sx0, sy0 + (n - 1) * hb, zoom);
       ctx.restore();
     }
+    // contorno esterno del lotto n×n (evidenzia lo spazio occupato)
+    const topC = { x: sx0, y: sy0 - hb };
+    const rightC = { x: sx0 + n * ha, y: sy0 + (n - 1) * hb };
+    const bottomC = { x: sx0, y: sy0 + (2 * n - 1) * hb };
+    const leftC = { x: sx0 - n * ha, y: sy0 + (n - 1) * hb };
+    ctx.save();
+    ctx.strokeStyle = fp.ok ? 'rgba(220, 255, 230, 0.95)' : 'rgba(255, 200, 200, 0.95)';
+    ctx.lineWidth = Math.max(2.2, 3 * zoom);
+    ctx.setLineDash([8 * Math.max(0.6, zoom), 5 * Math.max(0.6, zoom)]);
+    ctx.beginPath();
+    ctx.moveTo(topC.x, topC.y);
+    ctx.lineTo(rightC.x, rightC.y);
+    ctx.lineTo(bottomC.x, bottomC.y);
+    ctx.lineTo(leftC.x, leftC.y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
     // etichetta della misura n×n sopra l'impronta
     const zk = Math.max(0.7, Math.min(1.35, zoom));
     const label = `${n}×${n}`;
     const lx = sx0;
-    const ly = sy0 - hb - 11 * zk;
+    const ly = sy0 - hb - 14 * zk;
     ctx.save();
-    ctx.font = `700 ${Math.max(10, 12 * zk)}px system-ui, sans-serif`;
+    ctx.font = `800 ${Math.max(12, 15 * zk)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(label).width + 15 * zk;
-    const bh = Math.max(16, 18 * zk);
-    roundRectPath(ctx, lx - tw / 2, ly - bh / 2, tw, bh, 4.5 * zk);
-    ctx.fillStyle = fp.ok ? 'rgba(16, 58, 32, 0.9)' : 'rgba(72, 16, 16, 0.9)';
+    const tw = ctx.measureText(label).width + 20 * zk;
+    const bh = Math.max(20, 23 * zk);
+    roundRectPath(ctx, lx - tw / 2, ly - bh / 2, tw, bh, 5 * zk);
+    ctx.fillStyle = fp.ok ? 'rgba(14, 60, 32, 0.94)' : 'rgba(78, 14, 14, 0.94)';
     ctx.fill();
-    ctx.strokeStyle = fp.ok ? 'rgba(150, 255, 170, 0.95)' : 'rgba(255, 150, 150, 0.95)';
-    ctx.lineWidth = Math.max(1.2, 1.6 * zk);
+    ctx.strokeStyle = fp.ok ? 'rgba(170, 255, 190, 0.98)' : 'rgba(255, 170, 170, 0.98)';
+    ctx.lineWidth = Math.max(1.6, 2.2 * zk);
     ctx.stroke();
-    ctx.fillStyle = '#f4fff6';
+    ctx.fillStyle = '#f6fff8';
     ctx.fillText(label, lx, ly + 0.5);
     ctx.restore();
   }

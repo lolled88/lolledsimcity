@@ -11,8 +11,8 @@ import {
 } from './city';
 import { decodeCity, deflate, encodeCity, inflate } from './codec';
 import type { ScenarioDef, ScenarioGoal } from './scenarios';
-import { TILE } from './constants';
-import { generateTerrain } from './terrain';
+import { SECTOR_W, SECTOR_H, setCitySize } from './constants';
+import { generateTerrainArea } from './terrain';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 
 // ---------------------------------------------------------------------------
@@ -358,19 +358,28 @@ export function base64ToBytes(b64: string): Uint8Array {
 /** Serializza la città per il database (mappa deflate + livelli + terreno modificato). */
 export async function encodeCitySave(city: City): Promise<Uint8Array> {
   let changed = false;
-  const gen = generateTerrain(city.seed, city.sx, city.sy);
-  for (let i = 0; i < TILE && !changed; i++) {
+  setCitySize(city.w, city.h);
+  const gen = generateTerrainArea(city.seed, city.sx, city.sy, city.plotW, city.plotH);
+  const tile = city.w * city.h;
+  for (let i = 0; i < tile && !changed; i++) {
     if (gen.tiles[i] !== city.terrain.tiles[i]) changed = true;
     else if (Math.round(gen.height[i] * 255) !== Math.round(city.terrain.height[i] * 255)) changed = true;
   }
-  const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, undefined, changed ? city.terrain : undefined, city.pipes, city.wires);
+  const raw = encodeCity(
+    city.types, city.levA, city.levB, city.levR, city.levC, undefined,
+    changed ? city.terrain : undefined, city.pipes, city.wires, city.w, city.h,
+  );
   return deflate(raw);
 }
 
 /** Ricostruisce la città dal blob compresso scaricato dal database. */
 export async function decodeCitySave(seed: string, sx: number, sy: number, bytes: Uint8Array): Promise<City> {
   const dec = decodeCity(await inflate(bytes));
-  const city = new City(seed, sx, sy, dec, dec.terrain);
+  // il lotto della città si ricava dalle dimensioni della mappa salvata (256 tile = 1 settore)
+  const pw = Math.max(1, Math.round(dec.width / SECTOR_W));
+  const ph = Math.max(1, Math.round(dec.height / SECTOR_H));
+  setCitySize(dec.width, dec.height);
+  const city = new City(seed, sx, sy, dec, dec.terrain, pw, ph);
   city.types = dec.types;
   if (dec.pipes) city.pipes = dec.pipes;
   if (dec.wires) city.wires = dec.wires;

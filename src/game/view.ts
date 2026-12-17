@@ -1,8 +1,8 @@
 import { MAP_H, MAP_W } from './constants';
 
 // ---------------------------------------------------------------------------
-// Vista ruotata di 90°: la mappa resta un quadrato 256×256, quindi ruotare la
-// vista di 90° in senso orario equivale a ruotare gli indici dei tile. Tutto il
+// Vista ruotata di 90°: la mappa può essere anche rettangolare (lotti di città
+// di più settori), quindi ruotare la vista scambia righe e colonne. Tutto il
 // resto (proiezione isometrica, camera, picking) lavora in coordinate ruotate.
 // ---------------------------------------------------------------------------
 
@@ -12,10 +12,20 @@ export interface ViewCamera {
   zoom: number;
 }
 
+/** Numero di righe della vista ruotata (in coordinate R,C). */
+export function viewRows(rot: number): number {
+  return (((rot % 4) + 4) % 4) % 2 === 0 ? MAP_H : MAP_W;
+}
+
+/** Numero di colonne della vista ruotata (in coordinate R,C). */
+export function viewCols(rot: number): number {
+  return (((rot % 4) + 4) % 4) % 2 === 0 ? MAP_W : MAP_H;
+}
+
 /** Coordinate (riga, colonna) ruotate per il tile del mondo (r,c). */
 export function rotateTile(rot: number, r: number, c: number): [number, number] {
   switch (((rot % 4) + 4) % 4) {
-    case 1: return [c, MAP_W - 1 - r];
+    case 1: return [c, MAP_H - 1 - r];
     case 2: return [MAP_H - 1 - r, MAP_W - 1 - c];
     case 3: return [MAP_W - 1 - c, r];
     default: return [r, c];
@@ -25,7 +35,7 @@ export function rotateTile(rot: number, r: number, c: number): [number, number] 
 /** Inversa: tile del mondo a partire dalle coordinate ruotate (R,C). */
 export function unrotateTile(rot: number, R: number, C: number): [number, number] {
   switch (((rot % 4) + 4) % 4) {
-    case 1: return [MAP_W - 1 - C, R];
+    case 1: return [MAP_H - 1 - C, R];
     case 2: return [MAP_H - 1 - R, MAP_W - 1 - C];
     case 3: return [C, MAP_W - 1 - R];
     default: return [R, C];
