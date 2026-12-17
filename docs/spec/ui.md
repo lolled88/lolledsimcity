@@ -44,6 +44,12 @@ pp. 63-65; View Data pp. 65-67.
   il primo apre il pannello delle opzioni della città (sindaco, difficoltà,
   anno, disastri, auto budget, grafica), il secondo le preferenze locali
   (performance, generali, suono). Vedi `city-options.md`.
+- **Landscape** (WP-02): sezioni Terrain (Raise, Lower, Level), **Water**
+  (Create water), Greenery (Plant trees). Durante il trascinamento compare
+  l'anteprima **blu** con «N tiles · § costo» se si può costruire, **rossa**
+  con il motivo del divieto se bloccata; **Shift** annulla (avviso
+  «Cancelled»); il cursore del tile resta giallo. La ruspa prosciuga l'acqua
+  scavata e abbatte alberi e alberi giganti. Vedi `terrain.md`.
 - **Ticker**: `cityNews` sceglie la notizia in base allo stato della città;
   le notizie del calendario restano visibili 16 giorni; il pannello News apre
   la lista.

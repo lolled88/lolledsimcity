@@ -413,7 +413,7 @@ export const BALANCE = {
     /** energia: catena entro 5 tile; acqua: tubi entro 7 tile; accesso stradale: 3 tile */
     powerRadius: 5, waterRadius: 7, roadAccessRadius: 3,
     wireCost: 5, pipeCost: 5,
-    terrain: { raise: 6, lower: 6, level: 7, tree: 12 },
+    terrain: { raise: 6, lower: 6, level: 7, tree: 12, giantTree: 12, clearTree: 4, clearGiantTree: 6, pond: 15, drain: 8 },
     maxLandmarks: 10, maxCustomBuildings: 10,
     /** squadre di soccorso (cap. 24): costo e giorni di intervento */
     dispatch: {

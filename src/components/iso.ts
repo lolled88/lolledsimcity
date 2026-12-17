@@ -68,6 +68,10 @@ export interface PreviewInput {
   ghostKind?: 'pipe' | 'wire' | 'other';
   /** anteprima dell'edificio da piazzare: impronta a terra n×n, esito e sprite fantasma */
   footprint?: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null;
+  /** trascinamento: true = blu (valido), false = rosso (bloccato), assente = giallo */
+  ghostOk?: boolean;
+  /** etichetta viva del trascinamento: costo, numero di tile o motivo del divieto */
+  ghostInfo?: string;
 }
 
 export interface DrawInput extends PreviewInput {
@@ -813,7 +817,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (t === T.SNOW) ctx.fillStyle = pal.snowRamp[hk];
         else if (t === T.ROCK) ctx.fillStyle = pal.rockRamp[hk];
         else if (t === T.SAND) ctx.fillStyle = pal.sandRamp[5 + (variant & 1)];
-        else if (t === T.FOREST || t === T.TREES) ctx.fillStyle = pal.forestRamp[hk];
+        else if (t === T.FOREST || t === T.TREES || t === T.GIANT_TREE) ctx.fillStyle = pal.forestRamp[hk];
         else if (t === T.HIGHWAY) ctx.fillStyle = pal.asphalt;
         else if (t === T.RAIL) ctx.fillStyle = pal.railBallast;
         else ctx.fillStyle = pal.grassRamp[hk];
@@ -1050,6 +1054,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           if (hDir) track(true);
           if (vDir) track(false);
           if (!hDir && !vDir) track(true);
+        } else if (t === T.GIANT_TREE) {
+          const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.3;
+          const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.25;
+          drawGiantTree(ctx, tx, ty, 12.5 * zoom, hash2i(c, r, 57), zoom);
         } else if (t === T.FOREST || t === T.TREES) {
           const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.7;
           const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.5;
@@ -2084,8 +2092,10 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
 
   // ------------------------------------------- anteprima del trascinamento
   if (input.ghost && input.ghost.length > 0) {
-    ctx.fillStyle = 'rgba(255, 227, 106, 0.26)';
-    ctx.strokeStyle = 'rgba(255, 227, 106, 0.92)';
+    // blu = si può costruire, rosso = bloccato, giallo = zone/strade/reti
+    const okGhost = input.ghostOk;
+    ctx.fillStyle = okGhost === undefined ? 'rgba(255, 227, 106, 0.26)' : okGhost ? 'rgba(96, 170, 255, 0.30)' : 'rgba(250, 96, 96, 0.32)';
+    ctx.strokeStyle = okGhost === undefined ? 'rgba(255, 227, 106, 0.92)' : okGhost ? 'rgba(190, 230, 255, 0.96)' : 'rgba(255, 176, 176, 0.96)';
     ctx.lineWidth = Math.max(1, 1.4 * zoom);
     for (const g of input.ghost) {
       if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
@@ -2095,6 +2105,31 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
       diamond(ctx, gsx, gsy, ha * 0.94, hb * 0.94);
       ctx.fill();
       ctx.stroke();
+    }
+    // etichetta viva (costo, numero di tile o motivo del divieto) sull'ultimo tile
+    if (input.ghostInfo) {
+      const last = input.ghost[input.ghost.length - 1];
+      if (last.row >= 0 && last.col >= 0 && last.row < MAP_H && last.col < MAP_W) {
+        const [gR, gC] = rotateTile(rot, last.row, last.col);
+        const lx = w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha;
+        const ly = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, last.row, last.col, zoom) - 20 * zoom;
+        const zk = Math.max(0.7, Math.min(1.35, zoom));
+        ctx.save();
+        ctx.font = `700 ${Math.max(11, 12.5 * zk)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(input.ghostInfo).width + 16 * zk;
+        const bh = Math.max(18, 20 * zk);
+        roundRectPath(ctx, lx - tw / 2, ly - bh / 2, tw, bh, 5 * zk);
+        ctx.fillStyle = okGhost === false ? 'rgba(78, 14, 14, 0.92)' : 'rgba(12, 34, 62, 0.92)';
+        ctx.fill();
+        ctx.strokeStyle = okGhost === false ? 'rgba(255, 170, 170, 0.95)' : 'rgba(160, 210, 255, 0.95)';
+        ctx.lineWidth = Math.max(1.2, 1.6 * zk);
+        ctx.stroke();
+        ctx.fillStyle = okGhost === false ? '#ffe4e4' : '#eaf4ff';
+        ctx.fillText(input.ghostInfo, lx, ly + 0.5);
+        ctx.restore();
+      }
     }
   }
 
@@ -2260,6 +2295,45 @@ function drawLeafTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: nu
 }
 
 /** Alberi di specie diverse: quercia, pino, sequoia, palma. */
+/** Albero gigante: la sequoia cresciuta ricliccando l'albero piantato. */
+function drawGiantTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, hash: number, zoom: number) {
+  void zoom;
+  // ombra lunga
+  ctx.fillStyle = 'rgba(10, 24, 36, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(x + r * 0.8, y + r * 0.18, r * 1.05, r * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // radici e tronco
+  ctx.fillStyle = '#5e3a28';
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.34, y);
+  ctx.lineTo(x + r * 0.34, y);
+  ctx.lineTo(x + r * 0.24, y - r * 2.9);
+  ctx.lineTo(x - r * 0.24, y - r * 2.9);
+  ctx.closePath();
+  ctx.fill();
+  // lato in ombra del tronco
+  ctx.fillStyle = 'rgba(34, 18, 12, 0.42)';
+  ctx.fillRect(x + r * 0.06, y - r * 2.9, r * 0.18, r * 2.9);
+  // chioma a tre piani (due specie secondo il seme)
+  const g = hash < 0.72
+    ? ['#2f6440', '#3f8050', '#58a062']
+    : ['#35604a', '#44805a', '#5f9e6c'];
+  for (let k = 0; k < 3; k++) {
+    ctx.fillStyle = g[k];
+    const w = r * (0.95 - k * 0.2);
+    const cy = y - r * (2.5 + k * 0.6);
+    ctx.beginPath();
+    ctx.ellipse(x, cy, w, r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // luce sul lato nord-ovest
+  ctx.fillStyle = 'rgba(190, 226, 178, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.26, y - r * 3.55, r * 0.3, r * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawSpeciesTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, hash: number, zoom: number) {
   const kind = Math.floor(hash * 4);
   if (kind === 0) {

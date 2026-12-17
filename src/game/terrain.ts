@@ -1,5 +1,5 @@
 import { REGION_SECTORS, SECTOR_W, SECTOR_H, SECTOR_TILE } from './constants';
-import { fbm, makeRng, valueNoise2D } from './rng';
+import { fbm, hash2i, makeRng, valueNoise2D } from './rng';
 
 // Tipi di tile del terreno (8 bit, deflazione con RLE)
 export const T = {
@@ -15,6 +15,8 @@ export const T = {
   SNOW: 9,
   /** alberi piantati dal sindaco (stessa quota dell'erba) */
   TREES: 10,
+  /** albero gigante: l'albero piantato fatto crescere ricliccando */
+  GIANT_TREE: 11,
 } as const;
 
 export type TerrainKind = (typeof T)[keyof typeof T];
@@ -537,4 +539,215 @@ export function tileElevation(height: number, t: number): number {
 
 export function isWater(t: number): boolean {
   return t === T.WATER || t === T.RIVER;
+}
+
+
+// ---------------------------------------------------------------------------
+// Editor del terreno pre-partita (pp. 30-33): il terreno del lotto si rigenera
+// dagli stessi seed e settore con cursori per colline, acqua e alberi, il bordo
+// e il centro. Di base il bordo resta quello della regione (continuità con i
+// settori vicini); "coast" e "bay" aggiungono mare e baia dentro il lotto.
+// Le rotte regionali (autostrade e ferrovie) restano sempre intatte.
+// ---------------------------------------------------------------------------
+export type CityTerrainBorder = 'region' | 'coast' | 'bay';
+export type CityTerrainCenter = 'plain' | 'lake' | 'hills' | 'river';
+export interface CityTerrainOptions {
+  /** 0 pianura → 1 molte colline */
+  relief: number;
+  /** 0 nessun laghetto → 1 molti stagni e laghi */
+  water: number;
+  /** 0 pochi alberi → 1 boschi fitti */
+  trees: number;
+  border: CityTerrainBorder;
+  center: CityTerrainCenter;
+}
+
+export const DEFAULT_CITY_TERRAIN: CityTerrainOptions = { relief: 0.25, water: 0.15, trees: 0.35, border: 'region', center: 'plain' };
+
+export const CITY_TERRAIN_BORDERS: [CityTerrainBorder, string, string][] = [
+  ['region', 'Region edges', 'Keep the land of the regions at the lot edges'],
+  ['coast', 'Coast', 'Sea and sand along the east and south edges'],
+  ['bay', 'Bay', 'A bay cuts into the lot from the east edge'],
+];
+
+export const CITY_TERRAIN_CENTERS: [CityTerrainCenter, string, string][] = [
+  ['plain', 'Plain', 'Keep the centre as it is'],
+  ['lake', 'Lake', 'A round lake with sandy shores in the centre'],
+  ['hills', 'Hills', 'A hill rises in the centre'],
+  ['river', 'River', 'A river crosses the lot from north to south'],
+];
+
+export function cleanCityTerrain(raw: unknown, base: CityTerrainOptions = DEFAULT_CITY_TERRAIN): CityTerrainOptions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...base };
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown, fb: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fb);
+  const borderOk = (v: unknown): v is CityTerrainBorder => CITY_TERRAIN_BORDERS.some(([k]) => k === v);
+  const centerOk = (v: unknown): v is CityTerrainCenter => CITY_TERRAIN_CENTERS.some(([k]) => k === v);
+  return {
+    relief: num(r.relief, base.relief),
+    water: num(r.water, base.water),
+    trees: num(r.trees, base.trees),
+    border: borderOk(r.border) ? r.border : base.border,
+    center: centerOk(r.center) ? r.center : base.center,
+  };
+}
+
+function hashText(text: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * Terreno del lotto rigenerato dall'editor pre-partita: parte dal terreno della
+ * regione e applica colline, stagni, boschi, bordo e centro. Con
+ * `relief: 0, water: 0, trees: 0, border: 'region', center: 'plain'` il
+ * risultato è identico a `generateTerrainArea`; con `border: 'region'` la fascia
+ * di bordo (8% del lato, 8–40 tile) resta quella della regione. Deterministico
+ * per seed, lotto, opzioni e `salt` (ogni Re-generate cambia il sale).
+ */
+export function generateCityTerrain(
+  seed: string, sx: number, sy: number, plotW: number, plotH: number,
+  raw?: Partial<CityTerrainOptions>, salt = 0,
+): Terrain {
+  const o = cleanCityTerrain(raw);
+  const base = generateTerrainArea(seed, sx, sy, plotW, plotH);
+  const w = plotW * SECTOR_W;
+  const h = plotH * SECTOR_H;
+  const tiles = base.tiles.slice();
+  const height = base.height.slice();
+  if (o.relief === 0 && o.water === 0 && o.trees === 0 && o.border === 'region' && o.center === 'plain') {
+    return { tiles, height };
+  }
+  const seedNum = (hashText(`${seed}:${sx}:${sy}:${salt}`) % 1000000) + 1;
+  const wx0 = sx * SECTOR_W;
+  const wy0 = sy * SECTOR_H;
+  const minDim = Math.min(w, h);
+  const cx = (w - 1) / 2;
+  const cy = (h - 1) / 2;
+  const band = Math.max(8, Math.min(40, Math.round(minDim * 0.08)));
+  const coastW = Math.max(6, Math.round(minDim * 0.06));
+  const nRel = (r: number, c: number) => fbm((wx0 + c) / 38, (wy0 + r) / 38, seedNum + 3, 3);
+  const nWet = (r: number, c: number) => fbm((wx0 + c) / 46, (wy0 + r) / 46, seedNum + 7, 3);
+  const nTree = (r: number, c: number) => fbm((wx0 + c) / 30, (wy0 + r) / 30, seedNum + 11, 3);
+  // fascia di bordo: 0 sul bordo del lotto → 1 dentro (continuità con i settori vicini)
+  const fadeAt = (r: number, c: number) => {
+    if (o.border !== 'region') return 1;
+    const d = Math.min(r, c, h - 1 - r, w - 1 - c);
+    return Math.max(0, Math.min(1, d / band));
+  };
+  const route = (t: number) => t === T.HIGHWAY || t === T.RAIL;
+  const land = (t: number) => t === T.GRASS || t === T.FOREST || t === T.TREES || t === T.GIANT_TREE;
+
+  // 1) colline e boschi sulla terra (non su acqua, roccia, neve o rotte)
+  for (let r = 0; r < h; r++) {
+    for (let c = 0; c < w; c++) {
+      const i = r * w + c;
+      const t0 = tiles[i];
+      if (route(t0) || !land(t0)) continue;
+      const f = fadeAt(r, c);
+      if (f <= 0) continue;
+      if (o.relief > 0) {
+        let hh = height[i] + (nRel(r, c) - 0.45) * 2 * o.relief * 0.55 * f;
+        if (o.center === 'hills') {
+          const d = Math.hypot(r - cy, c - cx) / Math.max(1, minDim * 0.3);
+          if (d < 1) hh += (1 - d) * (1 - d) * 0.55 * f;
+        }
+        height[i] = Math.max(0, Math.min(1, hh));
+      }
+      if (o.trees > 0 && f > 0.2) {
+        const tv = nTree(r, c);
+        const dens = o.trees * f;
+        if (tv > 1 - dens * 0.45) tiles[i] = T.FOREST;
+        else if (tv > 1 - dens * 0.6 && hash2i(c, r, seedNum + 19) < 0.5) tiles[i] = T.TREES;
+      }
+    }
+  }
+
+  // 2) acqua: stagni dal cursore, lago o fiume al centro, costa o baia sul bordo
+  const wet = new Uint8Array(w * h);
+  const canWet = (i: number) => {
+    const t = tiles[i];
+    return t !== T.WATER && t !== T.RIVER && t !== T.ROCK && t !== T.SNOW && !route(t);
+  };
+  if (o.water > 0.02) {
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) {
+        const i = r * w + c;
+        if (!canWet(i)) continue;
+        const f = fadeAt(r, c);
+        if (f <= 0) continue;
+        if (nWet(r, c) > 1 - o.water * 0.3 * f) wet[i] = 1;
+      }
+    }
+  }
+  if (o.center === 'lake') {
+    const rad = minDim * (0.12 + o.water * 0.12);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const i = r * w + c;
+      if (!canWet(i)) continue;
+      const d = Math.hypot(r - cy, c - cx);
+      if (d <= rad * (0.85 + 0.3 * nWet(r, c))) wet[i] = 1;
+    }
+  } else if (o.center === 'river') {
+    const halfW = 3 + Math.round(o.water * 6);
+    const bendAmp = Math.min(w * 0.08, 48);
+    for (let r = 0; r < h; r++) {
+      const xc = cx + Math.sin(r / Math.max(48, h * 0.18) + seedNum * 0.001) * bendAmp;
+      for (let c = 0; c < w; c++) {
+        const i = r * w + c;
+        if (!canWet(i)) continue;
+        if (Math.abs(c - xc + (nWet(r, c) - 0.5) * 4) <= halfW) wet[i] = 1;
+      }
+    }
+  }
+  if (o.border === 'coast') {
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const i = r * w + c;
+      if (!canWet(i)) continue;
+      const edge = Math.min(h - 1 - r, w - 1 - c);
+      const wob = (nWet(r, c) - 0.5) * coastW;
+      if (edge < coastW + wob) wet[i] = 1;
+    }
+  } else if (o.border === 'bay') {
+    const reach = minDim * 0.3;
+    const half = Math.max(12, h * 0.22);
+    for (let r = 0; r < h; r++) {
+      const dy = Math.abs(r - cy);
+      if (dy >= half) continue;
+      const depth = reach * (1 - dy / half) + (nWet(r, 0) - 0.5) * 6;
+      for (let c = Math.max(0, Math.floor(w - depth)); c < w; c++) {
+        const i = r * w + c;
+        if (canWet(i)) wet[i] = 1;
+      }
+    }
+  }
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const i = r * w + c;
+    if (!wet[i] || !canWet(i)) continue;
+    tiles[i] = T.WATER;
+    height[i] = 0;
+  }
+  // riva di sabbia attorno all'acqua scavata dall'editor (non ai laghi della regione)
+  const rim: number[] = [];
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const i = r * w + c;
+    if (!land(tiles[i])) continue;
+    let near = false;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const rr = r + dr, cc = c + dc;
+      if (rr < 0 || cc < 0 || rr >= h || cc >= w) continue;
+      const j = rr * w + cc;
+      if (wet[j] && tiles[j] === T.WATER) { near = true; break; }
+    }
+    if (near) rim.push(i);
+  }
+  for (const i of rim) {
+    tiles[i] = T.SAND;
+    height[i] = 0;
+  }
+  return { tiles, height };
 }

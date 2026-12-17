@@ -1,12 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
 import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
 import {
-  DEFAULT_REGION_OPTIONS, encodeRegionSeed, previewTerrainDetail, REGION_PRESETS, regionRoutes,
-  sectorTerrainKind, T, type RegionOptions, type RegionRoutes, type TerrainPreview,
+  CITY_TERRAIN_BORDERS, CITY_TERRAIN_CENTERS, DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed,
+  generateCityTerrain, previewTerrainDetail, REGION_PRESETS, regionRoutes, sectorTerrainKind, T,
+  type CityTerrainOptions, type RegionOptions, type RegionRoutes, type TerrainPreview,
 } from '@/game/terrain';
+import { City, type TerrainOp } from '@/game/city';
+import { STARTER_TOWNS, type StarterTownKey } from '@/game/starterTowns';
+import { bytesToBase64, encodeCitySave, stateOf } from '@/game/persist';
+import { TERRAIN_PRESETS } from '@/game/terrainPresets';
 import { lotAt, regionLots, type RegionLot } from '@/game/regionLots';
 import {
   DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS,
@@ -44,8 +49,8 @@ interface RegionWizard {
   preset: string | null;
 }
 
-/** Passi del wizard "Found city" (pp. 28-30, 68-71). */
-const FOUND_STEPS = ['City name', 'Mayor', 'Difficulty', 'Start year', 'Disasters & budget', 'Graphics', 'Confirm'] as const;
+/** Passi del wizard "Found city" (pp. 28-30, 68-71, 30-33). */
+const FOUND_STEPS = ['City name', 'Mayor', 'Difficulty', 'Start year', 'Disasters & budget', 'Graphics', 'Terrain', 'Confirm'] as const;
 
 interface FoundWizard {
   step: number;
@@ -56,6 +61,9 @@ interface FoundWizard {
   disasters: boolean;
   autoBudget: boolean;
   look: number;
+  terrain: CityTerrainOptions;
+  salt: number;
+  starter: StarterTownKey | '';
 }
 
 const NEW_FOUND: FoundWizard = {
@@ -67,7 +75,41 @@ const NEW_FOUND: FoundWizard = {
   disasters: DEFAULT_CITY_OPTIONS.disasters,
   autoBudget: DEFAULT_CITY_OPTIONS.autoBudget,
   look: Math.max(0, LOOK_ORDER.indexOf(DEFAULT_CITY_OPTIONS.look)),
+  terrain: { ...DEFAULT_CITY_TERRAIN },
+  salt: 0,
+  starter: '',
 };
+
+/** Strumenti dell'editor del terreno pre-partita (pp. 30-32). */
+const DRAFT_TOOLS: ['raise' | 'lower' | 'level' | 'tree' | 'pond' | 'demolish', string, string][] = [
+  ['lower', 'Lower', 'Lower land by one step'],
+  ['raise', 'Raise', 'Raise land by one step'],
+  ['level', 'Level', 'Level land to the neighbours'],
+  ['tree', 'Trees', 'Trees: click again for a giant sequoia'],
+  ['pond', 'Water', 'Ponds, lakes and canals with sandy shores'],
+  ['demolish', 'Clear', 'Clear trees and drain dug water'],
+];
+
+/** Pezza di undo dell'editor: tile e quote prima di una modifica. */
+interface DraftPatch {
+  tiles: { i: number; t: number; h: number }[];
+}
+
+/** Colore del tile nella mini-mappa dell'editor del terreno. */
+function draftTileRGB(t: number, h: number): [number, number, number] {
+  if (t === T.WATER) return [86, 146, 200];
+  if (t === T.RIVER) return [72, 128, 186];
+  if (t === T.SAND) return [217, 199, 156];
+  if (t === T.SNOW) return [238, 244, 250];
+  if (t === T.ROCK) return h > 0.8 ? [216, 210, 196] : [143, 138, 128];
+  if (t === T.FOREST) return [47, 94, 64];
+  if (t === T.TREES) return [63, 122, 78];
+  if (t === T.GIANT_TREE) return [36, 86, 56];
+  if (t === T.HIGHWAY) return [200, 194, 180];
+  if (t === T.RAIL) return [122, 106, 90];
+  const k = Math.max(0, Math.min(1, h));
+  return [Math.round(92 + k * 54), Math.round(152 + k * 38), Math.round(84 + k * 28)];
+}
 
 const OPTION_SLIDERS: [keyof RegionOptions, string, string, string][] = [
   ['relief', 'Relief', 'Flat plains', 'Mountains'],
@@ -278,6 +320,23 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
                         <div className="text-[11px] leading-tight text-slate-400">{p.hint}</div>
                       </button>
                     ))}
+                  </div>
+
+                  <div className="mt-4">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Real city terrains</div>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      {TERRAIN_PRESETS.map((t) => (
+                        <button
+                          key={t.id}
+                          title={t.hint}
+                          onClick={() => setWizard({ ...wizard, options: { ...t.options }, preset: null, previewBase: t.base })}
+                          className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-left transition hover:border-sky-400/40 hover:bg-white/[0.08]"
+                        >
+                          <div className="text-xs font-semibold text-white">{t.name}</div>
+                          <div className="text-[10px] leading-tight text-slate-400">{t.hint}</div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="mt-4 space-y-3">
@@ -1454,6 +1513,16 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ x: number; y: number } | null>(null);
   const [found, setFound] = useState<FoundWizard | null>(null);
+  const draftRef = useRef<City | null>(null);
+  const [draftShape, setDraftShape] = useState<{ w: number; h: number } | null>(null);
+  const [draftVersion, setDraftVersion] = useState(0);
+  const [draftTool, setDraftTool] = useState<TerrainOp | 'demolish'>('raise');
+  const [draftPatches, setDraftPatches] = useState<DraftPatch[]>([]);
+  const [draftEdited, setDraftEdited] = useState(false);
+  const [foundedId, setFoundedId] = useState<string | null>(null);
+  const draftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const draftDragRef = useRef(false);
+  const draftLastRef = useRef<{ row: number; col: number } | null>(null);
   const [pending, setPending] = useState(false);
   const [viewMode, setViewMode] = useState<'map' | '3d'>('3d');
   const [view, setView] = useState<RegionViewState>({ zoom: 1, x: 0, y: 0 });
@@ -1513,11 +1582,24 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     return TERRAIN_LABEL[sectorTerrainKind(detail.region.seed, selected.x, selected.y)] ?? 'Land';
   }, [detail, selected]);
 
-  /** Apre il wizard "Found city" (nome, sindaco, difficoltà, anno, opzioni, grafica). */
+  /** Apre il wizard "Found city" (nome, sindaco, difficoltà, anno, opzioni, grafica, terreno). */
   function openFound() {
     if (!selected) return;
     setError(null);
+    draftRef.current = null;
+    setDraftShape(null);
+    setDraftPatches([]);
+    setDraftEdited(false);
+    setFoundedId(null);
     setFound({ ...NEW_FOUND });
+  }
+  function closeFound() {
+    if (pending) return;
+    setFound(null);
+    draftRef.current = null;
+    setDraftShape(null);
+    setDraftPatches([]);
+    setFoundedId(null);
   }
 
   /** Passo avanti del wizard: controlla il campo del passo corrente. */
@@ -1546,6 +1628,30 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       }
       setError(null);
       setFound({ ...w, startYear: String(y), step: 4 });
+      return;
+    }
+    if (w.step === 5) {
+      // passo "Terrain": nasce la bozza della città per l'editor pre-partita
+      const lot = selectedLot ?? (selected ? lotAt(lots, selected.x, selected.y) : null);
+      if (!lot || !detail) { setError('Choose a city lot on the map.'); return; }
+      const parsed = parseCityOptions({
+        mayor: w.mayor,
+        difficulty: w.difficulty,
+        startYear: Number(w.startYear),
+        disasters: w.disasters,
+        autoBudget: w.autoBudget,
+        look: w.look,
+      });
+      if (!parsed.ok) { setError(parsed.error); return; }
+      setError(null);
+      const c = new City(detail.region.seed, lot.x, lot.y, undefined, undefined, lot.w, lot.h, parsed.options);
+      draftRef.current = c;
+      setDraftShape({ w: c.w, h: c.h });
+      setDraftPatches([]);
+      setDraftEdited(false);
+      setFoundedId(null);
+      setFound({ ...w, step: 6 });
+      setDraftVersion((v) => v + 1);
       return;
     }
     if (w.step < FOUND_STEPS.length - 1) {
@@ -1585,13 +1691,148 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       });
       const data = (await res.json().catch(() => ({}))) as { city?: { id: string }; error?: string };
       if (!res.ok || !data.city) throw new Error(data.error ?? 'Founding failed.');
-      onOpenCity(data.city.id);
+      const id = data.city.id;
+      setFoundedId(id);
+      const dc = draftRef.current;
+      if (dc) {
+        // il terreno (e la città di partenza) modificati prima di fondare si salvano subito
+        const bytes = await encodeCitySave(dc);
+        const put = await fetch(`/api/cities/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: bytesToBase64(bytes), state: stateOf(dc) }),
+        });
+        if (!put.ok) {
+          const j = (await put.json().catch(() => ({}))) as { error?: string };
+          throw new Error(j.error ?? 'Saving the new terrain failed.');
+        }
+      }
+      onOpenCity(id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Founding failed.');
     } finally {
       setPending(false);
     }
   }
+
+  // ------------------------------------------------ editor del terreno pre-partita
+  function draftTileAt(e: ReactPointerEvent<HTMLCanvasElement>) {
+    const dc = draftRef.current;
+    if (!dc) return null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / Math.max(1, r.width);
+    const fy = (e.clientY - r.top) / Math.max(1, r.height);
+    if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return null;
+    return {
+      row: Math.max(0, Math.min(dc.h - 1, Math.floor(fy * dc.h))),
+      col: Math.max(0, Math.min(dc.w - 1, Math.floor(fx * dc.w))),
+    };
+  }
+  function draftApplyAt(row: number, col: number) {
+    const dc = draftRef.current;
+    if (!dc) return;
+    const patch: DraftPatch = { tiles: [] };
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const rr = row + dy, cc = col + dx;
+      if (rr < 0 || cc < 0 || rr >= dc.h || cc >= dc.w) continue;
+      const i = rr * dc.w + cc;
+      patch.tiles.push({ i, t: dc.terrain.tiles[i], h: dc.terrain.height[i] });
+    }
+    const res = dc.terrainDraft(draftTool, row, col);
+    if (!res.changed) return;
+    setDraftPatches((p) => [...p.slice(-39), patch]);
+    setDraftEdited(true);
+    setDraftVersion((v) => v + 1);
+  }
+  function draftDown(e: ReactPointerEvent<HTMLCanvasElement>) {
+    const t = draftTileAt(e);
+    if (!t) return;
+    draftDragRef.current = true;
+    draftLastRef.current = t;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
+    draftApplyAt(t.row, t.col);
+  }
+  function draftMove(e: ReactPointerEvent<HTMLCanvasElement>) {
+    if (!draftDragRef.current) return;
+    const t = draftTileAt(e);
+    if (!t) return;
+    const last = draftLastRef.current;
+    if (last && last.row === t.row && last.col === t.col) return;
+    draftLastRef.current = t;
+    draftApplyAt(t.row, t.col);
+  }
+  function draftUp(e: ReactPointerEvent<HTMLCanvasElement>) {
+    draftDragRef.current = false;
+    draftLastRef.current = null;
+    try { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
+  }
+  function undoDraft() {
+    const dc = draftRef.current;
+    if (!dc || !draftPatches.length) return;
+    const patch = draftPatches[draftPatches.length - 1];
+    for (const t of patch.tiles) {
+      dc.terrain.tiles[t.i] = t.t;
+      dc.terrain.height[t.i] = t.h;
+    }
+    dc.rebuild();
+    setDraftPatches((p) => p.slice(0, -1));
+    setDraftVersion((v) => v + 1);
+  }
+  /** Re-generate: nuovo terreno dal seed, dal lotto, dai cursori e dal sale. */
+  function regenerateDraft() {
+    const dc = draftRef.current;
+    if (!dc || !detail || !selected || !found) return;
+    const lot = selectedLot ?? lotAt(lots, selected.x, selected.y);
+    if (!lot) return;
+    const salt = found.salt + 1;
+    const gen = generateCityTerrain(detail.region.seed, lot.x, lot.y, lot.w, lot.h, found.terrain, salt);
+    dc.terrainRegenerate(gen);
+    setFound({ ...found, salt });
+    setDraftPatches([]);
+    setDraftEdited(true);
+    setDraftVersion((v) => v + 1);
+  }
+  /** Pianta la città di partenza scelta sulla bozza (gratis, solo su terra libera). */
+  function plantStarter() {
+    const dc = draftRef.current;
+    if (!dc || !found || !found.starter) return;
+    const res = dc.applyStarterTown(found.starter);
+    if (res.changed) {
+      setDraftPatches([]);
+      setDraftEdited(true);
+      setDraftVersion((v) => v + 1);
+      setError(null);
+    } else if (res.message) {
+      setError(res.message);
+    }
+  }
+  // disegna la mini-mappa del terreno della bozza
+  useEffect(() => {
+    const cv = draftCanvasRef.current;
+    const dc = draftRef.current;
+    if (!cv || !dc || !found || found.step !== 6) return;
+    const maxSide = 512;
+    const scale = Math.max(1, Math.round(Math.max(dc.w, dc.h) / maxSide));
+    const tw = Math.max(1, Math.floor(dc.w / scale));
+    const th = Math.max(1, Math.floor(dc.h / scale));
+    cv.width = tw;
+    cv.height = th;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(tw, th);
+    for (let y = 0; y < th; y++) {
+      for (let x = 0; x < tw; x++) {
+        const i = (y * scale) * dc.w + x * scale;
+        const [r, g, b] = draftTileRGB(dc.terrain.tiles[i], dc.terrain.height[i]);
+        const o = (y * tw + x) * 4;
+        img.data[o] = r;
+        img.data[o + 1] = g;
+        img.data[o + 2] = b;
+        img.data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [draftShape, draftVersion, found]);
 
   /** Reset della città: mappa e stato ripartono da zero, nome e lotto restano. */
   async function resetCity(id: string) {
@@ -1907,7 +2148,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                 <h3 className="mt-0.5 text-xl font-semibold text-white">{found.name.trim() || 'New city'}</h3>
               </div>
               <button
-                onClick={() => { if (!pending) setFound(null); }}
+                onClick={closeFound}
                 className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-sm text-slate-300 transition hover:bg-white/10"
               >
                 Close
@@ -2108,7 +2349,128 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               </div>
             )}
 
-            {found.step === 6 && (
+            {found.step === 6 && draftShape && (
+              <div>
+                <p className="text-sm text-slate-400">
+                  Terrain editor: drag on the map with a tool. Changes are free before founding and the terrain is saved with the city.
+                  The lot comes from the region layout; with <span className="text-slate-300">Region edges</span> the border stays the land of the regions.
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_210px]">
+                  <div className="min-w-0">
+                    <div className="grid grid-cols-3 gap-1">
+                      {DRAFT_TOOLS.map(([k, label, hint]) => (
+                        <button
+                          key={k}
+                          onClick={() => setDraftTool(k)}
+                          title={hint}
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${draftTool === k ? 'border-sky-400 bg-sky-500/20 text-white' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-sky-400/40 hover:bg-white/[0.08]'}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <canvas
+                      ref={draftCanvasRef}
+                      onPointerDown={draftDown}
+                      onPointerMove={draftMove}
+                      onPointerUp={draftUp}
+                      onPointerCancel={draftUp}
+                      onPointerLeave={draftUp}
+                      aria-label="Terrain editor map: drag to use the selected tool"
+                      className="mt-2 w-full cursor-crosshair touch-none select-none rounded-lg border border-white/10 bg-black/40"
+                      style={{ aspectRatio: `${draftShape.w} / ${draftShape.h}` }}
+                    />
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                      <span>
+                        Lot {draftShape.w}×{draftShape.h} tiles · {draftEdited ? 'terrain edited' : 'region terrain'}
+                        {draftPatches.length > 0 ? ` · ${draftPatches.length} undo step${draftPatches.length === 1 ? '' : 's'}` : ''}
+                      </span>
+                      <button
+                        onClick={undoDraft}
+                        disabled={draftPatches.length === 0}
+                        className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Re-generate</div>
+                      {([['relief', 'Relief', 'Flat plains', 'Hills'], ['water', 'Water', 'Dry', 'Many ponds and lakes'], ['trees', 'Trees', 'Sparse', 'Dense woods']] as const).map(([k, label, low, high]) => (
+                        <label key={k} className="mt-1.5 block">
+                          <span className="flex items-center justify-between text-[10px]">
+                            <span className="text-slate-300">{label}</span>
+                            <span className="text-slate-400">{Math.round(found.terrain[k] * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={found.terrain[k]}
+                            onChange={(e) => setFound({ ...found, terrain: { ...found.terrain, [k]: Number(e.target.value) } })}
+                            className="w-full accent-sky-400"
+                          />
+                          <span className="flex justify-between text-[9px] text-slate-500"><span>{low}</span><span>{high}</span></span>
+                        </label>
+                      ))}
+                      <label className="mt-1.5 block text-[10px] text-slate-300">
+                        Border
+                        <select
+                          value={found.terrain.border}
+                          onChange={(e) => setFound({ ...found, terrain: { ...found.terrain, border: e.target.value as CityTerrainOptions['border'] } })}
+                          className="mt-0.5 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400"
+                        >
+                          {CITY_TERRAIN_BORDERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                        </select>
+                      </label>
+                      <label className="mt-1.5 block text-[10px] text-slate-300">
+                        Centre
+                        <select
+                          value={found.terrain.center}
+                          onChange={(e) => setFound({ ...found, terrain: { ...found.terrain, center: e.target.value as CityTerrainOptions['center'] } })}
+                          className="mt-0.5 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400"
+                        >
+                          {CITY_TERRAIN_CENTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                        </select>
+                      </label>
+                      <button
+                        onClick={regenerateDraft}
+                        className="mt-2 w-full rounded-lg border border-sky-400/40 bg-sky-500/20 px-2 py-1.5 text-[11px] font-semibold text-sky-100 transition hover:bg-sky-500/30"
+                      >
+                        Re-generate terrain
+                      </button>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Starter town</div>
+                      <select
+                        value={found.starter}
+                        onChange={(e) => setFound({ ...found, starter: e.target.value as StarterTownKey | '' })}
+                        className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400"
+                      >
+                        <option value="">None</option>
+                        {STARTER_TOWNS.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+                      </select>
+                      {found.starter && (
+                        <p className="mt-1 text-[10px] leading-snug text-slate-400">
+                          {STARTER_TOWNS.find((t) => t.key === found.starter)?.desc}
+                        </p>
+                      )}
+                      <button
+                        onClick={plantStarter}
+                        disabled={!found.starter}
+                        className="mt-2 w-full rounded-lg border border-amber-400/40 bg-amber-400/20 px-2 py-1.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-400/30 disabled:opacity-40"
+                      >
+                        Plant starter town
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {found.step === 7 && (
               <div>
                 <p className="text-sm text-slate-400">Check the choices and found the city. The lot comes from the region layout.</p>
                 <dl className="mt-3 space-y-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm">
@@ -2150,6 +2512,10 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                     <dt className="text-slate-500">Graphics</dt>
                     <dd className="text-slate-200">{fwLook.label}</dd>
                   </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-500">Terrain</dt>
+                    <dd className="text-slate-200">{draftEdited ? 'Edited in the terrain editor' : 'Region terrain'}</dd>
+                  </div>
                 </dl>
               </div>
             )}
@@ -2164,13 +2530,20 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
               </button>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setFound(null)}
+                  onClick={closeFound}
                   disabled={pending}
                   className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                {found.step < FOUND_STEPS.length - 1 ? (
+                {foundedId ? (
+                  <button
+                    onClick={() => onOpenCity(foundedId)}
+                    className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-amber-300"
+                  >
+                    Open city →
+                  </button>
+                ) : found.step < FOUND_STEPS.length - 1 ? (
                   <button
                     onClick={foundNext}
                     disabled={pending}

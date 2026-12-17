@@ -13,7 +13,7 @@ import {
 import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
 import {
-  DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS, MAYOR_MAX, YEAR_MAX, YEAR_MIN,
+  BALANCE, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS, MAYOR_MAX, YEAR_MAX, YEAR_MIN,
   inventedBy, nextInvention, parseCityOptions,
 } from '@/game/balance';
 import {
@@ -36,7 +36,7 @@ import {
 } from './iso';
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
-type TerrainTool = 'raise' | 'lower' | 'level' | 'tree';
+type TerrainTool = 'raise' | 'lower' | 'level' | 'tree' | 'pond';
 type RoadTool = RoadVariant;
 type Tool = 'pan' | 'query' | 'bulldoze' | 'wire' | 'pipe' | RoadTool | ZoneTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
 
@@ -60,7 +60,7 @@ const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
-const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'bulldoze', 'raise', 'lower', 'level', 'tree'];
+const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'bulldoze', 'raise', 'lower', 'level', 'tree', 'pond'];
 
 const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'pan') return '🖐️';
@@ -69,6 +69,7 @@ const TOOL_ICON = (tool: Tool): string => {
   if (tool === 'lower') return '🕳️';
   if (tool === 'level') return '📐';
   if (tool === 'tree') return '🌲';
+  if (tool === 'pond') return '🌊';
   if (tool === 'rL') return '🏠';
   if (tool === 'rM') return '🏘️';
   if (tool === 'rH') return '🏙️';
@@ -170,6 +171,7 @@ const PALETTE: PaletteGroup[] = [
         { tool: 'lower', label: 'Lower land' },
         { tool: 'level', label: 'Level land' },
       ]),
+      ...withSection('Water', [{ tool: 'pond', label: 'Create water' }]),
       ...withSection('Greenery', [{ tool: 'tree', label: 'Plant trees' }]),
     ],
   },
@@ -219,7 +221,7 @@ const SECTION_ICON: Record<string, string> = {
 };
 
 const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { title: 'View', desc: 'Pan, query tiles, zoom, center the map and toggle the block grid.' },
-  land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Greenery: plant trees.' },
+  land: { title: 'Landscape', desc: 'Terrain: raise, lower or level the land. Water: dig ponds, lakes and canals with sandy shores. Greenery: plant trees; click a tree again to grow a giant tree.' },
   zones: { title: 'Zones', desc: 'Zone residential, commercial and industrial land at low, medium or high density.' },
   transport: { title: 'Transport', desc: 'Street, road, avenue, highway and rail track; trains and subway, airport and seaport.' },
   utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station), Power (line and plants, wind, solar) and Waste (landfill, incinerator, recycling).' },
@@ -232,7 +234,7 @@ const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { t
 /** Gruppo della palette a cui appartiene uno strumento. */
 function paletteOf(tool: Tool): string {
   if (tool === 'pan' || tool === 'query') return 'view';
-  if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree') return 'land';
+  if (tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return 'land';
   if (tool in ZONE_TOOLS) return 'zones';
   if (tool === 'bulldoze') return 'demolish';
   if (isRoadTool(tool)) return 'transport';
@@ -381,7 +383,7 @@ function describeTile(city: City, row: number, col: number): { title: string; li
 
 const CONTROLS: [string, string][] = [
   ['Right toolbar', 'Tool palettes: View, Landscape, Zones, Transport, Utilities, Civic, Specials, Dispatch'],
-  ['Landscape', 'Raise / lower / level the terrain · plant trees (Demolish clears them)'],
+  ['Landscape', 'Raise / lower / level the terrain · create water (ponds, lakes, canals) · plant trees, click again for a giant tree (Demolish clears them and drains dug water)'],
   ['Zones', 'Residential, Commercial, Industrial: low / medium / high density'],
   ['Q / W / E', 'Residential zone: low / medium / high density'],
   ['A / S / D', 'Commercial zone: low / medium / high density'],
@@ -416,7 +418,7 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
     return { type: 'zone', zone: z.zone, density: z.density, row, col };
   }
   if (isRoadTool(tool) || tool === 'wire' || tool === 'pipe' || tool === 'bulldoze'
-    || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree') return { type: tool, row, col };
+    || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return { type: tool, row, col };
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
 }
 
@@ -432,10 +434,12 @@ function toolDetails(tool: Tool) {
   }
   if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings. It is an overhead layer: it crosses roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
   if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings. It is an underground layer on land: it runs under roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
-  if (tool === 'raise') return { title: 'Raise land', desc: 'Lifts the terrain by one contour step (burgers, terraces and hills).', lines: ['Cost: 6 § per tile'] };
-  if (tool === 'lower') return { title: 'Lower land', desc: 'Digs the terrain down by one contour step.', lines: ['Cost: 6 § per tile'] };
-  if (tool === 'level') return { title: 'Level land', desc: 'Flattens the tile to the average height of its neighbours.', lines: ['Cost: 7 § per tile'] };
-  if (tool === 'tree') return { title: 'Plant trees', desc: 'Plants a grove on empty grass tiles. The bulldozer clears it.', lines: ['Cost: 12 § per tile'] };
+  const tc = BALANCE.rules.terrain;
+  if (tool === 'raise') return { title: 'Raise land', desc: 'Lifts the terrain by one contour step (terraces and hills). Roads, zones, buildings, networks, water, rock and beaches stay as they are.', lines: [`Cost: ${tc.raise} § per tile`] };
+  if (tool === 'lower') return { title: 'Lower land', desc: 'Digs the terrain down by one contour step. It stops at sea level and does not touch water, rock, roads, zones, buildings or networks.', lines: [`Cost: ${tc.lower} § per tile`] };
+  if (tool === 'level') return { title: 'Level land', desc: 'Flattens the tile to the average height of its neighbours. Water, rock, beaches and occupied tiles stay as they are.', lines: [`Cost: ${tc.level} § per tile`] };
+  if (tool === 'tree') return { title: 'Plant trees', desc: 'Plants a tree on empty grass tiles. Click a planted tree again to grow a giant sequoia. The bulldozer clears them.', lines: [`Cost: ${tc.tree} § per tree · ${tc.giantTree} § giant tree · clear ${tc.clearTree} § (${tc.clearGiantTree} § giant)`] };
+  if (tool === 'pond') return { title: 'Create water', desc: 'Drag across empty grass, forest or sand to dig a pond, a lake or a canal: the tile becomes water and its land neighbours get a sandy shore. Rock, mountains, regional routes, roads, zones, buildings and networks stay dry. The bulldozer drains water you dug (natural lakes and rivers stay).', lines: [`Cost: ${tc.pond} § per tile · drain ${tc.drain} §`] };
   if (tool in ZONE_TOOLS) {
     const zt = ZONE_TOOLS[tool as ZoneTool];
     const z = ZONE_TYPES[zt.zone];
@@ -460,7 +464,7 @@ function toolDetails(tool: Tool) {
 
 type DragState =
   | { mode: 'pan'; startX: number; startY: number; cam: Camera }
-  | { mode: 'paint'; start: TileCoord; current: TileCoord; tool: Tool }
+  | { mode: 'paint'; start: TileCoord; current: TileCoord; tool: Tool; cancel?: boolean }
   | null;
 
 /** Forma del trascinamento: rettangolo per zone e ruspa, linea per strade, reti e paesaggio. */
@@ -1352,7 +1356,27 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       // anteprima (cursore, trascinamento, impronta) sopra la scena in cache
       const ui = uiRef.current;
       let ghost: TileCoord[] | null = null;
-      if (ui.preview) ghost = paintPath(c, ui.preview.tool, ui.preview.a, ui.preview.b).map(([row, col]) => ({ row, col }));
+      let ghostOk: boolean | undefined;
+      let ghostInfo: string | undefined;
+      if (ui.preview) {
+        ghost = paintPath(c, ui.preview.tool, ui.preview.a, ui.preview.b).map(([row, col]) => ({ row, col }));
+        const pt = ui.preview.tool;
+        if (pt === 'raise' || pt === 'lower' || pt === 'level' || pt === 'tree' || pt === 'pond') {
+          // paesaggio: blu se valido (costo vivo), rosso con il motivo del divieto
+          let bad: string | null = null;
+          let cost = 0;
+          let n = 0;
+          for (const g of ghost) {
+            if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+            const r = c.terrainCheck(pt, g.row, g.col);
+            if (!r.ok) { if (!bad) bad = r.message ?? 'Cannot use this tool here'; }
+            else { cost += r.cost; n++; }
+          }
+          ghostOk = bad === null && n > 0;
+          const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
+          ghostInfo = bad ?? (cancelling ? 'Release Shift to build' : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`);
+        }
+      }
       let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;
       if (ui.hover) {
         if (ui.architectPlace !== null) {
@@ -1367,6 +1391,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       drawPreview(ctx, {
         city: c, cam: camRef.current, width: sz.w, height: sz.h, hover: ui.hover, ghost,
         ghostKind: ui.preview ? (ui.preview.tool === 'pipe' ? 'pipe' : ui.preview.tool === 'wire' ? 'wire' : 'other') : undefined,
+        ghostOk, ghostInfo,
         footprint, rot: rotRef.current, showPipes: ui.showPipes,
       });
     };
@@ -1391,7 +1416,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (t === 4 || t === 5) ctx.fillStyle = '#2f6ea8';
       else if (t === 2 || t === 9) ctx.fillStyle = '#8a9098';
       else if (t === 3) ctx.fillStyle = '#bfae84';
-      else if (t === 1) ctx.fillStyle = '#3f6b48';
+      else if (t === 1 || t === 10 || t === 11) ctx.fillStyle = '#3f6b48';
       else ctx.fillStyle = '#6fa060';
       ctx.fillRect(x * cell, y * cell, cell, cell);
       const c = city.types[i];
@@ -1507,6 +1532,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       return;
     }
     if (!nh) return;
+    drag.cancel = e.shiftKey;
     if (drag.current.row === nh.row && drag.current.col === nh.col) return;
     drag.current = nh;
     setPreview({ tool: drag.tool, a: drag.start, b: nh });
@@ -1520,6 +1546,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     dragRef.current = null;
     setPreview(null);
     if (!drag || drag.mode !== 'paint') return;
+    // Shift annulla il trascinamento in corso (niente lavori, niente costo)
+    if (e.shiftKey) {
+      showNotice('Cancelled');
+      return;
+    }
     const c = cityRef.current;
     if (!c) return;
     const tiles = paintPath(c, drag.tool, drag.start, drag.current);

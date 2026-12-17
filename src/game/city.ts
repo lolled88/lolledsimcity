@@ -3,6 +3,7 @@ import {
   SECTOR_W, SECTOR_H, MAX_PLOT, setCitySize,
 } from './constants';
 import { T, generateTerrainArea, isWater, tileElevation, type Terrain } from './terrain';
+import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { makeRng } from './rng';
@@ -105,7 +106,7 @@ export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
 // Parole chiave riservate dei tool (non sono mai nomi di edificio)
 export const NON_OP_KEYWORDS: Record<string, true> = {
   zone: true, road: true, wire: true, pipe: true, bulldoze: true,
-  raise: true, lower: true, level: true, tree: true,
+  raise: true, lower: true, level: true, tree: true, pond: true,
   street: true, avenue: true, highway: true, railtrack: true,
 };
 
@@ -250,8 +251,12 @@ export const CUSTOM_CODE_BASE = 100;
 export const MAX_CUSTOM = 10;
 
 /** Operazione di gioco. Edifici: { type: 'coal' | 'tower' | 'park' | ... } */
-/** Strumenti di paesaggio: alza, abbassa, livella il terreno e pianta alberi. */
-export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree';
+/**
+ * Strumenti di paesaggio: alza, abbassa, livella il terreno, pianta alberi
+ * (ricliccando diventano alberi giganti) e scava acqua superficiale (stagni,
+ * laghi, canali). L'acqua si chiama `pond`: `water` è la torre dell'acqua.
+ */
+export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree' | 'pond';
 
 export type Op = (
   | { type: 'zone'; zone: ZoneType; density?: 0 | 1 | 2 }
@@ -945,6 +950,8 @@ export class City {
     this.updateLocalValue();
   }
 
+  /** cache dell'acqua generata dalla regione (per distinguere stagni scavati e laghi) */
+  private genWaterCache: Uint8Array | null = null;
   private counts = new Map<number, number>();
   invalidateBuildings() {
     this.counts.clear();
@@ -1026,7 +1033,7 @@ export class City {
     for (const op of ops) {
       if (op.type === 'zone' || op.type === 'road' || op.type === 'wire' || op.type === 'pipe' || op.type === 'bulldoze'
         || op.type === 'street' || op.type === 'avenue' || op.type === 'highway' || op.type === 'railtrack'
-        || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree') {
+        || op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree' || op.type === 'pond') {
         const k = `${op.type}:${op.row}:${op.col}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -1187,7 +1194,7 @@ export class City {
     const { row, col } = op;
     if (!this.inBounds(row, col)) return { changed: false, cost: 0 };
     const i = this.idx(row, col);
-    if (op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree') {
+    if (op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree' || op.type === 'pond') {
       return this.editTerrain(op.type, i);
     }
     const cur = this.types[i];
@@ -1269,10 +1276,21 @@ export class City {
       return { changed: true, cost: water ? info.bridge : info.cost };
     }
     if (cur === 0) {
-      // alberi piantati dal sindaco: si abbattono con la ruspa
-      if (this.terrain.tiles[i] === T.TREES) {
+      // alberi piantati dal sindaco (e alberi giganti): si abbattono con la ruspa
+      const tt0 = this.terrain.tiles[i];
+      if (tt0 === T.TREES || tt0 === T.GIANT_TREE) {
         this.terrain.tiles[i] = T.GRASS;
-        return { changed: true, cost: 4 };
+        this.deckCache.clear();
+        return { changed: true, cost: tt0 === T.GIANT_TREE ? BALANCE.rules.terrain.clearGiantTree : BALANCE.rules.terrain.clearTree };
+      }
+      // acqua scavata dall'editor: si prosciuga; laghi e fiumi della regione restano
+      if (tt0 === T.WATER) {
+        if (this.naturalWaterAt(i)) return { changed: false, cost: 0, message: 'Natural water cannot be drained' };
+        this.terrain.tiles[i] = T.GRASS;
+        this.terrain.height[i] = 0;
+        this.pushEmpty(i);
+        this.deckCache.clear();
+        return { changed: true, cost: BALANCE.rules.terrain.drain };
       }
       // reti sotterranee/lignee rimaste su un tile vuoto: la ruspa le rimuove
       if (this.pipes[i] === 1) {
@@ -1421,28 +1439,67 @@ export class City {
 
   /** Toglie gli alberi piantati quando arriva una strada, una zona o un edificio. */
   private clearTrees(i: number) {
-    if (this.terrain.tiles[i] === T.TREES) this.terrain.tiles[i] = T.GRASS;
+    const t = this.terrain.tiles[i];
+    if (t === T.TREES || t === T.GIANT_TREE) this.terrain.tiles[i] = T.GRASS;
   }
 
   /**
    * Paesaggio: alza/abbassa di un gradino di quota (come i terrazzamenti),
-   * livella alla media dei vicini e pianta alberi sull'erba libera.
-   * Le montagne e le infrastrutture regionali non si modificano.
+   * livella alla media dei vicini, pianta alberi (ricliccando diventano
+   * alberi giganti) e scava acqua superficiale (stagni, laghi, canali) con
+   * riva di sabbia. Montagne, acqua e infrastrutture regionali non si
+   * modificano; strade, zone, edifici e reti bloccano alza/abbassa/livella e
+   * l'acqua. Con `dry` si controlla soltanto (anteprima e costo).
    */
-  private editTerrain(mode: TerrainOp, i: number): { changed: boolean; cost: number; message?: string } {
+  private editTerrain(mode: TerrainOp, i: number, dry = false): { changed: boolean; cost: number; message?: string } {
     const tiles = this.terrain.tiles;
     const height = this.terrain.height;
+    const tc = BALANCE.rules.terrain;
     const t = tiles[i];
+    const lock = (message: string) => ({ changed: false, cost: 0, message });
+    const occupied = this.types[i] !== 0 || this.wires[i] === 1 || this.pipes[i] === 1;
     if (mode === 'tree') {
-      if (t === T.TREES) return { changed: false, cost: 0, message: 'Trees are already planted here' };
-      if (t !== T.GRASS) return { changed: false, cost: 0, message: 'Trees can only be planted on grass' };
-      if (this.types[i] !== 0) return { changed: false, cost: 0, message: 'The tile is occupied' };
-      tiles[i] = T.TREES;
-      return { changed: true, cost: BALANCE.rules.terrain.tree };
+      if (t === T.GIANT_TREE) return lock('A giant tree already grows here');
+      if (t === T.TREES) {
+        if (occupied) return lock('The tile is occupied');
+        if (!dry) { tiles[i] = T.GIANT_TREE; this.deckCache.clear(); }
+        return { changed: true, cost: tc.giantTree };
+      }
+      if (t !== T.GRASS) return lock('Trees can only be planted on grass');
+      if (occupied) return lock('The tile is occupied');
+      if (!dry) { tiles[i] = T.TREES; this.deckCache.clear(); }
+      return { changed: true, cost: tc.tree };
     }
-    if (t === T.WATER || t === T.RIVER) return { changed: false, cost: 0, message: 'Cannot reshape water' };
-    if (t === T.ROCK || t === T.SNOW) return { changed: false, cost: 0, message: 'Rock cannot be reshaped' };
-    if (t === T.HIGHWAY || t === T.RAIL) return { changed: false, cost: 0, message: 'Regional routes cannot be reshaped' };
+    if (mode === 'pond') {
+      if (t === T.WATER || t === T.RIVER) return lock('Water is already here');
+      if (t === T.ROCK || t === T.SNOW) return lock('Rock cannot be reshaped');
+      if (t === T.HIGHWAY || t === T.RAIL) return lock('Regional routes cannot be reshaped');
+      if (occupied) return lock('Needs empty land: roads, zones, buildings and networks stay dry');
+      if (dry) return { changed: true, cost: tc.pond };
+      const row = Math.floor(i / MAP_W), col = i % MAP_W;
+      tiles[i] = T.WATER;
+      height[i] = 0;
+      this.removeEmpty(i);
+      this.deckCache.clear();
+      // riva di sabbia attorno allo stagno (solo terra libera, senza reti)
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const rr = row + dy, cc = col + dx;
+        if (!this.inBounds(rr, cc)) continue;
+        const j = rr * MAP_W + cc;
+        const nt = tiles[j];
+        if (nt !== T.GRASS && nt !== T.FOREST && nt !== T.TREES && nt !== T.GIANT_TREE) continue;
+        if (this.types[j] !== 0 || this.wires[j] === 1 || this.pipes[j] === 1) continue;
+        tiles[j] = T.SAND;
+        height[j] = 0;
+      }
+      return { changed: true, cost: tc.pond };
+    }
+    if (t === T.WATER || t === T.RIVER) return lock('Cannot reshape water');
+    if (t === T.ROCK || t === T.SNOW) return lock('Rock cannot be reshaped');
+    if (t === T.HIGHWAY || t === T.RAIL) return lock('Regional routes cannot be reshaped');
+    if (t === T.SAND) return lock('Beaches stay at sea level');
+    if (occupied) return lock('Cannot reshape land with roads, zones, buildings or networks');
     // quota visibile del tile (gradino 0..10) e sua inversione in altezza 0..1
     const stepOf = (h: number) => Math.round(tileElevation(h, t) * 10);
     const heightFor = (step: number) => {
@@ -1470,16 +1527,99 @@ export class City {
       if (target === step) return { changed: false, cost: 0, message: 'The land here is already level' };
     } else {
       target = mode === 'raise' ? step + 1 : step - 1;
-      if (target < 0) return { changed: false, cost: 0, message: 'The land is already at sea level' };
-      if (target > 10) return { changed: false, cost: 0, message: 'The land is already at the top' };
+      if (target < 0) return lock('The land is already at sea level');
+      if (target > 10) return lock('The land is already at the top');
     }
     const nh = heightFor(target);
-    if (stepOf(nh) !== target) {
-      return { changed: false, cost: 0, message: mode === 'lower' ? 'The land is already at sea level' : 'The land is already at the top' };
-    }
+    if (stepOf(nh) !== target) return lock(mode === 'lower' ? 'The land is already at sea level' : 'The land is already at the top');
+    const cost = mode === 'level' ? tc.level : mode === 'raise' ? tc.raise : tc.lower;
+    if (dry) return { changed: true, cost };
     height[i] = nh;
     this.deckCache.clear();
-    return { changed: true, cost: mode === 'level' ? BALANCE.rules.terrain.level : BALANCE.rules.terrain.raise };
+    return { changed: true, cost };
+  }
+
+  /** Controllo dello strumento del paesaggio su un tile: valido, costo e motivo. */
+  terrainCheck(op: TerrainOp, row: number, col: number): { ok: boolean; cost: number; message?: string } {
+    if (!this.inBounds(row, col)) return { ok: false, cost: 0, message: 'Outside the city limits' };
+    const r = this.editTerrain(op, this.idx(row, col), true);
+    return { ok: r.changed, cost: r.cost, message: r.message };
+  }
+
+  /**
+   * Editor pre-partita: alza/abbassa/livella, alberi, acqua e demolizione
+   * gratis prima di fondare. `demolish` toglie alberi e alberi giganti e
+   * prosciuga l'acqua scavata (laghi e fiumi della regione restano).
+   */
+  terrainDraft(op: TerrainOp | 'demolish', row: number, col: number): { changed: boolean; message?: string } {
+    if (this.generated > 0) return { changed: false, message: 'The city has already started' };
+    if (!this.inBounds(row, col)) return { changed: false, message: 'Outside the city limits' };
+    const i = this.idx(row, col);
+    if (op === 'demolish') {
+      const t = this.terrain.tiles[i];
+      if (this.types[i] !== 0) return { changed: false, message: 'Cannot clear roads, zones or buildings here' };
+      if (t === T.TREES || t === T.GIANT_TREE) {
+        this.terrain.tiles[i] = T.GRASS;
+      } else if (t === T.WATER && !this.naturalWaterAt(i)) {
+        this.terrain.tiles[i] = T.GRASS;
+        this.terrain.height[i] = 0;
+        this.pushEmpty(i);
+      } else if (t === T.WATER || t === T.RIVER) {
+        return { changed: false, message: 'Natural water cannot be drained' };
+      } else {
+        return { changed: false, message: 'Nothing to clear here' };
+      }
+      this.deckCache.clear();
+      this.rebuild();
+      return { changed: true };
+    }
+    const r = this.editTerrain(op, i);
+    if (r.changed) {
+      this.deckCache.clear();
+      this.rebuild();
+    }
+    return { changed: r.changed, message: r.message };
+  }
+
+  /** Re-generate dell'editor pre-partita: sostituisce il terreno della bozza. */
+  terrainRegenerate(terrain: Terrain): boolean {
+    if (this.generated > 0) return false;
+    if (terrain.tiles.length !== TILE) return false;
+    this.terrain.tiles.set(terrain.tiles);
+    this.terrain.height.set(terrain.height);
+    this.genWaterCache = null;
+    this.deckCache.clear();
+    this.rebuild();
+    return true;
+  }
+
+  /** Pianta una città di partenza (cap. 4): gratis e solo prima di fondare. */
+  applyStarterTown(key: StarterTownKey): { changed: boolean; placed: number; message?: string } {
+    if (this.generated > 0) return { changed: false, placed: 0, message: 'The city has already started' };
+    const ops = starterTownOps(key, this.w, this.h, this.year);
+    if (!ops.length) return { changed: false, placed: 0, message: 'Unknown starter town' };
+    let placed = 0;
+    for (const op of ops) {
+      const r = this.applySingle(op);
+      if (r.changed) placed++;
+    }
+    if (placed > 0) {
+      this.deckCache.clear();
+      this.rebuild();
+    }
+    return { changed: placed > 0, placed, message: placed ? undefined : 'No room for this starter town' };
+  }
+
+  /** Acqua e fiumi generati dalla regione (non si possono prosciugare). */
+  private naturalWaterAt(i: number): boolean {
+    if (!this.genWaterCache) {
+      setCitySize(this.w, this.h);
+      const gen = generateTerrainArea(this.seed, this.sx, this.sy, this.plotW, this.plotH);
+      const g = new Uint8Array(gen.tiles.length);
+      for (let k = 0; k < gen.tiles.length; k++) g[k] = gen.tiles[k] === T.WATER || gen.tiles[k] === T.RIVER ? 1 : 0;
+      this.genWaterCache = g;
+    }
+    return this.genWaterCache[i] === 1;
   }
 
   private removeZone(i: number) {

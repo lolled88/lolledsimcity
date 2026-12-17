@@ -80,9 +80,9 @@ nulla.
 ## WP-01 — Wizard "Found city", pannello City options e Preferences
 
 ### Wizard "Found city" (`Regions.tsx`)
-- Nel settore libero il pulsante **Found city…** apre il wizard in 7 passi
+- Nel settore libero il pulsante **Found city…** apre il wizard in 8 passi
   (`FOUND_STEPS`): *City name → Mayor → Difficulty → Start year → Disasters &
-  budget → Graphics → Confirm*.
+  budget → Graphics → Terrain → Confirm*.
 - Passo 1: nome città 1–40 caratteri (spazi ai bordi tolti) e riquadro del lotto
   (misura in settori e tile, terreno, conflitto se il lotto è già usato: il
   pulsante è spento).
@@ -93,9 +93,14 @@ nulla.
   (`INVENTIONS`): «Inventions available: N of 14 · next: gas in 1955».
 - Passo 5: due caselle, *Random disasters* e *Auto budget*.
 - Passo 6: le sei grafiche con campione di colore e descrizione.
-- Passo 7: riepilogo (città, lotto, sindaco, difficoltà, anno, disastri, auto
-  budget, grafica) e pulsante **Found city**; `parseCityOptions` controlla tutto
-  prima della `POST /api/regions/[id]/cities` che invia anche `options`.
+- Passo 7: **editor del terreno pre-partita** (vedi `terrain.md`): mini-mappa
+  del lotto, strumenti, Re-generate, Undo, città di partenza.
+- Passo 8: riepilogo (città, lotto, sindaco, difficoltà, anno, disastri, auto
+  budget, grafica, terreno) e pulsante **Found city**; `parseCityOptions`
+  controlla tutto prima della `POST /api/regions/[id]/cities` che invia anche
+  `options`; subito dopo la bozza (terreno e città di partenza) si salva con
+  `PUT /api/cities/[id]`; se il salvataggio fallisce il pulsante diventa
+  **Open city →** per riaprire la città già fondata.
 - Errori mostrati nel riquadro rosso del wizard; *Back*, *Cancel*, *Close*
   chiudono o tornano indietro senza fondare nulla.
 

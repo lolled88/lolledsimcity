@@ -14,9 +14,12 @@ import {
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
-  DEFAULT_REGION_OPTIONS, encodeRegionSeed, T, previewTerrainDetail, REGION_PRESETS, regionOptions,
-  regionRiverPaths, regionRoutes, sectorTerrainKind, tileElevation,
+  DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
+  cleanCityTerrain, previewTerrainDetail, REGION_PRESETS, regionOptions, regionRiverPaths, regionRoutes,
+  sectorTerrainKind, tileElevation,
 } from '../src/game/terrain';
+import { STARTER_TOWNS, starterTownFor } from '../src/game/starterTowns';
+import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { SCENARIOS } from '../src/game/scenarios';
@@ -2042,6 +2045,311 @@ async function main() {
       nextInvention(1950)?.key === 'gas' && nextInvention(1950)?.year === 1955 &&
       nextInvention(2050) === null && nextInvention(3000) === null,
       [inventedBy(1960), nextInvention(1950)]);
+  }
+
+  // ------------------------------------------- WP-02: editor del terreno, acqua, alberi giganti e città di partenza
+  {
+    // acqua superficiale: stagno scavato con riva di sabbia
+    const wc2 = new City('regione-test', 3, 2);
+    wc2.funds = 50000;
+    const WA = findBuildable(wc2, 10, 10);
+    const wr = WA.r + 5, wcol = WA.c + 5;
+    const wi = wr * MAP_W + wcol;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const j = (wr + dy) * MAP_W + wcol + dx;
+      wc2.terrain.tiles[j] = T.GRASS;
+      wc2.terrain.height[j] = 0.2;
+    }
+    wc2.rebuild();
+    const pond = wc2.apply([{ type: 'pond', row: wr, col: wcol }]);
+    check('acqua: lo stagno si scava con riva di sabbia',
+      pond.changed && pond.cost === BALANCE.rules.terrain.pond && wc2.terrain.tiles[wi] === T.WATER &&
+      wc2.terrain.height[wi] === 0 &&
+      [wi - 1, wi + 1, wi - MAP_W, wi + MAP_W].every((j) => wc2.terrain.tiles[j] === T.SAND) &&
+      !wc2.isBuildable(wr, wcol) && !wc2.emptyLand.includes(wi), [pond, wc2.terrain.tiles[wi]]);
+    // niente stagni su strade, zone, reti, roccia o acqua esistente
+    const roadBlock = wc2.apply([{ type: 'road', row: wr, col: wcol + 2 }]);
+    const pondRoad = wc2.apply([{ type: 'pond', row: wr, col: wcol + 2 }]);
+    const zoneBlock = wc2.apply([{ type: 'zone', zone: 'r', row: wr - 2, col: wcol }]);
+    const pondZone = wc2.apply([{ type: 'pond', row: wr - 2, col: wcol }]);
+    wc2.pipes[(wr + 2) * MAP_W + wcol] = 1;
+    const pondPipe = wc2.apply([{ type: 'pond', row: wr + 2, col: wcol }]);
+    const pondAgain = wc2.apply([{ type: 'pond', row: wr, col: wcol }]);
+    wc2.terrain.tiles[wi - 2] = T.ROCK;
+    const pondRock = wc2.apply([{ type: 'pond', row: wr, col: wcol - 2 }]);
+    check('acqua: niente stagni su strada, zona, rete, roccia o acqua',
+      roadBlock.changed && !pondRoad.changed && pondRoad.message !== undefined &&
+      zoneBlock.changed && !pondZone.changed && pondZone.message !== undefined &&
+      !pondPipe.changed && pondPipe.message !== undefined &&
+      !pondAgain.changed && pondAgain.message === 'Water is already here' &&
+      !pondRock.changed && pondRock.message === 'Rock cannot be reshaped',
+      [pondRoad, pondZone, pondPipe, pondAgain, pondRock]);
+    // la ruspa prosciuga l'acqua scavata (non i laghi della regione)
+    const drain = wc2.apply([{ type: 'bulldoze', row: wr, col: wcol }]);
+    check('acqua: la ruspa prosciuga l\'acqua scavata',
+      drain.changed && drain.cost === BALANCE.rules.terrain.drain &&
+      wc2.terrain.tiles[wi] === T.GRASS && wc2.isBuildable(wr, wcol) && wc2.emptyLand.includes(wi), drain);
+    let lake: { sx: number; sy: number; r: number; c: number } | null = null;
+    for (let sy = 0; sy < 4 && !lake; sy++) for (let sx = 0; sx < 4 && !lake; sx++) {
+      const gen = generateTerrainArea('regione-test', sx, sy);
+      for (let k = 0; k < gen.tiles.length && !lake; k++) {
+        if (gen.tiles[k] === T.WATER) lake = { sx, sy, r: Math.floor(k / SECTOR_W), c: k % SECTOR_W };
+      }
+    }
+    if (lake) {
+      const lcity = new City('regione-test', lake.sx, lake.sy);
+      lcity.funds = 50000;
+      const li = lake.r * MAP_W + lake.c;
+      const dry = lcity.apply([{ type: 'bulldoze', row: lake.r, col: lake.c }]);
+      const pondNat = lcity.apply([{ type: 'pond', row: lake.r, col: lake.c }]);
+      const levelNat = lcity.apply([{ type: 'level', row: lake.r, col: lake.c }]);
+      check('acqua: laghi e fiumi della regione non si prosciugano',
+        !dry.changed && dry.message === 'Natural water cannot be drained' && lcity.terrain.tiles[li] === T.WATER &&
+        !pondNat.changed && pondNat.message === 'Water is already here' &&
+        !levelNat.changed && levelNat.message === 'Cannot reshape water',
+        [dry, pondNat, levelNat]);
+    } else {
+      check('acqua: lago naturale trovato per il test', false);
+    }
+
+    // alberi: il secondo clic fa crescere l'albero gigante
+    const tc2 = new City('regione-test', 3, 2);
+    tc2.funds = 50000;
+    const TA = findBuildable(tc2, 10, 10);
+    const tr = TA.r + 5, tcol = TA.c + 5;
+    const ti = tr * MAP_W + tcol;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const j = (tr + dy) * MAP_W + tcol + dx;
+      tc2.terrain.tiles[j] = T.GRASS;
+      tc2.terrain.height[j] = 0.2;
+    }
+    tc2.rebuild();
+    const t1 = tc2.apply([{ type: 'tree', row: tr, col: tcol }]);
+    const t2 = tc2.apply([{ type: 'tree', row: tr, col: tcol }]);
+    const t3 = tc2.apply([{ type: 'tree', row: tr, col: tcol }]);
+    check('alberi: il secondo clic fa crescere l\'albero gigante',
+      t1.changed && t2.changed && tc2.terrain.tiles[ti] === T.GIANT_TREE &&
+      t1.cost === BALANCE.rules.terrain.tree && t2.cost === BALANCE.rules.terrain.giantTree &&
+      !t3.changed && t3.message === 'A giant tree already grows here', [t1, t2, t3, tc2.terrain.tiles[ti]]);
+    const tClear = tc2.apply([{ type: 'bulldoze', row: tr, col: tcol }]);
+    check('alberi: la ruspa abbatte l\'albero gigante e costa di più',
+      tClear.changed && tClear.cost === BALANCE.rules.terrain.clearGiantTree && tc2.terrain.tiles[ti] === T.GRASS, tClear);
+    tc2.apply([{ type: 'tree', row: tr, col: tcol }]);
+    tc2.apply([{ type: 'tree', row: tr, col: tcol }]);
+    const tRoad = tc2.apply([{ type: 'road', row: tr, col: tcol }]);
+    check('alberi: la strada toglie l\'albero gigante', tRoad.changed && tc2.terrain.tiles[ti] === T.GRASS);
+    tc2.apply([{ type: 'tree', row: tr, col: tcol - 1 }]);
+    tc2.apply([{ type: 'tree', row: tr, col: tcol - 1 }]);
+    const tSaved = await encodeCitySave(tc2);
+    const tReloaded = await decodeCitySave('regione-test', 3, 2, tSaved);
+    check('alberi: l\'albero gigante resta dopo il salvataggio',
+      tReloaded.terrain.tiles[tr * MAP_W + tcol - 1] === T.GIANT_TREE,
+      tReloaded.terrain.tiles[tr * MAP_W + tcol - 1]);
+
+    // alza/abbassa/livella bloccati da strade, zone, edifici e reti
+    const bc2 = new City('regione-test', 3, 2);
+    bc2.funds = 100000;
+    const BA = findBuildable(bc2, 12, 12);
+    for (let dy = -1; dy <= 8; dy++) for (let dx = -1; dx <= 8; dx++) {
+      const j = (BA.r + dy) * MAP_W + BA.c + dx;
+      bc2.terrain.tiles[j] = T.GRASS;
+      bc2.terrain.height[j] = 0.25;
+    }
+    bc2.rebuild();
+    const roadAt = bc2.apply([{ type: 'road', row: BA.r + 1, col: BA.c + 1 }]);
+    const zoneAt = bc2.apply([{ type: 'zone', zone: 'r', row: BA.r + 1, col: BA.c + 3 }]);
+    const parkPlan = bc2.canPlaceBuilding('park', BA.r + 4, BA.c + 4);
+    const parkAt = bc2.apply([{ type: 'build', key: 'park', row: BA.r + 4, col: BA.c + 4 }]);
+    bc2.pipes[(BA.r + 6) * MAP_W + BA.c + 1] = 1;
+    const hRoad = bc2.apply([{ type: 'raise', row: BA.r + 1, col: BA.c + 1 }]);
+    const hZone = bc2.apply([{ type: 'lower', row: BA.r + 1, col: BA.c + 3 }]);
+    const hPark = bc2.apply([{ type: 'level', row: parkPlan.origin.row, col: parkPlan.origin.col }]);
+    const hPipe = bc2.apply([{ type: 'raise', row: BA.r + 6, col: BA.c + 1 }]);
+    const freeIdx = (BA.r + 7) * MAP_W + BA.c + 3;
+    const freeCheck = bc2.terrainCheck('raise', BA.r + 7, BA.c + 3);
+    const freeNoMutate = bc2.terrain.height[freeIdx] === 0.25;
+    check('paesaggio: strade, zone, edifici e reti bloccano alza/abbassa/livella',
+      roadAt.changed && zoneAt.changed && parkAt.changed &&
+      !hRoad.changed && hRoad.message !== undefined &&
+      !hZone.changed && hZone.message !== undefined &&
+      !hPark.changed && hPark.message !== undefined &&
+      !hPipe.changed && hPipe.message !== undefined &&
+      freeCheck.ok && freeCheck.cost === BALANCE.rules.terrain.raise && freeNoMutate, [hRoad, hZone, hPark, hPipe, freeCheck]);
+
+    // editor pre-partita: modifiche gratuite prima di fondare, bloccate dopo l'avvio
+    const draftC = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 1950, difficulty: 'hard' });
+    const DA = findBuildable(draftC, 10, 10);
+    const dr = DA.r + 5, dcol = DA.c + 5;
+    const di = dr * MAP_W + dcol;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const j = (dr + dy) * MAP_W + dcol + dx;
+      draftC.terrain.tiles[j] = T.GRASS;
+      draftC.terrain.height[j] = 0.2;
+    }
+    draftC.rebuild();
+    const funds0 = draftC.funds;
+    const stepA = Math.round(tileElevation(draftC.terrain.height[di], T.GRASS) * 10);
+    const dRaise = draftC.terrainDraft('raise', dr, dcol);
+    const dPond = draftC.terrainDraft('pond', dr, dcol + 2);
+    const dTree1 = draftC.terrainDraft('tree', dr + 2, dcol);
+    const dTree2 = draftC.terrainDraft('tree', dr + 2, dcol);
+    const giantMade = draftC.terrain.tiles[(dr + 2) * MAP_W + dcol] === T.GIANT_TREE;
+    const dClear = draftC.terrainDraft('demolish', dr + 2, dcol);
+    const dDrain = draftC.terrainDraft('demolish', dr, dcol + 2);
+    check('editor pre-partita: alza, acqua, alberi giganti e pulizia gratis sulla bozza',
+      dRaise.changed && Math.round(tileElevation(draftC.terrain.height[di], T.GRASS) * 10) === stepA + 1 &&
+      dPond.changed && dTree1.changed && dTree2.changed && giantMade && dClear.changed && dDrain.changed &&
+      draftC.terrain.tiles[di + 2] === T.GRASS && draftC.terrain.tiles[(dr + 2) * MAP_W + dcol] === T.GRASS &&
+      draftC.funds === funds0, [dRaise, dPond, dTree1, dTree2, dClear, dDrain, draftC.funds, funds0]);
+    draftC.simulate([], []);
+    const afterStart = draftC.terrainDraft('raise', dr, dcol);
+    check('editor pre-partita: dopo l\'avvio non si modifica più il terreno',
+      !afterStart.changed && afterStart.message === 'The city has already started' && draftC.generated === 1,
+      [afterStart, draftC.generated]);
+
+    // terreno rigenerato: cursori, bordo, centro, sale e rotte regionali
+    const baseT = generateTerrainArea('regione-test', 3, 2, 1, 1);
+    const zeroT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0, trees: 0, border: 'region', center: 'plain' }, 0);
+    check('terreno: Re-generate con i cursori a zero lascia il terreno della regione',
+      zeroT.tiles.every((v, k) => v === baseT.tiles[k]) && zeroT.height.every((v, k) => v === baseT.height[k]));
+    const diffT = (a: typeof baseT, b: typeof baseT, pred: (t: number) => boolean) => {
+      let n = 0;
+      for (let k = 0; k < a.tiles.length; k++) if (pred(a.tiles[k]) && !pred(b.tiles[k])) n++;
+      return n;
+    };
+    const wetHi = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0.9, trees: 0, border: 'region', center: 'plain' }, 1);
+    const wetLo = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0, trees: 0, border: 'region', center: 'plain' }, 1);
+    const treeHi = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0, trees: 0.95, border: 'region', center: 'plain' }, 1);
+    check('terreno: i cursori acqua e alberi cambiano stagni e boschi',
+      diffT(wetHi, wetLo, (t) => t === T.WATER) > 200 &&
+      diffT(treeHi, wetLo, (t) => t === T.FOREST || t === T.TREES) > 200 &&
+      diffT(wetHi, wetLo, (t) => t === T.SAND) > 200,
+      [diffT(wetHi, wetLo, (t) => t === T.WATER), diffT(treeHi, wetLo, (t) => t === T.FOREST || t === T.TREES), diffT(wetHi, wetLo, (t) => t === T.SAND)]);
+    const allT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0.9, water: 0.8, trees: 0.9, border: 'region', center: 'lake' }, 2);
+    let edgeOk = true;
+    let edgeWaterAll = 0;
+    let edgeWaterBase = 0;
+    for (let r = 0; r < SECTOR_H; r++) for (let c = 0; c < SECTOR_W; c++) {
+      if (Math.min(r, c, SECTOR_H - 1 - r, SECTOR_W - 1 - c) !== 0) continue;
+      const k = r * SECTOR_W + c;
+      if (allT.tiles[k] !== baseT.tiles[k] && allT.tiles[k] !== T.SAND) edgeOk = false;
+      if (allT.tiles[k] === T.WATER) edgeWaterAll++;
+      if (baseT.tiles[k] === T.WATER) edgeWaterBase++;
+    }
+    check('terreno: con Region edges il bordo esterno resta quello della regione',
+      edgeOk && edgeWaterAll === edgeWaterBase, [edgeOk, edgeWaterAll, edgeWaterBase]);
+    const coastT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0, trees: 0, border: 'coast', center: 'plain' }, 3);
+    const bayT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0, trees: 0, border: 'bay', center: 'plain' }, 3);
+    const atT = (ter: typeof baseT, r: number, c: number) => ter.tiles[r * SECTOR_W + c];
+    let coastEdge = 0;
+    for (let c = 0; c < SECTOR_W; c++) if (atT(coastT, SECTOR_H - 1, c) === T.WATER) coastEdge++;
+    for (let r = 0; r < SECTOR_H; r++) if (atT(coastT, r, SECTOR_W - 1) === T.WATER) coastEdge++;
+    check('terreno: il bordo costa mette mare a est/sud e la baia entra da est',
+      coastEdge > 300 && atT(coastT, 2, 2) === atT(baseT, 2, 2) &&
+      atT(bayT, Math.floor(SECTOR_H / 2), SECTOR_W - 1) === T.WATER &&
+      atT(bayT, 2, SECTOR_W - 1) === atT(baseT, 2, SECTOR_W - 1),
+      [coastEdge, atT(bayT, Math.floor(SECTOR_H / 2), SECTOR_W - 1), atT(bayT, 2, SECTOR_W - 1)]);
+    const lakeT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0.2, trees: 0, border: 'region', center: 'lake' }, 4);
+    const hillsT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0.4, water: 0, trees: 0, border: 'region', center: 'hills' }, 4);
+    const riverT = generateCityTerrain('regione-test', 3, 2, 1, 1, { relief: 0, water: 0.3, trees: 0, border: 'region', center: 'river' }, 4);
+    let hillsDiff = 0;
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+      const k = (Math.floor(SECTOR_H / 2) + dy) * SECTOR_W + Math.floor(SECTOR_W / 2) + dx;
+      hillsDiff += hillsT.height[k] - baseT.height[k];
+    }
+    let riverRows = 0;
+    for (let r = 0; r < SECTOR_H; r++) {
+      let hit = false;
+      for (let c = Math.floor(SECTOR_W / 2) - 64; c <= Math.floor(SECTOR_W / 2) + 64 && !hit; c++) {
+        if (c < 0 || c >= SECTOR_W) continue;
+        if (atT(riverT, r, c) === T.WATER) hit = true;
+      }
+      if (hit) riverRows++;
+    }
+    check('terreno: centro lago, colline e fiume',
+      atT(lakeT, Math.floor(SECTOR_H / 2), Math.floor(SECTOR_W / 2)) === T.WATER &&
+      hillsDiff > 1 && riverRows > SECTOR_H * 0.75,
+      [atT(lakeT, Math.floor(SECTOR_H / 2), Math.floor(SECTOR_W / 2)), hillsDiff, riverRows]);
+    const saltA = generateCityTerrain('regione-test', 3, 2, 1, 1, { ...DEFAULT_CITY_TERRAIN, water: 0.6 }, 5);
+    const saltB = generateCityTerrain('regione-test', 3, 2, 1, 1, { ...DEFAULT_CITY_TERRAIN, water: 0.6 }, 6);
+    const saltA2 = generateCityTerrain('regione-test', 3, 2, 1, 1, { ...DEFAULT_CITY_TERRAIN, water: 0.6 }, 5);
+    let saltDiff = 0;
+    for (let k = 0; k < saltA.tiles.length; k++) if (saltA.tiles[k] !== saltB.tiles[k]) saltDiff++;
+    check('terreno: Re-generate è deterministico e cambia con il sale',
+      saltDiff > 200 && saltA.tiles.every((v, k) => v === saltA2.tiles[k]) &&
+      saltA.height.every((v, k) => v === saltA2.height[k]), saltDiff);
+    const hwBase = generateTerrainArea('regione-test', 0, 16, 1, 1);
+    const hwT = generateCityTerrain('regione-test', 0, 16, 1, 1, { relief: 1, water: 1, trees: 1, border: 'coast', center: 'river' }, 7);
+    let routesKeep = true;
+    let routesCount = 0;
+    for (let k = 0; k < hwBase.tiles.length; k++) {
+      if (hwBase.tiles[k] !== T.HIGHWAY && hwBase.tiles[k] !== T.RAIL) continue;
+      routesCount++;
+      if (hwT.tiles[k] !== hwBase.tiles[k]) { routesKeep = false; break; }
+    }
+    check('terreno: autostrade e ferrovie regionali restano intatte nel Re-generate',
+      routesKeep && routesCount > 100, [routesKeep, routesCount]);
+    const cleaned = cleanCityTerrain({ relief: 5, water: 'tanto', border: 'boh', center: 3, trees: -2 });
+    check('terreno: le opzioni rotte prendono i valori di riserva',
+      cleaned.relief === 1 && cleaned.water === DEFAULT_CITY_TERRAIN.water && cleaned.trees === 0 &&
+      cleaned.border === DEFAULT_CITY_TERRAIN.border && cleaned.center === DEFAULT_CITY_TERRAIN.center, cleaned);
+    check('terreno: i quattro terreni predefiniti hanno opzioni valide e seed deterministici',
+      TERRAIN_PRESETS.length === 4 &&
+      TERRAIN_PRESETS.every((p) => /^[0-9a-f]{16}$/.test(p.base) && p.name.length > 0 && p.hint.length > 0 &&
+        ['relief', 'water', 'river', 'trees', 'snow', 'sea'].every((k) => {
+          const v = p.options[k as keyof typeof p.options];
+          return typeof v === 'number' && v >= 0 && v <= 1;
+        })) &&
+      new Set(TERRAIN_PRESETS.map((p) => p.base)).size === 4 &&
+      TERRAIN_PRESETS.every((p) => {
+        const seed = encodeRegionSeed(p.base, p.options);
+        const o = regionOptions(seed);
+        return seed.startsWith(`${p.base}-`) && o !== null && Math.abs(o.sea - p.options.sea) < 0.02 &&
+          terrainPresetFor(p.id)?.name === p.name;
+      }) &&
+      TERRAIN_PRESETS.find((p) => p.id === 'archipelago')!.options.sea > TERRAIN_PRESETS.find((p) => p.id === 'highland')!.options.sea &&
+      TERRAIN_PRESETS.find((p) => p.id === 'highland')!.options.relief > TERRAIN_PRESETS.find((p) => p.id === 'desert_coast')!.options.relief,
+      TERRAIN_PRESETS.map((p) => p.id));
+
+    // città di partenza: gratuite, non toccano il terreno, saltano gli edifici non inventati
+    const sc = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 2000, difficulty: 'hard' });
+    const beforeTiles = sc.terrain.tiles.slice();
+    const beforeFunds = sc.funds;
+    const stRes = sc.applyStarterTown('crossroads');
+    let terrainKept = true;
+    for (let k = 0; k < beforeTiles.length; k++) {
+      const b = beforeTiles[k];
+      if (b === T.TREES || b === T.GIANT_TREE) continue;
+      if (sc.terrain.tiles[k] !== b) { terrainKept = false; break; }
+    }
+    let roadTiles = 0;
+    for (let k = 0; k < sc.types.length; k++) if (isRoadCode(sc.types[k])) roadTiles++;
+    check('città di partenza: strade, zone e servizi senza toccare terreno e fondi',
+      stRes.changed && stRes.placed > 100 && sc.funds === beforeFunds &&
+      roadTiles > 20 && sc.zoneTiles.length > 100 && sc.buildings.size >= 3 &&
+      sc.findBuildings('coal').length === 1 && terrainKept,
+      [stRes, roadTiles, sc.zoneTiles.length, sc.buildings.size, terrainKept]);
+    check('città di partenza: ogni pianta è valida e ha un nome',
+      STARTER_TOWNS.length >= 3 &&
+      STARTER_TOWNS.every((t) => starterTownFor(t.key)?.name === t.name && t.desc.length > 0));
+    const allTownsOk = STARTER_TOWNS.every((t) => {
+      const c = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 2000 });
+      const r = c.applyStarterTown(t.key);
+      return r.changed && r.placed > 0;
+    });
+    check('città di partenza: tutte le piante si applicano', allTownsOk, allTownsOk);
+    const oldTown = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 1850 });
+    const oldRes = oldTown.applyStarterTown('hamlet');
+    const newTown = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 2000 });
+    const newRes = newTown.applyStarterTown('hamlet');
+    check('città di partenza: nel 1850 manca la centrale, nel 2000 c\'è',
+      oldRes.changed && oldRes.placed > 0 && oldTown.findBuildings('coal').length === 0 &&
+      oldTown.buildings.size >= 1 && newRes.changed && newTown.findBuildings('coal').length === 1,
+      [oldRes, oldTown.buildings.size, newRes, newTown.findBuildings('coal').length]);
+    sc.simulate([], []);
+    const lateTown = sc.applyStarterTown('hamlet');
+    check('città di partenza: dopo l\'avvio non si pianta più',
+      !lateTown.changed && lateTown.message === 'The city has already started', lateTown);
   }
 
   if (failures) {
