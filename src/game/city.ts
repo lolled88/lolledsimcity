@@ -5,7 +5,7 @@ import type { BuildingKey, CityStats, ZoneType } from './types';
 import { makeRng } from './rng';
 import {
   CALENDAR_EVENTS, DAYS_PER_MONTH, scenarioById, scenarioProgress as evalScenario,
-  type ScenarioDef,
+  type ScenarioDef, type ScenarioGoal,
 } from './scenarios';
 
 // ---------------------------------------------------------------------------
@@ -140,6 +140,26 @@ export function dirDelta(dir: ConnectionDir): [number, number] {
   return [1, 0];
 }
 
+/** Accordi commerciali con le città vicine (cap. 25): vendita o acquisto di una risorsa. */
+export type DealResource = 'power' | 'water' | 'garbage';
+export type DealMode = 'sell' | 'buy';
+export interface CityDeal {
+  neighborX: number;
+  neighborY: number;
+  neighborId?: string;
+  neighborName?: string;
+  resource: DealResource;
+  mode: DealMode;
+  /** giorni di validità rimasti (un mese = 4 giorni) */
+  daysLeft: number;
+  /** moltaplicatore del ricavo per la vendita dell'eccedenza */
+  rate: number;
+}
+/** Durata di un contratto commerciale: 2 anni (24 mesi di gioco). */
+export const DEAL_DAYS = 24 * DAYS_PER_MONTH;
+/** Numero massimo di contratti commerciali attivi in una città. */
+export const MAX_DEALS = 6;
+
 /** Operazione di gioco. Edifici: { type: 'coal' | 'tower' | 'park' | ... } */
 /** Strumenti di paesaggio: alza, abbassa, livella il terreno e pianta alberi. */
 export type TerrainOp = 'raise' | 'lower' | 'level' | 'tree';
@@ -152,7 +172,7 @@ export type Op = (
   | { type: Exclude<BuildingKey, ZoneType>; key?: undefined }
 ) & { row: number; col: number };
 
-export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost';
+export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost' | 'deal_expired';
 
 function bt_landmark(b: BuildingType) { return !!b.landmark; }
 
@@ -204,8 +224,10 @@ export class City {
   deals: { power: -1 | 0 | 1; water: -1 | 0 | 1; garbage: -1 | 0 | 1 } = { power: 0, water: 0, garbage: 0 };
   /** collegamenti accettati con le città vicine (cartelli ai confini) */
   connections: CityConnection[] = [];
+  /** contratti commerciali con le città vicine (cap. 25): durata e scadenza */
+  contracts: CityDeal[] = [];
   /** scenario in corso (cap. 32): obiettivo a tempo con medaglia e premio */
-  scenario: { id: string; started: number; status: 'active' | 'won' | 'lost' } | null = null;
+  scenario: { id: string; started: number; status: 'active' | 'won' | 'lost'; custom?: ScenarioDef } | null = null;
   /** eventi del calendario già visti (chiave anno:id) */
   seenEvents: string[] = [];
   calendarNews: string | null = null;
@@ -311,6 +333,61 @@ export class City {
   }
 
   // -------------------------------------------------------------- scenari
+  /**
+   * Firma (o modifica) un contratto commerciale con una città vicina: vendita o
+   * acquisto di energia, acqua o smaltimento rifiuti per 2 anni.
+   */
+  signDeal(neighbor: { id?: string; name?: string; sx: number; sy: number }, resource: DealResource, mode: DealMode): boolean {
+    const existing = this.contracts.find((d) =>
+      d.resource === resource && d.neighborX === neighbor.sx && d.neighborY === neighbor.sy);
+    if (existing) {
+      existing.mode = mode;
+      existing.daysLeft = DEAL_DAYS;
+      existing.neighborId = neighbor.id ?? existing.neighborId;
+      existing.neighborName = neighbor.name ?? existing.neighborName;
+      return true;
+    }
+    if (this.contracts.length >= MAX_DEALS) return false;
+    this.contracts.push({
+      neighborX: neighbor.sx, neighborY: neighbor.sy,
+      neighborId: neighbor.id, neighborName: neighbor.name,
+      resource, mode, daysLeft: DEAL_DAYS, rate: mode === 'sell' ? 1 : 0,
+    });
+    return true;
+  }
+
+  /** Cancella un contratto commerciale con una città vicina (penale di 300 §). */
+  cancelDeal(neighborX: number, neighborY: number, resource: DealResource): boolean {
+    const before = this.contracts.length;
+    this.contracts = this.contracts.filter((d) =>
+      !(d.resource === resource && d.neighborX === neighborX && d.neighborY === neighborY));
+    if (this.contracts.length === before) return false;
+    this.funds = Math.max(0, this.funds - 300);
+    return true;
+  }
+
+  /** Avvia uno scenario creato dal sindaco (cap. 33: Making Your Own Scenario). */
+  startCustomScenario(def: ScenarioDef): boolean {
+    const goals: ScenarioGoal[] = ['population', 'jobs', 'approval', 'funds', 'clean', 'landvalue'];
+    if (!goals.includes(def.goal)) return false;
+    if (!Number.isFinite(def.target) || def.target <= 0) return false;
+    if (!Number.isFinite(def.months) || def.months < 1 || def.months > 240) return false;
+    if (!Number.isFinite(def.reward) || def.reward < 0 || def.reward > 100000) return false;
+    const cleanDef: ScenarioDef = {
+      id: 'custom',
+      name: (def.name || 'Custom scenario').slice(0, 40),
+      brief: (def.brief || 'Reach the goal before the deadline.').slice(0, 160),
+      goal: def.goal,
+      target: Math.round(def.target),
+      months: Math.round(def.months),
+      reward: Math.round(def.reward),
+      medal: def.medal === 'gold' || def.medal === 'silver' ? def.medal : 'bronze',
+    };
+    this.scenario = { id: 'custom', started: this.generated, status: 'active', custom: cleanDef };
+    this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
+    return true;
+  }
+
   /** Avvia uno scenario della guida: obiettivo, scadenza in mesi e premio. */
   startScenario(id: string): boolean {
     const def = scenarioById(id);
@@ -328,7 +405,7 @@ export class City {
   /** Avanzamento e giorni rimasti dello scenario attivo (null se non c'è). */
   scenarioInfo(): { def: ScenarioDef; current: number; target: number; ratio: number; daysLeft: number } | null {
     if (!this.scenario) return null;
-    const def = scenarioById(this.scenario.id);
+    const def = this.scenario.custom ?? scenarioById(this.scenario.id);
     if (!def) return null;
     const prog = evalScenario(def, { ...this.stats, funds: this.funds });
     const daysLeft = Math.max(0, def.months * DAYS_PER_MONTH - (this.generated - this.scenario.started));
@@ -411,7 +488,7 @@ export class City {
       population: 0, rci: [10, 0, 0], funds: this.funds, date: { year: this.year, month: this.month },
       power: { supplied: 0, demand: 0, cap: POWER_CAPACITY }, water: { supplied: 0, demand: 0, cap: WATER_CAPACITY_KCU },
       employed: 0, jobs: 0, traffic: 0, pollution: 0, landValue: 0, approval: 60,
-      powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0, aura: 0,
+      powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0, aura: 0, clean: 0,
     };
   }
 
@@ -1134,6 +1211,25 @@ export class City {
     let waterCap = (WATER_CAPACITY_KCU + buildings.reduce((a, b) => a + Math.max(0, b.bt.water) * ageFactor(b), 0)) * wear;
     if (hasRegion && this.deals.power === 1) powerCap += 250;
     if (hasRegion && this.deals.water === 1) waterCap += 200;
+    // --- accordi commerciali con i vicini (cap. 25): scadenza e capacità acquistata
+    const expiredDeals: CityDeal[] = [];
+    for (const dl of this.contracts) {
+      dl.daysLeft--;
+      if (dl.daysLeft <= 0) expiredDeals.push(dl);
+    }
+    if (expiredDeals.length > 0) {
+      this.contracts = this.contracts.filter((dl) => !expiredDeals.includes(dl));
+      if (this.dialogs.length === 0) this.dialogs.push('deal_expired');
+    }
+    let contractGarbageLoad = 0;
+    for (const dl of this.contracts) {
+      if (dl.mode === 'buy') {
+        if (dl.resource === 'power') powerCap += 200;
+        else if (dl.resource === 'water') waterCap += 160;
+      } else if (dl.resource === 'garbage') {
+        contractGarbageLoad += 4;
+      }
+    }
     let powerDemand = 0, waterDemand = 0;
     for (const i of this.zoneTiles) {
       const lvl = this.levelOf(i);
@@ -1153,6 +1249,18 @@ export class City {
       if (this.deals.water === -1) dealIncome += Math.max(0, waterCap - waterDemand) * 0.08;
       else if (this.deals.water === 1) dealCost += 70;
     }
+    // contratti con i vicini: si incassa vendendo l'eccedenza, si paga l'acquisto
+    for (const dl of this.contracts) {
+      if (dl.mode === 'sell') {
+        if (dl.resource === 'power') dealIncome += Math.min(240, Math.max(0, powerCap - powerDemand)) * 0.1 * dl.rate;
+        else if (dl.resource === 'water') dealIncome += Math.min(220, Math.max(0, waterCap - waterDemand)) * 0.07 * dl.rate;
+        else dealIncome += 45;
+      } else {
+        if (dl.resource === 'power') dealCost += 90;
+        else if (dl.resource === 'water') dealCost += 55;
+        else dealCost += 40;
+      }
+    }
 
     // --- traffico e inquinamento
     const subway = this.countBuildings('subway');
@@ -1169,8 +1277,9 @@ export class City {
     const pollution = clamp((pollSrc + fabs * 0.01) / 50 + extPol * 0.12 + traffic * 0.15, 0, 1);
     const parks = this.countBuildings('park') + this.freeParks();
     // rifiuti: si accumulano con la città e vanno smaltiti in discarica/termovalorizzatore
-    const garbageIn = pop * 0.016 + jobsC * 0.008 + jobsI * 0.018;
+    const garbageIn = pop * 0.016 + jobsC * 0.008 + jobsI * 0.018 + contractGarbageLoad;
     let garbageOut = (this.countBuildings('landfill') * 16 + this.countBuildings('incinerator') * 30 + this.countBuildings('recycling') * 14) * (0.55 + this.knobs[18] / 100 * 0.9);
+    for (const dl of this.contracts) if (dl.mode === 'buy' && dl.resource === 'garbage') garbageOut += 12;
     if (hasRegion && this.deals.garbage === -1) { dealIncome += 85; garbageOut += 10; }
     else if (hasRegion && this.deals.garbage === 1) { dealCost += 95; }
     this.garbage = clamp(this.garbage + (garbageIn - garbageOut) / Math.max(1, 60), 0, 100);
@@ -1187,11 +1296,17 @@ export class City {
       this.countBuildings('tv_tower') * 0.03 + this.countBuildings('ferris') * 0.02 + this.countBuildings('pyramid') * 0.03 -
       pollution * 0.4 - garbagePenalty * 0.6 + this.knobs[23] / 100 * 0.08 + this.knobs[28] / 100 * 0.06 - this.business * 0.02,
       0, 1);
+    // --- industria pulita (cap. 30): rinnovabili, riciclaggio e aria poco sporca
+    const cleanPre = clamp(
+      0.25 + this.countBuildings('wind') * 0.08 + this.countBuildings('solar') * 0.12 + this.countBuildings('fusion') * 0.12 +
+      this.countBuildings('fusion_plant') * 0.2 + this.countBuildings('recycling') * 0.07 + this.countBuildings('incinerator') * 0.03 -
+      pollution * 0.65 + this.knobs[28] / 100 * 0.18 + this.knobs[23] / 100 * 0.1 - this.business * 0.02,
+      0, 1);
     const landValue = clamp(
       0.28 + Math.min(0.22, parks * 0.025) + (poweredRatio + wateredRatio) * 0.16 - pollution * 0.45 - traffic * 0.12 + this.knobs[19] / 100 * 0.1 + (1 - taxR) * 0.05 +
       this.countBuildings('plaza') * 0.03 + this.countBuildings('cathedral') * 0.04 + this.countBuildings('museum') * 0.02 + this.countBuildings('tv_tower') * 0.08 +
       this.countBuildings('ferris') * 0.05 + this.countBuildings('pyramid') * 0.06 + centerBonus -
-      garbagePenalty * 0.4 - this.business * 0.03 + auraPre * 0.12,
+      garbagePenalty * 0.4 - this.business * 0.03 + auraPre * 0.12 + cleanPre * 0.07,
       0, 1);
     s.traffic = Math.round(traffic * 100);
     s.pollution = Math.round(pollution * 100);
@@ -1219,15 +1334,17 @@ export class City {
     const health = clamp(0.35 + coverageOf('hospital') * 0.6, 0, 1);
     const culture = coverageOf('stadium') * 0.5 + coverageOf('museum') * 0.4 + coverageOf('theater') * 0.35 +
       coverageOf('library') * 0.3 + coverageOf('cathedral') * 0.3 + coverageOf('plaza') * 0.25 + coverageOf('tv_tower') * 0.2;
+    const clean = clamp(cleanPre + (education - 0.4) * 0.2, 0, 1);
     const aura = clamp(
       auraPre + coverageOf('park') * 0.18 + coverageOf('plaza') * 0.12 + coverageOf('library') * 0.1 +
       coverageOf('museum') * 0.1 + coverageOf('theater') * 0.08 + coverageOf('cathedral') * 0.12 + coverageOf('stadium') * 0.08 -
-      crime * 0.2 + (education - 0.4) * 0.1,
+      crime * 0.2 + (education - 0.4) * 0.1 + clean * 0.06,
       0, 1);
     s.crime = Math.round(crime * 100);
     s.education = Math.round(education * 100);
     s.aura = Math.round(aura * 100);
-    s.approval = Math.round(clamp(0.52 + (health - 0.5) * 0.25 + (education - 0.4) * 0.2 - crime * 0.3 - taxR * 0.15 - traffic * 0.1 + landValue * 0.12 - pollution * 0.1 + culture * 0.09 - garbagePenalty + 0.05 + aura * 0.08, 0, 1) * 100);
+    s.clean = Math.round(clean * 100);
+    s.approval = Math.round(clamp(0.52 + (health - 0.5) * 0.25 + (education - 0.4) * 0.2 - crime * 0.3 - taxR * 0.15 - traffic * 0.1 + landValue * 0.12 - pollution * 0.1 + culture * 0.09 - garbagePenalty + 0.05 + aura * 0.08 + clean * 0.03, 0, 1) * 100);
     s.garbage = Math.round(this.garbage);
 
     // --- bilancio
@@ -1379,7 +1496,7 @@ export class City {
     }
     // --- scenario attivo (cap. 32): obiettivo raggiunto o tempo scaduto
     if (this.scenario && this.scenario.status === 'active') {
-      const def = scenarioById(this.scenario.id);
+      const def = this.scenario.custom ?? scenarioById(this.scenario.id);
       if (def) {
         const prog = evalScenario(def, { ...s, funds: this.funds });
         if (prog.current >= def.target) {

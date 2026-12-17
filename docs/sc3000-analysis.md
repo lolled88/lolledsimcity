@@ -31,15 +31,15 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 | | 22. Recreation | 355–358 | Parchi, sport, cultura | **Fatto**: parco, piazza, stadio, teatro, museo, cattedrale, ruota panoramica |
 | | 23. Ordinances | 359–362 | Regolamenti comunali | **Fatto**: pannello Budget diviso in Taxes, Services, Subsidies e Ordinances (32 regolamenti) |
 | | 24. Neighbors | 363–377 | Città vicine, collegamenti, contratti | **Fatto e ampliato**: domanda di collegamento al confine, cartello con il nome, pezzo di rete nella città vicina, flussi e accordi |
-| | 25. Business Deals | 378–385 | Accordi commerciali tra città | **Parziale**: accordi energia/acqua/rifiuti con i vicini |
+| | 25. Business Deals | 378–385 | Accordi commerciali tra città | **Fatto**: contratti con ogni città vicina per energia, acqua e rifiuti (vendita o acquisto), durata 2 anni (96 giorni), ricavi sull'eccedenza, capacità acquistata, penale di annullamento, scadenza con avviso, massimo 6 attivi, pannello nel Budget |
 | | 26. Disasters | 386–407 | Incendi, tornado, terremoti, UFO, rivolte, meltdown | **Fatto**: eventi con squadre di soccorso e disastri attivi |
 | | 27. Rewards | 408–420 | Premi e regali della Fondazione | **Fatto**: City Arch, reattore, donazioni, sblocchi |
 | | 28. Landmarks | 421–429 | Monumenti e edifici unici | **Fatto**: Arco, ruota, piramide, torre TV, cattedrale, museo |
 | | 29. Timeline of All Date-Activated Events | 430–431 | Eventi legati alla data | **Fatto**: 7 ricorrenze annuali (capodanno, primavera, estate, raccolto, costumi, elezioni, luci d'inverno) con cassa, approvazione e notizia, una sola volta l'anno |
-| | 30. Special Report: Attracting Clean Industry | 432–441 | Industria pulita | **Parziale**: vento, solare, fusione, riciclaggio, inceneritore |
+| | 30. Special Report: Attracting Clean Industry | 432–441 | Industria pulita | **Fatto**: statistica `clean` 0–100 da vento, solare, fusione, riciclaggio, inceneritore, inquinamento, istruzione e regolamenti verdi; effetto su valore del terreno, aura e approvazione |
 | Parte 5 — Unlimited City Creation | 31. New Features of SimCity 3000 Unlimited | 443–446 | Novità della versione Unlimited | **Parziale**: contenuti originali, niente Building Architect |
 | | 32. Scenarios | 447–477 | Scenari con obiettivi | **Fatto**: 6 scenari con obiettivo, scadenza in mesi, medaglia, premio, progressione, dialogo di vittoria/fallimento e salvataggio |
-| | 33. Making Your Own Scenario | 478–487 | Editor di scenari | **Da fare** |
+| | 33. Making Your Own Scenario | 478–487 | Editor di scenari | **Fatto**: costruttore di scenari personalizzati (nome, obiettivo, bersaglio, mesi, premio) con validazione, avvio, stato e salvataggio |
 | | 34. Building Architect Plus | 488–501 | Editor di edifici | **Da fare** |
 | | 35. The SimCity Community | 502–504 | Comunità e condivisione | **Da fare** |
 | Appendici | A. Cheats and Secrets | 505–509 | Trucchi e segreti | **Da fare** (solo scorciatoie da tastiera) |
@@ -66,14 +66,14 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 8. **Scenari (cap. 32)** — nuovo modulo `src/game/scenarios.ts` con 6 scenari (Boomtown, Metropolis, Balanced Books, Working City, Clean and Green, Land Rush): obiettivo, scadenza in mesi (4 giorni ciascuno), medaglia, premio in denaro; pannello 🎯 Scenario nella barra in basso per scegliere, seguire la barra di avanzamento, vedere i mesi rimasti, abbandonare o pulire; dialoghi di vittoria/fallimento e stato salvato nello `state`.
 9. **Eventi del calendario (cap. 29)** — 7 ricorrenze annuali (New Year Festival, Spring Cleanup, Summer Festival, Harvest Fair, Costume Night, City Elections, Winter Lights): si attivano una sola volta per anno nel mese giusto (chiave `anno:id` salvata), danno cassa e approvazione, le elezioni premiano o puniscono in base all'approvazione, e la notizia compare nel ticker per ~16 giorni.
 10. **Ordinances e bilancio (cap. 23)** — il pannello Budget ora separa le sezioni **Taxes**, **Services**, **Subsidies** e **Ordinances** con i 32 regolamenti.
+11. **Accordi commerciali con i vicini (cap. 25)** — per ogni città vicina si possono firmare contratti di **vendita** o **acquisto** di energia, acqua e rifiuti: durata 2 anni (24 mesi), vendita dell'eccedenza di energia (+10% del surplus fino a 240 §/giorno) e acqua (+7% fino a 220 §/giorno), rifiuti presi dai vicini (+45 §/giorno, +4 di carico), acquisto di energia (+200 di capacità, −90 §/giorno), acqua (+160, −55 §/giorno) e smaltimento rifiuti (−40 §/giorno, +12 di smaltimento); annullamento con penale di 300 §, massimo 6 contratti attivi, scadenza con dialogo `deal_expired` e persistenza nello `state`.
+12. **Industria pulita (cap. 30)** — statistica `clean` 0–100 da turbine eoliche, campi solari, fusione, riciclaggio, inceneritore, inquinamento, istruzione e regolamenti verdi; incide su valore del terreno, aura e approvazione; nuova riga "Clean industry" nel pannello City data.
+13. **Editor di scenari (cap. 33)** — nel pannello 🎯 Scenario si può costruire uno scenario su misura: nome, obiettivo (popolazione, posti di lavoro, approvazione, fondi, città pulita, valore del terreno), bersaglio, mesi e premio; validazione dei valori, avvio, barra di avanzamento e salvataggio della definizione nello `state`.
 
 ## 3. Backlog prioritizzato (dal confronto con la guida)
 
 | Priorità | Funzione | Capitolo | Note |
 | --- | --- | --- | --- |
-| Alta | Accordi commerciali completi (vendita/acquisto con penali e scadenze) | 25 | Oggi ci sono solo energia/acqua/rifiuti con i flussi dei vicini |
-| Media | Editor di scenari | 33 | Regole e condizioni salvabili |
-| Media | Industria pulita e certificazioni | 30 | Incentivi, sgravi, domanda |
 | Media | Criminalità più profonda | 15 | Quartieri, pattuglie, carceri |
 | Bassa | Building Architect Plus | 34 | Editor di edifici condivisibili |
 | Bassa | Comunità e condivisione | 35 | Scambi di città e scenari |

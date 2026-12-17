@@ -12,7 +12,7 @@ import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/b
 import { MAP_H, MAP_W } from '@/game/constants';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T, tileElevation } from '@/game/terrain';
-import { SCENARIOS, DAYS_PER_MONTH } from '@/game/scenarios';
+import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
@@ -222,6 +222,7 @@ const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: str
   deal_renegotiate: { title: 'Deal renegotiation', body: 'A neighboring city asks to renegotiate the deals: accepting pays 1,200 § and keeps the terms; refusing cancels the deals with a 1,500 § penalty.', accept: 'Renegotiate (+1,200 §)', reject: 'Cancel deals (−1,500 §)' },
   scenario_won: { title: 'Scenario complete!', body: 'You reached the scenario goal before the deadline: the reward has been paid into the treasury and the medal is yours.', accept: 'Close' },
   scenario_lost: { title: 'Scenario failed', body: 'The deadline passed before the goal was reached. Study the city, fix the weak services and try another scenario.', accept: 'Close' },
+  deal_expired: { title: 'Business deal expired', body: 'A trade contract with a neighboring city has reached the end of its term. Open the Budget panel to sign a new deal.', accept: 'Close' },
 };
 
 const ADVISORS: { name: string; role: string }[] = [
@@ -491,6 +492,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [scenarioOpen, setScenarioOpen] = useState(false);
+  const [customName, setCustomName] = useState('My Scenario');
+  const [customGoal, setCustomGoal] = useState<ScenarioGoal>('population');
+  const [customTarget, setCustomTarget] = useState(4000);
+  const [customMonths, setCustomMonths] = useState(60);
+  const [customReward, setCustomReward] = useState(15000);
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
@@ -507,6 +513,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const neighborFlowsRef = useRef<CityFlows[]>([]);
   const neighborExportRef = useRef<NeighborFlow[]>([]);
   const neighborCitiesRef = useRef<CityNeighbor[]>([]);
+  const [neighbors, setNeighbors] = useState<CityNeighbor[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const staticRef = useRef<HTMLCanvasElement | null>(null);
   const miniRef = useRef<HTMLCanvasElement | null>(null);
@@ -532,6 +539,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         if (!alive) return;
         const neighbors = data.neighbors ?? [];
         neighborCitiesRef.current = neighbors;
+        setNeighbors(neighbors);
         neighborFlowsRef.current = neighbors.map((n) => n.lastFlow).filter((f): f is CityFlows => !!f);
         neighborExportRef.current = neighbors.filter((n) => n.lastFlow).map((n) => ({ lastFlow: n.lastFlow as CityFlows }));
         // collegamenti in arrivo: entra un pezzo di rete dal confine e il cartello
@@ -1583,6 +1591,60 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   ))}
                   <p className="text-[10px] text-[#4a5a84]">Active only with neighboring cities in the region.</p>
                 </div>
+                <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
+                  <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Business deals with neighbors</div>
+                  {neighbors.length === 0 ? (
+                    <p className="text-[10px] text-[#4a5a84]">Found a city in a neighboring sector to sign trade contracts.</p>
+                  ) : (
+                    neighbors.map((nb) => (
+                      <div key={`${nb.sector_x}:${nb.sector_y}`} className="mb-1.5 rounded border border-[#9fb0e0] bg-white/55 p-1.5 last:mb-0">
+                        <div className="text-[10px] font-bold text-[#23305a]">
+                          {nb.name ?? 'Neighbor'} <span className="font-normal text-[#5a6890]">({nb.sector_x},{nb.sector_y})</span>
+                        </div>
+                        {([['power', 'Power'], ['water', 'Water'], ['garbage', 'Garbage']] as const).map(([res, label]) => {
+                          const dl = city.contracts.find((d) => d.neighborX === nb.sector_x && d.neighborY === nb.sector_y && d.resource === res);
+                          return (
+                            <div key={res} className="mt-0.5 flex items-center justify-between gap-1">
+                              <span className="text-[10px] text-[#2c3a60]">
+                                {label}{dl ? ` · ${Math.max(1, Math.ceil(dl.daysLeft / 4))} mo` : ''}
+                              </span>
+                              <div className="flex overflow-hidden rounded border border-[#7fb2d8]/30 text-[9px]">
+                                {([['sell', 'Sell'], ['buy', 'Buy']] as const).map(([m, lbl]) => {
+                                  const active = dl?.mode === m;
+                                  return (
+                                    <button
+                                      key={m}
+                                      onClick={() => {
+                                        const c = cityRef.current;
+                                        if (!c) return;
+                                        if (active) {
+                                          c.cancelDeal(nb.sector_x, nb.sector_y, res);
+                                          showNotice(`Deal cancelled with ${nb.name ?? 'the neighbor'} (−300 § fee).`);
+                                        } else if (!c.signDeal({ id: nb.id, name: nb.name, sx: nb.sector_x, sy: nb.sector_y }, res, m)) {
+                                          showNotice('At most 6 business deals can be active: cancel one first.');
+                                          return;
+                                        }
+                                        dirtyRef.current = true;
+                                        setVersion((v) => v + 1);
+                                      }}
+                                      className={`px-1.5 py-0.5 transition ${active ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
+                                    >
+                                      {lbl}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))
+                  )}
+                  <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
+                    Contracts last 2 years (24 months). Selling earns from your surplus (power and water) or takes a neighbor&apos;s trash for a fee;
+                    buying adds capacity (power +200, water +160) or sends your trash away for a daily fee. Max 6 active deals.
+                  </p>
+                </div>
                 {([
                   ['Taxes', 0, 3],
                   ['Services', 3, 9],
@@ -1668,6 +1730,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Pollution</dt><dd className="tabular-nums text-[#1a274a]">{s.pollution}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Land value</dt><dd className="tabular-nums text-[#1a274a]">{s.landValue}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Aura</dt><dd className="tabular-nums text-[#1a274a]">{s.aura}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Clean industry</dt><dd className="tabular-nums text-[#1a274a]">{s.clean}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Garbage</dt><dd className={`tabular-nums ${s.garbage > 60 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.garbage}%</dd></div>
@@ -1854,6 +1917,96 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                           </div>
                         </div>
                       ))}
+                      <div className="rounded-lg border border-dashed border-[#7f95d4] bg-white/50 p-2.5">
+                        <div className="text-sm font-bold text-[#142040]">Build your own scenario</div>
+                        <p className="mt-0.5 text-[10px] leading-snug text-[#4a5a84]">
+                          Choose a goal, a target, a deadline and a reward: the city keeps its rules, you set the challenge.
+                        </p>
+                        <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
+                          <label className="col-span-2 block">
+                            <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Name</span>
+                            <input
+                              value={customName}
+                              onChange={(e) => setCustomName(e.target.value)}
+                              maxLength={40}
+                              className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Goal</span>
+                            <select
+                              value={customGoal}
+                              onChange={(e) => setCustomGoal(e.target.value as ScenarioGoal)}
+                              className="w-full rounded border border-[#7f95d4] bg-white/80 px-1.5 py-1 text-[#17244c] outline-none focus:border-sky-500"
+                            >
+                              <option value="population">Population</option>
+                              <option value="jobs">Jobs</option>
+                              <option value="approval">Approval</option>
+                              <option value="funds">Funds (§)</option>
+                              <option value="clean">Clean and green (approval, pollution ≤ 30%)</option>
+                              <option value="landvalue">Land value</option>
+                            </select>
+                          </label>
+                          <label className="block">
+                            <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Target</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={customTarget}
+                              onChange={(e) => setCustomTarget(Number(e.target.value))}
+                              className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Months</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={240}
+                              value={customMonths}
+                              onChange={(e) => setCustomMonths(Number(e.target.value))}
+                              className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Reward (§)</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100000}
+                              value={customReward}
+                              onChange={(e) => setCustomReward(Number(e.target.value))}
+                              className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          onClick={() => {
+                            const c = cityRef.current;
+                            if (!c) return;
+                            const def = {
+                              id: 'custom',
+                              name: customName.trim() || 'Custom scenario',
+                              brief: `Reach ${Math.max(1, Math.round(customTarget))} before the deadline.`,
+                              goal: customGoal,
+                              target: customTarget,
+                              months: customMonths,
+                              reward: customReward,
+                              medal: 'bronze' as const,
+                            };
+                            if (!c.startCustomScenario(def)) {
+                              showNotice('Check the scenario values: target, months and reward must be valid.');
+                              return;
+                            }
+                            dirtyRef.current = true;
+                            setVersion((v) => v + 1);
+                            showNotice(`Custom scenario started: ${def.name}`);
+                          }}
+                          className="mt-2 w-full rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] py-1.5 text-[11px] font-bold text-[#3a2808] transition hover:from-[#ffec9e]"
+                        >
+                          Start custom scenario
+                        </button>
+                      </div>
                     </div>
                   );
                 })()}

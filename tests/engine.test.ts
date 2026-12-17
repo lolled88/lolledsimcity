@@ -1,4 +1,4 @@
-import { City, CODE, borderDir, dirDelta, type Op } from '../src/game/city';
+import { City, CODE, DEAL_DAYS, borderDir, dirDelta, type Op } from '../src/game/city';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import { T, previewTerrainDetail, regionRiverPaths, tileElevation } from '../src/game/terrain';
 import { MAP_H, MAP_W } from '../src/game/constants';
@@ -582,6 +582,90 @@ async function main() {
     const copy = new City('regione-test', 5, 9);
     applyState(copy, JSON.parse(JSON.stringify(stateOf(ec))));
     check('calendario: gli eventi visti restano nel salvataggio', copy.seenEvents.includes('3001:new_year'));
+  }
+
+  // ------------------------------------------- accordi commerciali con i vicini
+  {
+    const d1 = new City('regione-test', 6, 6);
+    const d2 = new City('regione-test', 6, 6);
+    d1.funds = 50000;
+    d2.funds = 50000;
+    check('accordi: firma di un contratto di vendita energia',
+      d1.signDeal({ id: 'n', name: 'Neighbor', sx: 7, sy: 6 }, 'power', 'sell') &&
+      d1.contracts.length === 1 && d1.contracts[0].daysLeft === DEAL_DAYS);
+    d1.simulate([], []);
+    d2.simulate([], []);
+    check('accordi: vendere l\'eccedenza di energia aumenta il ricavo',
+      d1.stats.income > d2.stats.income && d1.contracts[0].daysLeft === DEAL_DAYS - 1,
+      [d1.stats.income, d2.stats.income, d1.contracts[0].daysLeft]);
+    check('accordi: firmare lo stesso contratto lo rinnova invece di duplicarlo',
+      d1.signDeal({ id: 'n', name: 'Neighbor', sx: 7, sy: 6 }, 'power', 'sell') &&
+      d1.contracts.length === 1 && d1.contracts[0].daysLeft === DEAL_DAYS);
+    const w1 = new City('regione-test', 6, 7);
+    const w2 = new City('regione-test', 6, 7);
+    w1.signDeal({ id: 'w', name: 'Water Town', sx: 5, sy: 7 }, 'water', 'buy');
+    w1.simulate([], []);
+    w2.simulate([], []);
+    check('accordi: comprare acqua aggiunge capacità e costa',
+      w1.stats.water.cap === w2.stats.water.cap + 160 && w1.stats.expenses > w2.stats.expenses,
+      [w1.stats.water.cap, w2.stats.water.cap, w1.stats.expenses, w2.stats.expenses]);
+    w1.contracts[0].daysLeft = 1;
+    w1.dialogs = [];
+    w1.simulate([], []);
+    check('accordi: alla scadenza il contratto si chiude con avviso',
+      w1.contracts.length === 0 && w1.dialogs.includes('deal_expired'), [w1.contracts.length, w1.dialogs]);
+    const c1 = new City('regione-test', 6, 8);
+    c1.funds = 5000;
+    c1.signDeal({ sx: 7, sy: 8 }, 'garbage', 'sell');
+    const okCancel = c1.cancelDeal(7, 8, 'garbage');
+    check('accordi: annullare un contratto applica la penale',
+      okCancel && c1.contracts.length === 0 && c1.funds === 4700, [c1.funds]);
+    const maxC = new City('regione-test', 6, 9);
+    let signed = 0;
+    for (let k = 0; k < 3; k++) {
+      for (const res of ['power', 'water'] as const) {
+        if (maxC.signDeal({ sx: k, sy: 9 }, res, 'sell')) signed++;
+      }
+    }
+    check('accordi: massimo 6 contratti attivi',
+      signed === 6 && !maxC.signDeal({ sx: 3, sy: 9 }, 'power', 'sell'), [signed]);
+    const copy = new City('regione-test', 6, 9);
+    applyState(copy, JSON.parse(JSON.stringify(stateOf(maxC))));
+    check('accordi: i contratti restano nel salvataggio',
+      copy.contracts.length === 6 && copy.contracts[0].resource === 'power' && copy.contracts[0].daysLeft === DEAL_DAYS);
+  }
+
+  // ------------------------------------- industria pulita e scenari personalizzati
+  {
+    const cw = new City('regione-test', 7, 1);
+    const ct = new City('regione-test', 7, 1);
+    cw.funds = 200000;
+    ct.funds = 200000;
+    const VW = findBuildable(cw, 6, 6);
+    const built = cw.apply([{ type: 'wind', row: VW.r, col: VW.c }]);
+    cw.simulate([], []);
+    ct.simulate([], []);
+    check('industria pulita: una turbina eolica alza la quota pulita',
+      built.changed && cw.stats.clean > ct.stats.clean, [cw.stats.clean, ct.stats.clean]);
+    const cs = new City('regione-test', 7, 2);
+    cs.funds = 70000;
+    const def = {
+      id: 'custom', name: 'My Goal', brief: 'Reserve', goal: 'funds' as const,
+      target: 50000, months: 12, reward: 5000, medal: 'bronze' as const,
+    };
+    check('scenari personalizzati: avvio con valori validi',
+      cs.startCustomScenario(def) && cs.scenario?.id === 'custom' && cs.scenarioInfo()?.def.name === 'My Goal');
+    check('scenari personalizzati: valori non validi rifiutati',
+      !cs.startCustomScenario({ ...def, months: 0 }) && !cs.startCustomScenario({ ...def, target: -5 }));
+    const before = cs.funds;
+    cs.simulate([], []);
+    check('scenari personalizzati: obiettivo raggiunto con premio',
+      cs.scenario?.status === 'won' && cs.funds >= before + 5000 && cs.dialogs.includes('scenario_won'),
+      [cs.scenario, cs.funds - before, cs.dialogs]);
+    const cp = new City('regione-test', 7, 2);
+    applyState(cp, JSON.parse(JSON.stringify(stateOf(cs))));
+    check('scenari personalizzati: definizione e stato restano nel salvataggio',
+      cp.scenario?.id === 'custom' && cp.scenario?.custom?.name === 'My Goal' && cp.scenario?.status === 'won');
   }
 
   if (failures) {

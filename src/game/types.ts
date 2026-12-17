@@ -80,6 +80,8 @@ export interface CityStats {
   garbage: number;
   /** aura del quartiere 0..100 (parchi, cultura, inquinamento e criminalità) */
   aura: number;
+  /** quota di industria pulita 0..100 (rinnovabili, riciclaggio, poca aria sporca) */
+  clean: number;
 }
 
 export interface BuildingMeta {
