@@ -890,12 +890,6 @@ function buildRegion3Base(seed: string, lots: RegionLot[], src: RegionGrid): { c
   ctx.fillRect(0, 0, R3_CANVAS, R3_CANVAS);
   const view = grid.shade;
   const elevAt = (R: number, C: number) => (R < 0 || C < 0 || R >= N || C >= N ? 0 : grid.elev[R * N + C]);
-  // quota per i confini dei lotti: ai bordi della regione usa la cella più vicina
-  // (non zero), così le cornici restano sul terreno e non pendono nel vuoto
-  const elevAtC = (R: number, C: number) => elevAt(
-    Math.max(0, Math.min(N - 1, R)),
-    Math.max(0, Math.min(N - 1, C)),
-  );
   const proj = (R: number, C: number, e: number) => ({ x: R3_CX + (C - R) * R3_HA, y: R3_CY + (C + R) * R3_HB - e });
   const buckets = buildRegion3Routes(seed, grid);
   // celle in ordine di profondità (R+C crescente), con le rotte inserite
@@ -955,37 +949,6 @@ function buildRegion3Base(seed: string, lots: RegionLot[], src: RegionGrid): { c
     const segs = buckets[s];
     if (segs && segs.length) drawRouteSegments(ctx, segs);
   }
-  // confini dei lotti più grandi disegnati sul terreno 3D (i lotti 1×1 restano
-  // senza cornice: niente griglia sul rilievo)
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  for (const lot of lots) {
-    if (lot.w * lot.h <= 1) continue;
-    ctx.strokeStyle = 'rgba(253, 230, 138, 0.2)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    const R0 = lot.y * R3_S;
-    const R1 = (lot.y + lot.h) * R3_S;
-    const C0 = lot.x * R3_S;
-    const C1 = (lot.x + lot.w) * R3_S;
-    const edge = (fixedR: boolean, pos: number, a0: number, a1: number) => {
-      for (let u = a0; u < a1; u++) {
-        const ei1 = fixedR ? (elevAtC(pos - 1, u) + elevAtC(pos, u)) / 2 : (elevAtC(u, pos - 1) + elevAtC(u, pos)) / 2;
-        const ei2 = fixedR ? (elevAtC(pos - 1, u + 1) + elevAtC(pos, u + 1)) / 2 : (elevAtC(u + 1, pos - 1) + elevAtC(u + 1, pos)) / 2;
-        const pa = fixedR ? proj(pos - 0.5, u, ei1) : proj(u, pos - 0.5, ei1);
-        const pb = fixedR ? proj(pos - 0.5, u + 1, ei2) : proj(u + 1, pos - 0.5, ei2);
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-      }
-    };
-    edge(true, R0, C0, C1);
-    edge(true, R1, C0, C1);
-    edge(false, C0, R0, R1);
-    edge(false, C1, R0, R1);
-    ctx.stroke();
-  }
-  ctx.restore();
   return { canvas, grid, routes: buckets };
 }
 
@@ -1159,23 +1122,8 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(base.canvas, 0, 0, C, C);
     drawRegionOverlays(ctx, base.routes, C);
-    // lotti di città già disegnati sulla regione: solo i lotti grandi hanno
-    // una cornice (i lotti 1×1 non disegnano griglie, si vedono al passaggio
-    // del mouse o selezionandoli)
-    ctx.save();
-    for (const lot of lots) {
-      if (lot.w * lot.h <= 1) continue;
-      const lx = lot.x * SP;
-      const ly = lot.y * SP;
-      const lw = lot.w * SP;
-      const lh = lot.h * SP;
-      ctx.fillStyle = 'rgba(253, 230, 138, 0.04)';
-      ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
-      ctx.strokeStyle = 'rgba(253, 230, 138, 0.26)';
-      ctx.lineWidth = 1.1;
-      ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
-    }
-    ctx.restore();
+    // i lotti di città non disegnano cornici sulla mappa (niente griglia):
+    // il lotto si vede al passaggio del mouse, selezionandolo o nella lista
 
     // --- città fondate: lotto (anche grande o rettangolare) e medaglione skyline
     for (const c of cities) {
