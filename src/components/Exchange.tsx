@@ -541,7 +541,7 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
           className={`${INPUT} min-w-0 flex-1`}
         />
         {showRegionSelect && (
-          <label className="flex items-center gap-1 text-[10px] font-semibold text-[#3a4a78]">
+          <label className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] font-semibold text-[#3a4a78]">
             Import into
             <select
               value={importRegionId}

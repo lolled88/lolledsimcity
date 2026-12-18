@@ -3396,10 +3396,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <button onClick={() => setHelpOpen(false)} aria-label="Close help" className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col p-3">
-                <HelpPanel
-                  onClose={() => setHelpOpen(false)}
-                  onStartTutorial={() => { setHelpOpen(false); setTutorialOpen(true); }}
-                />
+                <HelpPanel onStartTutorial={() => { setHelpOpen(false); setTutorialOpen(true); }} />
               </div>
             </div>
           </div>

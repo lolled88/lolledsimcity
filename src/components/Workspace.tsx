@@ -94,7 +94,7 @@ export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout
               <button onClick={() => setHelpOpen(false)} aria-label="Close help" className="text-[#cfe4f6] hover:text-white">✕</button>
             </div>
             <div className="flex min-h-0 flex-1 flex-col p-3">
-              <HelpPanel onClose={() => setHelpOpen(false)} />
+              <HelpPanel />
             </div>
           </div>
         </div>

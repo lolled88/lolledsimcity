@@ -51,8 +51,6 @@ export const CONTROLS: [string, string][] = [
 ];
 
 export interface HelpPanelProps {
-  /** chiude la finestra Help (se è una finestra) */
-  onClose?: () => void;
   /** avvia il tutorial guidato: se manca, il pulsante non si vede */
   onStartTutorial?: () => void;
   /** scheda iniziale */
@@ -67,7 +65,7 @@ const TABS: { id: HelpTab; label: string }[] = [
   { id: 'faq', label: 'FAQ' },
 ];
 
-export default function HelpPanel({ onClose, onStartTutorial, initialTab = 'controls' }: HelpPanelProps) {
+export default function HelpPanel({ onStartTutorial, initialTab = 'controls' }: HelpPanelProps) {
   const [tab, setTab] = useState<HelpTab>(initialTab);
   const [query, setQuery] = useState('');
   const glossary = searchGlossary(query);
@@ -94,9 +92,6 @@ export default function HelpPanel({ onClose, onStartTutorial, initialTab = 'cont
             >
               ▶ Start tutorial ({TUTORIAL_STEPS.length} steps)
             </button>
-          )}
-          {onClose && (
-            <button onClick={onClose} aria-label="Close help" className="rounded border border-[#c8b58a] bg-[#fbf4e2] px-2 py-1 text-[11px] text-[#5b3f1c] hover:bg-white/60">✕</button>
           )}
         </div>
       </div>
