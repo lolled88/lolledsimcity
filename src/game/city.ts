@@ -370,6 +370,17 @@ export function clamp(v: number, a: number, b: number) {
   return v < a ? a : v > b ? b : v;
 }
 
+/**
+ * Livello massimo di una zona secondo la densità: bassa si ferma alle villette
+ * (2) e alle fabbriche, media ai palazzi (3) e alle fabbriche, alta ai
+ * grattacieli (4) e all'impianto (3).
+ */
+export function zoneLevelCap(zone: ZoneType, density: 0 | 1 | 2): number {
+  const baseMax = zone === 'i' ? INDUSTRIAL_LEVELS : LEVELS;
+  const cap = density === 0 ? Math.min(baseMax, 3) : density === 1 ? baseMax : baseMax + 1;
+  return cap - 1;
+}
+
 /** Capacità (residenti o posti di lavoro) di una zona per livello. */
 export function capacityFor(z: ZoneType, lvl: number): number {
   const c = BALANCE.zones.capacity[z];
@@ -3003,7 +3014,6 @@ export class City {
       const d = demandBy[zt];
       if (d <= rciT.growAbove) continue;
       const n = Math.min(rciT.growthPerDay.max, Math.max(rciT.growthPerDay.min, Math.round(d * rciT.growthPerDay.scale)));
-      const baseMax = zt === 'i' ? INDUSTRIAL_LEVELS : LEVELS;
       const zCode = zt === 'r' ? 1 : zt === 'c' ? 2 : 3;
       for (let k = 0; k < n; k++) {
         let attempts = 0;
@@ -3017,8 +3027,7 @@ export class City {
           const lvHere = this.valueAt(Math.floor(i / MAP_W), i % MAP_W);
           if (dens === 1 && lvHere < rciT.density.medium) continue;
           if (dens === 2 && lvHere < rciT.density.high) continue;
-          const cap = dens === 0 ? Math.min(baseMax, 3) : dens === 1 ? baseMax : baseMax + 1;
-          if (this.levelOf(i) >= cap - 1) continue;
+          if (this.levelOf(i) >= zoneLevelCap(zt, dens)) continue;
           this.promote(i, zCode);
           break;
         }

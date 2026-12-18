@@ -1,7 +1,7 @@
 import {
   City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SPECIAL_CODES, SUBWAY_INFO, borderDir,
   capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadCodeOf, roadKindOf, specialOfCode, zoneCode,
-  type CustomBuilding, type Op,
+  zoneLevelCap, type CustomBuilding, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
@@ -3293,9 +3293,13 @@ async function main() {
     lz2.apply(lzOps2);
     for (let d = 0; d < 40; d++) lz2.simulate([], []);
     const lowLvl = lz2.zoneTiles.reduce((a, i) => a + lz2.levelOf(i), 0);
+    const dzMax = Math.max(...dz.zoneTiles.map((i) => dz.levelOf(i)), 0);
+    const lzMax = Math.max(...lz2.zoneTiles.map((i) => lz2.levelOf(i)), 0);
     check('densità: le zone ad alta densità crescono solo dove il valore del quartiere è alto (parco)',
-      dzRes.changed && zonesServed && lvlBefore === 0 && parkRes.changed && lvlAfter > 0 && lowLvl > 0,
-      [lvlBefore, lvlAfter, lowLvl, dz.stats.powered, dz.stats.watered, parkRes]);
+      dzRes.changed && zonesServed && lvlBefore === 0 && parkRes.changed && lvlAfter > 0 && lowLvl > 0 &&
+      dzMax <= zoneLevelCap('r', 2) && lzMax <= zoneLevelCap('r', 0) && lzMax >= 1 &&
+      dz.zoneTiles.every((i) => dz.levelOf(i) <= zoneLevelCap('r', dz.densityOf(i))),
+      [lvlBefore, lvlAfter, lowLvl, dzMax, lzMax, dz.stats.powered, dz.stats.watered, parkRes]);
 
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
     const iz = new City('regione-test', 24, 17);
@@ -3319,6 +3323,16 @@ async function main() {
       izRes.changed && iLvls.length > 0 && iMax === 3 && capacityFor('i', 3) === 210 &&
       iz.stats.landValue >= 50 && iz.stats.jobs > 0,
       [iLvls, iz.stats.landValue, iz.stats.powered, iz.stats.watered, iz.stats.jobs]);
+
+    // livelli massimi per densità: R/C 2 (bassa), 3 (media), 4 (alta); I 2, 2, 3 (impianto)
+    check('zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)',
+      zoneLevelCap('r', 0) === 2 && zoneLevelCap('r', 1) === 3 && zoneLevelCap('r', 2) === 4 &&
+      zoneLevelCap('c', 0) === 2 && zoneLevelCap('c', 1) === 3 && zoneLevelCap('c', 2) === 4 &&
+      zoneLevelCap('i', 0) === 2 && zoneLevelCap('i', 1) === 2 && zoneLevelCap('i', 2) === 3 &&
+      capacityFor('r', zoneLevelCap('r', 0)) === 42 && capacityFor('r', zoneLevelCap('r', 2)) === 240 &&
+      capacityFor('c', zoneLevelCap('c', 2)) === 210 && capacityFor('i', zoneLevelCap('i', 0)) === 85 &&
+      capacityFor('i', zoneLevelCap('i', 2)) === 210,
+      [zoneLevelCap('r', 0), zoneLevelCap('r', 1), zoneLevelCap('r', 2), zoneLevelCap('i', 0), zoneLevelCap('i', 2)]);
 
     // HEA: vita media con ospedale, EQ per età con scuole/college/biblioteche/musei, forza lavoro e attrattiva
     const mkZoneTown = (sx: number, sy: number) => {

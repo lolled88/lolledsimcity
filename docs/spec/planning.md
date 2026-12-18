@@ -6,7 +6,9 @@ Development pp. 174-195; Land Value pp. 197-213.
 
 ## Regole del manuale (riscritte con parole nostre)
 - Zone **R/C/I** in tre densità (light/medium/dense): bassa si ferma alle
-  villette (fino al livello 3), media ai palazzi, alta ai grattacieli; la
+  villette (livello 2), media ai palazzi (livello 3), alta ai grattacieli
+  (livello 4); l'industria si ferma alle fabbriche (livello 2) con densità
+  bassa e media e arriva all'impianto (livello 3) solo con densità alta; la
   crescita richiede **energia, acqua e strada di accesso entro 3 tile**.
 - Una zona senza servizi si **declassa** periodicamente (un livello ogni tanto).
 - **Densità massima legata al valore del terreno**: la densità media cresce
@@ -47,7 +49,7 @@ Development pp. 174-195; Land Value pp. 197-213.
 | Capacità R per livello | 0, 18, 42, 110, 240 |
 | Capacità C per livello | 0, 12, 34, 95, 210 |
 | Capacità I per livello | 0, 26, 85, 210 |
-| Livelli | R e C fino a 4 (densità alta fino a 5), I fino a 3 |
+| Livelli massimi (`zoneLevelCap`) | R/C: 2 (bassa, villette), 3 (media, palazzi), 4 (alta, torri); I: 2 (bassa e media, fabbriche), 3 (alta, impianto) |
 | Domanda R | `(0,42 + postiLiberi / max(80, lavoro × 0,6)) × diff − tasseR × 0,6 + sussidioEdilizia × 0,25` |
 | Domanda C | `(0,34 + lavoro / 6000 + turismo) × diff − tasseC × 0,5 + sussidioCommercio × 0,25` |
 | Domanda I | `(0,34 + rciI vicini × 0,004 + merci) × diff − tasseI × 0,5 + sussidioIndustria × 0,35` |
@@ -67,7 +69,9 @@ posto di `max(80, lavoro × 0,6)`.
 - Zona senza energia **o** senza acqua: capacità ridotta (0,12 e 0,15) e
   declassamento.
 - Domanda negativa: nessuna crescita, la domanda scende fino al minimo.
-- Zona di densità alta: il livello può arrivare a 5 (R/C) solo con densità 2.
+- Zona di densità alta: il livello arriva a 4 (R/C, torri) o 3 (I, impianto)
+  solo con densità 2; bassa e media si fermano un livello prima (R/C 2 e 3;
+  I 2 e 2) e la guardia di crescita non supera mai `zoneLevelCap`.
 - Valore del terreno, aura, clean, approvazione: sempre tra 0 e 1, poi ×100.
 - Lotti già disegnati dalla regione: la misura del lotto non si sceglie.
 
@@ -86,7 +90,10 @@ tile, blocco ruspa e de-zone con rifiuti», «aeroporto a zona: minimo 5×3, str
 accanto, inventato nel 1915; da acceso dà 500 posti e più domanda C», «porto a
 zona: minimo 6×2, strada e linea di costa; da acceso dà più domanda
 industriale», «densità: le zone ad alta densità crescono solo dove il valore del
-quartiere è alto (parco)», «NIMBY e regali: il carcere abbassa il valore del
+quartiere è alto (parco)» (con il controllo che nessuna zona superi
+`zoneLevelCap`), «zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)» e
+«settore industriale: la densità alta arriva al livello 3 (impianto, capacità
+210)», «NIMBY e regali: il carcere abbassa il valore del
 terreno…», «de-zone: toglie la zona senza toccare strada e tubo», «salvataggio:
 la discarica a zona resta nel blob e con i rifiuti nello stato»; in
 `scenecheck.js`: «discarica a zona», «aeroporto a zona», «porto a zona» e

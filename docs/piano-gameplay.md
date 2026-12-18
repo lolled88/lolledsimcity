@@ -35,7 +35,7 @@ commit e deploy.
 | Terreno (`terrain.md`) | ok | alza/abbassa/livella, alberi giganti, acque, editor pre-partita |
 | Finanze (`finance.md`) | ok | tasse, uscite, prestiti, ordinanze, accordi e termini come da scheda |
 | Trasporti (`transport.md`) | ok | costi, ponti, gallerie, metro, bus, on-ramp, usura, scioperi |
-| Pianificazione (`planning.md`) | **2 errori corretti + 1 scheda da correggere** | punti 1 e 2 fatti, punto 4 da fare |
+| Pianificazione (`planning.md`) | **2 errori corretti + 1 scheda corretta** | punti 1, 2 e 4 fatti |
 | Ambiente (`environment.md`) | ok | rifiuti, discarica, riciclaggio, inquinamento acqua |
 | Pubblica sicurezza (`safety.md`) | ok | distretti, carceri, incendi, disastri, soccorsi, crop duster |
 | Vicini (`neighbors.md`) | ok | collegamenti, termini, firma e disdetta con penale |
@@ -102,16 +102,20 @@ problemi.
   loro colore (bassa, media e alta)» e «minimappa: colori del terreno (acqua,
   roccia, sabbia, bosco, prato)»; scheda `ui.md` aggiornata.
 
-### 4. Scheda `planning.md`: livelli massimi per densità — da fare
+### 4. Scheda `planning.md`: livelli massimi per densità — ✅ Fatto
 
-- **Errore di scheda**: la scheda dice «R e C fino a 4 (densità alta fino a
+- **Errore di scheda**: la scheda diceva «R e C fino a 4 (densità alta fino a
   5)» e «il livello può arrivare a 5 (R/C) solo con densità 2», ma la guardia
   di crescita (`levelOf >= cap - 1`) e i pittori degli sprite danno i massimi
   veri: R/C 2 (bassa, villette), 3 (media, palazzi), 4 (alta, torri); I 2
   (bassa e media, fabbriche), 3 (alta, impianto).
-- **Correzione**: aggiornare la riga «Livelli» e il caso limite nella scheda
-  (e la frase sulla densità bassa) e aggiungere un caso motore che verifica i
-  massimi per densità (con i livelli di crescita reali).
+- **Correzione**: la guardia di crescita è ora una funzione pura in
+  `src/game/city.ts`, `zoneLevelCap(zona, densità)` (R/C 2, 3, 4; I 2, 2, 3),
+  usata da `simulate`; la scheda `planning.md` aggiornata (frase sulle
+  densità, riga «Livelli massimi», caso limite e elenco dei test).
+- **Test**: caso motore nuovo «zone: livello massimo per densità (R/C 2, 3, 4;
+  I 2, 2, 3)» con le capacità ai livelli massimi; il caso «densità: … (parco)»
+  ora controlla anche che nessuna zona superi `zoneLevelCap` (alta e bassa).
 
 ### 5. Pulizia: riga duplicata in `simulate` — da fare
 
@@ -123,4 +127,5 @@ problemi.
 A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
 `scenecheck.js` (se tocca il rendering), `run_app` e e2e live. Riferimenti:
 punto 1 con 451 test motore; punto 2 con 452 test motore; punto 3 con 454
-test motore; 172 verifiche `scenecheck.js`; e2e live 12/12.
+test motore; punto 4 con 455 test motore; 172 verifiche `scenecheck.js`; e2e
+live 12/12.
