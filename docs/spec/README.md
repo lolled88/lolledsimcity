@@ -30,7 +30,7 @@ Regole comuni:
 | [utilities.md](utilities.md) | Energia, acqua, tubi, pompe, trattamento, dissalazione, centrali e usura | WP-04 | Fatto |
 | [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot | WP-06 | Fatto |
 | [architect.md](architect.md) | Edifici personalizzati, editor a blocchi, sostituzione, Peek-a-boo | WP-08 | Fatto |
-| [scenario-script.md](scenario-script.md) | Scenari, obiettivi, script a comandi, contenuti | WP-10 | Parziale |
+| [scenario-script.md](scenario-script.md) | Scenari, obiettivi, script a comandi, libreria, contenuti | WP-10 | Fatto |
 
 ## Come si verifica
 

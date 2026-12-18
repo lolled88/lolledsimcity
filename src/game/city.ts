@@ -14,9 +14,14 @@ import {
   type CityOptions,
 } from './balance';
 import {
-  CALENDAR_EVENTS, DAYS_PER_MONTH, scenarioById, scenarioProgress as evalScenario,
-  type ScenarioDef, type ScenarioGoal,
+  CALENDAR_EVENTS, DAYS_PER_MONTH, cleanScenarioDef, scenarioById, scenarioProgress as evalScenario,
+  type ScenarioDef,
 } from './scenarios';
+import type { DataSource, ScriptPriority, ScriptSound } from './scenarioScript';
+import {
+  ScenarioRuntime, freshRuntime,
+  type RuntimeGoal, type ScenarioContext, type ScenarioRuntimeState,
+} from './scenarioRuntime';
 
 // ---------------------------------------------------------------------------
 // Codici salvati in types[] (1..6 riservati al codec, 7+ = edifici)
@@ -444,6 +449,16 @@ export class City {
   disasterShield = 0;
   /** scenario in corso (cap. 32): obiettivo a tempo con medaglia e premio */
   scenario: { id: string; started: number; status: 'active' | 'won' | 'lost'; custom?: ScenarioDef } | null = null;
+  /** WP-10: stato del runtime dello scenario a script (variabili, goal, rank, timer) */
+  scenarioRuntime: ScenarioRuntimeState | null = null;
+  /** WP-10: scenari salvati dal sindaco nella libreria della città (fino a 8) */
+  scenarioLibrary: ScenarioDef[] = [];
+  /** richieste dello script all'interfaccia (velocità, vista, suono): consumate da CityGame */
+  scenarioSpeed: 1 | 2 | 3 | null = null;
+  scenarioView: { row: number; col: number; zoom?: number } | null = null;
+  scenarioSound: ScriptSound | null = null;
+  /** notizia dello script (Show a Newsticker): testo, priorità e scadenza */
+  scriptNews: { text: string; priority: ScriptPriority; until: number } | null = null;
   /** eventi del calendario già visti (chiave anno:id) */
   seenEvents: string[] = [];
   calendarNews: string | null = null;
@@ -1223,49 +1238,173 @@ export class City {
     return { ok: false, message: 'Unknown secret code.' };
   }
 
-  /** Avvia uno scenario creato dal sindaco (cap. 33: Making Your Own Scenario). */
+  /** Avvia uno scenario creato dal sindaco o dal Scenario Creator (cap. 33, WP-10). */
   startCustomScenario(def: ScenarioDef): boolean {
-    const goals: ScenarioGoal[] = ['population', 'jobs', 'approval', 'funds', 'clean', 'landvalue', 'education', 'health', 'aura'];
-    if (!goals.includes(def.goal)) return false;
-    if (!Number.isFinite(def.target) || def.target <= 0) return false;
-    if (!Number.isFinite(def.months) || def.months < 1 || def.months > 240) return false;
-    if (!Number.isFinite(def.reward) || def.reward < 0 || def.reward > 100000) return false;
-    const cleanDef: ScenarioDef = {
-      id: 'custom',
-      name: (def.name || 'Custom scenario').slice(0, 40),
-      brief: (def.brief || 'Reach the goal before the deadline.').slice(0, 160),
-      goal: def.goal,
-      target: Math.round(def.target),
-      months: Math.round(def.months),
-      reward: Math.round(def.reward),
-      medal: def.medal === 'gold' || def.medal === 'silver' ? def.medal : 'bronze',
-    };
+    const clean = cleanScenarioDef(def);
+    if (!clean.ok || !clean.def) return false;
+    const cleanDef: ScenarioDef = { ...clean.def, id: 'custom' };
     this.scenario = { id: 'custom', started: this.generated, status: 'active', custom: cleanDef };
     this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
+    this.beginScenarioRuntime(cleanDef);
     return true;
   }
 
-  /** Avvia uno scenario della guida: obiettivo, scadenza in mesi e premio. */
+  /** Avvia uno scenario della libreria: semplice (goal + target) o con script a comandi. */
   startScenario(id: string): boolean {
     const def = scenarioById(id);
     if (!def) return false;
     this.scenario = { id: def.id, started: this.generated, status: 'active' };
     this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
+    this.beginScenarioRuntime(def);
     return true;
+  }
+
+  /** Avvia uno scenario salvato nella libreria della città (resta riconoscibile dopo il salvataggio). */
+  startLibraryScenario(id: string): boolean {
+    const def = this.scenarioLibrary.find((d) => d.id === id);
+    if (!def) return false;
+    this.scenario = { id: def.id, started: this.generated, status: 'active', custom: def };
+    this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
+    this.beginScenarioRuntime(def);
+    return true;
+  }
+
+  /** Prepara il runtime di uno scenario a script ed esegue Add Goals e Add Ranks. */
+  private beginScenarioRuntime(def: ScenarioDef): void {
+    this.scriptNews = null;
+    if (!def.script) { this.scenarioRuntime = null; return; }
+    const rt = new ScenarioRuntime(def.script, freshRuntime());
+    rt.start(this.scenarioCtx());
+    this.scenarioRuntime = rt.state;
+  }
+
+  /** Richieste dello script all'interfaccia (velocità, vista, suono): CityGame le consuma. */
+  takeScenarioRequests(): { speed: 1 | 2 | 3 | null; view: { row: number; col: number; zoom?: number } | null; sound: ScriptSound | null } {
+    const out = { speed: this.scenarioSpeed, view: this.scenarioView, sound: this.scenarioSound };
+    this.scenarioSpeed = null;
+    this.scenarioView = null;
+    this.scenarioSound = null;
+    return out;
   }
 
   stopScenario() {
     this.scenario = null;
+    this.scenarioRuntime = null;
+    this.scriptNews = null;
     this.dialogs = this.dialogs.filter((d) => d !== 'scenario_won' && d !== 'scenario_lost');
   }
 
+  /** Salva uno scenario nella libreria della città (fino a 8); stesso id = lo sostituisce. */
+  saveScenarioToLibrary(raw: Partial<ScenarioDef>): { ok: boolean; message?: string; id?: string } {
+    const clean = cleanScenarioDef(raw);
+    if (!clean.ok || !clean.def) return { ok: false, message: clean.message };
+    const def = clean.def;
+    const idx = this.scenarioLibrary.findIndex((x) => x.id === def.id);
+    if (idx >= 0) this.scenarioLibrary[idx] = def;
+    else if (this.scenarioLibrary.length >= 8) return { ok: false, message: 'At most 8 saved scenarios: remove one first.' };
+    else this.scenarioLibrary.push(def);
+    return { ok: true, id: def.id };
+  }
+
+  removeScenarioFromLibrary(id: string): boolean {
+    const before = this.scenarioLibrary.length;
+    this.scenarioLibrary = this.scenarioLibrary.filter((x) => x.id !== id);
+    return this.scenarioLibrary.length < before;
+  }
+
+  /** Dati della città per i comandi Get dello script (cap. 33, comandi dati città e strutture). */
+  scenarioData(src: DataSource, arg?: string): number {
+    const s = this.stats;
+    switch (src) {
+      case 'aura': return s.aura;
+      case 'crime': return s.crime;
+      case 'landValue': return s.landValue;
+      case 'months': return Math.floor((this.generated - (this.scenario?.started ?? this.generated)) / DAYS_PER_MONTH);
+      case 'pollutionAir': return s.pollution;
+      case 'pollutionWater': return s.waterPollution;
+      case 'pollutionGarbage': return s.garbage;
+      case 'population': return s.population;
+      case 'jobs': return s.jobs;
+      case 'approval': return s.approval;
+      case 'funds': return Math.round(this.funds);
+      case 'rciR': return this.rci[0];
+      case 'rciC': return this.rci[1];
+      case 'rciI': return this.rci[2];
+      case 'taxR': return this.knobs[0];
+      case 'taxC': return this.knobs[1];
+      case 'taxI': return this.knobs[2];
+      case 'surplusPower': return Math.round(this.lastFlow.power);
+      case 'surplusWater': return Math.round(this.lastFlow.water);
+      case 'debt': return Math.round(this.loans.reduce((a, l) => a + l.principal, 0));
+      case 'traffic': return s.traffic;
+      case 'day': return this.generated;
+      case 'month': return this.month;
+      case 'year': return this.year;
+      case 'count': return arg ? this.countBuildings(arg as Exclude<BuildingKey, ZoneType>) : 0;
+      case 'unpowered': {
+        const layers = this.siteLayers();
+        return [...this.buildings.values()].filter((b) => b.bt.power <= 0 && !layers.poweredBuildings.has(b.o)).length;
+      }
+      case 'unwatered': {
+        const layers = this.siteLayers();
+        return [...this.buildings.values()].filter((b) => b.bt.water <= 0 && b.key !== 'water' && !layers.waterBuildings.has(b.o)).length;
+      }
+      case 'businessDeals': return this.business;
+      case 'dealActive': return arg && this.contracts.some((d) => d.resource === arg) ? 1 : 0;
+      case 'ordinance': { const i = Number(arg); return Number.isInteger(i) && i >= 0 && i < KNOB_COUNT ? this.knobs[i] ?? 0 : 0; }
+      default: return 0;
+    }
+  }
+
+  /** Contesto dello scenario a script: dati, numeri deterministici e azioni sulla città. */
+  private scenarioCtx(): ScenarioContext {
+    return {
+      day: () => this.generated,
+      random: (path: string) => makeRng(`${this.seed}:${this.sx}:${this.sy}:sc:${this.generated}:${path}`)(),
+      data: (src, arg) => this.scenarioData(src, arg),
+      disaster: (kind) => { this.disaster(kind); },
+      dispatch: (kind) => {
+        if (kind === 'crop') {
+          const ad = this.activeDisaster;
+          this.cropDuster(ad ? ad.r : Math.floor(MAP_H / 2), ad ? ad.c : Math.floor(MAP_W / 2));
+        } else {
+          this.dispatch(kind);
+        }
+      },
+      reward: (amount) => { if (Number.isFinite(amount) && amount > 0) this.funds += Math.min(100000, Math.round(amount)); },
+      ticker: (text, priority) => { this.scriptNews = { text: text.slice(0, 120), priority, until: this.generated + 12 }; },
+      dialog: () => {
+        // il testo del dialogo è nello stato del runtime (scenarioRuntime.dialogText)
+        if (!this.dialogs.includes('news')) this.dialogs.push('news');
+      },
+      message: (text) => {
+        this.calendarNews = text.slice(0, 120);
+        this.calendarNewsBody = text.slice(0, 120);
+        this.calendarNewsUntil = this.generated + 12;
+      },
+      speed: (speed) => { this.scenarioSpeed = speed; },
+      view: (row, col, zoom) => { this.scenarioView = { row, col, ...(zoom !== undefined ? { zoom } : {}) }; },
+      sound: (kind) => { this.scenarioSound = kind; },
+      end: () => { /* l'esito vive nello stato del runtime (ended e result) */ },
+    };
+  }
+
   /** Avanzamento e giorni rimasti dello scenario attivo (null se non c'è). */
-  scenarioInfo(): { def: ScenarioDef; current: number; target: number; ratio: number; daysLeft: number } | null {
+  scenarioInfo(): {
+    def: ScenarioDef; current: number; target: number; ratio: number; daysLeft: number;
+    goals?: RuntimeGoal[]; result?: string | null;
+  } | null {
     if (!this.scenario) return null;
     const def = this.scenario.custom ?? scenarioById(this.scenario.id);
     if (!def) return null;
-    const prog = evalScenario(def, { ...this.stats, funds: this.funds });
     const daysLeft = Math.max(0, def.months * DAYS_PER_MONTH - (this.generated - this.scenario.started));
+    if (def.script) {
+      const rt = this.scenarioRuntime ?? freshRuntime();
+      const total = rt.goals.length;
+      const done = rt.goals.filter((g) => g.done).length;
+      return { def, current: done, target: Math.max(1, total), ratio: total ? done / total : 0, daysLeft, goals: rt.goals, result: rt.result };
+    }
+    const prog = evalScenario(def, { ...this.stats, funds: this.funds });
     return { def, ...prog, daysLeft };
   }
 
@@ -1928,6 +2067,10 @@ export class City {
   /** Consuma una carta regalo / esito evento. */
   resolveDialog(kind: DialogKind, accept: boolean) {
     this.dialogs = this.dialogs.filter((d) => d !== kind);
+    // WP-10: chiuso il dialogo dello scenario (Make Dialog Text) il testo non serve più
+    if (kind === 'news' && this.scenarioRuntime?.dialogText) {
+      this.scenarioRuntime = { ...this.scenarioRuntime, dialogText: null, dialogPresenter: null };
+    }
     let dirtyAdjust = false;
     if (!accept) {
       if (kind === 'petition') { this.stats.approval = Math.max(0, this.stats.approval - 4); dirtyAdjust = true; }
@@ -3539,21 +3682,43 @@ export class City {
         this.calendarNewsUntil = simDay + 16;
       }
     }
-    // --- scenario attivo (cap. 32): obiettivo raggiunto o tempo scaduto
+    // --- scenario attivo (cap. 32, WP-10): script a comandi o goal semplice, tempo scaduto
     if (this.scenario && this.scenario.status === 'active') {
       const def = this.scenario.custom ?? scenarioById(this.scenario.id);
       if (def) {
-        const prog = evalScenario(def, { ...s, funds: this.funds });
-        if (prog.current >= def.target) {
-          this.scenario.status = 'won';
-          this.funds += def.reward;
-          this.dialogs.push('scenario_won');
-        } else if (this.generated - this.scenario.started >= def.months * DAYS_PER_MONTH) {
-          this.scenario.status = 'lost';
-          this.dialogs.push('scenario_lost');
+        if (def.script) {
+          const rt = new ScenarioRuntime(def.script, this.scenarioRuntime ?? freshRuntime());
+          rt.start(this.scenarioCtx());
+          this.scenarioRuntime = rt.state;
+          if (!rt.state.ended) {
+            rt.tick(this.scenarioCtx());
+            this.scenarioRuntime = rt.state;
+          }
+          if (rt.state.ended === 'won') {
+            this.scenario.status = 'won';
+            this.funds += def.reward;
+            this.dialogs.push('scenario_won');
+          } else if (rt.state.ended === 'lost') {
+            this.scenario.status = 'lost';
+            this.dialogs.push('scenario_lost');
+          } else if (this.generated - this.scenario.started >= def.months * DAYS_PER_MONTH) {
+            this.scenario.status = 'lost';
+            this.dialogs.push('scenario_lost');
+          }
+        } else {
+          const prog = evalScenario(def, { ...s, funds: this.funds });
+          if (prog.current >= def.target) {
+            this.scenario.status = 'won';
+            this.funds += def.reward;
+            this.dialogs.push('scenario_won');
+          } else if (this.generated - this.scenario.started >= def.months * DAYS_PER_MONTH) {
+            this.scenario.status = 'lost';
+            this.dialogs.push('scenario_lost');
+          }
         }
       }
     }
+    if (this.scriptNews && this.scriptNews.until <= this.generated) this.scriptNews = null;
     // --- notizie del calendario ancora in corso (per il ticker)
     if (this.calendarNews && this.generated >= this.calendarNewsUntil) {
       this.calendarNews = null;
@@ -3647,7 +3812,13 @@ export class City {
     if (this.serviceStrike('fire') || this.serviceStrike('police')) {
       return { kind: 'emergency', priority: 4, text: 'Police or firefighters on strike: raise their budgets' };
     }
-    // giallo: stato e pausa
+    if (this.scriptNews && this.scriptNews.priority === 'critical' && this.scriptNews.until > this.generated) {
+      return { kind: 'emergency', priority: 4, text: this.scriptNews.text };
+    }
+    // giallo: stato e pausa (anche la notizia notevole dello scenario)
+    if (this.scriptNews && this.scriptNews.priority === 'notable' && this.scriptNews.until > this.generated) {
+      return { kind: 'status', priority: 3, text: this.scriptNews.text };
+    }
     if (paused) return { kind: 'status', priority: 3, text: 'Simulation paused' };
     if (this.zoneTiles.length > 0 && s.powered < 60) {
       return { kind: 'status', priority: 3, text: `Power at ${s.powered}%: build a plant and connect it` };
@@ -3658,7 +3829,10 @@ export class City {
     // verde sottolineato: advisor e petizioni da aprire (cliccabili)
     const adv = this.dialogs.find((d) => d !== 'news');
     if (adv) return { kind: 'advisor', priority: 2, text: TICKER_TEXT[adv] ?? 'Citizens are waiting for an answer', dialog: adv };
-    // arancione: notizie del calendario o di colore
+    // arancione: notizia dello scenario, del calendario o di colore
+    if (this.scriptNews && this.scriptNews.priority === 'trivial' && this.scriptNews.until > this.generated) {
+      return { kind: 'info', priority: 1, text: this.scriptNews.text };
+    }
     if (this.calendarNews && this.generated < this.calendarNewsUntil) {
       return { kind: 'info', priority: 1, text: this.calendarNews };
     }

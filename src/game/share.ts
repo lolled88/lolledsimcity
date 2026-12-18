@@ -6,8 +6,9 @@ import type { ScenarioDef } from './scenarios';
 // progetti dell'architetto e scenari tra sindaci, senza server né account.
 // Formato: M3K1-B-<base64 JSON> per un edificio semplice, M3K1-B2-<base64 JSON>
 // per un progetto a blocchi (Building Architect Plus, WP-08), M3K1-S-<base64
-// JSON> per uno scenario. I dati vengono sempre rivalidati da City al momento
-// dell'import.
+// JSON> per uno scenario semplice, M3K1-S2-<base64 JSON> per uno scenario con
+// script a comandi (Scenario Creator, WP-10). I dati vengono sempre rivalidati
+// da City al momento dell'import.
 // ---------------------------------------------------------------------------
 
 export const SHARE_PREFIX = 'M3K1-';
@@ -32,9 +33,10 @@ export function encodeBuildingShare(b: Omit<CustomBuilding, 'id'>): string {
   return prefix + b64encode(JSON.stringify(b));
 }
 
-/** Codice di condivisione per uno scenario (anche personalizzato). */
+/** Codice di condivisione per uno scenario (anche personalizzato); S2- se ha lo script. */
 export function encodeScenarioShare(def: ScenarioDef): string {
-  return `${SHARE_PREFIX}S-${b64encode(JSON.stringify(def))}`;
+  const prefix = def.script ? `${SHARE_PREFIX}S2-` : `${SHARE_PREFIX}S-`;
+  return prefix + b64encode(JSON.stringify(def));
 }
 
 export type SharedItem =
@@ -50,6 +52,7 @@ export function decodeShare(code: string): SharedItem | null {
   let body = '';
   if (rest.startsWith('B2-')) { kind = 'building'; body = rest.slice(3); }
   else if (rest.startsWith('B-')) { kind = 'building'; body = rest.slice(2); }
+  else if (rest.startsWith('S2-')) { kind = 'scenario'; body = rest.slice(3); }
   else if (rest.startsWith('S-')) { kind = 'scenario'; body = rest.slice(2); }
   else return null;
   try {

@@ -38,6 +38,21 @@ pp. 63-65; View Data pp. 65-67.
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
   `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
   anteprima dell'impronta con costo e motivo del divieto, notifiche in alto.
+- **Scenario Creator** (WP-10): finestra **✎ Scenario Creator** aperta dal
+  pannello 🎯 Scenarios, con cinque schede: **Overview** (nome, testo, mesi,
+  premio, medaglia, presentatore, testo dei risultati e goal classico usato
+  senza script), **Script Editor** (schede Add Goals / Add Ranks / Main,
+  modello dei comandi raggruppato con esempio, righe descritte con rientro e
+  rimozione ✕, controllo di validità con elenco degli errori), **Managers**
+  (goal, news ticker con priorità Critical/Notable/Trivial e max ripetizioni,
+  variabili, rank, dialog text e presentatori), **Library** (scenari pronti e
+  scenari salvati nella città con Load/Remove) e **Share code** (copia e importa
+  `M3K1-S2-…`); pulsanti **Save to city library** e **Start scenario**. Nel
+  pannello 🎯 Scenarios: elenco **Your scenarios** con Start/Remove, badge
+  `Script` sugli scenari con script, elenco dei goal con spunta e testo dei
+  risultati dello scenario attivo; la finestra del dialogo mostra il testo e il
+  presentatore chiesti dallo script; il ciclo di simulazione applica le
+  richieste dello script (velocità, vista, suono).
 - **News ticker** (WP-06): striscia scorrevole (`ticker-track`,
   `@keyframes ticker-scroll`) in basso con quattro colori: **arancione** =
   informazione (notizie del calendario o di colore), **verde sottolineato** =

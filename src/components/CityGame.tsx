@@ -25,6 +25,7 @@ import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
 import { decodeShare, encodeScenarioShare } from '@/game/share';
 import { DEAL_CONNECTION_LABEL, DEAL_LABEL } from '@/game/neighbors';
 import Architect from './Architect';
+import ScenarioCreator from './ScenarioCreator';
 import GameIcon from './GameIcon';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
@@ -918,6 +919,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [customReward, setCustomReward] = useState(15000);
   const [architectOpen, setArchitectOpen] = useState(false);
   const [architectPlace, setArchitectPlace] = useState<number | null>(null);
+  const [creatorOpen, setCreatorOpen] = useState(false);
   // i valori correnti per il loop di disegno (nessun re-render necessario)
   useEffect(() => {
     uiRef.current = { ...uiRef.current, hover, tool, architectPlace, showPipes };
@@ -1135,6 +1137,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           setCam((cv) => clampCamera({ ...cv, cx: ad.c, cy: ad.r }));
         }
       }
+      // scenario a script (WP-10): richieste di velocità, vista e suono
+      const rq = c.takeScenarioRequests();
+      if (rq.speed) setSpeed(rq.speed);
+      const reqView = rq.view;
+      if (reqView) {
+        setCam((cv) => clampCamera({
+          ...cv, cx: reqView.col, cy: reqView.row, ...(reqView.zoom !== undefined ? { zoom: reqView.zoom } : {}),
+        }));
+      }
+      if (rq.sound) playEffect(rq.sound);
       if (c.generated % 4 === 0) {
         c.month = (c.month + 1) % 12;
         if (c.month === 0) {
@@ -1362,7 +1374,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
-        setArchitectPlace(null);
+        setArchitectPlace(null); setCreatorOpen(false);
         setOptionsOpen(false); setPrefsOpen(false);
         setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
         setReplaceKey(null); setPeekReplace(false);
@@ -1582,6 +1594,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       months: Number(d.months ?? 60),
       reward: Number(d.reward ?? 5000),
       medal: d.medal === 'gold' || d.medal === 'silver' ? d.medal : 'bronze',
+      ...(d.script ? { script: d.script } : {}),
+      ...(typeof d.presenter === 'string' && d.presenter ? { presenter: d.presenter } : {}),
+      ...(typeof d.resultsText === 'string' && d.resultsText ? { resultsText: d.resultsText } : {}),
     });
     if (!ok) { showNotice('Invalid scenario code.'); return; }
     dirtyRef.current = true;
@@ -2018,7 +2033,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       : toolDetails(tool);
   const ticker = city.newsTicker(speed === 0);
   const dialog = tickerDialog && city.dialogs.includes(tickerDialog) ? tickerDialog : city.dialogs[0];
-  const info = dialog ? DIALOG_TEXT[dialog] : null;
+  const scriptDialog: { title: string; body: string; accept: string; reject?: string } | null =
+    dialog === 'news' && city.scenarioRuntime?.dialogText
+    ? {
+        title: city.scenarioRuntime.dialogPresenter ?? city.scenarioInfo()?.def.presenter ?? 'Scenario briefing',
+        body: city.scenarioRuntime.dialogText,
+        accept: 'Close',
+      }
+    : null;
+  const info = scriptDialog ?? (dialog ? DIALOG_TEXT[dialog] : null);
   const fundsColor = city.funds < 0 ? 'text-rose-300' : 'text-emerald-300';
   const activeGroup = paletteOf(tool);
   const openPalette = openGroup ? PALETTE.find((g) => g.id === openGroup) ?? null : null;
@@ -4056,7 +4079,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             <div className="flex max-h-[86%] w-[min(94%,30rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🎯 Scenarios</span>
-                <button onClick={() => setScenarioOpen(false)} aria-label="Close scenarios" className="text-[#cfe4f6] hover:text-white">✕</button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => { setScenarioOpen(false); setCreatorOpen(true); }}
+                    className="rounded border border-[#f3c75b]/60 bg-[#f3c75b]/25 px-2 py-0.5 text-[10px] font-bold text-[#ffe9b0] transition hover:bg-[#f3c75b]/40"
+                  >
+                    ✎ Scenario Creator
+                  </button>
+                  <button onClick={() => setScenarioOpen(false)} aria-label="Close scenarios" className="text-[#cfe4f6] hover:text-white">✕</button>
+                </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
                 {(() => {
@@ -4075,6 +4106,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                           </span>
                         </div>
                         <p className="mt-1 text-xs leading-snug text-[#3a4a78]">{info.def.brief}</p>
+                        {info.def.presenter && (
+                          <p className="mt-0.5 text-[10px] text-[#4a5a84]">Presenter: {info.def.presenter} · {info.def.script ? 'script scenario' : 'simple goal'}</p>
+                        )}
                         <div className="mt-3 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
                           <div className="flex items-center justify-between text-xs font-semibold text-[#23305a]">
                             <span>{info.current.toLocaleString('en-US')} / {info.target.toLocaleString('en-US')}</span>
@@ -4091,6 +4125,25 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                             <span>Reward § {info.def.reward.toLocaleString('en-US')} · {info.def.medal}</span>
                           </div>
                         </div>
+                        {info.goals && info.goals.length > 0 && (
+                          <div className="mt-2 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">Goals</div>
+                            <ul className="mt-1 space-y-1">
+                              {info.goals.map((g) => (
+                                <li key={g.id} className="flex items-start gap-1.5 text-[11px] leading-snug text-[#17244c]">
+                                  <span className={`mt-0.5 inline-block h-2.5 w-2.5 shrink-0 rounded-sm border ${g.done ? 'border-emerald-600 bg-emerald-500' : 'border-[#7f95d4] bg-white'}`} />
+                                  <span className={g.done ? 'font-semibold text-emerald-800' : ''}>{g.text}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {(info.result ?? info.def.resultsText) && (
+                          <div className="mt-2 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">Results</div>
+                            <p className="mt-1 text-[11px] leading-snug text-[#17244c]">{info.result ?? info.def.resultsText}</p>
+                          </div>
+                        )}
                         <button
                           onClick={() => {
                             city.stopScenario();
@@ -4119,12 +4172,63 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     <div className="space-y-2">
                       <p className="text-xs leading-snug text-[#3a4a78]">
                         Pick a scenario for this city: reach the goal before the deadline to win the reward and the medal.
-                        Deadlines count in game months ({DAYS_PER_MONTH} days each).
+                        Deadlines count in game months ({DAYS_PER_MONTH} days each). Script scenarios run their
+                        commands every day; simple ones count their goal. Build your own in ✎ Scenario Creator.
                       </p>
+                      {city.scenarioLibrary.length > 0 && (
+                        <div className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                          <div className="text-sm font-bold text-[#142040]">Your scenarios</div>
+                          <p className="mt-0.5 text-[10px] leading-snug text-[#4a5a84]">
+                            Scenarios saved in this city from the Scenario Creator: they stay in the city save file.
+                          </p>
+                          <div className="mt-1.5 space-y-1">
+                            {city.scenarioLibrary.map((def) => (
+                              <div key={def.id} className="flex items-center justify-between gap-2 rounded bg-white/70 px-2 py-1">
+                                <div className="min-w-0">
+                                  <div className="truncate text-[11px] font-bold text-[#17244c]">
+                                    {def.name}
+                                    {def.script ? <span className="ml-1 rounded bg-[#2b5f8f] px-1 text-[9px] font-bold uppercase text-white">Script</span> : null}
+                                  </div>
+                                  <div className="truncate text-[10px] text-[#4a5a84]">
+                                    {def.months} months · reward § {def.reward.toLocaleString('en-US')}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 gap-1">
+                                  <button
+                                    onClick={() => {
+                                      city.startLibraryScenario(def.id);
+                                      dirtyRef.current = true;
+                                      setVersion((v) => v + 1);
+                                      showNotice(`Scenario started: ${def.name}`);
+                                    }}
+                                    className="rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] px-2 py-1 text-[10px] font-bold text-[#3a2808] transition hover:from-[#ffec9e]"
+                                  >
+                                    Start
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      if (!city.removeScenarioFromLibrary(def.id)) return;
+                                      dirtyRef.current = true;
+                                      setVersion((v) => v + 1);
+                                      showNotice(`Removed from the city library: ${def.name}.`);
+                                    }}
+                                    className="rounded border border-[#c07a7a] bg-[#ffe2e2] px-2 py-1 text-[10px] font-semibold text-[#6a1e1e] transition hover:bg-[#ffd0d0]"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {SCENARIOS.map((def) => (
                         <div key={def.id} className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-[#142040]">{def.name}</span>
+                            <span className="text-sm font-bold text-[#142040]">
+                              {def.name}
+                              {def.script ? <span className="ml-1 rounded bg-[#2b5f8f] px-1 align-middle text-[9px] font-bold uppercase text-white">Script</span> : null}
+                            </span>
                             <span className="rounded bg-[#1b2852]/80 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">{def.medal}</span>
                           </div>
                           <p className="mt-1 text-[11px] leading-snug text-[#3a4a78]">{def.brief}</p>
@@ -4252,6 +4356,32 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </div>
                   );
                 })()}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Scenario Creator (cap. 33, WP-10): script a comandi, libreria e condivisione */}
+        {creatorOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setCreatorOpen(false)}>
+            <div className="flex max-h-[90%] w-[min(96%,44rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">✎ Scenario Creator</span>
+                <button onClick={() => setCreatorOpen(false)} aria-label="Close scenario creator" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <ScenarioCreator
+                  city={city}
+                  onNotice={showNotice}
+                  onShare={copyShare}
+                  onStarted={() => {
+                    setCreatorOpen(false);
+                    setScenarioOpen(true);
+                    dirtyRef.current = true;
+                    setVersion((v) => v + 1);
+                  }}
+                  onChange={() => { dirtyRef.current = true; setVersion((v) => v + 1); }}
+                />
               </div>
             </div>
           </div>

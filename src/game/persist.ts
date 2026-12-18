@@ -13,7 +13,9 @@ import {
 import { decodeCity, deflate, encodeCity, inflate } from './codec';
 import { cleanDesign } from './design';
 import { BUILDINGS } from './buildingTypes';
-import type { ScenarioDef, ScenarioGoal } from './scenarios';
+import { cleanScenarioDef, scenarioById, type ScenarioDef } from './scenarios';
+import { cleanRuntime, type ScenarioRuntimeState } from './scenarioRuntime';
+import type { ScenarioScript } from './scenarioScript';
 import { SECTOR_W, SECTOR_H, setCitySize } from './constants';
 import { generateTerrainArea } from './terrain';
 import { BALANCE, DIFFICULTY_INFO, cleanCityOptions, type CityOptions } from './balance';
@@ -62,6 +64,10 @@ export interface CityState {
   zoneStamps?: Record<string, number>;
   /** scenario in corso o concluso (cap. 32), anche creato dal sindaco (cap. 33) */
   scenario?: { id: string; started: number; status: 'active' | 'won' | 'lost'; custom?: ScenarioDef } | null;
+  /** WP-10: stato dello script dello scenario (variabili, goal, rank, timer) */
+  scenarioRuntime?: ScenarioRuntimeState | null;
+  /** WP-10: scenari salvati dal sindaco nella libreria della città (fino a 8) */
+  scenarioLibrary?: ScenarioDef[];
   /** eventi del calendario già visti (chiave anno:id) */
   seenEvents?: string[];
   ages: Record<number, number>;
@@ -100,6 +106,8 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     abandoned: {},
     zoneStamps: {},
     scenario: null,
+    scenarioRuntime: null,
+    scenarioLibrary: [],
     seenEvents: [],
     dealsSince: 0,
     rebuildQueue: [],
@@ -114,6 +122,30 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     lastFlow: emptyFlows(),
     dialogs: [],
     stats: null,
+  };
+}
+
+/** Copia JSON di uno scenario (per lo stato salvato: script compreso). */
+function copyScenarioDef(def: ScenarioDef): ScenarioDef {
+  return {
+    ...def,
+    ...(def.script ? { script: JSON.parse(JSON.stringify(def.script)) as ScenarioScript } : {}),
+  };
+}
+
+/** Copia JSON dello stato dello script di uno scenario. */
+function copyRuntime(rt: ScenarioRuntimeState): ScenarioRuntimeState {
+  return {
+    vars: { ...rt.vars },
+    goals: rt.goals.map((g) => ({ ...g })),
+    ranks: rt.ranks.map((k) => ({ ...k })),
+    tickers: { ...rt.tickers },
+    timers: { ...rt.timers },
+    started: rt.started,
+    result: rt.result,
+    ended: rt.ended,
+    dialogText: rt.dialogText,
+    dialogPresenter: rt.dialogPresenter,
   };
 }
 
@@ -143,8 +175,10 @@ export function stateOf(city: City): CityState {
         .map(([i, day]) => [String(i), day]),
     ),
     scenario: city.scenario
-      ? { ...city.scenario, ...(city.scenario.custom ? { custom: { ...city.scenario.custom } } : {}) }
+      ? { ...city.scenario, ...(city.scenario.custom ? { custom: copyScenarioDef(city.scenario.custom) } : {}) }
       : null,
+    scenarioRuntime: city.scenarioRuntime ? copyRuntime(city.scenarioRuntime) : null,
+    scenarioLibrary: city.scenarioLibrary.map(copyScenarioDef),
     seenEvents: city.seenEvents.slice(-48),
     dealsSince: city.dealsSince,
     rebuildQueue: city.rebuildQueue.map((rq) => ({ ...rq })),
@@ -370,24 +404,12 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
     if (typeof sc.id === 'string' && sc.id.length > 0 && Number.isFinite(sc.started) &&
         (sc.status === 'active' || sc.status === 'won' || sc.status === 'lost')) {
       let custom: ScenarioDef | undefined;
-      const goals: ScenarioGoal[] = ['population', 'jobs', 'approval', 'funds', 'clean', 'landvalue', 'education', 'health', 'aura'];
       if (sc.custom && typeof sc.custom === 'object') {
-        const cd = sc.custom;
-        if (typeof cd.name === 'string' && typeof cd.goal === 'string' && goals.includes(cd.goal as ScenarioGoal) &&
-            Number.isFinite(cd.target) && (cd.target as number) > 0 &&
-            Number.isFinite(cd.months) && (cd.months as number) >= 1 && (cd.months as number) <= 240 &&
-            Number.isFinite(cd.reward) && (cd.reward as number) >= 0) {
-          custom = {
-            id: 'custom',
-            name: cd.name.slice(0, 40),
-            brief: typeof cd.brief === 'string' ? cd.brief.slice(0, 160) : 'Custom scenario.',
-            goal: cd.goal as ScenarioGoal,
-            target: Math.round(cd.target as number),
-            months: Math.round(cd.months as number),
-            reward: Math.min(100000, Math.round(cd.reward as number)),
-            medal: cd.medal === 'gold' || cd.medal === 'silver' ? cd.medal : 'bronze',
-          };
-        }
+        const raw = { ...(sc.custom as Partial<ScenarioDef>), id: typeof sc.custom.id === 'string' && sc.custom.id ? sc.custom.id : 'custom' };
+        // WP-10: scenario con script (o semplice); se lo script è rotto resta il goal semplice
+        let clean = cleanScenarioDef(raw);
+        if (!clean.ok && raw.script !== undefined) clean = cleanScenarioDef({ ...raw, script: undefined });
+        if (clean.ok && clean.def) custom = clean.def;
       }
       city.scenario = {
         id: sc.id,
@@ -395,6 +417,23 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
         status: sc.status,
         ...(custom ? { custom } : {}),
       };
+    }
+  }
+  // WP-10: runtime dello script dello scenario attivo e libreria degli scenari della città
+  city.scenarioRuntime = null;
+  const activeDef = city.scenario ? city.scenario.custom ?? scenarioById(city.scenario.id) : null;
+  if (activeDef?.script && state.scenarioRuntime && typeof state.scenarioRuntime === 'object') {
+    city.scenarioRuntime = cleanRuntime(state.scenarioRuntime);
+  }
+  city.scenarioLibrary = [];
+  if (Array.isArray(state.scenarioLibrary)) {
+    for (const raw of state.scenarioLibrary) {
+      if (!raw || typeof raw !== 'object') continue;
+      if (city.scenarioLibrary.length >= 8) break;
+      const clean = cleanScenarioDef(raw as Partial<ScenarioDef>);
+      if (!clean.ok || !clean.def) continue;
+      if (city.scenarioLibrary.some((x) => x.id === clean.def!.id)) continue;
+      city.scenarioLibrary.push(clean.def);
     }
   }
   city.seenEvents = Array.isArray(state.seenEvents)

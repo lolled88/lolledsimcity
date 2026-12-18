@@ -61,7 +61,7 @@ Regole di progetto da rispettare sempre:
 | 26 | Advisor Q&A pp. 121-126 | consigli strategici, FAQ | 🟡 (testi advisor sintetici) | WP-11 |
 | 27 | Building Architect Plus pp. 127-154 | editor a blocchi (Construct/Paint/Detail/Props), 3 piani, 14 blocchi × 4 rotazioni, file/render | ✅ | WP-08 |
 | 28 | Building Replacement pp. 72-84 | sostituzione singola/multipla, stesso tile size, Revert, Peek-a-boo, lista attiva | ✅ | WP-08 |
-| 29 | Scenario Creator pp. 155-197 | script (comandi, goal/variabili/rank/testi/news/presenter), editor, libreria, preparazione | 🟡 (scenari semplici con obiettivo unico) | WP-10 |
+| 29 | Scenario Creator pp. 155-197 | script (comandi, goal/variabili/rank/testi/news/presenter), editor, libreria, preparazione | ✅ | WP-10 |
 | 30 | SimCity Exchange pp. 198-200 | condividere città/scenari/edifici (upload/lista/ricerca/download) | ⬜ (solo codici copia/incolla) | WP-11 |
 | 31 | SimLanguage glossary pp. 201-211 | dizionario dei termini | ⬜ | WP-11 |
 
@@ -288,6 +288,8 @@ Regole di progetto da rispettare sempre:
 **T** — engine: validazione script (comando sconosciuto, argomenti mancanti, tipi), esecuzione (goal aggiunto a metà partita, variabili, condizione If, rank, disastro a tempo, reward, results dialog), round-trip `M3K1-S2`, conversione vecchi `M3K1-S`, determinismo; scenecheck non coinvolto; e2e: salva/ricarica scenario script nella città.
 **D** — test verdi, e2e, screenshot Scenario Creator con script e risultati; commit + push (spezzare: motore script, runtime, UI, libreria/condivisione).
 **Dip.** — WP-05, WP-06. **Effort** XL.
+
+**Stato** — ✅ Fatto: `src/game/scenarioScript.ts` (ScenarioScript, ScriptOp con 25 comandi, ScriptCond con all/any/not/goal/allGoals, 30 sorgenti `DATA_SOURCES`, `SCRIPT_LIMITS`, `validateScenarioScript` con errori per percorso, `describeScript`, `SCRIPT_TEMPLATES`, `appendOp`/`removeOpAt`, manager `scriptGoals`/`scriptTickers`/`scriptVariables`/`scriptRanks`/`scriptDialogs`) e `src/game/scenarioRuntime.ts` (`ScenarioRuntimeState`, `freshRuntime`/`cleanRuntime`, `ScenarioContext`, `ScenarioRuntime` con `start`/`tick`/`allGoalsMet`, eventi `after`, `rand` deterministico); `City` collega il runtime (`startScenario`, `startCustomScenario`, `startLibraryScenario`, `stopScenario`, `takeScenarioRequests`, `scenarioData` con 30 sorgenti, `scenarioInfo` con goal e risultati, `simulate` con premio e dialoghi, `newsTicker` con il ticker dello script); sette scenari pronti con script (`floodalert`, `powercrunch`, `greenhorizon`, `tidytown`, `growthspurt`, `quietstreets`, `parkparadise`) e `cleanScenarioDef`; libreria della città (`scenarioLibrary`, max 8, `saveScenarioToLibrary`/`removeScenarioFromLibrary`) e stato salvato (`scenarioRuntime`, `scenarioLibrary`, `scenario.custom` con script/presentatore/risultati); codici `M3K1-S2-…`; `src/components/ScenarioCreator.tsx` (Overview, Script Editor, Managers, Library, Share code, Save to library, Start scenario) e `CityGame` (pulsante ✎ Scenario Creator, Your scenarios, goal e risultati, dialogo dello script, richieste velocità/vista/suono); 38 test motore, test e2e dedicato, scenecheck, schede `scenario-script.md` e `ui.md` aggiornate.
 
 ---
 

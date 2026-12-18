@@ -21,8 +21,13 @@ import {
 import { STARTER_TOWNS, starterTownFor } from '../src/game/starterTowns';
 import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
-import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
-import { SCENARIOS, scenarioById, scenarioProgress } from '../src/game/scenarios';
+import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf, type CityState } from '../src/game/persist';
+import { SCENARIOS, cleanScenarioDef, scenarioById, scenarioHasScript, scenarioProgress } from '../src/game/scenarios';
+import {
+  DATA_SOURCE_KEYS, SCRIPT_LIMITS, SCRIPT_TEMPLATES, appendOp, describeScript, emptyScript, removeOpAt,
+  scriptDialogs, scriptGoals, scriptRanks, scriptTickers, scriptVariables, validateScenarioScript,
+} from '../src/game/scenarioScript';
+import { ScenarioRuntime, cleanRuntime, freshRuntime, type ScenarioContext } from '../src/game/scenarioRuntime';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import {
   DESIGN_MATERIALS, blockAt, cleanDesign, designKey, designLevelsUsed, emptyDesign, paintBlocks, resizeDesign,
@@ -4167,6 +4172,410 @@ async function main() {
       tip.kind === 'info' && tip.priority === 1 && /Transport advisor/i.test(tip.text) &&
       freshTicker.kind === 'info' && freshTicker.priority === 1 && freshTicker.text === 'Metropolis 3000 — city news',
       [tip, freshTicker]);
+  }
+
+
+  // ------------------------------------ Scenario Creator (WP-10): script a comandi
+  {
+    // validazione statica dello script
+    const good = validateScenarioScript({
+      addGoals: [
+        { op: 'set', v: 'target', value: 50 },
+        { op: 'goalAdd', id: 'approval', text: 'Keep approval at 50% or more', target: { v: 'target' } },
+      ],
+      addRanks: [{ op: 'rankAdd', name: 'Steady Hand', text: 'Kept the city calm' }],
+      main: [
+        { op: 'get', v: 'ap', src: 'approval' },
+        { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: { v: 'target' } }, ops: [{ op: 'goalDone', id: 'approval' }], elseOps: [{ op: 'goalDone', id: 'approval', ok: false }] },
+        { op: 'if', cond: { allGoals: true }, ops: [{ op: 'end', won: true, text: 'Safe!' }] },
+        { op: 'after', days: 5, ops: [{ op: 'ticker', text: 'Storm coming', priority: 'critical', max: 2 }] },
+      ],
+    });
+    check('scenario script: script valido ripulito senza errori',
+      good.ok && good.errors.length === 0 && good.script.addGoals.length === 2 && good.script.addRanks.length === 1 && good.script.main.length === 4,
+      good.errors);
+    const unknown = validateScenarioScript({ addGoals: [], addRanks: [], main: [{ op: 'foo' }] });
+    const noTicker = validateScenarioScript({ main: [{ op: 'ticker', text: '' }] });
+    const badVar = validateScenarioScript({ main: [{ op: 'set', v: 'Bad Name!', value: 1 }] });
+    const badSrc = validateScenarioScript({ main: [{ op: 'get', v: 'x', src: 'nope' }, { op: 'get', v: 'y', src: 'dealActive' }] });
+    const badCmp = validateScenarioScript({ main: [{ op: 'if', cond: { a: 1, cmp: '≈', b: 2 }, ops: [] }] });
+    check('scenario script: errori segnalati con il percorso del comando',
+      !unknown.ok && unknown.errors.some((e) => e.includes('unknown command')) &&
+      !noTicker.ok && noTicker.errors.some((e) => e.includes('missing ticker text')) &&
+      !badVar.ok && badVar.errors.some((e) => e.includes('bad variable name')) &&
+      !badSrc.ok && badSrc.errors.some((e) => e.includes('unknown data source')) && badSrc.errors.some((e) => e.includes('missing argument')) &&
+      !badCmp.ok && badCmp.errors.some((e) => e.includes('unknown comparison')),
+      [unknown.errors, noTicker.errors, badVar.errors, badSrc.errors, badCmp.errors]);
+    check('scenario script: script non oggetto rifiutato', !validateScenarioScript('nope').ok);
+    const repaired = validateScenarioScript({
+      main: [{ op: 'speed', speed: 9 }, { op: 'after', days: 99999, ops: [] }, { op: 'ticker', text: 'Hi', max: 500 }],
+    });
+    const repairedRows = describeScript(repaired.script, 'main').map((r) => r.text);
+    check('scenario script: valori fuori misura riparati',
+      repairedRows[0] === 'set scenario speed 1' && repairedRows[1] === 'after 3600 days' &&
+      repairedRows[2] === 'news ticker [notable] Hi (max 99)', repairedRows);
+
+    // editor: modello dei comandi, descrizione, aggiunta e rimozione
+    let edited = emptyScript();
+    const goalTpl = SCRIPT_TEMPLATES.find((t) => t.id === 'goalAdd');
+    edited = appendOp(edited, 'addGoals', goalTpl && goalTpl.op ? goalTpl.op : { op: 'message', text: 'x' });
+    edited = appendOp(edited, 'main', { op: 'if', cond: { allGoals: true }, ops: [{ op: 'end', won: true }] });
+    edited = appendOp(edited, 'main', { op: 'if', cond: { a: 1, cmp: 'gt', b: 2 }, ops: [{ op: 'message', text: 'one' }], elseOps: [{ op: 'message', text: 'two' }] });
+    const rows = describeScript(edited, 'main');
+    check('scenario script: modello dei comandi e descrizione per l\'editor',
+      !!goalTpl && edited.addGoals.length === 1 && rows.length === 6 &&
+      rows[0].text === 'if all goals are met' && rows[1].text === 'end scenario: won' && rows[1].depth === 1 &&
+      rows[2].text === 'if 1 > 2' && rows[3].text === 'pop up: one' && rows[4].text === 'else' && rows[5].text === 'pop up: two' && rows[5].depth === 1,
+      rows);
+    const trimmed = removeOpAt(edited, 'main.1.ops.0');
+    const trimmedRows = describeScript(trimmed, 'main').map((r) => r.text);
+    check('scenario script: rimozione del comando al percorso indicato',
+      trimmedRows.length === 5 && !trimmedRows.includes('pop up: one') && trimmedRows.includes('pop up: two') &&
+      removeOpAt(edited, 'main.9') === edited && removeOpAt(edited, 'nope.0') === edited,
+      trimmedRows);
+
+    // manager: goal, variabili, ticker, rank e dialoghi letti dallo script
+    const mgr = validateScenarioScript({
+      addGoals: [
+        { op: 'goalAdd', id: 'g1', text: 'First goal', target: 10 },
+        { op: 'goalAdd', id: 'g2', text: 'Second goal', target: 20 },
+      ],
+      main: [
+        { op: 'set', v: 'score', value: 1 },
+        { op: 'ticker', text: 'News one', priority: 'critical', max: 3 },
+        { op: 'dialog', text: 'Welcome', presenter: 'Advisor' },
+        { op: 'if', cond: { goal: 'g1' }, ops: [{ op: 'rankAdd', name: 'Winner', text: 'Did it' }] },
+      ],
+    }).script;
+    check('scenario script: manager di goal, variabili, ticker, rank e dialoghi',
+      scriptGoals(mgr).length === 2 && scriptGoals(mgr)[1].text === 'Second goal' &&
+      scriptVariables(mgr).join(',') === 'score' &&
+      scriptTickers(mgr).length === 1 && scriptTickers(mgr)[0].priority === 'critical' && scriptTickers(mgr)[0].max === 3 &&
+      scriptRanks(mgr).length === 1 && scriptRanks(mgr)[0].name === 'Winner' &&
+      scriptDialogs(mgr).length === 1 && scriptDialogs(mgr)[0].text === 'Welcome' && scriptDialogs(mgr)[0].presenter === 'Advisor' &&
+      DATA_SOURCE_KEYS.length >= 28 && SCRIPT_LIMITS.goals === 12);
+  }
+  {
+    // runtime: esecuzione dello script con un contesto finto
+    const calls: string[] = [];
+    let day = 1;
+    let approval = 50;
+    const ctx: ScenarioContext = {
+      data: (src, arg) => (src === 'approval' ? approval : src === 'count' && arg === 'park' ? 4 : src === 'dealActive' && arg === 'power' ? 1 : 0),
+      random: () => 0.375,
+      disaster: (kind) => { calls.push(`disaster:${kind}`); },
+      dispatch: (kind) => { calls.push(`dispatch:${kind}`); },
+      reward: (amount) => { calls.push(`reward:${amount}`); },
+      ticker: (text, priority) => { calls.push(`ticker:${priority}:${text}`); },
+      dialog: (text, presenter) => { calls.push(`dialog:${presenter ?? ''}:${text}`); },
+      message: (text) => { calls.push(`message:${text}`); },
+      speed: (speed) => { calls.push(`speed:${speed}`); },
+      view: (row, col, zoom) => { calls.push(`view:${row},${col},${zoom ?? ''}`); },
+      sound: (kind) => { calls.push(`sound:${kind}`); },
+      end: (won, text) => { calls.push(`end:${won ? 'won' : 'lost'}:${text ?? ''}`); },
+      day: () => day,
+    };
+    const rtScript = validateScenarioScript({
+      addGoals: [
+        { op: 'set', v: 'target', value: 10 },
+        { op: 'goalAdd', id: 'g1', text: 'Reach the target', target: { v: 'target' } },
+        { op: 'goalAdd', id: 'g2', text: 'Hold for three days', target: 2 },
+      ],
+      addRanks: [{ op: 'rankAdd', name: 'Rookie', text: 'Started the scenario' }],
+      main: [
+        { op: 'get', v: 'ap', src: 'approval' },
+        { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: { v: 'target' } }, ops: [{ op: 'goalDone', id: 'g1' }], elseOps: [{ op: 'goalDone', id: 'g1', ok: false }] },
+        { op: 'add', v: 'days', a: 1 },
+        { op: 'if', cond: { a: { v: 'days' }, cmp: 'ge', b: 3 }, ops: [{ op: 'goalDone', id: 'g2' }] },
+        { op: 'rand', v: 'roll', min: 1, max: 6 },
+        { op: 'pct', v: 'share', a: { v: 'days' }, b: 4 },
+        { op: 'get', v: 'parks', src: 'count', arg: 'park' },
+        { op: 'get', v: 'deal', src: 'dealActive', arg: 'power' },
+        { op: 'ticker', text: 'Critical news', priority: 'critical', max: 2 },
+        { op: 'dialog', text: 'Hello mayor', presenter: 'Advisor' },
+        { op: 'after', days: 2, ops: [{ op: 'message', text: 'Two days passed' }] },
+        { op: 'if', cond: { all: [{ goal: 'g1' }, { goal: 'g2' }] }, ops: [{ op: 'reward', amount: 500 }, { op: 'end', won: true, text: 'All done!' }] },
+      ],
+    }).script;
+    const rt = new ScenarioRuntime(rtScript, freshRuntime());
+    rt.start(ctx);
+    check('scenario script: Add Goals e Add Ranks girano una volta sola all\'avvio',
+      rt.state.started && rt.state.goals.length === 2 && rt.state.goals[0].target === 10 && rt.state.ranks.length === 1 &&
+      rt.state.ranks[0].name === 'Rookie' && rt.state.vars.target === 10,
+      rt.state);
+    rt.start(ctx);
+    rt.tick(ctx);
+    check('scenario script: variabili, dati della città e condizioni al primo giorno',
+      rt.state.vars.ap === 50 && rt.state.vars.days === 1 && rt.state.vars.roll === 3 && rt.state.vars.share === 25 &&
+      rt.state.vars.parks === 4 && rt.state.vars.deal === 1 && rt.state.goals[0].done && !rt.state.goals[1].done &&
+      rt.state.timers['main.10'] === 3 && rt.state.goals.length === 2 &&
+      calls.filter((c) => c.startsWith('ticker:')).length === 1 && calls.includes('dialog:Advisor:Hello mayor') && !rt.allGoalsMet(),
+      [rt.state, calls]);
+    day = 2; approval = 0; rt.tick(ctx);
+    check('scenario script: goal non fatto quando la condizione cambia e timer in attesa',
+      !rt.state.goals[0].done && rt.state.vars.days === 2 && !calls.includes('message:Two days passed') &&
+      calls.filter((c) => c.startsWith('ticker:')).length === 2,
+      [rt.state, calls]);
+    day = 3; approval = 50; rt.tick(ctx);
+    check('scenario script: timer After, goal fatti e fine scenario con premio',
+      rt.state.timers['main.10'] === -1 && calls.includes('message:Two days passed') &&
+      rt.state.goals[1].done && rt.state.ended === 'won' && rt.state.result === 'All done!' &&
+      calls.includes('reward:500') && calls.includes('end:won:All done!') &&
+      calls.filter((c) => c.startsWith('ticker:')).length === 2,
+      [rt.state, calls]);
+    const lostRt = new ScenarioRuntime(validateScenarioScript({
+      main: [{ op: 'if', cond: { any: [{ a: 1, cmp: 'gt', b: 2 }, { not: { a: 1, cmp: 'gt', b: 2 } }] }, ops: [{ op: 'end', won: false, text: 'Gave up' }] }],
+    }).script, freshRuntime());
+    calls.length = 0;
+    lostRt.start(ctx);
+    lostRt.tick(ctx);
+    check('scenario script: condizioni Any e Not con fine persa',
+      lostRt.state.ended === 'lost' && lostRt.state.result === 'Gave up' && calls.includes('end:lost:Gave up') && !lostRt.allGoalsMet(),
+      [lostRt.state, calls]);
+    const mathRt = new ScenarioRuntime(validateScenarioScript({
+      main: [
+        { op: 'set', v: 'x', value: 10 },
+        { op: 'div', v: 'x', a: 0 },
+        { op: 'inc', v: 'y' },
+        { op: 'dec', v: 'y' },
+        { op: 'mul', v: 'z', a: 3 },
+        { op: 'sub', v: 'w', a: 2 },
+      ],
+    }).script, freshRuntime());
+    mathRt.tick(ctx);
+    check('scenario script: aritmetica con divisione per zero a 0',
+      mathRt.state.vars.x === 0 && mathRt.state.vars.y === 0 && mathRt.state.vars.z === 0 && mathRt.state.vars.w === -2, mathRt.state.vars);
+    const cleanedRt = cleanRuntime({
+      vars: { ok: 5, Bad: 3, nan: 'x' },
+      goals: [{ id: 'g1', text: 'Goal text', target: 3, done: true }, { id: 'g1', text: 'dup', target: 1 }, 'nope'],
+      ranks: [{ name: 'Rank', text: 'Text' }, { name: '' }],
+      tickers: { a: 2.4, b: -1 },
+      timers: { a: 5.2 },
+      started: true, result: 'Done', ended: 'won', dialogText: 'Hi', dialogPresenter: 'Advisor',
+    });
+    check('scenario script: runtime riparato dal salvataggio',
+      cleanedRt.vars.ok === 5 && cleanedRt.vars.Bad === undefined && cleanedRt.vars.nan === undefined &&
+      cleanedRt.goals.length === 1 && cleanedRt.goals[0].done && cleanedRt.ranks.length === 1 && cleanedRt.ranks[0].name === 'Rank' &&
+      cleanedRt.tickers.a === 2 && cleanedRt.tickers.b === undefined && cleanedRt.timers.a === 5 &&
+      cleanedRt.started && cleanedRt.result === 'Done' && cleanedRt.ended === 'won' &&
+      cleanedRt.dialogText === 'Hi' && cleanedRt.dialogPresenter === 'Advisor',
+      cleanedRt);
+    check('scenario script: runtime vuoto per dati non validi', cleanRuntime(null).goals.length === 0 && cleanRuntime('x').ended === null);
+  }
+  {
+    // città: scenario a script avviato dal creator, richieste all'interfaccia e libreria
+    const baseDef = {
+      id: 'custom', name: 'Script Test', brief: 'Test the script', goal: 'approval' as const, target: 40,
+      months: 12, reward: 3000, medal: 'bronze' as const, presenter: 'Advisor', resultsText: 'The script finished',
+    };
+    const scriptedScript = validateScenarioScript({
+      addGoals: [
+        { op: 'set', v: 'need', value: 2 },
+        { op: 'goalAdd', id: 'wait', text: 'Wait two days', target: { v: 'need' } },
+      ],
+      addRanks: [{ op: 'rankAdd', name: 'Tester', text: 'Ran the script' }],
+      main: [
+        { op: 'inc', v: 'days' },
+        { op: 'get', v: 'today', src: 'day' },
+        { op: 'if', cond: { a: { v: 'days' }, cmp: 'ge', b: { v: 'need' } }, ops: [{ op: 'goalDone', id: 'wait' }], elseOps: [{ op: 'goalDone', id: 'wait', ok: false }] },
+        { op: 'if', cond: { allGoals: true }, ops: [{ op: 'end', won: true, text: 'The script finished' }] },
+      ],
+    }).script;
+    const scriptedDef = { ...baseDef, script: scriptedScript };
+    const scCity = new City('regione-test', 29, 7);
+    const scStarted = scCity.startCustomScenario(scriptedDef);
+    const scInfo0 = scCity.scenarioInfo();
+    check('scenario script: scenario del creator avviato con Add Goals e Add Ranks',
+      scStarted && scCity.scenario?.status === 'active' && scCity.scenarioRuntime?.started === true &&
+      scCity.scenarioRuntime?.goals.length === 1 && scCity.scenarioRuntime?.goals[0].text === 'Wait two days' &&
+      scCity.scenarioRuntime?.ranks[0].name === 'Tester' && scInfo0?.goals?.length === 1 && scInfo0?.result === null,
+      [scCity.scenario, scCity.scenarioRuntime, scInfo0]);
+    const scFunds = scCity.funds;
+    scCity.simulate([], []);
+    const scDay1 = scCity.generated;
+    check('scenario script: Main gira ogni giorno, legge i dati della città e aggiorna i goal',
+      scCity.scenario?.status === 'active' && scCity.scenarioRuntime?.vars.days === 1 && scCity.scenarioRuntime?.vars.today === scDay1 &&
+      scCity.scenarioRuntime?.goals[0].done === false && scCity.scenarioInfo()?.goals?.[0].done === false &&
+      scCity.scenarioInfo()?.current === 0 && scCity.scenarioInfo()?.target === 1,
+      [scCity.scenarioRuntime, scCity.scenarioInfo()]);
+    scCity.simulate([], []);
+    check('scenario script: goal completati, fine scenario con premio e testo dei risultati',
+      scCity.scenario?.status === 'won' && scCity.funds >= scFunds + 3000 && scCity.scenarioRuntime?.ended === 'won' &&
+      scCity.scenarioRuntime?.result === 'The script finished' && scCity.dialogs.includes('scenario_won') &&
+      scCity.scenarioInfo()?.result === 'The script finished' && scCity.scenarioInfo()?.ratio === 1,
+      [scCity.scenario, scCity.funds - scFunds, scCity.scenarioRuntime]);
+
+    // richieste all'interfaccia: velocità, vista, suono, dialogo, messaggio, disastro e squadre
+    const rq = new City('regione-test', 29, 8);
+    rq.funds = 50000;
+    rq.startCustomScenario({ ...baseDef, script: validateScenarioScript({
+      main: [
+        { op: 'dialog', text: 'Citizens, take cover!', presenter: 'Advisor' },
+        { op: 'message', text: 'Storm season has begun' },
+        { op: 'speed', speed: 3 },
+        { op: 'view', row: 12, col: 34, zoom: 1.5 },
+        { op: 'sound', kind: 'siren' },
+        { op: 'disaster', kind: 'disaster_locusts' },
+        { op: 'dispatch', kind: 'crop' },
+      ],
+    }).script });
+    rq.simulate([], []);
+    const rq1 = rq.takeScenarioRequests();
+    const rq2 = rq.takeScenarioRequests();
+    check('scenario script: richieste di velocità, vista e suono lette una volta sola',
+      rq1.speed === 3 && rq1.view?.row === 12 && rq1.view?.col === 34 && rq1.view?.zoom === 1.5 && rq1.sound === 'siren' &&
+      rq2.speed === null && rq2.view === null && rq2.sound === null,
+      [rq1, rq2]);
+    check('scenario script: dialogo, messaggio, disastro e squadre chiesti dallo script',
+      rq.dialogs.includes('news') && rq.scenarioRuntime?.dialogText === 'Citizens, take cover!' &&
+      rq.scenarioRuntime?.dialogPresenter === 'Advisor' && rq.calendarNews === 'Storm season has begun' &&
+      rq.activeDisaster?.kind === 'disaster_locusts' && rq.dustersUsed === 1,
+      [rq.dialogs, rq.scenarioRuntime, rq.calendarNews, rq.activeDisaster?.kind, rq.dustersUsed]);
+    rq.resolveDialog('news', true);
+    check('scenario script: chiuso il dialogo dello script il testo si svuota',
+      !rq.dialogs.includes('news') && rq.scenarioRuntime?.dialogText === null && rq.scenarioRuntime?.dialogPresenter === null);
+    rq.stopScenario();
+    check('scenario script: abbandonare lo scenario cancella runtime e notizie',
+      rq.scenario === null && rq.scenarioRuntime === null && rq.scenarioInfo() === null && rq.scriptNews === null);
+
+    // ticker dello script: critico come emergenza, notevole come stato, con limite max
+    const tk = new City('regione-test', 29, 12);
+    tk.startCustomScenario({ ...baseDef, script: validateScenarioScript({
+      main: [{ op: 'ticker', text: 'Storm warning', priority: 'critical', max: 1 }],
+    }).script });
+    tk.simulate([], []);
+    const tkNews = tk.newsTicker(false);
+    tk.simulate([], []);
+    tk.simulate([], []);
+    check('scenario script: ticker critico come emergenza e limite delle ripetizioni',
+      tkNews.kind === 'emergency' && tkNews.priority === 4 && tkNews.text === 'Storm warning' &&
+      tk.scenarioRuntime?.tickers['main.0'] === 1, [tkNews, tk.scenarioRuntime]);
+    const dg = new City('regione-test', 29, 13);
+    dg.startCustomScenario({ ...baseDef, script: validateScenarioScript({
+      main: [{ op: 'ticker', text: 'Small news', priority: 'notable', max: 1 }],
+    }).script });
+    dg.simulate([], []);
+    const dgNews = dg.newsTicker(false);
+    check('scenario script: ticker notevole come notizia di stato',
+      dgNews.kind === 'status' && dgNews.priority === 3 && dgNews.text === 'Small news', dgNews);
+
+    // scenari della libreria con script: goal di Add Goals, rank e timer After
+    const flood = new City('regione-test', 29, 14);
+    const floodOk = flood.startScenario('floodalert');
+    const fInfo = flood.scenarioInfo();
+    check('scenario script: scenario della libreria con script, goal di Add Goals e rank',
+      floodOk && flood.scenario?.status === 'active' && flood.scenarioRuntime?.goals.length === 1 &&
+      flood.scenarioRuntime?.goals[0].text.startsWith('Keep approval') && flood.scenarioRuntime?.ranks.length === 1 &&
+      fInfo?.goals?.length === 1 && fInfo?.def.presenter === 'Advisor' && fInfo?.result === null,
+      [fInfo, flood.scenarioRuntime]);
+    flood.simulate([], []);
+    const floodWon = flood.stats.approval >= 50;
+    check('scenario script: il goal dello scenario segue i dati della città',
+      flood.scenarioRuntime?.vars.ap === flood.stats.approval &&
+      flood.scenarioRuntime?.goals[0].done === floodWon &&
+      flood.scenario?.status === (floodWon ? 'won' : 'active') &&
+      flood.scenarioRuntime?.timers['main.3'] === flood.generated + 45 &&
+      flood.scenarioRuntime?.timers['main.4'] === flood.generated + 90 &&
+      flood.scenarioRuntime?.timers['main.5'] === flood.generated + 120,
+      [flood.stats.approval, flood.scenarioRuntime, flood.scenario]);
+    const grow = new City('regione-test', 29, 15);
+    const growOk = grow.startScenario('growthspurt');
+    grow.simulate([], []);
+    const growRq0 = grow.takeScenarioRequests();
+    grow.simulate([], []);
+    const growRq1 = grow.takeScenarioRequests();
+    check('scenario script: evento After di uno scenario della libreria chiede velocità e vista',
+      growOk && grow.scenarioRuntime?.goals.length === 1 && growRq0.speed === null && growRq1.speed === 2 &&
+      grow.scenarioRuntime?.timers['main.3'] === -1 && grow.scenarioRuntime?.timers['main.4'] === 31 &&
+      grow.scenarioRuntime?.timers['main.5'] === 46 && grow.takeScenarioRequests().speed === null,
+      [growRq0, growRq1, grow.scenarioRuntime?.timers]);
+
+    // definizione ripulita, condivisione M3K1-S2- e libreria della città nel salvataggio
+    const noName = cleanScenarioDef({ ...baseDef, name: 'A' });
+    const badMonths = cleanScenarioDef({ ...baseDef, months: 241 });
+    const badReward = cleanScenarioDef({ ...baseDef, reward: 100001 });
+    const badTarget = cleanScenarioDef({ ...baseDef, target: 0 });
+    const badScript = cleanScenarioDef({ ...baseDef, script: { main: [{ op: 'oops' }] } });
+    check('scenario script: cleanScenarioDef rifiuta valori e script non validi',
+      !noName.ok && !badMonths.ok && !badReward.ok && !badTarget.ok && !badScript.ok &&
+      (badScript.message ?? '').includes('unknown command'),
+      [noName, badMonths, badReward, badTarget, badScript]);
+    const kept = cleanScenarioDef({ ...baseDef, name: '  Keep Me  ', script: scriptedScript });
+    check('scenario script: cleanScenarioDef tiene script, presentatore e testo dei risultati',
+      kept.ok && kept.def?.name === 'Keep Me' && kept.def?.presenter === 'Advisor' && kept.def?.resultsText === 'The script finished' &&
+      !!kept.def?.script && scenarioHasScript(kept.def) && kept.def?.script?.main.length === scriptedScript.main.length,
+      kept);
+    const s2Code = encodeScenarioShare(scriptedDef);
+    const s2Decoded = decodeShare(s2Code);
+    const s2Clean = cleanScenarioDef(s2Decoded && s2Decoded.kind === 'scenario' ? s2Decoded.data : {});
+    check('scenario script: codice M3K1-S2- per gli scenari con script',
+      s2Code.startsWith('M3K1-S2-') && !!s2Decoded && s2Decoded.kind === 'scenario' && s2Clean.ok && !!s2Clean.def?.script &&
+      s2Clean.def?.name === 'Script Test' && s2Clean.def?.presenter === 'Advisor' &&
+      decodeShare('M3K1-S2-%%%') === null,
+      [s2Code.slice(0, 12), s2Clean]);
+    const plainCode = encodeScenarioShare(baseDef);
+    const plainDecoded = decodeShare(plainCode);
+    check('scenario script: codice M3K1-S- per gli scenari semplici',
+      plainCode.startsWith('M3K1-S-') && !!plainDecoded && plainDecoded.kind === 'scenario' && !plainDecoded.data.script,
+      plainDecoded);
+
+    const libCity = new City('regione-test', 29, 9);
+    const libDef = { ...scriptedDef, id: 'cs_library', name: 'Library Scenario' };
+    const saveRes = libCity.saveScenarioToLibrary(libDef);
+    check('scenario script: scenario salvato nella libreria della città',
+      saveRes.ok && saveRes.id === 'cs_library' && libCity.scenarioLibrary.length === 1 && !!libCity.scenarioLibrary[0].script &&
+      libCity.scenarioLibrary[0].script?.main.length === scriptedScript.main.length,
+      [saveRes, libCity.scenarioLibrary.length]);
+    libCity.saveScenarioToLibrary({ ...libDef, brief: 'Updated brief' });
+    check('scenario script: stesso id sostituisce lo scenario in libreria',
+      libCity.scenarioLibrary.length === 1 && libCity.scenarioLibrary[0].brief === 'Updated brief');
+    let full = true;
+    for (let k = 1; k < 8; k++) {
+      if (!libCity.saveScenarioToLibrary({ ...libDef, id: `cs_${k}`, name: `Library Scenario ${k}` }).ok) full = false;
+    }
+    const ninth = libCity.saveScenarioToLibrary({ ...libDef, id: 'cs_9', name: 'Ninth Scenario' });
+    const libCount = libCity.scenarioLibrary.length;
+    const libRemoved = libCity.removeScenarioFromLibrary('cs_1');
+    const libAfter = libCity.scenarioLibrary.length;
+    check('scenario script: la libreria tiene al massimo 8 scenari',
+      full && libCount === 8 && !ninth.ok && !!ninth.message && libRemoved && libAfter === 7 &&
+      !libCity.removeScenarioFromLibrary('nope'),
+      [full, libCount, libAfter, ninth]);
+    const libStart = libCity.startLibraryScenario('cs_3');
+    check('scenario script: scenario della libreria avviato con Add Goals',
+      libStart && libCity.scenario?.custom?.name === 'Library Scenario 3' && libCity.scenarioRuntime?.goals.length === 1 &&
+      libCity.scenario?.status === 'active' && !libCity.startLibraryScenario('nope'),
+      [libCity.scenario, libCity.scenarioRuntime]);
+    const libState = JSON.parse(JSON.stringify(stateOf(libCity))) as CityState;
+    const libLoad = new City('regione-test', 29, 10);
+    applyState(libLoad, libState);
+    check('scenario script: libreria e runtime restano nel salvataggio',
+      libLoad.scenarioLibrary.length === 7 && libLoad.scenarioLibrary.every((d) => !!d.script) &&
+      libLoad.scenario?.custom?.name === 'Library Scenario 3' && libLoad.scenarioRuntime?.goals.length === 1 &&
+      libLoad.scenario?.custom?.script?.main.length === scriptedScript.main.length,
+      [libLoad.scenarioLibrary.length, libLoad.scenario, libLoad.scenarioRuntime]);
+    const brokenRaw = JSON.parse(JSON.stringify(libState)) as { scenarioLibrary?: unknown[] };
+    brokenRaw.scenarioLibrary = [
+      ...(brokenRaw.scenarioLibrary ?? []).slice(0, 2),
+      { id: 'bad_one', name: '', brief: '', goal: 'population', target: 0, months: 12, reward: 0, medal: 'bronze' },
+      { ...(libState.scenarioLibrary?.[0] ?? {}), id: 'bad_script', script: { main: [{ op: 'oops' }] } },
+      { ...(libState.scenarioLibrary?.[0] ?? {}), id: 'cs_library' },
+      null,
+    ];
+    const brokenLib = new City('regione-test', 29, 11);
+    applyState(brokenLib, brokenRaw as Partial<CityState>);
+    check('scenario script: voci rotte della libreria scartate al caricamento',
+      brokenLib.scenarioLibrary.length === 2 && brokenLib.scenarioLibrary.every((d) => d.id !== 'bad_script' && d.id !== 'bad_one'),
+      brokenLib.scenarioLibrary.map((d) => d.id));
+    const tenLib = new City('regione-test', 29, 16);
+    applyState(tenLib, {
+      ...libState,
+      scenario: null,
+      scenarioRuntime: null,
+      scenarioLibrary: Array.from({ length: 10 }, (_, i) => ({ ...baseDef, id: `cs_x${i}`, name: `Extra ${i}`, script: undefined })),
+    } as Partial<CityState>);
+    check('scenario script: al caricamento restano al massimo 8 scenari in libreria',
+      tenLib.scenarioLibrary.length === 8 && tenLib.scenarioRuntime === null && tenLib.scenario === null && tenLib.scenarioInfo() === null);
   }
 
   if (failures) {

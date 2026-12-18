@@ -747,3 +747,95 @@ test('vicini e accordi: deal via API con collegamento presente o assente', async
   assert.equal((await other.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'power', mode: 'sell' })).status, 404);
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });
+
+test('scenario script: script a comandi, runtime e libreria restano nel salvataggio', async () => {
+  const c = new Client();
+  const email = `e2e-scenario-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Scenario E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Scenario E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const lot = geom.json.lots[0];
+  const created = await c.post(`/api/regions/${regionId}/cities`, { name: 'Scriptville', sector_x: lot.x, sector_y: lot.y });
+  assert.equal(created.status, 200);
+  const cityId = created.json.city.id;
+  const data = Buffer.from('mappa con scenario a script').toString('base64');
+  const script = {
+    addGoals: [
+      { op: 'set', v: 'need', value: 2 },
+      { op: 'goalAdd', id: 'wait', text: 'Hold approval for two days', target: { v: 'need' } },
+    ],
+    addRanks: [{ op: 'rankAdd', name: 'Tester', text: 'Followed the script' }],
+    main: [
+      { op: 'inc', v: 'days' },
+      { op: 'get', v: 'ap', src: 'approval' },
+      { op: 'if', cond: { a: { v: 'days' }, cmp: 'ge', b: { v: 'need' } }, ops: [{ op: 'goalDone', id: 'wait' }], elseOps: [{ op: 'goalDone', id: 'wait', ok: false }] },
+      { op: 'ticker', text: 'Scenario news', priority: 'notable', max: 1 },
+      { op: 'if', cond: { allGoals: true }, ops: [{ op: 'end', won: true, text: 'E2E script done' }] },
+    ],
+  };
+  const libraryDef = {
+    id: 'cs_e2e', name: 'Saved Scenario', brief: 'Reach 60 approval', goal: 'approval', target: 60,
+    months: 24, reward: 2000, medal: 'bronze', presenter: 'Advisor', resultsText: 'Library script done',
+    script: {
+      addGoals: [{ op: 'goalAdd', id: 'ap', text: 'Reach 60 approval', target: 60 }],
+      addRanks: [],
+      main: [{ op: 'get', v: 'ap', src: 'approval' }, { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: 60 }, ops: [{ op: 'goalDone', id: 'ap' }] }],
+    },
+  };
+  const state = {
+    ...baseFlow,
+    version: 7,
+    funds: 30000,
+    scenario: {
+      id: 'custom', started: 10, status: 'active',
+      custom: {
+        id: 'custom', name: 'Scripted E2E', brief: 'Hold for two days', goal: 'approval', target: 50,
+        months: 24, reward: 4000, medal: 'silver', presenter: 'Advisor', resultsText: 'E2E script done', script,
+      },
+    },
+    scenarioRuntime: {
+      vars: { days: 1, need: 2 },
+      goals: [{ id: 'wait', text: 'Hold approval for two days', target: 2, done: false }],
+      ranks: [{ name: 'Tester', text: 'Followed the script' }],
+      tickers: { 'main.3': 1 },
+      timers: { 'main.3': -1 },
+      started: true, result: null, ended: null, dialogText: 'Welcome, mayor', dialogPresenter: 'Advisor',
+    },
+    scenarioLibrary: [libraryDef],
+  };
+  const saved = await c.put(`/api/cities/${cityId}`, { data, state });
+  assert.equal(saved.status, 200);
+  const reloaded = await c.get(`/api/cities/${cityId}`);
+  assert.equal(reloaded.status, 200);
+  const st = reloaded.json.state;
+  assert.equal(st.scenario.id, 'custom');
+  assert.equal(st.scenario.custom.name, 'Scripted E2E');
+  assert.equal(st.scenario.custom.presenter, 'Advisor');
+  assert.equal(st.scenario.custom.resultsText, 'E2E script done');
+  assert.equal(st.scenario.custom.script.addGoals.length, 2);
+  assert.equal(st.scenario.custom.script.addRanks.length, 1);
+  assert.equal(st.scenario.custom.script.main.length, 5);
+  assert.equal(st.scenario.custom.script.main[2].cond.a.v, 'days');
+  assert.equal(st.scenarioRuntime.started, true);
+  assert.equal(st.scenarioRuntime.vars.days, 1);
+  assert.equal(st.scenarioRuntime.vars.need, 2);
+  assert.equal(st.scenarioRuntime.goals.length, 1);
+  assert.equal(st.scenarioRuntime.goals[0].text, 'Hold approval for two days');
+  assert.equal(st.scenarioRuntime.goals[0].done, false);
+  assert.equal(st.scenarioRuntime.ranks[0].name, 'Tester');
+  assert.equal(st.scenarioRuntime.tickers['main.3'], 1);
+  assert.equal(st.scenarioRuntime.timers['main.3'], -1);
+  assert.equal(st.scenarioRuntime.dialogText, 'Welcome, mayor');
+  assert.equal(st.scenarioRuntime.dialogPresenter, 'Advisor');
+  assert.equal(st.scenarioLibrary.length, 1);
+  assert.equal(st.scenarioLibrary[0].id, 'cs_e2e');
+  assert.equal(st.scenarioLibrary[0].script.main.length, 2);
+  assert.equal(st.scenarioLibrary[0].script.addGoals[0].target, 60);
+  // un altro utente non vede la città con lo scenario
+  const other = new Client();
+  assert.equal((await other.post('/api/auth/register', { name: 'Altro scenario', email: `e2e-scenario-alt-${uid}@example.com`, password: 'password123' })).status, 200);
+  assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});
