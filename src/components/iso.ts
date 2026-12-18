@@ -14,7 +14,7 @@ import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
-import { DETAILS, EFFECTS, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
+import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -2669,8 +2669,13 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
   if (input.ghost && input.ghost.length > 0) {
     // blu = si può costruire, rosso = bloccato, giallo = zone/strade/reti
     const okGhost = input.ghostOk;
-    ctx.fillStyle = okGhost === undefined ? 'rgba(255, 227, 106, 0.26)' : okGhost ? 'rgba(96, 170, 255, 0.30)' : 'rgba(250, 96, 96, 0.32)';
-    ctx.strokeStyle = okGhost === undefined ? 'rgba(255, 227, 106, 0.92)' : okGhost ? 'rgba(190, 230, 255, 0.96)' : 'rgba(255, 176, 176, 0.96)';
+    // battito lento dell'anteprima: il bordo respira e la croce d'errore pulsa
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    const pulse = 0.5 + 0.5 * Math.sin((nowMs / 1000) * ((Math.PI * 2) / FEEDBACK.pulsePeriod));
+    ctx.fillStyle = okGhost === undefined ? FEEDBACK.ghostNeutralFill
+      : okGhost ? FEEDBACK.ghostOkFill : FEEDBACK.ghostBadFill;
+    ctx.strokeStyle = okGhost === undefined ? FEEDBACK.ghostNeutralStroke
+      : okGhost ? FEEDBACK.ghostOkStroke : FEEDBACK.ghostBadStroke;
     ctx.lineWidth = Math.max(1, 1.4 * zoom);
     for (const g of input.ghost) {
       if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
@@ -2680,6 +2685,27 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
       diamond(ctx, gsx, gsy, ha * 0.94, hb * 0.94);
       ctx.fill();
       ctx.stroke();
+      if (okGhost === false) {
+        // croce d'errore al centro del tile bloccato
+        ctx.save();
+        ctx.strokeStyle = FEEDBACK.errorMark;
+        ctx.lineWidth = Math.max(1.2, 1.6 * zoom);
+        const ew = ha * FEEDBACK.errorMarkSize * (0.85 + pulse * 0.15);
+        const eh = hb * FEEDBACK.errorMarkSize * (0.85 + pulse * 0.15);
+        ctx.beginPath();
+        ctx.moveTo(gsx - ew, gsy - eh); ctx.lineTo(gsx + ew, gsy + eh);
+        ctx.moveTo(gsx + ew, gsy - eh); ctx.lineTo(gsx - ew, gsy + eh);
+        ctx.stroke();
+        ctx.restore();
+      } else if (okGhost) {
+        // bordo esterno che respira sui tile validi
+        ctx.save();
+        ctx.strokeStyle = FEEDBACK.ghostOkStroke;
+        ctx.lineWidth = Math.max(0.8, (1 + FEEDBACK.pulseAmount * pulse) * zoom);
+        diamond(ctx, gsx, gsy, ha * (0.94 + 0.04 * pulse), hb * (0.94 + 0.04 * pulse));
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     // etichetta viva (costo, numero di tile o motivo del divieto) sull'ultimo tile
     if (input.ghostInfo) {
@@ -2690,18 +2716,18 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
         const ly = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, last.row, last.col, zoom) - 20 * zoom;
         const zk = Math.max(0.7, Math.min(1.35, zoom));
         ctx.save();
-        ctx.font = `700 ${Math.max(11, 12.5 * zk)}px system-ui, sans-serif`;
+        ctx.font = `700 ${Math.max(11, FEEDBACK.labelFontPx * zk)}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const tw = ctx.measureText(input.ghostInfo).width + 16 * zk;
-        const bh = Math.max(18, 20 * zk);
+        const tw = ctx.measureText(input.ghostInfo).width + FEEDBACK.labelPadX * zk;
+        const bh = Math.max(18, FEEDBACK.labelPadY * zk);
         roundRectPath(ctx, lx - tw / 2, ly - bh / 2, tw, bh, 5 * zk);
-        ctx.fillStyle = okGhost === false ? 'rgba(78, 14, 14, 0.92)' : 'rgba(12, 34, 62, 0.92)';
+        ctx.fillStyle = okGhost === false ? FEEDBACK.labelBadFill : FEEDBACK.labelOkFill;
         ctx.fill();
-        ctx.strokeStyle = okGhost === false ? 'rgba(255, 170, 170, 0.95)' : 'rgba(160, 210, 255, 0.95)';
+        ctx.strokeStyle = okGhost === false ? FEEDBACK.labelBadStroke : FEEDBACK.labelOkStroke;
         ctx.lineWidth = Math.max(1.2, 1.6 * zk);
         ctx.stroke();
-        ctx.fillStyle = okGhost === false ? '#ffe4e4' : '#eaf4ff';
+        ctx.fillStyle = okGhost === false ? FEEDBACK.labelBadText : FEEDBACK.labelOkText;
         ctx.fillText(input.ghostInfo, lx, ly + 0.5);
         ctx.restore();
       }
@@ -2712,6 +2738,8 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
   if (input.footprint) {
     const fp = input.footprint;
     const n = Math.max(1, fp.size);
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    const pulse = 0.5 + 0.5 * Math.sin((nowMs / 1000) * ((Math.PI * 2) / FEEDBACK.pulsePeriod));
     // tile dell'impronta: verde se si può costruire, rosso se bloccata
     for (let dy = 0; dy < n; dy++) {
       for (let dx = 0; dx < n; dx++) {
@@ -2721,10 +2749,10 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
         const [gR, gC] = rotateTile(rot, rr, cc);
         const gx = w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha;
         const gy = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, rr, cc, zoom);
-        ctx.fillStyle = fp.ok ? 'rgba(96, 226, 132, 0.42)' : 'rgba(250, 96, 96, 0.44)';
+        ctx.fillStyle = fp.ok ? FEEDBACK.footOkFill : FEEDBACK.footBadFill;
         diamond(ctx, gx, gy, ha * 0.97, hb * 0.97);
         ctx.fill();
-        ctx.strokeStyle = fp.ok ? 'rgba(190, 255, 208, 0.98)' : 'rgba(255, 176, 176, 0.98)';
+        ctx.strokeStyle = fp.ok ? FEEDBACK.footOkStroke : FEEDBACK.footBadStroke;
         ctx.lineWidth = Math.max(1.4, 1.9 * zoom);
         ctx.stroke();
       }
@@ -2746,15 +2774,19 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
       blit(ctx, spr, sx0, sy0 + (n - 1) * hb, zoom);
       ctx.restore();
     }
-    // contorno esterno del lotto n×n (evidenzia lo spazio occupato)
+    // contorno esterno del lotto n×n con tratteggio che scorre (evidenzia lo spazio occupato)
     const topC = { x: sx0, y: sy0 - hb };
     const rightC = { x: sx0 + n * ha, y: sy0 + (n - 1) * hb };
     const bottomC = { x: sx0, y: sy0 + (2 * n - 1) * hb };
     const leftC = { x: sx0 - n * ha, y: sy0 + (n - 1) * hb };
+    const zk = Math.max(0.7, Math.min(1.35, zoom));
+    const dash = 8 * Math.max(0.6, zoom);
+    const gap = 5 * Math.max(0.6, zoom);
     ctx.save();
-    ctx.strokeStyle = fp.ok ? 'rgba(220, 255, 230, 0.95)' : 'rgba(255, 200, 200, 0.95)';
+    ctx.strokeStyle = fp.ok ? FEEDBACK.outlineOk : FEEDBACK.outlineBad;
     ctx.lineWidth = Math.max(2.2, 3 * zoom);
-    ctx.setLineDash([8 * Math.max(0.6, zoom), 5 * Math.max(0.6, zoom)]);
+    ctx.setLineDash([dash, gap]);
+    ctx.lineDashOffset = -(((nowMs / 1000) * FEEDBACK.marchSpeed * Math.max(0.6, zoom)) % (dash + gap));
     ctx.beginPath();
     ctx.moveTo(topC.x, topC.y);
     ctx.lineTo(rightC.x, rightC.y);
@@ -2763,25 +2795,40 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
     ctx.closePath();
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
     ctx.restore();
+    // croce d'errore al centro del lotto quando l'impronta è bloccata
+    if (!fp.ok) {
+      const cx = sx0;
+      const cy = sy0 + (n - 1) * hb;
+      const ew = n * ha * FEEDBACK.errorMarkSize * (0.85 + pulse * 0.15);
+      const eh = n * hb * FEEDBACK.errorMarkSize * (0.85 + pulse * 0.15);
+      ctx.save();
+      ctx.strokeStyle = FEEDBACK.errorMark;
+      ctx.lineWidth = Math.max(2, 2.8 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(cx - ew, cy - eh); ctx.lineTo(cx + ew, cy + eh);
+      ctx.moveTo(cx + ew, cy - eh); ctx.lineTo(cx - ew, cy + eh);
+      ctx.stroke();
+      ctx.restore();
+    }
     // etichetta della misura n×n sopra l'impronta
-    const zk = Math.max(0.7, Math.min(1.35, zoom));
     const label = `${n}×${n}`;
     const lx = sx0;
     const ly = sy0 - hb - 14 * zk;
     ctx.save();
-    ctx.font = `800 ${Math.max(12, 15 * zk)}px system-ui, sans-serif`;
+    ctx.font = `800 ${Math.max(12, FEEDBACK.footLabelFontPx * zk)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(label).width + 20 * zk;
-    const bh = Math.max(20, 23 * zk);
+    const tw = ctx.measureText(label).width + FEEDBACK.footLabelPadX * zk;
+    const bh = Math.max(20, FEEDBACK.footLabelPadY * zk);
     roundRectPath(ctx, lx - tw / 2, ly - bh / 2, tw, bh, 5 * zk);
-    ctx.fillStyle = fp.ok ? 'rgba(14, 60, 32, 0.94)' : 'rgba(78, 14, 14, 0.94)';
+    ctx.fillStyle = fp.ok ? FEEDBACK.footOkLabelFill : FEEDBACK.footBadLabelFill;
     ctx.fill();
-    ctx.strokeStyle = fp.ok ? 'rgba(170, 255, 190, 0.98)' : 'rgba(255, 170, 170, 0.98)';
+    ctx.strokeStyle = fp.ok ? FEEDBACK.footOkLabelStroke : FEEDBACK.footBadLabelStroke;
     ctx.lineWidth = Math.max(1.6, 2.2 * zk);
     ctx.stroke();
-    ctx.fillStyle = '#f6fff8';
+    ctx.fillStyle = FEEDBACK.footLabelText;
     ctx.fillText(label, lx, ly + 0.5);
     ctx.restore();
   }

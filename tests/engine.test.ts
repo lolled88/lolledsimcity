@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4887,6 +4887,18 @@ async function main() {
       luminance(PARTICLES.funnelLight) > luminance(PARTICLES.funnelDark) &&
       luminance(PARTICLES.meltSteam) > luminance(PARTICLES.debris),
       PARTICLES);
+    check('rendering: feedback di piazzamento (anteprima, etichetta, impronta, errore)',
+      alphaOf(FEEDBACK.ghostNeutralFill) === 0.26 && alphaOf(FEEDBACK.ghostNeutralStroke) === 0.92 &&
+      alphaOf(FEEDBACK.ghostOkFill) === 0.3 && alphaOf(FEEDBACK.ghostOkStroke) === 0.96 &&
+      alphaOf(FEEDBACK.ghostBadFill) === 0.32 && alphaOf(FEEDBACK.ghostBadStroke) === 0.96 &&
+      alphaOf(FEEDBACK.labelOkFill) === 0.92 && alphaOf(FEEDBACK.labelBadStroke) === 0.95 &&
+      alphaOf(FEEDBACK.footOkFill) === 0.42 && alphaOf(FEEDBACK.footBadFill) === 0.44 &&
+      alphaOf(FEEDBACK.outlineOk) === 0.95 && alphaOf(FEEDBACK.errorMark) === 0.95 &&
+      FEEDBACK.pulsePeriod > 0.5 && FEEDBACK.pulsePeriod < 2 &&
+      FEEDBACK.pulseAmount > 0 && FEEDBACK.pulseAmount < 0.5 &&
+      FEEDBACK.marchSpeed > 0 && FEEDBACK.errorMarkSize > 0.1 && FEEDBACK.errorMarkSize < 0.6 &&
+      FEEDBACK.labelFontPx > 8 && FEEDBACK.footLabelFontPx > FEEDBACK.labelFontPx,
+      FEEDBACK);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

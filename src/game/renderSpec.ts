@@ -289,6 +289,49 @@ export const PARTICLES = {
   doneDays: 2,
 } as const;
 
+/** Feedback di piazzamento (Fase 3): anteprima, etichetta viva, impronta ed errore. */
+export const FEEDBACK = {
+  /** anteprima del trascinamento: giallo (zone/strade/reti), blu (valido), rosso (bloccato) */
+  ghostNeutralFill: 'rgba(255, 227, 106, 0.26)',
+  ghostNeutralStroke: 'rgba(255, 227, 106, 0.92)',
+  ghostOkFill: 'rgba(96, 170, 255, 0.30)',
+  ghostOkStroke: 'rgba(190, 230, 255, 0.96)',
+  ghostBadFill: 'rgba(250, 96, 96, 0.32)',
+  ghostBadStroke: 'rgba(255, 176, 176, 0.96)',
+  /** etichetta viva: costo e numero di tile (blu) o motivo del divieto (rosso) */
+  labelOkFill: 'rgba(12, 34, 62, 0.92)',
+  labelOkStroke: 'rgba(160, 210, 255, 0.95)',
+  labelOkText: '#eaf4ff',
+  labelBadFill: 'rgba(78, 14, 14, 0.92)',
+  labelBadStroke: 'rgba(255, 170, 170, 0.95)',
+  labelBadText: '#ffe4e4',
+  labelFontPx: 12.5,
+  labelPadX: 16,
+  labelPadY: 20,
+  /** impronta dell'edificio: verde (valida) e rossa (bloccata), etichetta n×n */
+  footOkFill: 'rgba(96, 226, 132, 0.42)',
+  footOkStroke: 'rgba(190, 255, 208, 0.98)',
+  footBadFill: 'rgba(250, 96, 96, 0.44)',
+  footBadStroke: 'rgba(255, 176, 176, 0.98)',
+  footOkLabelFill: 'rgba(14, 60, 32, 0.94)',
+  footOkLabelStroke: 'rgba(170, 255, 190, 0.98)',
+  footBadLabelFill: 'rgba(78, 14, 14, 0.94)',
+  footBadLabelStroke: 'rgba(255, 170, 170, 0.98)',
+  footLabelText: '#f6fff8',
+  footLabelFontPx: 15,
+  footLabelPadX: 20,
+  footLabelPadY: 23,
+  /** contorno del lotto (tratteggio che scorre) e croce d'errore sulle tile bloccate */
+  outlineOk: 'rgba(220, 255, 230, 0.95)',
+  outlineBad: 'rgba(255, 200, 200, 0.95)',
+  errorMark: 'rgba(255, 236, 236, 0.95)',
+  errorMarkSize: 0.3,
+  /** respiro dell'anteprima: periodo in secondi, ampiezza del battito e velocità del tratteggio */
+  pulsePeriod: 1.1,
+  pulseAmount: 0.2,
+  marchSpeed: 14,
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */

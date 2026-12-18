@@ -93,7 +93,7 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 **T** — scenecheck + verifica visiva.
 **D** — commit.
 
-**Stato** — 🟡 In corso (incrementi 1–2): **movimento**: `MOTION` in `renderSpec.ts` con le frazioni di dissolvenza ai capi delle rotte (auto 0,14, pedoni 0,16, barche 0,14, treni 0,18, taglio 0,04) e helper `ease`/`endFade` in `anim.ts` per comparsa e uscita morbide di auto, pedoni, barche e treni; **particelle**: `PARTICLES` in `renderSpec.ts` e disegno sulla mappa di tornado (imbuto e detriti), meltdown (alone, nucleo, vapore, scintille), rivolta (folla, cartelli, torce) e incendio (fumo e braci) quando `city.activeDisaster` è attivo, più polvere leggera di fine cantiere per edifici e lotti per 2 giorni; scheda `rendering.md` aggiornata, 2 test motore e 9 verifiche scenecheck nuove, anteprime visive. Prossimo incremento: feedback di piazzamento.
+**Stato** — ✅ Fatto (incrementi 1–3): **movimento**: `MOTION` in `renderSpec.ts` con le frazioni di dissolvenza ai capi delle rotte (auto 0,14, pedoni 0,16, barche 0,14, treni 0,18, taglio 0,04) e helper `ease`/`endFade` in `anim.ts` per comparsa e uscita morbide di auto, pedoni, barche e treni; **particelle**: `PARTICLES` in `renderSpec.ts` e disegno sulla mappa di tornado (imbuto e detriti), meltdown (alone, nucleo, vapore, scintille), rivolta (folla, cartelli, torce) e incendio (fumo e braci) quando `city.activeDisaster` è attivo, più polvere leggera di fine cantiere per edifici e lotti per 2 giorni; **feedback di piazzamento**: `FEEDBACK` in `renderSpec.ts` e in `iso.ts` bordo dell'anteprima valida che respira, croce d'errore pulsante su anteprima e impronta bloccate, tratteggio che scorre attorno al lotto n×n, etichette con costo vivo e motivo del divieto. Scheda `rendering.md` aggiornata, 3 test motore e 14 verifiche scenecheck nuove, anteprime visive. Prossimo passo: Fase 5 (verifica finale e documentazione).
 
 ### Fase 4 (opzionale, avanzato) — Loader locale "bring your own assets"
 
@@ -141,9 +141,8 @@ Fase 4 è indipendente e opzionale; va fatta solo dopo Fase 1 e con revisione le
 
 ## 7. Prossimo passo consigliato
 
-Fasi 0, 1 e 2 sono fatte (`docs/spec/assets-reference.md`, `docs/spec/rendering.md`,
-`src/game/renderSpec.ts`). Il passo successivo è la **Fase 3**: animazioni e feedback
-visivo in `anim.ts` (cicli coerenti con i frame osservati, particelle per
-costruzione/demolizione e crescita lotti, feedback di piazzamento) con `scenecheck.js`
-e verifica visiva a ogni passo. Poi la Fase 5 (verifica finale e documentazione); la
-Fase 4 resta opzionale.
+Fasi 0, 1, 2 e 3 sono fatte (`docs/spec/assets-reference.md`, `docs/spec/rendering.md`,
+`src/game/renderSpec.ts`). Il passo successivo è la **Fase 5**: verifica finale
+(`tsc`, `eslint`, test motore, `scenecheck.js`, e2e live), aggiornamento di
+`docs/sc3000-analysis.md` e `README.md`, commit e deploy. La Fase 4 (loader locale
+"bring your own assets") resta opzionale.

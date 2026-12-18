@@ -208,6 +208,19 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   cantiere)» in `tests/engine.test.ts` e cinque verifiche «particelle: …» in
   `scenecheck.js`; verifica visiva con anteprima a quattro riquadri.
 
+- **Incremento 3 — feedback di piazzamento (anteprima, costo vivo, errore)**:
+  nuovo blocco `FEEDBACK` in `renderSpec.ts` (colori dell'anteprima gialla, blu e
+  rossa, etichetta blu con costo e numero di tile e rossa con il motivo del
+  divieto, impronta verde e rossa con etichette n×n, contorno tratteggiato verde
+  e rosso, croce d'errore `rgba(255, 236, 236, 0.95)`, respiro con periodo 1,1 s e
+  ampiezza 0,2, velocità del tratteggio 14 px/s); `iso.ts` (`drawPreview`):
+  l'anteprima valida ha un bordo esterno che respira, quella bloccata una croce
+  d'errore pulsante al centro, l'impronta un tratteggio che scorre attorno al
+  lotto n×n e una croce d'errore al centro quando è bloccata. Test:
+  «rendering: feedback di piazzamento» in `tests/engine.test.ts` e cinque
+  verifiche «feedback: …» in `scenecheck.js`; verifica visiva con anteprima di
+  trascinamento valido, bloccato, neutro e impronta valida e bloccata.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -258,10 +271,13 @@ barche, bandiera) e «veicoli/pedoni/semafori: …» (vernici, vetri e fari; fur
 camion; vestiti e accessori dei pedoni; luci degli incroci).
 `tests/engine.test.ts` (Fase 3): «rendering: movimento (dissolvenze morbide ai capi
 delle rotte)», «rendering: particelle (tornado, meltdown, rivolta, incendio, fine
-cantiere)».
+cantiere)», «rendering: feedback di piazzamento (anteprima, etichetta, impronta,
+errore)».
 `scenecheck.js` (Fase 3): verifiche «interpolazione: …» (auto, pedoni, treni e
-barche con dissolvenza morbida ai capi delle rotte) e «particelle: …» (tornado con
+barche con dissolvenza morbida ai capi delle rotte), «particelle: …» (tornado con
 imbuto e detriti, meltdown con alone e vapore, rivolta con folla e cartelli,
-incendio con fumo e braci, polvere di fine cantiere).
+incendio con fumo e braci, polvere di fine cantiere) e «feedback: …» (anteprima
+valida blu, bloccata rossa con croce, neutra gialla, impronta valida con
+tratteggio che scorre e bloccata rossa con croce).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).
