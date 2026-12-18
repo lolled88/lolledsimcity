@@ -4,7 +4,7 @@ Richiesta: verificare il gameplay punto per punto e correggere gli errori.
 La verifica segue le schede di specifica (`docs/spec/*.md`, una per area) e i
 numeri di `src/game/balance.ts`: per ogni area si confrontano le regole della
 scheda con quello che fa il motore. Ogni punto del piano si chiude con test,
-commit e deploy.
+commit e deploy. Il piano è completato: punti 1–5 fatti.
 
 ## Metodo
 
@@ -117,10 +117,10 @@ problemi.
   I 2, 2, 3)» con le capacità ai livelli massimi; il caso «densità: … (parco)»
   ora controlla anche che nessuna zona superi `zoneLevelCap` (alta e bassa).
 
-### 5. Pulizia: riga duplicata in `simulate` — da fare
+### 5. Pulizia: riga duplicata in `simulate` — ✅ Fatto
 
-- `s.crime = Math.round(crime * 100)` è ripetuto due volte di fila: si toglie
-  la copia.
+- `s.crime = Math.round(crime * 100)` era ripetuto due volte di fila in
+  `simulate`: tolta la copia.
 
 ## Verifiche
 

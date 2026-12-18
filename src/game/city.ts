@@ -3342,7 +3342,6 @@ export class City {
       crime * ac.crime + (education - ac.educationBase) * ac.education + clean * ac.clean,
       auT.min, auT.max);
     s.crime = Math.round(crime * 100);
-    s.crime = Math.round(crime * 100);
     s.criminals = jail.held;
     s.education = Math.round(education * 100);
     s.aura = Math.round(aura * 100);

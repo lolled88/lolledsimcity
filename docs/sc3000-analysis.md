@@ -385,3 +385,9 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 1. **Scheda corretta** (`docs/spec/planning.md`): la scheda diceva «R e C fino a 5 con densità alta» e «livello 5 solo con densità 2», mentre la guardia di crescita e i pittori degli sprite danno R/C 2 (bassa, villette), 3 (media, palazzi), 4 (alta, torri) e I 2 (bassa e media, fabbriche), 3 (alta, impianto); aggiornati la frase sulle densità, la riga «Livelli massimi», il caso limite e l'elenco dei test.
 2. **Codice** (`src/game/city.ts`): la guardia di crescita è ora la funzione pura `zoneLevelCap(zona, densità)` (R/C 2, 3, 4; I 2, 2, 3), usata da `simulate` al posto della formula in linea.
 3. **Test**: caso motore «zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)» con le capacità ai livelli massimi (42/240 per R, 210 per C e I); il caso «densità: le zone ad alta densità crescono solo dove il valore del quartiere è alto (parco)» controlla anche che nessuna zona superi `zoneLevelCap`; 455 test motore, `docs/piano-gameplay.md` e `README.md` aggiornati; resta il punto 5 (riga duplicata `s.crime`).
+
+## 35. Revisione 32 — Verifica del gameplay: punto 5 (pulizia) e chiusura
+
+1. **Pulizia** (`src/game/city.ts`): in `simulate` la riga `s.crime = Math.round(crime * 100)` era ripetuta due volte di fila: tolta la copia.
+2. **Piano completato**: tutti i cinque punti di `docs/piano-gameplay.md` sono fatti (zone dense tolte da `zoneTiles`, livello 3 industriale, minimappa con le zone di ogni densità, livelli massimi in `zoneLevelCap` e scheda `planning.md`, pulizia).
+3. **Verifica finale**: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh` (455 test motore), `run_app` e e2e live 12/12; fuzz del motore di 3 seed × 400 giorni senza problemi.
