@@ -433,7 +433,7 @@ test('opzioni della città: difficoltà, anno, grafica, disastri e auto budget',
   const city = await c.get(`/api/cities/${cityId}`);
   assert.equal(city.status, 200);
   const st = city.json.state;
-  assert.equal(st.version, 7);
+  assert.equal(st.version, 8);
   assert.equal(st.options.mayor, 'Ada Lovelace');
   assert.equal(st.options.difficulty, 'hard');
   assert.equal(st.options.startYear, 1950);
@@ -464,7 +464,7 @@ test('opzioni della città: difficoltà, anno, grafica, disastri e auto budget',
   assert.equal(plain.status, 200);
   const plainCity = await c.get(`/api/cities/${plain.json.city.id}`);
   const pst = plainCity.json.state;
-  assert.equal(pst.version, 7);
+  assert.equal(pst.version, 8);
   assert.equal(pst.options.mayor, 'Mayor');
   assert.equal(pst.options.difficulty, 'normal');
   assert.equal(pst.options.startYear, 3000);
