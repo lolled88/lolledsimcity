@@ -165,3 +165,11 @@ ritagliati sull'ingombro del disegno (−53% e −74% di pixel) e ombre non più
 tagliate dal canvas; scheda `rendering.md`, test motore e scenecheck nuovi;
 piani 2–5 (overlay e `drawScene`, budget delle animazioni, più dettagli grafici,
 misure) nel piano di performance.
+
+**Scena e overlay (punto 2 di `docs/piano-performance.md`)**: stili di
+riempimento dell'overlay preparati per colore e fascia di alpha (stesse 8
+fasce, «zones» a 0,55), niente allocazioni per tile (`worldAt` e rotazione in
+linea, closure fuori dai rami, grado delle strade senza `filter`), forme dei
+lotti (`lotCandidates`) in cache; costo dell'overlay «pol» circa dimezzato
+(~1,8 → ~0,7–1,0 ms), scheda `rendering.md`, test motore e scenecheck nuovi;
+punto 3 (budget delle animazioni) nel piano di performance.

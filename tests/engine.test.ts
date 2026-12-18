@@ -1227,6 +1227,19 @@ async function main() {
       ok1 && hasL && hasH && okC && ok2, [res.slice(0, 4), okC, ok2]);
   }
 
+  // ------------------------------------------- prestazioni: forme dei lotti in cache
+  {
+    const a = lotCandidates(2, 0.3, 'c');
+    const b = lotCandidates(2, 0.31, 'c');
+    const other = lotCandidates(2, 0.16, 'c');
+    const l4 = lotCandidates(4, 0.3, 'c');
+    const l5 = lotCandidates(5, 0.3, 'c');
+    const r1 = lotCandidates(1, 0.3, 'r');
+    check('prestazioni: le forme dei lotti si riusano dalla cache (zona, livello e sorteggio)',
+      a === b && a !== other && l4 === l5 && a !== r1 && a.length > 0 &&
+      r1.every(([w, h]) => w * h <= 2), [a.length, other.length]);
+  }
+
   // ------------------------------------------- collegamento in attesa al confine
   {
     const pcity = new City('regione-test', 6, 6);

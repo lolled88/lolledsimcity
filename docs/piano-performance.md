@@ -3,8 +3,8 @@
 Richiesta: aumentare la grafica e migliorare le performance del renderer.
 Il piano parte dalle misure fatte nel browser (1280×800) su una città di prova
 da 510 zone (`perf2`), a zoom 1 salvo dove indicato, e procede per punti: ogni
-punto si chiude con test, verifica visiva, commit e deploy. Il punto 1 è fatto;
-i punti 2–5 restano da fare.
+punto si chiude con test, verifica visiva, commit e deploy. I punti 1 e 2 sono
+fatti; i punti 3–5 restano da fare.
 
 ## Misure di partenza (prima del punto 1)
 
@@ -51,20 +51,45 @@ lotto 2×2 261×178; l'edificio «coal 2» resta 364×380.
 dopo il taglio, cache LRU dei lotti); `tsc`, `eslint`, test motore e
 `scenecheck.js` verdi.
 
-## 2. Scena: overlay e `drawScene` — da fare
+## 2. Scena: overlay e `drawScene` — ✅ Fatto
 
-- **Overlay «pol» (16–24 ms)**: è la voce più pesante. La griglia dell'overlay
-  (polizia, vigili, copertura dei servizi) viene ricalcolata tile per tile ad
-  ogni frame: mettere in cache per tile e per campione di zoom la griglia
-  calcolata (come già si fa per gli sprite), riusare gli array e salire di
-  livello solo quando cambiano stile, zoom o città. Se serve, scrivere
-  l'overlay in un canvas fuori schermo per porzione e ridisegnarlo solo quando
-  la mappa cambia. Obiettivo: sotto 5 ms.
-- **`drawScene` (~10 ms)**: ridurre le allocazioni per tile (riusare oggetti e
-  coordinate), fare un solo passaggio in ordine di profondità e scartare prima
-  le tile fuori dalla vista (culling con margine di una tile). Tenere il fondo
-  (terreno e acqua) in un canvas fuori schermo e ridisegnarlo solo quando
-  cambia. Obiettivo: sotto 5 ms a zoom 1.
+Misure rifatte con un banco di prova temporaneo (pagina `perf2-preview`, poi
+tolta; città di 900 zone e 8 edifici, 1280×800, misure a coppie: base e
+variante alternati, mediana della differenza):
+
+| Voce | Prima | Dopo |
+| --- | --- | --- |
+| `drawScene` zoom 1 (senza overlay) | 4,2–5,7 ms | 4,3–5,7 ms (invariato, dentro il rumore) |
+| costo in più dell'overlay «pol» | ~1,8 ms | ~0,7–1,0 ms |
+| costo in più dell'overlay «zones» | ~1,6 ms | ~0,7 ms |
+| overlay «net» | ~0,8 ms | ~0–0,3 ms |
+| `drawScene` zoom 2,2 | 1,2–1,4 ms | 1,2–1,4 ms |
+| `drawAnimations` | 1,4–2,7 ms | 1,4–2,7 ms |
+| `overlayData()` (griglia 64×64) | 2–3 ms | 2–3 ms (rifatta solo se la città cambia) |
+
+Cosa è cambiato in `src/components/iso.ts`:
+
+- **Stili dell'overlay pronti** (`ovStyle`, `ovBucket`): le fasce di alpha
+  restano le stesse di prima (0,08 + k × 0,088 per k 0..7, cioè 0,08…0,696
+  arrotondati a 2 decimali, più 0,55 per «zones»), ma la stringa di
+  riempimento si prepara una volta per colore e fascia invece di comporre
+  `${col}${a.toFixed(2)})` a ogni tile. Verificato anche con `scenecheck.js`
+  («overlay polizia: ogni tile usa una delle 8 fasce pronte», «overlay zone:
+  tinta 0,55 solo dai colori delle zone», «overlay aura», «overlay RCI»).
+- **Via le allocazioni per tile**: `worldAt` e il tile del passaggio terreno
+  calcolano l'inversa della rotazione con l'aritmetica in linea (niente array
+  `[wr, wc]` per chiamata, prima ~10 per tile); `isLandNeighbor` e `slopeCol`
+  nascono solo nei rami che li usano; il grado delle strade e dei binari conta
+  i 4 vicini senza `filter(Boolean)`; `lotCandidates` prepara le forme una
+  volta per zona, livello (fino a 4) e sorteggio (7 classi) e le riusa dal
+  disegno precedente (nuovo caso «prestazioni: le forme dei lotti si riusano
+  dalla cache» in `tests/engine.test.ts`).
+- **Tentativo scartato**: raccogliere le losanghe dell'overlay in un solo
+  tracciato per fascia e riempirlo con un `fill` (8 riempimenti di un
+  tracciato che copre tutto lo schermo): misurato più lento (+2,3–2,7 ms),
+  quindi si è tornati al riempimento per tile con gli stili pronti.
+- Non è stato necessario lo sfondo in un canvas fuori schermo: il costo base
+  resta sulle percentuali misurate e il margine è nei punti 3–4.
 
 ## 3. Animazioni: budget adattivo — da fare
 
@@ -92,13 +117,14 @@ dopo il taglio, cache LRU dei lotti); `tsc`, `eslint`, test motore e
   `drawAnimations`, `drawPreview` e i pixel in cache; riportare i numeri in
   questo documento dopo ogni punto.
 - A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
-  `scenecheck.js`, `run_app` e e2e live; riferimento del punto 1: test motore
-  448, verifiche `scenecheck.js` 160, e2e live 12/12.
+  `scenecheck.js`, `run_app` e e2e live; riferimenti: punto 1 con 448 test
+  motore e 160 verifiche `scenecheck.js`; punto 2 con 449 test motore e 163
+  verifiche `scenecheck.js`; e2e live 12/12.
 
 ## Ordine
 
 1. Memoria e cache degli sprite ✅
-2. Scena: overlay e `drawScene`
+2. Scena: overlay e `drawScene` ✅
 3. Animazioni: budget adattivo
 4. Grafica: più qualità con la memoria liberata
 5. Misure e regressione

@@ -293,7 +293,7 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   fabbriche stile 1. Test: campi `FACADE` nel caso «rendering: edifici» e sei
   verifiche «archetipi: …» in `scenecheck.js`; verifica visiva dell'anteprima.
 
-## Prestazioni (punto 1: memoria e cache degli sprite)
+## Prestazioni (punti 1 e 2 del piano di performance)
 - **Cache con tetto di pixel** (`src/components/sprites.ts`):
   `SPRITE_CACHE_BUDGET` = zona 16M, lotti 20M, edifici 8M, fattorie 1,5M,
   progetti 6M (pixel; ~64 MB di canvas per famiglia, tetto rigido ~197 MB).
@@ -320,7 +320,31 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   pixel); in `scenecheck.js` quattro verifiche «prestazioni: …» (sprite
   ritagliati sull'ingombro del disegno, cache LRU di zona sotto il tetto,
   sprite recente valido dopo il taglio, cache LRU dei lotti sotto il tetto).
-- Dettagli, misure e punti 2–5 del piano in `docs/piano-performance.md`.
+
+### Punto 2 — Scena: overlay e `drawScene`
+- **Stili dell'overlay pronti** (`ovStyle`, `ovBucket` in `iso.ts`): le fasce
+  di alpha sono le stesse (0,08 + k × 0,088 per k 0..7 → 0,08 … 0,696 a due
+  decimali, più 0,55 per «zones»); la stringa `rgba(…,α)` si prepara una
+  volta per colore e fascia invece di comporre `${col}${a.toFixed(2)})` a
+  ogni tile. Il riempimento resta per tile (raccogliere le losanghe in un solo
+  tracciato per fascia è risultato più lento: il `fill` copre tutto lo
+  schermo).
+- **Meno allocazioni per tile**: `worldAt` e il tile del passaggio terreno
+  calcolano l'inversa della rotazione con l'aritmetica in linea (niente array
+  `[wr, wc]` per chiamata); `isLandNeighbor` e `slopeCol` nascono solo nei
+  rami che li usano; il grado di strade e binari conta i 4 vicini senza
+  `filter(Boolean)`; `lotCandidates` (`src/game/lots.ts`) prepara le forme una
+  volta per zona, livello (fino a 4) e sorteggio (7 classi) e le riusa.
+- **Misure** (banco di prova da 900 zone e 8 edifici, 1280×800, misure a
+  coppie): costo in più dell'overlay «pol» da ~1,8 ms a ~0,7–1,0 ms, «zones»
+  da ~1,6 ms a ~0,7 ms, «net» ~0–0,3 ms; `drawScene` senza overlay
+  4,2–5,7 ms (invariato dentro il rumore), zoom 2,2 ~1,3 ms, `drawAnimations`
+  1,4–2,7 ms, `overlayData()` 2–3 ms (rifatta solo se la città cambia).
+- **Test**: caso «prestazioni: le forme dei lotti si riusano dalla cache
+  (zona, livello e sorteggio)» in `tests/engine.test.ts`; in `scenecheck.js`
+  tre verifiche nuove «overlay polizia: ogni tile usa una delle 8 fasce pronte
+  (minimo 0,08)», «overlay zone: tinta 0,55 solo dai colori delle zone» (×2).
+- Dettagli, misure e punti 3–5 del piano in `docs/piano-performance.md`.
 
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
@@ -385,4 +409,9 @@ verificati in `scenecheck.js`).
 Prestazioni (punto 1 del piano): `tests/engine.test.ts` «prestazioni: tetto di
 memoria delle cache degli sprite (pixel)» e `scenecheck.js` «prestazioni: …»
 (sprite ritagliati sull'ingombro, cache LRU di zona e lotti sotto il tetto,
-sprite recente valido dopo il taglio); dettagli in `docs/piano-performance.md`.
+sprite recente valido dopo il taglio).
+Prestazioni (punto 2 del piano): `tests/engine.test.ts` «prestazioni: le forme
+dei lotti si riusano dalla cache (zona, livello e sorteggio)» e `scenecheck.js`
+«overlay polizia: ogni tile usa una delle 8 fasce pronte (minimo 0,08)»,
+«overlay zone: tinta 0,55 solo dai colori delle zone»; dettagli in
+`docs/piano-performance.md`.

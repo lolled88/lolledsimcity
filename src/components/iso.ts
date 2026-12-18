@@ -681,14 +681,34 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const showZoned = vl?.zoned !== false;
   const showBuildings = vl?.buildings !== false;
   const showZones = vl?.zones !== false;
-  const ovAlpha = (v: number) => 0.08 + Math.min(0.62, Math.round(Math.max(0, Math.min(1, v)) * 7) * 0.088);
+  // fasce di alpha dell'overlay: 8 valori da 0,08 a 0,696 (le stesse di prima) più
+  // 0,55 per la vista «zones»; il colore di riempimento si prepara una volta per
+  // colore e fascia, niente stringhe con toFixed per ogni tile
+  const ovStyleRows = new Map<string, string[]>();
+  const ovStyle = (col: string, k: number): string => {
+    let row = ovStyleRows.get(col);
+    if (!row) {
+      row = [];
+      for (let i = 0; i < 8; i++) row.push(`${col}${(0.08 + Math.min(0.62, i * 0.088)).toFixed(2)})`);
+      row.push(`${col}0.55)`);
+      ovStyleRows.set(col, row);
+    }
+    return row[k];
+  };
+  const ovBucket = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 7);
 
   // accessori in coordinate ruotate (schermo): il tile del mondo si ottiene con unrotateTile
   const rotR = viewRows(rot);
   const rotC = viewCols(rot);
   const worldAt = (R: number, C: number): number => {
     if (R < 0 || C < 0 || R >= rotR || C >= rotC) return -1;
-    const [wr, wc] = unrotateTile(rot, R, C);
+    // inversa di rotateTile senza creare un array a ogni chiamata
+    let wr: number;
+    let wc: number;
+    if (rot === 1) { wr = MAP_H - 1 - C; wc = R; }
+    else if (rot === 2) { wr = MAP_H - 1 - R; wc = MAP_W - 1 - C; }
+    else if (rot === 3) { wr = C; wc = MAP_W - 1 - R; }
+    else { wr = R; wc = C; }
     return wr * MAP_W + wc;
   };
   const isRoadR = (R: number, C: number) => {
@@ -752,7 +772,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
+      // inversa di rotateTile senza allocare un array per ogni tile
+      let r: number;
+      let c: number;
+      if (rot === 1) { r = MAP_H - 1 - C; c = R; }
+      else if (rot === 2) { r = MAP_H - 1 - R; c = MAP_W - 1 - C; }
+      else if (rot === 3) { r = C; c = MAP_W - 1 - R; }
+      else { r = R; c = C; }
       const i = r * MAP_W + c;
       const t = tiles[i];
       const step = elevSteps(city, r, c);
@@ -764,10 +790,6 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       const ghb = hb + 0.4;
       const code = types[i];
       const isW = t === T.WATER || t === T.RIVER;
-      const isLandNeighbor = (RR: number, CC: number) => {
-        const nt = terrainR(RR, CC);
-        return nt !== T.WATER && nt !== T.RIVER;
-      };
 
       // --- facciate verticali (terrazze) verso i vicini più bassi in primo piano
       const frontR = stepR(R + 1, C, step);
@@ -833,6 +855,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
 
       // --- terreno base
       if (isW) {
+        const isLandNeighbor = (RR: number, CC: number) => {
+          const nt = terrainR(RR, CC);
+          return nt !== T.WATER && nt !== T.RIVER;
+        };
         const edge0 = isLandNeighbor(R - 1, C);
         const edge3 = isLandNeighbor(R, C - 1);
         const edge2 = isLandNeighbor(R + 1, C);
@@ -1267,7 +1293,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const laneW = rk === 'street' ? 0.68 : rk === 'highway' ? 1.1 : 1;
         const asphaltCol = rk === 'street' ? '#5f6369' : rk === 'highway' ? '#3e4249' : pal.asphalt;
         const conn = [isRoadR(R - 1, C), isRoadR(R, C + 1), isRoadR(R + 1, C), isRoadR(R, C - 1)];
-        const degree = conn.filter(Boolean).length;
+        const degree = (conn[0] ? 1 : 0) + (conn[1] ? 1 : 0) + (conn[2] ? 1 : 0) + (conn[3] ? 1 : 0);
         const bridge = t === T.WATER || t === T.RIVER;
         // quota del piano stradale: per i ponti è l'impalcato alla quota della riva più alta
         const surfaceStep = bridge ? city.roadStep(r, c) : step;
@@ -1782,7 +1808,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       // --- binari: massicciata, traversine e rotaie (anche ponti e rampe)
       if (code === ROAD_CODES.railtrack) {
         const conn = [isRailR(R - 1, C), isRailR(R, C + 1), isRailR(R + 1, C), isRailR(R, C - 1)];
-        const degree = conn.filter(Boolean).length;
+        const degree = (conn[0] ? 1 : 0) + (conn[1] ? 1 : 0) + (conn[2] ? 1 : 0) + (conn[3] ? 1 : 0);
         const bridge = t === T.WATER || t === T.RIVER;
         const surfaceStep = bridge ? city.roadStep(r, c) : step;
         const nSteps: [number, number, number, number] = [
@@ -1878,61 +1904,61 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       if (overlay !== 'none' && overlay !== 'net' && grid) {
         const N = 64;
         const gi = Math.floor(r / (MAP_H / N)) * N + Math.floor(c / (MAP_W / N));
-        let a = 0;
+        let k = -1;
         let col = 'rgba(239,68,68,';
-        if (overlay === 'pol') a = ovAlpha(grid.pol[gi] / maxPol);
-        else if (overlay === 'lv') { a = ovAlpha(grid.lv[gi] / maxLv); col = 'rgba(34,197,94,'; }
-        else if (overlay === 'tr') { a = ovAlpha(grid.tr[gi] / maxTr); col = 'rgba(168,85,247,'; }
+        if (overlay === 'pol') k = ovBucket(grid.pol[gi] / maxPol);
+        else if (overlay === 'lv') { k = ovBucket(grid.lv[gi] / maxLv); col = 'rgba(34,197,94,'; }
+        else if (overlay === 'tr') { k = ovBucket(grid.tr[gi] / maxTr); col = 'rgba(168,85,247,'; }
         else if (overlay === 'rci' || overlay === 'rciR' || overlay === 'rciC' || overlay === 'rciI') {
           const rArr = grid.rciR;
           const cArr = grid.rciC;
           const iArr = grid.rciI;
-          if (overlay === 'rciR') { a = ovAlpha((rArr?.[gi] ?? 0) / maxRciR); col = 'rgba(74,222,128,'; }
-          else if (overlay === 'rciC') { a = ovAlpha((cArr?.[gi] ?? 0) / maxRciC); col = 'rgba(56,189,248,'; }
-          else if (overlay === 'rciI') { a = ovAlpha((iArr?.[gi] ?? 0) / maxRciI); col = 'rgba(251,191,36,'; }
+          if (overlay === 'rciR') { k = ovBucket((rArr?.[gi] ?? 0) / maxRciR); col = 'rgba(74,222,128,'; }
+          else if (overlay === 'rciC') { k = ovBucket((cArr?.[gi] ?? 0) / maxRciC); col = 'rgba(56,189,248,'; }
+          else if (overlay === 'rciI') { k = ovBucket((iArr?.[gi] ?? 0) / maxRciI); col = 'rgba(251,191,36,'; }
           else if (rArr && cArr && iArr) {
             const rv = rArr[gi] / maxRciR;
             const cv = cArr[gi] / maxRciC;
             const iv = iArr[gi] / maxRciI;
-            if (rv >= cv && rv >= iv && rv > 0) { a = ovAlpha(rv); col = 'rgba(74,222,128,'; }
-            else if (cv >= iv && cv > 0) { a = ovAlpha(cv); col = 'rgba(56,189,248,'; }
-            else if (iv > 0) { a = ovAlpha(iv); col = 'rgba(251,191,36,'; }
-          } else { a = ovAlpha(grid.rci[gi] / maxRci); col = 'rgba(56,189,248,'; }
+            if (rv >= cv && rv >= iv && rv > 0) { k = ovBucket(rv); col = 'rgba(74,222,128,'; }
+            else if (cv >= iv && cv > 0) { k = ovBucket(cv); col = 'rgba(56,189,248,'; }
+            else if (iv > 0) { k = ovBucket(iv); col = 'rgba(251,191,36,'; }
+          } else { k = ovBucket(grid.rci[gi] / maxRci); col = 'rgba(56,189,248,'; }
         }
         else if (overlay === 'aura') {
-          a = ovAlpha(Math.max(0, grid.aura?.[gi] ?? 0) / maxAura);
+          k = ovBucket(Math.max(0, grid.aura?.[gi] ?? 0) / maxAura);
           col = (grid.aura?.[gi] ?? 0) < 0 ? 'rgba(244,63,94,' : 'rgba(244,114,182,';
         }
         else if (overlay === 'crime') {
-          a = ovAlpha((grid.crime?.[gi] ?? 0) / maxCrime);
+          k = ovBucket((grid.crime?.[gi] ?? 0) / maxCrime);
           col = 'rgba(239,68,68,';
         }
         else if (overlay === 'dens') {
-          a = ovAlpha((grid.dens?.[gi] ?? 0) / maxDens);
+          k = ovBucket((grid.dens?.[gi] ?? 0) / maxDens);
           col = 'rgba(59,130,246,';
         }
         else if (overlay === 'power') {
-          a = ovAlpha((grid.power?.[gi] ?? 0) / maxPower);
+          k = ovBucket((grid.power?.[gi] ?? 0) / maxPower);
           col = 'rgba(125,211,252,';
         }
         else if (overlay === 'flam') {
-          a = ovAlpha((grid.flam?.[gi] ?? 0) / maxFlam);
+          k = ovBucket((grid.flam?.[gi] ?? 0) / maxFlam);
           col = 'rgba(249,115,22,';
         }
         else if (overlay === 'water') {
-          a = ovAlpha((grid.water?.[gi] ?? 0) / maxWater);
+          k = ovBucket((grid.water?.[gi] ?? 0) / maxWater);
           col = 'rgba(37,99,235,';
         }
         else if (overlay === 'zones') {
           const zk = grid.zones?.[gi] ?? 0;
           if (zk > 0) {
-            a = 0.55;
+            k = 8;
             col = zk === 1 ? 'rgba(74,222,128,' : zk === 2 ? 'rgba(56,189,248,' : zk === 3 ? 'rgba(251,191,36,' :
               zk === 4 ? 'rgba(148,163,184,' : zk === 5 ? 'rgba(45,212,191,' : 'rgba(146,116,88,';
           }
         }
-        if (a > 0.02) {
-          ctx.fillStyle = `${col}${a.toFixed(2)})`;
+        if (k >= 0) {
+          ctx.fillStyle = ovStyle(col, k);
           diamond(ctx, sx, sy, gha, ghb);
           ctx.fill();
         }

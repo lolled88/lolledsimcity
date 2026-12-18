@@ -4,9 +4,17 @@ import type { ZoneType } from './types';
 // Forme dei lotti di zona (in tile, [larghezza, altezza]) ordinate dalla più
 // grande alla più piccola. Le case residenziali di livello 1 restano piccole:
 // al massimo 1×2 o 2×1.
+// Le forme dipendono solo da zona, livello (fino a 4) e dal verso del sorteggio
+// (rnd in 7 classi): si preparano una volta e si riusano a ogni disegno.
 // ---------------------------------------------------------------------------
 
+const candidateCache = new Map<string, [number, number][]>();
+
 export function lotCandidates(lvl: number, rnd: number, zone: ZoneType = 'c'): [number, number][] {
+  const flip = Math.floor(rnd * 7);
+  const key = `${zone}:${Math.min(lvl, 4)}:${flip}`;
+  const hit = candidateCache.get(key);
+  if (hit) return hit;
   // case residenziali di basso livello: lotti piccoli, al massimo 1×2 o 2×1
   const smallRes = zone === 'r' && lvl <= 1;
   const maxDim = lvl >= 3 ? 4 : lvl === 2 ? 3 : 2;
@@ -18,7 +26,6 @@ export function lotCandidates(lvl: number, rnd: number, zone: ZoneType = 'c'): [
       if (area > 1 && area <= maxArea) shapes.push([w, h]);
     }
   }
-  const flip = Math.floor(rnd * 7);
   shapes.sort((a, b) => {
     const d = b[0] * b[1] - a[0] * a[1];
     if (d !== 0) return d;
@@ -26,5 +33,6 @@ export function lotCandidates(lvl: number, rnd: number, zone: ZoneType = 'c'): [
     const bo = (b[0] * 13 + b[1] * 7 + flip * 5) % 7;
     return ao - bo;
   });
+  candidateCache.set(key, shapes);
   return shapes;
 }
