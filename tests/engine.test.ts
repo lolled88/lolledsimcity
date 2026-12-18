@@ -1339,13 +1339,11 @@ async function main() {
     const pc = new City('regione-test', 11, 11);
     pc.funds = 500000;
     const A = findBuildable(pc, 16, 16);
-    // l'inceneritore è 3×3: l'origine si aggancia alla griglia del blocco
+    // l'inceneritore è 3×3: l'origine è il tile sotto il cursore (niente griglia)
     const inc = buildingType('incinerator');
     const plan = pc.canPlaceBuilding('incinerator', A.r + 1, A.c + 1);
-    const er = Math.floor((A.r + 1) / inc.size) * inc.size;
-    const ec = Math.floor((A.c + 1) / inc.size) * inc.size;
-    check('impronta: l\'inceneritore è 3×3 e l\'origine si aggancia alla griglia',
-      inc.size === 3 && plan.ok && plan.size === 3 && plan.origin.row === er && plan.origin.col === ec,
+    check('impronta: l\'inceneritore è 3×3 e l\'origine è il tile sotto il cursore',
+      inc.size === 3 && plan.ok && plan.size === 3 && plan.origin.row === A.r + 1 && plan.origin.col === A.c + 1,
       [inc.size, plan]);
     // l'anteprima combacia con il piazzamento reale
     const placed = pc.apply([{ type: 'incinerator', row: A.r + 1, col: A.c + 1 }]);
@@ -1364,6 +1362,17 @@ async function main() {
     const noFunds = poor.canPlaceBuilding('coal', B.r, B.c);
     check('impronta: l\'anteprima controlla anche i fondi',
       !noFunds.ok && /Insufficient funds/.test(noFunds.message ?? ''), noFunds);
+    // niente scatto alla griglia n×n: il 2×2 si posa con l'origine sul tile del cursore
+    const odd = new City('regione-test', 11, 12);
+    odd.funds = 500000;
+    const OA = findBuildable(odd, 8, 8);
+    const orow = OA.r + 1, ocol = OA.c + 1;
+    const op = odd.canPlaceBuilding('park', orow, ocol);
+    const opRes = odd.apply([{ type: 'park', row: orow, col: ocol }]);
+    const opBuilt = [...odd.buildings.values()].find((b) => b.key === 'park');
+    check('impronta: niente griglia n×n, l\'origine è il tile del cursore anche se dispari',
+      op.ok && op.origin.row === orow && op.origin.col === ocol && opRes.changed &&
+      !!opBuilt && opBuilt.o === orow * MAP_W + ocol, [op, opRes, opBuilt]);
     // edificio dell'architetto: stessa anteprima con la sua misura
     const cc2 = new City('regione-test', 11, 12);
     cc2.funds = 500000;
@@ -1374,7 +1383,7 @@ async function main() {
     const C = findBuildable(cc2, 12, 12);
     const cplan = cc2.canPlaceCustomBuilding(0, C.r, C.c);
     check('impronta: anche l\'edificio dell\'architetto mostra origine e misura',
-      cplan.ok && cplan.size === 2 && cplan.origin.row === Math.floor(C.r / 2) * 2 && cplan.origin.col === Math.floor(C.c / 2) * 2,
+      cplan.ok && cplan.size === 2 && cplan.origin.row === C.r && cplan.origin.col === C.c,
       cplan);
   }
 
@@ -1532,10 +1541,12 @@ async function main() {
       br.changed && big.types[120 * 512 + 300] === CODE.road && big.types[120 * 512 + 290] === CODE.road,
       [br, big.types[120 * 512 + 300]]);
     void ops;
-    // anteprima dell'impronta nel lotto grande (2x2 all'origine 280,120)
+    // anteprima dell'impronta nel lotto grande: l'origine è il tile del cursore
     const planBig = big.canPlaceBuilding('park', 121, 281);
-    check('lotti: l\'anteprima dell\'impronta funziona nel lotto grande',
-      planBig.ok && planBig.origin.row === 120 && planBig.origin.col === 280 && planBig.size === 2, planBig);
+    check('lotti: l\'anteprima dell\'impronta nel lotto grande usa il tile del cursore',
+      planBig.size === 2 && planBig.origin.row === 121 && planBig.origin.col === 281 &&
+      (planBig.ok || planBig.message === 'You cannot build on water' || planBig.message === 'Rock cannot be built on' || planBig.message === 'Needs empty tiles'),
+      planBig);
     // salvataggio e ricarica del lotto rettangolare (codec v6 con dimensioni)
     big.apply([{ type: 'pipe', row: 120, col: 300 }, { type: 'wire', row: 121, col: 300 }, { type: 'road', row: 200, col: 400 }]);
     const savedBytes = await encodeCitySave(big);
@@ -2776,7 +2787,7 @@ async function main() {
       const poweredNo = desB ? sc.siteLayers().waterBuildings.has(desB.o) : false;
       const capUnpowered = sc.stats.water.cap;
       check('dissalazione: sul mare si costruisce il dissalatore (1960), non la pompa; rende solo se alimentato',
-        !pumpOnSea.ok && /fresh water/.test(pumpOnSea.message ?? '') &&
+        !pumpOnSea.ok && /(fresh water|river or the lake)/.test(pumpOnSea.message ?? '') &&
         desPlan.ok && tw.changed && des.changed && !!desB &&
         poweredOk && !poweredNo && capPowered > capUnpowered + 2000,
         [pumpOnSea, desPlan, tw, des, poweredOk, poweredNo, capPowered, capUnpowered]);

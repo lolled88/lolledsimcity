@@ -63,6 +63,10 @@ pp. 139-154); Building Replacement pp. 72-84.
   Buildings** in City Options (lista attiva, Use all); riga `Replaced by:
   nome (#id)` nella Query; import che porta anche `design`, `architect` e
   `desc`.
+- Piazzamento: l'edificio dell'architetto si posa con l'origine sul tile sotto
+  il cursore (come gli edifici del catalogo, niente scatto a una griglia n×n) e
+  mostra fantasma e impronta n×n con la maglia dei singoli tile (vedi
+  `rendering.md`).
 - Persistenza: `CityState.customBuildings` (con `design` ripulito da
   `cleanDesign`, misura max 4 con design), `replacements`,
   `activeCustom` (`null`/assente = tutti attivi); versione 8 (aggiunto `arcoGift`).

@@ -2831,6 +2831,24 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
       blit(ctx, spr, sx0, anchorY, zoom);
       ctx.restore();
     }
+    // maglia dei tile del lotto: ogni rombo è un tile (un 2×2 mostra quattro
+    // tile, un 3×3 nove), così la misura dell'impronta si legge a colpo d'occhio
+    ctx.save();
+    ctx.strokeStyle = fp.ok ? FEEDBACK.footGridOk : FEEDBACK.footGridBad;
+    ctx.lineWidth = Math.max(1, 1.1 * zoom);
+    for (let dy = 0; dy < n; dy++) {
+      for (let dx = 0; dx < n; dx++) {
+        const rr = fp.row + dy;
+        const cc = fp.col + dx;
+        if (rr < 0 || cc < 0 || rr >= MAP_H || cc >= MAP_W) continue;
+        const [gR, gC] = rotateTile(rot, rr, cc);
+        const gx = w / 2 + ((gC - cam.cx) - (gR - cam.cy)) * ha;
+        const gy = h / 2 + ((gC - cam.cx) + (gR - cam.cy)) * hb - tileElevationPx(city, rr, cc, zoom);
+        diamond(ctx, gx, gy, ha * 0.97, hb * 0.97);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
     // contorno esterno del lotto n×n con tratteggio che scorre (evidenzia lo spazio occupato)
     const zk = Math.max(0.7, Math.min(1.35, zoom));
     const dash = 8 * Math.max(0.6, zoom);

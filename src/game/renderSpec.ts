@@ -313,6 +313,9 @@ export const FEEDBACK = {
   footOkStroke: 'rgba(190, 255, 208, 0.98)',
   footBadFill: 'rgba(250, 96, 96, 0.44)',
   footBadStroke: 'rgba(255, 176, 176, 0.98)',
+  /** maglia dei tile dell'impronta: separa i tile n×n (2×2 = quattro rombi) */
+  footGridOk: 'rgba(220, 255, 230, 0.6)',
+  footGridBad: 'rgba(255, 205, 205, 0.6)',
   footOkLabelFill: 'rgba(14, 60, 32, 0.94)',
   footOkLabelStroke: 'rgba(170, 255, 190, 0.98)',
   footBadLabelFill: 'rgba(78, 14, 14, 0.94)',

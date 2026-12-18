@@ -225,7 +225,16 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   blocco). Test: «feedback: il fantasma è ritagliato dentro l'impronta (niente
   ombra fuori dal lotto)» e «feedback: in vista ruotata il fantasma coincide
   con l'edificio posato (quota compresa)» in `scenecheck.js`. Vedi anche il
-  blocco `FEEDBACK` qui sotto. Test:
+  blocco `FEEDBACK` qui sotto.
+  **Maglia dei tile e origine sotto il cursore**: `FEEDBACK.footGridOk`/
+  `footGridBad` disegnano la maglia dei singoli tile dell'impronta (un rombo
+  per tile: un 2×2 mostra quattro rombi, un 3×3 nove), così la misura si legge
+  a colpo d'occhio; l'origine dell'impronta è il tile sotto il cursore (niente
+  scatto a una griglia n×n in `canPlaceBuilding`/`canPlaceCustomBuilding`),
+  quindi un 2×2 si posa anche negli angoli delle strade. Test:
+  «feedback: la maglia dell'impronta separa i tile n×n (griglia chiara)» in
+  `scenecheck.js`; «impronta: niente griglia n×n, l'origine è il tile del
+  cursore anche se dispari» in `tests/engine.test.ts`. Test:
   «rendering: feedback di piazzamento» in `tests/engine.test.ts` e cinque
   verifiche «feedback: …» in `scenecheck.js`; verifica visiva con anteprima di
   trascinamento valido, bloccato, neutro e impronta valida e bloccata.

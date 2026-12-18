@@ -4653,140 +4653,154 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </div>
         )}
       </div>
-      <footer className={`relative z-30 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#e6ebff] via-[#b9c7f3] to-[#859cdc] px-2 py-1.5 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)] [&_button]:whitespace-nowrap ${hideUi ? 'hidden' : ''}`}>
-        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <span className="text-base drop-shadow">🏙️</span>
-          <span className="max-w-[10rem] truncate text-sm font-bold tracking-tight text-[#0f1b3d]">{meta?.name ?? 'City'}</span>
-          <span className="hidden rounded border border-[#5f78b8]/40 bg-white/40 px-1.5 py-0.5 text-[11px] text-[#253a6a] md:inline">
-            sector ({meta?.sx},{meta?.sy}) · {meta?.region}
-          </span>
-          <button
-            onClick={() => setPopChartOpen(true)}
-            title="Residents living in the city — click for the population trend"
-            className="shrink-0 rounded border border-[#4a64a8]/45 bg-white/55 px-2 py-0.5 text-xs font-extrabold text-[#14224c] transition hover:border-sky-500/70 hover:bg-white/85"
-          >
-            📈 Pop: {Math.round(s.population).toLocaleString('en-US')}
-          </button>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm tabular-nums">
-          <span className="rounded border border-[#4a64a8]/45 bg-white/45 px-2 py-0.5 text-xs font-semibold text-[#18264f]">{MONTHS[city.month]} {city.year}</span>
-          <span className={`rounded border border-[#b8862a]/50 bg-[#fff4c8]/70 px-2 py-0.5 text-xs font-extrabold ${fundsColor === 'text-rose-300' ? 'text-rose-700' : 'text-[#6a4a10]'}`}>§ {Math.round(city.funds).toLocaleString('en-US')}</span>
-          <span className="hidden text-[11px] font-semibold text-emerald-800 sm:inline">+{s.income}</span>
-          <span className="hidden text-[11px] font-semibold text-rose-800 sm:inline">−{s.expenses}</span>
-          <MiniRci rci={city.rci} onOpen={cycleDemandOverlay} />
-        </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-          <div className="flex overflow-hidden rounded-lg border border-white/10" data-tut="speed">
-            {([0, 1, 2, 3] as const).map((sp) => (
-              <button
-                key={sp}
-                onClick={() => setSpeed(sp)}
-                disabled={!!city.activeDisaster && sp > 1}
-                title={sp === 0 ? 'Pause' : city.activeDisaster && sp > 1 ? 'Speed is locked during a disaster' : `Speed ${sp}`}
-                className={`px-2 py-1 text-xs transition ${runSpeed === sp ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/40 text-[#d6e9fa] hover:from-[#a9bbf4]'} ${city.activeDisaster && sp > 1 ? 'cursor-not-allowed opacity-40' : ''}`}
-              >
-                {sp === 0 ? '❚❚' : '▶'.repeat(sp)}
-              </button>
-            ))}
+      <footer className={`relative z-30 flex shrink-0 flex-col gap-1.5 border-t-2 border-[#4a64a8] bg-gradient-to-b from-[#eef2ff] via-[#c3cff5] to-[#93a8e2] px-2.5 py-2 text-[#0f1b3d] shadow-[0_-3px_10px_rgba(20,30,70,0.45)] ${hideUi ? 'hidden' : ''}`}>
+        {/* Riga 1: stato della città, fondi e simulazione */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="flex min-w-0 shrink items-center gap-2">
+            <span className="shrink-0 text-base drop-shadow">🏙️</span>
+            <span className="max-w-[12rem] truncate text-sm font-bold tracking-tight text-[#0f1b3d]" title={meta?.name ?? 'City'}>{meta?.name ?? 'City'}</span>
+            <span className="hidden shrink-0 whitespace-nowrap rounded border border-[#5f78b8]/45 bg-white/55 px-1.5 py-0.5 text-[10px] font-semibold text-[#253a6a] lg:inline">
+              sector ({meta?.sx},{meta?.sy}) · {meta?.region}
+            </span>
           </div>
-          <button
-            onClick={() => void save()}
-            className={`rounded border px-2.5 py-1 text-xs transition ${
-              saveState === 'error' ? 'border-rose-300/50 bg-rose-500/25 text-rose-100'
-                : saveState === 'saved' ? 'border-[#9ad9a2]/40 bg-[#2f7a4c]/40 text-[#d9f5df]'
-                : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'
-            }`}
-          >
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : saveState === 'error' ? 'Retry save' : 'Save'}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <button
+              onClick={() => setPopChartOpen(true)}
+              title="Residents living in the city — click for the population trend"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#4a64a8]/45 bg-white/75 px-2 py-1 text-[11px] font-extrabold leading-none text-[#14224c] transition hover:bg-white"
+            >
+              📈 Pop: {Math.round(s.population).toLocaleString('en-US')}
+            </button>
+            <span className="rounded-md border border-[#4a64a8]/45 bg-white/65 px-2 py-1 text-[11px] font-semibold leading-none tabular-nums text-[#18264f]">{MONTHS[city.month]} {city.year}</span>
+            <span className={`rounded-md border border-[#b8862a]/55 bg-[#fff4c8]/90 px-2 py-1 text-[11px] font-extrabold leading-none tabular-nums ${fundsColor === 'text-rose-300' ? 'text-rose-700' : 'text-[#6a4a10]'}`}>§ {Math.round(city.funds).toLocaleString('en-US')}</span>
+            <span className="hidden rounded-md border border-emerald-700/25 bg-emerald-50/80 px-1.5 py-1 text-[10px] font-bold leading-none tabular-nums text-emerald-800 sm:inline">+{s.income}</span>
+            <span className="hidden rounded-md border border-rose-700/25 bg-rose-50/80 px-1.5 py-1 text-[10px] font-bold leading-none tabular-nums text-rose-800 sm:inline">−{s.expenses}</span>
+            <MiniRci rci={city.rci} onOpen={cycleDemandOverlay} />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 overflow-hidden rounded-md border border-[#4a64a8]/55 bg-white/40" data-tut="speed">
+              {([0, 1, 2, 3] as const).map((sp) => (
+                <button
+                  key={sp}
+                  onClick={() => setSpeed(sp)}
+                  disabled={!!city.activeDisaster && sp > 1}
+                  title={sp === 0 ? 'Pause' : city.activeDisaster && sp > 1 ? 'Speed is locked during a disaster' : `Speed ${sp}`}
+                  className={`inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap px-2 text-[11px] leading-none transition ${runSpeed === sp ? 'bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] font-bold text-[#3a2808]' : 'text-[#14224c] hover:bg-white/70'} ${city.activeDisaster && sp > 1 ? 'cursor-not-allowed opacity-40' : ''}`}
+                >
+                  {sp === 0 ? '❚❚' : '▶'.repeat(sp)}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => void save()}
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold leading-none transition ${
+                saveState === 'error' ? 'border-rose-400 bg-rose-100 text-rose-800'
+                  : saveState === 'saved' ? 'border-emerald-500/60 bg-emerald-100 text-emerald-800'
+                    : 'border-[#4a64a8]/55 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'
+              }`}
+            >
+              {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : saveState === 'error' ? 'Retry save' : '💾 Save'}
+            </button>
+          </div>
+        </div>
+        {/* Riga 2: menu e finestre */}
+        <div className="flex flex-wrap items-center gap-1 border-t border-[#5f78b8]/35 pt-1.5">
           <button
             onClick={() => setHelpOpen(true)}
             title="Game controls (SimCity 3000 style)"
-            className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] px-2 py-1 text-[11px] font-semibold leading-none text-[#14224c] shadow-sm transition hover:from-white hover:to-[#cbd7fa]"
           >
-            Controls
+            ❔ Controls
           </button>
           <button
             onClick={() => setAdvisorsOpen((v) => !v)}
-            className={`rounded border px-2.5 py-1 text-xs transition ${advisorsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${advisorsOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
-            Advisors
+            🧑‍💼 Advisors
           </button>
           <button
             onClick={() => setNeighborsOpen((v) => !v)}
             title="Neighbors: connections, deals and Meet with neighbor"
-            className={`rounded border px-2.5 py-1 text-xs transition ${neighborsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${neighborsOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
             🤝 Neighbors
           </button>
           <button
             onClick={() => setArchitectOpen(true)}
-            className={`rounded border px-2.5 py-1 text-xs transition ${architectOpen || architectPlace !== null ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${architectOpen || architectPlace !== null ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
             🏗️ Architect
           </button>
           <button
             onClick={() => setExchangeOpen(true)}
             title="Exchange: share and download cities, scenarios and buildings"
-            className={`rounded border px-2.5 py-1 text-xs transition ${exchangeOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${exchangeOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
             🌐 Exchange
           </button>
           <button
             onClick={() => setScenarioOpen(true)}
-            className={`rounded border px-2.5 py-1 text-xs transition ${scenarioOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : city.scenario?.status === 'active' ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${scenarioOpen || city.scenario?.status === 'active' ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
             🎯 Scenario{city.scenario ? (city.scenario.status === 'won' ? ' ✓' : city.scenario.status === 'lost' ? ' ✕' : ' ●') : ''}
           </button>
           <button
             data-tut="budget"
             onClick={() => setBudgetOpen((v) => !v)}
-            className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${budgetOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
-            Budget
+            💰 Budget
           </button>
           <button
-            onClick={openCityOptions}
+            onClick={() => openCityOptions()}
             title="City options: mayor, difficulty, start year, disasters, auto budget and graphics"
-            className={`rounded border px-2.5 py-1 text-xs transition ${optionsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${optionsOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
-            City options
+            ⚙️ City options
           </button>
           <button
             onClick={() => setPrefsOpen(true)}
             title="Preferences: performance, general, sound"
-            className={`rounded border px-2.5 py-1 text-xs transition ${prefsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${prefsOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
-            Preferences
+            🎛️ Preferences
           </button>
           <button
             data-tut="layers"
             onClick={() => { setLayersOpen((v) => !v); setSnapOpen(false); }}
             title="View City Layers: above ground, underground, data views, terrain grid, use as mini-map"
-            className={`rounded border px-2.5 py-1 text-xs transition ${layersOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-semibold leading-none shadow-sm transition ${layersOpen ? 'border-[#c99424] bg-gradient-to-b from-[#ffe98f] to-[#f0c24e] text-[#3a2808]' : 'border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'}`}
           >
-            Layers
+            🗂️ Layers
           </button>
           <button
             onClick={() => { setSnapOpen(true); setLayersOpen(false); }}
             title="Snapshot album: capture the city view, caption and keep it"
-            className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] px-2 py-1 text-[11px] font-semibold leading-none text-[#14224c] shadow-sm transition hover:from-white hover:to-[#cbd7fa]"
           >
             📷 Snapshot
           </button>
           <button
             onClick={() => setHideUi(true)}
             title="Hide toolbars"
-            className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] px-2 py-1 text-[11px] font-semibold leading-none text-[#14224c] shadow-sm transition hover:from-white hover:to-[#cbd7fa]"
           >
             ▣ Hide UI
           </button>
-          <button onClick={() => void leave()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
-            ← Region
-          </button>
-          <button onClick={() => void leaveAndLogout()} className="rounded border border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] px-2.5 py-1 text-xs text-white transition hover:from-[#a9bbf4]">
-            Exit
-          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              onClick={() => void leave()}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] px-2 py-1 text-[11px] font-semibold leading-none text-[#14224c] shadow-sm transition hover:from-white hover:to-[#cbd7fa]"
+            >
+              ← Region
+            </button>
+            <button
+              onClick={() => void leaveAndLogout()}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#5f78b8]/60 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] px-2 py-1 text-[11px] font-semibold leading-none text-[#14224c] shadow-sm transition hover:from-white hover:to-[#cbd7fa]"
+            >
+              🚪 Exit
+            </button>
+          </div>
         </div>
       </footer>
     </div>

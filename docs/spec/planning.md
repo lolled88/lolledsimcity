@@ -18,6 +18,12 @@ Development pp. 174-195; Land Value pp. 197-213.
 - **Land value** sale con parchi, servizi, centro città, monumenti, aliquote
   basse e spazio pulito; scende con inquinamento, traffico, rifiuti, business
   (casinò, prigione) e lontananza dal centro.
+- **Edifici n×n** (anche dell'architetto): l'origine è il **tile sotto il
+  cursore**, senza scatto a una griglia n×n; tutti i tile n×n devono essere
+  vuoti e costruibili (niente acqua, roccia, neve, strade, rotte regionali),
+  così un 2×2 entra anche negli angoli delle strade. L'anteprima mostra la
+  maglia dei singoli tile (un rombo per tile) e il piazzamento usa la stessa
+  origine: nessuno scatto di un tile vicino alle strade.
 - **Domanda RCI**: residenziale cresce con i posti di lavoro liberi, commerciale
   con la popolazione e il turismo (aeroporto), industriale con sussidi e merci
   (porto, commercio regionale); le tasse la abbassano.
@@ -84,7 +90,11 @@ tre aree restano dentro il totale», «lotti: le case residenziali di livello 1
 coprono al massimo 1×2 o 2×1», «regione: i lotti coprono tutto 64×64 senza
 sovrapposizioni», «città: la difficoltà decide fondi, domanda e approvazione»,
 «bilancio: le zone hanno costo e capacità per livello crescenti», «bilancio:
-soglie di RCI, valore del terreno, aura e approvazione sono sensate».
+soglie di RCI, valore del terreno, aura e approvazione sono sensate»,
+«impronta: niente griglia n×n, l'origine è il tile del cursore anche se
+dispari» (e i casi «impronta: l'inceneritore è 3×3 e l'origine è il tile sotto
+il cursore», «impronta: anche l'edificio dell'architetto mostra origine e
+misura»).
 In WP-05 si aggiungono: «discarica a zona: 3×3 (minimo 2×2), capacità 1.500 per
 tile, blocco ruspa e de-zone con rifiuti», «aeroporto a zona: minimo 5×3, strada
 accanto, inventato nel 1915; da acceso dà 500 posti e più domanda C», «porto a

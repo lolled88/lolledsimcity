@@ -1041,17 +1041,19 @@ export class City {
   }
 
   /**
-   * Controlla dove verrebbe agganciato un edificio e se si può piazzare lì:
-   * usato dal motore e dall'anteprima dell'impronta a terra (misura n×n).
+   * Controlla dove verrebbe posato un edificio e se si può piazzare lì:
+   * l'origine è il tile sotto il cursore (niente scatto a una griglia n×n,
+   * così un 2×2 entra anche negli angoli delle strade); usato dal motore e
+   * dall'anteprima dell'impronta a terra (misura n×n).
    */
   canPlaceBuilding(key: Exclude<BuildingKey, ZoneType>, row: number, col: number): BuildingPlan {
     const bt = buildingType(key);
     const n = bt.size;
     if (!this.inBounds(row, col)) return { ok: false, origin: { row, col }, size: n, message: 'Outside the city limits' };
-    const o = Math.floor(row / n) * n * MAP_W + Math.floor(col / n) * n;
-    const rows = Math.floor(o / MAP_W);
-    const cols = o % MAP_W;
+    const rows = row;
+    const cols = col;
     const origin = { row: rows, col: cols };
+    const o = rows * MAP_W + cols;
     const fail = (message: string): BuildingPlan => ({ ok: false, origin, size: n, message });
     // invenzioni (pp. 50-53, 185-193): prima dell'anno di invenzione non si costruisce
     const invented = inventionYear(key);
@@ -1146,15 +1148,14 @@ export class City {
     return false;
   }
 
-  /** Controlla dove verrebbe agganciato un edificio dell'architetto (per l'anteprima). */
+  /** Controlla dove verrebbe posato un edificio dell'architetto (origine = tile del cursore). */
   canPlaceCustomBuilding(id: number, row: number, col: number): BuildingPlan {
     const cb = this.customBuildings.find((b) => b.id === id);
     if (!cb) return { ok: false, origin: { row, col }, size: 1, message: 'Custom building not found' };
     const n = cb.size;
     if (!this.inBounds(row, col)) return { ok: false, origin: { row, col }, size: n, message: 'Outside the city limits' };
-    const o = Math.floor(row / n) * n * MAP_W + Math.floor(col / n) * n;
-    const rows = Math.floor(o / MAP_W);
-    const cols = o % MAP_W;
+    const rows = row;
+    const cols = col;
     const origin = { row: rows, col: cols };
     const fail = (message: string): BuildingPlan => ({ ok: false, origin, size: n, message });
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {

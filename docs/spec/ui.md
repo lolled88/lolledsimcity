@@ -36,9 +36,14 @@ pp. 63-65; View Data pp. 65-67.
   Anche la finestra Rewards segna il regalo come non più disponibile.
 
 ## Cosa c'è oggi
-- `CityGame.tsx`: barra in basso con nome, settore, popolazione, fondi, data,
-  RCI, velocità, Budget, City options, Preferences, **Layers**, **📷 Snapshot**
-  e **▣ Hide UI**; palette a destra (View, Landscape, Zones, Transport,
+- `CityGame.tsx`: barra in basso su **due righe** chiare: la prima con icona,
+  nome della città, settore, popolazione, data, fondi, entrate/uscite, RCI,
+  velocità e salvataggio; la seconda con i menu (Controls, Advisors, Neighbors,
+  Architect, Exchange, Scenario, Budget, City options, Preferences, Layers,
+  Snapshot, Hide UI) e a destra Region ed Exit. I pulsanti non si schiacciano
+  (`shrink-0`, testo `whitespace-nowrap`), hanno testo scuro leggibile e stato
+  attivo giallo con testo scuro; la riga dei menu va a capo se non ci sta.
+  Palette a destra (View, Landscape, Zones, Transport,
   Utilities, Civic, Specials, Emergency, Demolish) con sottosezioni; pannello
   **Budget & ordinances** a due facciate **Income** / **Expenditures**
   (`budgetTab`): Income con proiezione di fine anno (verde/rosso), tasse,
@@ -219,8 +224,8 @@ pp. 63-65; View Data pp. 65-67.
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
 - Impaginazione: la mappa (canvas, palette, pannello dati, minimappa, ticker,
   riquadri di aiuto e finestre) sta in un'area che finisce sopra il **footer**;
-  il footer è in flusso e va a capo (`flex-wrap`) quando i pulsanti non ci
-  stanno, senza schiacciarsi né coprire il resto; il pannello «City data» ha
+  il footer è in flusso a colonna con due righe (`flex-wrap` in ciascuna), non
+  si schiaccia e non copre il resto; il pannello «City data» ha
   l'altezza massima con scorrimento (`max-h-[calc(100%-12rem)]`) e non finisce
   dietro la minimappa; il riquadro dello strumento sta a sinistra della
   minimappa (`right-[9.5rem]`); il ticker è centrato nello spazio libero a
