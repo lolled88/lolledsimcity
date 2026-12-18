@@ -369,6 +369,15 @@ export const FACADE = {
   speckShade: 'rgba(40, 42, 46, 0.16)',
   pathColor: 'rgba(214, 202, 178, 0.95)',
   pathEdge: 'rgba(120, 110, 92, 0.4)',
+  /** archetipi: staccionata, ghisa delle scale antincendio, serbatoio d'acqua e gradini */
+  fence: [232, 228, 216] as Rgb,
+  fenceShade: [190, 184, 170] as Rgb,
+  iron: 'rgba(46, 52, 60, 0.85)',
+  ironLight: 'rgba(210, 216, 222, 0.8)',
+  tankWood: [136, 100, 74] as Rgb,
+  tankRoof: [106, 85, 64] as Rgb,
+  porchStep: 'rgba(206, 200, 186, 0.95)',
+  neonFrame: 'rgba(20, 24, 30, 0.9)',
 } as const;
 
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */

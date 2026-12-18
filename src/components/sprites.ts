@@ -740,6 +740,173 @@ function signBoard(g: G, x: number, y: number, w: number, h: number, col: RGB) {
   for (let k = 0; k < 3; k++) g.fillRect(x - w * 0.36 + k * w * 0.27, y + h * 0.32, w * 0.16, h * 0.36);
 }
 
+/** Portico d'ingresso: tettoia spiovente, pali, ringhiera e gradini sulla facciata in ombra. */
+function porch(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, wall: RGB, roof: RGB) {
+  const P = (t: number, v: number, out = 0): P => {
+    const p = facePoint(1, cx, cyBase, ha, hb, h, t, v);
+    return [p[0] + out * 1.6, p[1] + out * 2.8];
+  };
+  // tettoia spiovente
+  g.fillStyle = css(shade(roof, 0.92));
+  quad(g, [P(0.28, 0.56, 0), P(0.72, 0.56, 0), P(0.72, 0.62, 1), P(0.28, 0.62, 1)]);
+  g.fill();
+  g.strokeStyle = 'rgba(24, 18, 14, 0.4)';
+  g.lineWidth = 0.9;
+  linef(g, P(0.28, 0.62, 1), P(0.72, 0.62, 1));
+  // pali, ringhiera e gradini
+  g.strokeStyle = css(shade(wall, 0.72));
+  g.lineWidth = 1.5;
+  linef(g, P(0.3, 0.62, 1), P(0.3, 1, 1));
+  linef(g, P(0.7, 0.62, 1), P(0.7, 1, 1));
+  g.lineWidth = 1;
+  linef(g, P(0.3, 0.78, 1), P(0.7, 0.78, 1));
+  g.fillStyle = FACADE.porchStep;
+  quad(g, [P(0.36, 0.98, 0), P(0.64, 0.98, 0), P(0.64, 1.05, 0.5), P(0.36, 1.05, 0.5)]);
+  g.fill();
+}
+
+/** Staccionata lungo i due lati in primo piano del lotto. */
+function picketFence(g: G, ha: number, hb: number, inset = 0.86) {
+  const x0 = ha * inset, x2 = -ha * inset, ym = hb * inset;
+  g.strokeStyle = css(FACADE.fence);
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(x2, 0);
+  g.lineTo(0, ym);
+  g.lineTo(x0, 0);
+  g.stroke();
+  g.strokeStyle = css(FACADE.fenceShade);
+  g.lineWidth = 0.8;
+  g.beginPath();
+  g.moveTo(x2, -2.4);
+  g.lineTo(0, ym - 2.4);
+  g.lineTo(x0, -2.4);
+  g.stroke();
+  g.fillStyle = css(FACADE.fenceShade);
+  for (let k = 0; k <= 8; k++) {
+    const rightSide = k <= 4;
+    const f = (k % 4) / 4;
+    const px = rightSide ? x0 + (0 - x0) * f : 0 + (x2 - 0) * f;
+    const py = rightSide ? ym * f : ym * (1 - f);
+    g.fillRect(px - 0.6, py - 3.2, 1.2, 3.4);
+  }
+}
+
+/** Scala antincendio in ghisa sul lato in ombra: ballatoi, ringhiere e rampe a zigzag. */
+function fireEscape(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, floors: number) {
+  const t0 = 0.58, t1 = 0.84;
+  const fOf = (f: number) => (f + 0.6) / (floors + 1.4);
+  g.strokeStyle = FACADE.iron;
+  g.lineWidth = 1.1;
+  for (let f = 1; f <= floors; f++) {
+    const v = fOf(f);
+    const a = facePoint(1, cx, cyBase, ha, hb, h, t0, v);
+    const b = facePoint(1, cx, cyBase, ha, hb, h, t1, v);
+    g.beginPath();
+    g.moveTo(a[0] + 2.4, a[1] + 2);
+    g.lineTo(b[0] + 2.4, b[1] + 2);
+    g.moveTo(a[0] + 2.4, a[1] - 2.8);
+    g.lineTo(b[0] + 2.4, b[1] - 2.8);
+    g.stroke();
+    for (const t of [t0 + 0.03, t1 - 0.03]) {
+      const p = facePoint(1, cx, cyBase, ha, hb, h, t, v);
+      g.beginPath();
+      g.moveTo(p[0] + 2.4, p[1] + 2);
+      g.lineTo(p[0] + 2.4, p[1] - 2.8);
+      g.stroke();
+    }
+    if (f > 1) {
+      const c = facePoint(1, cx, cyBase, ha, hb, h, t0 + 0.04, v);
+      const d = facePoint(1, cx, cyBase, ha, hb, h, t1 - 0.04, fOf(f - 1));
+      g.beginPath();
+      g.moveTo(c[0] + 2.4, c[1] - 2.4);
+      g.lineTo(d[0] + 2.4, d[1] + 1.4);
+      g.stroke();
+    }
+  }
+}
+
+/** Tenda a righe del negozio sulla facciata in ombra. */
+function stripedAwning(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, col1: RGB, col2: RGB) {
+  const stripes = 6;
+  const a0 = 0.06, a1 = 0.94, v0 = 0.6, d = 2.6;
+  for (let k = 0; k < stripes; k++) {
+    const t0 = a0 + (a1 - a0) * (k / stripes);
+    const t1 = a0 + (a1 - a0) * ((k + 1) / stripes);
+    const p0 = facePoint(1, cx, cyBase, ha, hb, h, t0, v0);
+    const p1 = facePoint(1, cx, cyBase, ha, hb, h, t1, v0);
+    g.fillStyle = css(k % 2 === 0 ? col1 : col2);
+    quad(g, [[p0[0] + d, p0[1] + 1.5], [p1[0] + d, p1[1] + 1.5], [p1[0], p1[1]], [p0[0], p0[1]]]);
+    g.fill();
+  }
+  g.strokeStyle = 'rgba(24, 18, 14, 0.35)';
+  g.lineWidth = 0.8;
+  const e0 = facePoint(1, cx, cyBase, ha, hb, h, a0, v0);
+  const e1 = facePoint(1, cx, cyBase, ha, hb, h, a1, v0);
+  linef(g, [e0[0] + d, e0[1] + 1.5], [e1[0] + d, e1[1] + 1.5]);
+}
+
+/** Insegna al neon: riquadro scuro, lettere accese e bordo luminoso (anche a colonna). */
+function neonSign(g: G, x: number, y: number, w: number, h: number, col: RGB, vertical = false) {
+  g.fillStyle = FACADE.neonFrame;
+  g.fillRect(x - w / 2 - 1.4, y - h - 1.4, w + 2.8, h + 2.8);
+  g.fillStyle = css(col);
+  if (vertical) {
+    const n = Math.max(2, Math.round(h / Math.max(2.4, w * 0.8)));
+    for (let k = 0; k < n; k++) g.fillRect(x - w * 0.3, y - h + (k + 0.2) * (h / n), w * 0.6, (h / n) * 0.6);
+  } else {
+    g.fillRect(x - w * 0.36, y - h * 0.66, w * 0.72, h * 0.32);
+  }
+  g.fillStyle = DETAILS.signGlow;
+  g.fillRect(x - w / 2 - 1.8, y - h - 1.8, w + 3.6, 1.2);
+}
+
+/** Serbatoio d'acqua in legno su gambe d'acciaio (tetti di palazzi e capannoni). */
+function waterTower(g: G, x: number, y: number, r: number, h: number) {
+  g.fillStyle = 'rgba(8, 18, 32, 0.18)';
+  g.beginPath(); g.ellipse(x + 2, y + 1, r * 1.1, r * 0.5, 0, 0, Math.PI * 2); g.fill();
+  // gambe e tiranti
+  g.strokeStyle = '#5a6068';
+  g.lineWidth = 1.2;
+  for (const dx of [-r * 0.62, r * 0.62]) {
+    g.beginPath(); g.moveTo(x + dx, y); g.lineTo(x + dx * 0.82, y - h * 0.42); g.stroke();
+  }
+  g.beginPath();
+  g.moveTo(x - r * 0.62, y); g.lineTo(x + r * 0.5, y - h * 0.42);
+  g.moveTo(x + r * 0.62, y); g.lineTo(x - r * 0.5, y - h * 0.42);
+  g.stroke();
+  // serbatoio con cerchi e tetto conico
+  cylinder(g, x, y - h * 0.42, r, h * 0.58, FACADE.tankWood, { cap: shade(FACADE.tankWood, 0.8) });
+  g.strokeStyle = 'rgba(40, 30, 24, 0.6)';
+  g.lineWidth = 1;
+  for (const k of [0.3, 0.62]) {
+    g.beginPath(); g.ellipse(x, y - h * 0.42 - h * 0.58 * k, r, r * 0.36, 0, Math.PI, 0, true); g.stroke();
+  }
+  g.fillStyle = css(FACADE.tankRoof);
+  g.beginPath();
+  g.moveTo(x - r, y - h);
+  g.lineTo(x, y - h * 1.3);
+  g.lineTo(x + r, y - h);
+  g.closePath();
+  g.fill();
+}
+
+/** Tetto a denti di sega: vetrate inclinate e falde scure alternate. */
+function sawtoothRoof(g: G, cx: number, cyTop: number, ha: number, hb: number, teeth: number, col: RGB) {
+  for (let k = 0; k < teeth; k++) {
+    const f0 = k / teeth, f1 = (k + 1) / teeth;
+    const a: P = [cx - ha + 2 * ha * f0, cyTop - hb + 2 * hb * f0];
+    const b: P = [cx - ha + 2 * ha * f1, cyTop - hb + 2 * hb * f1];
+    const lift = 7;
+    g.fillStyle = 'rgba(150, 196, 224, 0.72)';
+    quad(g, [a, b, [b[0], b[1] - lift], [a[0], a[1] - lift]]);
+    g.fill();
+    g.fillStyle = css(shade(col, k % 2 === 0 ? 0.9 : 0.78));
+    quad(g, [a, [a[0], a[1] - lift], [b[0], b[1] - lift], b]);
+    g.fill();
+  }
+}
+
 /** Siepe lungo un percorso. */
 function hedge(g: G, pts: P[], col: RGB = [58, 116, 64], thick = 3) {
   g.strokeStyle = css(col);
@@ -879,6 +1046,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const cyTop = drawBox(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, two ? 3 : 2, two ? 2 : 1, winOpts(v + level * 5));
     door(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, roof);
+    porch(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, wall, roof);
     gableRoof(g, -ha * 0.1, cyTop, bha * 1.04, bhb * 1.04, two ? 12 : 10, roof, true);
     if (two || rich) antenna(g, -ha * 0.1 + bha * 0.22, cyTop - (two ? 12 : 10), DETAILS.antennaHeight);
     if (rich) dormer(g, -ha * 0.1 + bha * 0.25, cyTop - bhb * 0.25 - 6, bha, bhb, roof, wall);
@@ -904,6 +1072,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const cyTop = drawBox(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, 2, two ? 2 : 1, winOpts(v + 5));
     door(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, roof);
+    porch(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, wall, roof);
     gableRoof(g, -ha * 0.18, cyTop, bha * 1.04, bhb * 1.04, 11, roof, true);
     if (two || rich) antenna(g, -ha * 0.18 + bha * 0.22, cyTop - 11, DETAILS.antennaHeight);
     if (rich) dormer(g, -ha * 0.18 + bha * 0.25, cyTop - bhb * 0.25 - 5.5, bha, bhb, roof, wall);
@@ -967,6 +1136,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const cyTop = drawBox(g, cx, cy, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, cx, cy, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 15));
     door(g, cx, cy, bha, bhb, bh, roof);
+    porch(g, cx, cy, bha, bhb, bh, wall, roof);
     pyramidRoof(g, cx, cyTop, bha * 1.06, bhb * 1.06, 11, roof);
     if (two || rich) antenna(g, cx + bha * 0.24, cyTop - 5, DETAILS.antennaHeight);
     if (rich) dormer(g, cx + bha * 0.22, cyTop - bhb * 0.3 - 4.5, bha, bhb, roof, wall);
@@ -977,11 +1147,15 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const bha = ha * 0.6, bhb = hb * 0.6;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.1, bhb * 1.1);
     const cyTop = drawBox(g, 0, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
+    porch(g, 0, -hb * 0.06, bha, bhb, bh, wall, roof);
     windowGrid(g, 0, -hb * 0.06, bha, bhb, bh, 3, 1, { ...winOpts(v + 17), padT: 0.12, padV: 0.22 });
     gableRoof(g, 0, cyTop, bha * 1.12, bhb * 1.12, 12, roof, true);
     if (two || rich) antenna(g, bha * 0.24, cyTop - 12, DETAILS.antennaHeight);
     cylinder(g, bha * 0.4, cyTop - 3, 2.4, 8, [150, 92, 72], { cap: [90, 80, 74] });
   }
+  // staccionata lungo i lati in primo piano e cassetta della posta sul vialetto
+  picketFence(g, ha, hb, rich ? 0.9 : 0.86);
+  drawBox(g, ha * 0.32, hb * 0.46, 1.8, 1.4, 3.4, [186, 74, 62], { top: [140, 58, 50] });
   // giardino: nelle case di pregio piscina, siepe e più alberi
   if (rich) {
     pool(g, ha * 0.52, hb * 0.36, ha * 0.13, hb * 0.09);
@@ -1014,6 +1188,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     drawBox(g, 0, 0, bha * 1.03, bhb * 1.03, 7, shade(body, 0.8), { top: null });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 3));
     balconies(g, 0, 0, bha, bhb, h, [0.32, 0.56]);
+    fireEscape(g, 0, 0, bha, bhb, h, 4);
     drawBox(g, 0, cyTop, bha * 0.97, bhb * 0.97, 2.6, shade(body, 1.06), { top: roof });
     roofParts(g, cyTop + 2.6, bha, bhb, v);
   } else if (style === 1) {
@@ -1024,6 +1199,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     drawBox(g, cx, 0, bha, bhb, h, body);
     windowGrid(g, cx, 0, bha, bhb, h, 3, 5, winOpts(v + 5));
     balconies(g, cx, 0, bha, bhb, h, [0.24, 0.44, 0.64]);
+    fireEscape(g, cx, 0, bha, bhb, h, 5);
     drawBox(g, cx - bha * 0.1, -bhb * 0.1, bha * 0.28, bhb * 0.28, 12, mixc(body, [170, 176, 182], 0.5), { top: roof });
     windowGrid(g, cx - bha * 0.1, -bhb * 0.1, bha * 0.28, bhb * 0.28, 12, 1, 2, winOpts(v + 7, 0.24, 0.16));
   } else if (style === 2) {
@@ -1065,6 +1241,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     const t2 = drawBox(g, 0, t1, ha * 0.6, hb * 0.6, 10, shade(body, 1.05));
     windowGrid(g, 0, t1, ha * 0.6, hb * 0.6, 10, 3, 2, winOpts(v + 17, 0.14, 0.16));
     drawBox(g, 0, t2, ha * 0.5, hb * 0.5, 2.4, shade(body, 1.06), { top: roof });
+    waterTower(g, ha * 0.34, t2 - 0.5, 5.5, 13);
   } else if (style === 6) {
     // palazzo con portico e tetto verde
     const bha = ha * 0.76, bhb = hb * 0.76, h = 34;
@@ -1280,6 +1457,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     entrance(g, 0, 0, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 0);
     awning(bha, bhb, h, shade(acc, 0.8), 1);
+    stripedAwning(g, 0, 0, bha, bhb, h, acc, [238, 234, 222]);
     drawBox(g, 0, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
     drawBox(g, bha * 0.3, cyTop - 2, 6, 3, 4.5, [170, 174, 178], { top: [140, 146, 152] });
     if (rich) signBoard(g, -bha * 0.2, cyTop - 9, 14, 5, acc);
@@ -1315,6 +1493,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     g.beginPath(); g.arc(ha * 0.52, cyTop - 12, 3.4, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#4a5058';
     g.fillRect(ha * 0.52 - 1, cyTop - 5, 2, 6);
+    neonSign(g, -bha * 0.9 - 4, cyTop + 4, 5.5, 12, acc, true);
   } else if (style === 3) {
     // stazione di servizio con pensilina
     shadowDiamond(g, 5, 1, ha * 0.88, hb * 0.88);
@@ -1343,6 +1522,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     windowGrid(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, 3, 2, winOpts(3, 2, v + 10, 0.42));
     entrance(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 1);
+    neonSign(g, -ha * 0.12 - bha - 4, cyTop + 4, 5.5, 11, acc, true);
     drawBox(g, -ha * 0.12, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
     // ombrelloni
     for (let k = 0; k < 3; k++) {
@@ -1372,6 +1552,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     entrance(g, 0, 0, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 0);
     signBoard(g, bha * 0.3, cyTop - 10, 20, 6, acc);
+    stripedAwning(g, 0, 0, bha, bhb, h, acc, [240, 236, 226]);
     if (rich) {
       // manichini in vetrina
       for (const ox of [-bha * 0.2, bha * 0.1]) {
@@ -1739,12 +1920,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     const bha = ha * 0.86, bhb = hb * 0.86, h = 14;
     shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
     const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
-    for (let k = 0; k < 2; k++) {
-      const ox = -bha * 0.5 + k * bha * 0.55;
-      g.fillStyle = css(shade(roof, 1.1 - k * 0.14));
-      quad(g, [[ox, cyTop], [ox + bha * 0.36, cyTop - 5], [ox + bha * 0.36, cyTop + 1], [ox, cyTop + 6]]);
-      g.fill();
-    }
+    sawtoothRoof(g, 0, cyTop, bha * 0.94, bhb * 0.94, 3, roof);
     dock(0, 0, bha, bhb, h);
     windowGrid(g, 0, 0, bha, bhb, h, 4, 1, winOpts(4, 1, v + 6));
     cylinder(g, -bha * 0.62, 0, 5, 12, [172, 176, 180], { cap: [198, 202, 206] });
@@ -1817,6 +1993,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     // deposito container con piazzale
     fillDiamond(g, 0, 0, ha * 0.92, hb * 0.92, 'rgba(196, 188, 168, 0.95)');
     containers(g, -ha * 0.08, -hb * 0.06, ha * 0.6, hb * 0.56, v + 2, 2, 3);
+    waterTower(g, ha * 0.52, hb * 0.04, 5, 13);
     smallTruck(g, ha * 0.58, hb * 0.44, v + 2);
     g.strokeStyle = 'rgba(228, 228, 220, 0.5)';
     g.lineWidth = 0.7;
@@ -1893,12 +2070,7 @@ function factory(g: G, ha: number, hb: number, v: number) {
     const bha = ha * 0.88, bhb = hb * 0.82, h = 18;
     shadowDiamond(g, 18, 5, bha * 1.08, bhb * 1.08);
     const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
-    for (let k = 0; k < 3; k++) {
-      const ox = -bha * 0.62 + k * bha * 0.42;
-      g.fillStyle = css(shade(roof, 1.12 - k * 0.08));
-      quad(g, [[ox, cyTop + hb * 0.3], [ox + bha * 0.3, cyTop - 6], [ox + bha * 0.3, cyTop + 0.5], [ox, cyTop + hb * 0.5 + 4]]);
-      g.fill();
-    }
+    sawtoothRoof(g, 0, cyTop, bha * 0.96, bhb * 0.92, 3, roof);
     windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 5));
     stack(-bha * 0.5, cyTop + 4, 4.6, 26);
     if (rich) signBoard(g, bha * 0.1, cyTop - 8, 18, 5.5, [58, 124, 190]);

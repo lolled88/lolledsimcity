@@ -280,6 +280,18 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   = 160)» in `tests/engine.test.ts` e verifiche «sprite: 160 varianti di zona …» e
   «sprite: lotti 2×2 con 10 temi di colore distinti» in `scenecheck.js`;
   verifica visiva dei 10 temi e di un quartiere in città.
+- **Archetipi di edifici (dettagli propri per stile)**: nuovi helper in
+  `sprites.ts` con colori in `FACADE` (`fence`, `fenceShade`, `iron`, `ironLight`,
+  `tankWood`, `tankRoof`, `porchStep`, `neonFrame`): `porch` (tettoia spiovente,
+  pali, ringhiera e gradini) sulle case stili 0, 2, 6 e 7; `picketFence` e
+  cassetta della posta su tutte le case; `fireEscape` (ballatoi, ringhiere e rampe
+  a zigzag in ghisa) sulle palazzine stili 0 e 1; `waterTower` (serbatoio in legno
+  su gambe d'acciaio con tetto conico) sulle palazzine stile 5, sui capannoni
+  stile 5 e sulle fabbriche stile 2; `stripedAwning` sui negozi stili 0 e 6;
+  `neonSign` (insegna a colonna o a riquadro con bordo luminoso) sui negozi stili
+  2, 4 e 6; `sawtoothRoof` (denti di sega vetrati) su capannoni stile 0 e
+  fabbriche stile 1. Test: campi `FACADE` nel caso «rendering: edifici» e sei
+  verifiche «archetipi: …» in `scenecheck.js`; verifica visiva dell'anteprima.
 
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),

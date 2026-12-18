@@ -4926,7 +4926,11 @@ async function main() {
       alphaOf(FACADE.kerbLight) === 0.34 && alphaOf(FACADE.kerbShade) === 0.42 &&
       FACADE.apronInset > FACADE.innerInset && FACADE.innerInset > 0.6 && FACADE.innerInset < 0.95 &&
       alphaOf(FACADE.ventShade) === 0.42 && alphaOf(FACADE.tarShade) === 0.5 &&
-      alphaOf(FACADE.pathColor) === 0.95,
+      alphaOf(FACADE.pathColor) === 0.95 &&
+      FACADE.fence.every((c) => c >= 0 && c <= 255) && luminance(FACADE.fence) > luminance(FACADE.fenceShade) &&
+      alphaOf(FACADE.iron) === 0.85 && alphaOf(FACADE.ironLight) === 0.8 &&
+      luminance(FACADE.tankWood) > luminance(FACADE.tankRoof) &&
+      alphaOf(FACADE.porchStep) === 0.95 && alphaOf(FACADE.neonFrame) === 0.9,
       FACADE);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
