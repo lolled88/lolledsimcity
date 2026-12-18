@@ -1,0 +1,142 @@
+# Piano di utilizzo delle grafiche estratte da SimCity 3000
+
+> **Premessa fondamentale.** Questo piano **non** prevede mai di copiare, modificare, ridistribuire o
+> committare asset del gioco originale. SimCity 3000 / Unlimited è proprietà di EA/Maxis e i suoi
+> sprite sono protetti da copyright. Il progetto Metropolis 3000 dichiara esplicitamente di essere
+> originale ("nessun asset, nome o dato del gioco originale: tutto è originale") e il piano di
+> sviluppo richiede "grafica procedurale" e "niente asset esterni" (vedi `README.md` e
+> `docs/piano-sviluppo-sc3000-unlimited.md`, §0 e §6). Gli asset estratti con
+> `tools/extract_sc3k.py` sono **materiale di studio locale**, fuori dal repository, e vanno usati
+> solo come riferimento per migliorare il nostro rendering procedurale. Eventuale modalità "bring
+> your own assets" è opzionale, locale, mai distribuita e a responsabilità dell'utente.
+
+## 1. Obiettivo
+
+Usare gli sprite/immagini estratti (≈ 66.000 grafiche in `out_full3/manifest.json`) come
+**riferimento visivo e tecnico** per:
+- migliorare la qualità, la coerenza e l'animazione della grafica procedurale esistente
+  (`src/components/sprites.ts`, `src/components/iso.ts`, `src/components/anim.ts`);
+- documentare le proporzioni isometriche, le palette, le ombre, i frame di animazione e le
+  variazioni stagionali del gioco originale, traducendole in primitive e parametri nostri;
+- (opzionale, avanzato) offrire un loader locale che, se l'utente possiede il gioco e ha estratto
+  gli asset, li usa come override con fallback procedurale.
+
+Non è obiettivo di questo piano spedire asset originali nel repository, nel bundle o nel deploy.
+
+## 2. Materiale di partenza
+
+- Estrattore: `tools/extract_sc3k.py` (committato, 0 errori su demo e gioco completo).
+- Output di riferimento: `/private/tmp/out_full3/` (66.337 grafiche) con `manifest.json`.
+- Rendering attuale: `src/components/sprites.ts` (sprite procedurali), `iso.ts` (canvas 2D isometrico),
+  `anim.ts` (animazioni traffico/pedoni/effetti), `roadPaint.ts`.
+
+## 3. Fasi di lavoro
+
+### Fase 0 — Censimento e indicizzazione (solo analisi, nessun codice di gioco)
+
+**R** — `out_full3/manifest.json` (66.337 voci).
+**A** — produrre una scheda `docs/spec/assets-reference.md` con:
+- tabella degli archivi sprite (`00000002_Residential` … `0000000B_Utilities`, `EffectSprites`,
+  `FireSprites`, `00000014_CityObjects`, `00000015_Boats`, `00000009_Landscape`,
+  `0000000A_Landmarks`, `00000007_People`, `00000006_Vehicles`, `00000005_Roads`,
+  `00000010_Smoke`, `00000008_Other`) con conteggio, dimensioni min/max, palette dominante;
+- per ogni edificio di zona (R/C/I livelli 1–4) e servizio civico: quante varianti, rotazioni,
+  frame di animazione, dimensione in tile;
+- dimensioni isometriche ricorrenti (8/16/32/64/128 px) e rapporto altezza/larghezza;
+- colori ricorrenti (asfalto, tetti, facciate, acqua, erba) estratti come palette approssimate
+  (valori medi, non copia pixel-per-pixel);
+- effetti (`EffectSprites`, `FireSprites`, `Smoke`) con numero di frame e durata stimata.
+**G** — nessun codice toccato; solo documentazione.
+**T** — script di analisi Python su `manifest.json` + campionamento immagini (media colori, dimensioni).
+**D** — scheda committata, nessuna regressione.
+
+**Stato** — ✅ Fatto: `tools/analyze_sc3k_manifest.py` (analisi di `manifest.json` e campionamento PNG con Pillow, 8 livelli per canale) e scheda `docs/spec/assets-reference.md` con: struttura del manifest (66.337 voci, 0 errori, 0 file mancanti), tabella degli archivi sprite (conteggi, set, struttura, dimensioni, palette dominanti), struttura dei set (16 = 4 zoom × 4 rotazioni per edifici e oggetti, 20 = 5 zoom × 4 rotazioni per tasselli, veicoli 3 zoom × 4 rotazioni × 12 frame, pedoni 2 zoom × 8 direzioni × frame, effetti in ladder di zoom), lotti stimati per R/C/I e servizi (1×1…5×5) con classi di altezza, dimensioni isometriche ricorrenti (8/16/32/64/128 px, rapporto h/w), palette approssimate (asfalto, erba, acqua, sporco, ghiaia, camminamenti, siepi, tetti, facciate, paesaggio), effetti e animazioni (Smoke 23 frame × 5 zoom, EffectSprites 72 ladder in 9 famiglie, veicoli/pedoni/barche), limiti dell'analisi e comandi per rigenerare. Nessun asset nel repository; `FireSprites` non esiste in questa estrazione (segnalato nella scheda).
+
+### Fase 1 — Specifica visiva (regole, non asset)
+
+**R** — osservazione degli sprite estratti + manuale SC3000 (pp. 37–56, 63–67).
+**A** — scheda `docs/spec/rendering.md` con regole originali nostre:
+- griglia isometrica 2:1, tile base, altezza per livello, ombra portata (offset, opacità, sfocatura);
+- palette procedurale per zona/livello (colori derivati, non copiati), variazioni stagionali;
+- animazioni: frame rate, bobbing, rotazione ruote, fumo, bandiere, acqua;
+- LOD per zoom (soglie già presenti in `anim.ts`/`iso.ts`);
+- convenzioni di disegno (bordi, highlight, finestre, tetti, insegne).
+**G** — confronto con `sprites.ts`/`iso.ts` attuali.
+**S** — aggiornamento di `sprites.ts` e `iso.ts` per aderire alla specifica (solo primitive procedurali).
+**T** — `scenecheck.js` (rendering) + verifica visiva.
+**D** — test verdi, commit.
+
+### Fase 2 — Miglioramento procedurale degli edifici e del paesaggio
+
+**R** — Fase 0/1.
+**S** (incrementale, un tipo per commit):
+- edifici residenziali/commerciali/industriali per livello: facciate più ricche, finestre, balconi,
+  insegne, tetti a falde/terrazze, antenne, secondo la specifica (non sprite copiati);
+- strade: asfalto, segnaletica, marciapiedi, incroci, rampe, ponti (già parzialmente fatti),
+  miglioramento proporzioni e ombre;
+- paesaggio: alberi (specie per clima), erba, acqua, spiagge, rocce, neve;
+- effetti: fumo, fuoco, polvere, spruzzi, bandiere, luci notturne;
+- veicoli e pedoni: forme, animazioni, semafori.
+**T** — `scenecheck.js` con controlli nuovi per ogni elemento; `tsc`/`eslint`; verifica visiva.
+**D** — un commit per gruppo, deploy Vercel.
+
+### Fase 3 — Animazioni e feedback visivo
+
+**S** — migliorare `anim.ts`:
+- cicli di animazione coerenti con i frame osservati (senza copiare frame), interpolazione;
+- particelle per costruzione/demolizione, crescita lotti, disastri;
+- feedback di piazzamento (anteprima, costo vivo, errore).
+**T** — scenecheck + verifica visiva.
+**D** — commit.
+
+### Fase 4 (opzionale, avanzato) — Loader locale "bring your own assets"
+
+> Solo se si vuole permettere a chi possiede il gioco di vedere gli sprite originali come override.
+> Mai distribuito, mai committato, mai attivo di default.
+
+**S**:
+- modulo `src/game/assetOverride.ts` (o in `components/`) che, se presente una cartella locale
+  configurata dall'utente (via preferenze o variabile d'ambiente dev), carica PNG per chiave
+  logica (es. `residential.low.1`) e li usa al posto del procedurale; altrimenti fallback;
+- chiavi documentate, nessun asset nel repo;
+- disabilitato in produzione (Vercel) per default; solo dev/locale;
+- nessun riferimento a path del gioco originale nel codice spedito (solo chiavi astratte).
+**T** — test unitari del loader con fixture procedurali (non asset originali); test di fallback.
+**Rischi** — legali: l'utente è responsabile di possedere il gioco e di non ridistribuire.
+**D** — documentazione in `README.md` (sezione dev) + commit.
+
+### Fase 5 — Verifica finale e documentazione
+
+- `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`, `scenecheck.js`, e2e live;
+- aggiornamento di `docs/sc3000-analysis.md` (stato grafica) e `README.md`;
+- commit e deploy.
+
+## 4. Cosa NON fare
+
+- Non aggiungere file PNG/BMP/JPG del gioco originale a `public/`, `src/`, `docs/` o al repository.
+- Non committare `manifest.json` o output di estrazione.
+- Non distribuire asset originali in alcuna forma (bundle, release, screenshot pubblici che li
+  mostrino come prodotto).
+- Non copiare nomi proprietari (edifici, advisor, scenari) dal gioco originale; usare i nostri.
+
+## 5. Dipendenze e ordine
+
+Fase 0 → Fase 1 → Fase 2 (incrementale) → Fase 3 → Fase 5.
+Fase 4 è indipendente e opzionale; va fatta solo dopo Fase 1 e con revisione legale.
+
+## 6. Effort stimato
+
+- Fase 0: S (1–2 giorni)
+- Fase 1: M (2–4 giorni)
+- Fase 2: L–XL (2–4 settimane, incrementale)
+- Fase 3: M (3–5 giorni)
+- Fase 4: M (3–5 giorni, opzionale)
+- Fase 5: S (1 giorno)
+
+## 7. Prossimo passo consigliato
+
+La **Fase 0** è fatta (`docs/spec/assets-reference.md`, `tools/analyze_sc3k_manifest.py`).
+Il passo successivo è la **Fase 1**: scrivere `docs/spec/rendering.md` con le regole originali
+nostre (griglia isometrica 2:1, tile base, altezza per livello, ombra, palette procedurale per
+zona/livello, variazioni stagionali, animazioni, LOD) partendo dai numeri della scheda di
+riferimento, senza copiare asset.
