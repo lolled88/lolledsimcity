@@ -305,3 +305,12 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 3. **Facciate e tetti**: `drawBox` disegna corsi di mattoni sfalsati, una cornice sporgente sotto il tetto (fascia chiara a sinistra e in ombra a destra con riga scura sotto) e, sui tetti piani, il parapetto con luce, ombra e ombra interna; `windowGrid` aggiunge vetro più scuro a metà, riflesso del cielo in alto a sinistra e montanti a croce; nuovo `skylight` e `roofParts` con graniglia, lucernario e condotto dell'aria.
 4. **Palette e misura**: `ZONE_WALLS` e `ZONE_ROOFS` più calde e sature (meno bianchi slavati), edifici di zona disegnati al 112% (`ZONE_FILL` 1,12) con margini del canvas più ampi per non tagliare ombre e tetti.
 5. **Test**: 1 nuovo caso nel motore («rendering: edifici») e 4 verifiche `scenecheck.js` («edifici: …»); verifica visiva con l'anteprima di tutti gli edifici di zona per livello e variante e di un quartiere in città; `docs/spec/rendering.md`, `docs/piano-grafiche-estratte.md` e questo documento aggiornati.
+
+
+
+## 25. Revisione 22 — Edifici: 160 varianti e temi di colore
+
+1. **Varianti 10×** (`src/components/sprites.ts`): `ZONE_STYLES` 8, `ZONE_RICH_BANDS` 2, `ZONE_THEMES` 10, `ZONE_VARIANTS` 160 (da 16); `zoneVariant(style, rich, theme)` compone l'indice 0..159 e `variantStyle`/`variantRich`/`variantTheme` lo leggono; i pittori usano `variantRich(v)` (fascia di pregio) e ricevono la variante intera, così anche i semi di finestre e dettagli cambiano con il tema.
+2. **Temi di colore**: `THEME_TINTS`/`THEME_ALPHA` con dieci famiglie (mattone, ardesia, salvia, ocra, malva, pietra scura, bianco moderno, legno, blu notte) applicate da `withTheme` attraverso `css` durante il disegno di zone e lotti; il tema 0 resta la variante base (colori invariati).
+3. **Città**: `iso.ts` sceglie stile, fascia di pregio e tema del tile da tre semi distinti (`hash2i` 31, 33, 35) e passa `zoneVariant(...)` a `getZoneSprite`/`getLotSprite`; ombre a terra a due strati (bordo morbido e nucleo scuro) in `shadowDiamond`.
+4. **Test**: 1 nuovo caso nel motore («rendering: varianti degli edifici (8 stili x 2 pregi x 10 temi = 160)») e verifiche `scenecheck.js` aggiornate (tutte le 12 combinazioni zona/livello con 160 sagome distinte su 160 varianti, varianti composte e lotti 2×2 con 10 temi distinti); verifica visiva dei dieci temi e di un quartiere in città; `docs/spec/rendering.md` e `docs/piano-grafiche-estratte.md` aggiornati.

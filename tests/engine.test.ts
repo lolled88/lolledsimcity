@@ -15,6 +15,7 @@ import {
   safeOverrideFileName, setOverride, zoneOverrideKey,
 } from '../src/game/assetOverride';
 import type { BuildingKey, ZoneType } from '../src/game/types';
+import { ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -4902,6 +4903,16 @@ async function main() {
       FEEDBACK.marchSpeed > 0 && FEEDBACK.errorMarkSize > 0.1 && FEEDBACK.errorMarkSize < 0.6 &&
       FEEDBACK.labelFontPx > 8 && FEEDBACK.footLabelFontPx > FEEDBACK.labelFontPx,
       FEEDBACK);
+    check('rendering: varianti degli edifici (8 stili x 2 pregi x 10 temi = 160)',
+      ZONE_VARIANTS === 160 &&
+      zoneVariant(0, false, 0) === 0 && zoneVariant(7, false, 0) === 7 &&
+      zoneVariant(0, true, 0) === 8 && zoneVariant(3, true, 4) === 75 &&
+      zoneVariant(2, false, 9) === 146 && zoneVariant(9, true, 12) === zoneVariant(1, true, 2) &&
+      variantStyle(75) === 3 && variantRich(75) === true && variantTheme(75) === 4 &&
+      variantStyle(146) === 2 && variantRich(146) === false && variantTheme(146) === 9 &&
+      variantStyle(15) === 7 && variantRich(15) === true && variantTheme(15) === 0 &&
+      variantTheme(160) === 0 && variantRich(0) === false,
+      [ZONE_VARIANTS, zoneVariant(3, true, 4), zoneVariant(2, false, 9)]);
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&
       alphaOf(FACADE.courseLight) === 0.12 && alphaOf(FACADE.courseShade) === 0.16 &&

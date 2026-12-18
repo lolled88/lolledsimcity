@@ -154,5 +154,7 @@ grafici possono seguire le regole di `docs/spec/rendering.md`, con
 **Ritocco grafica edifici** (dopo la Fase 2, su richiesta): blocco `FACADE` in
 `renderSpec.ts` e, in `sprites.ts`, lotti lastricati con cordolo, corsi di mattoni
 sfalsati, cornice sporgente, parapetto e lucernari/condotti sui tetti piani, vetri
-con riflesso e montanti, edifici di zona al 112% con palette più calde e sature;
-scheda `rendering.md` aggiornata, test motore e scenecheck nuovi, anteprime visive.
+con riflesso e montanti, edifici di zona al 112% con palette più calde e sature,
+ombre a terra a due strati e **160 varianti per zona e livello** (8 stili × 2 fasce
+di pregio × 10 temi di colore, `ZONE_VARIANTS` 160); scheda `rendering.md`
+aggiornata, test motore e scenecheck nuovi, anteprime visive.

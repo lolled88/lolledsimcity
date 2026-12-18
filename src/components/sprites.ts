@@ -1,10 +1,10 @@
-import { hash2i } from '@/game/rng';
-import { DETAILS, EFFECTS, FACADE, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
+import { hash2i } from '../game/rng';
+import { DETAILS, EFFECTS, FACADE, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '../game/renderSpec';
 import {
   buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
-} from '@/game/assetOverride';
-import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '@/game/design';
-import type { ZoneType } from '@/game/types';
+} from '../game/assetOverride';
+import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '../game/design';
+import type { ZoneType } from '../game/types';
 
 // ---------------------------------------------------------------------------
 // Sprite isometrici 2:1 pre-renderizzati (stile SimCity 3000): ogni edificio,
@@ -37,10 +37,42 @@ const hex = (h: string): RGB => {
 };
 const shade = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
 const mixc = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/**
+ * Tinte dei 10 temi degli edifici di zona: ogni tema sposta i colori di muri,
+ * tetti e vetri verso una famiglia (mattone, ardesia, salvia, ocra, malva,
+ * pietra scura, bianco moderno, legno, blu notte). Il tema 0 è la variante base.
+ */
+const THEME_TINTS: RGB[] = [
+  [0, 0, 0],
+  [206, 142, 92],
+  [118, 148, 186],
+  [122, 158, 104],
+  [224, 202, 142],
+  [174, 122, 168],
+  [92, 106, 124],
+  [228, 228, 226],
+  [200, 166, 130],
+  [68, 82, 100],
+];
+const THEME_ALPHA = [0, 0.26, 0.24, 0.24, 0.26, 0.22, 0.26, 0.3, 0.24, 0.3];
+
+/** Tinta attiva durante il disegno di uno sprite di zona (null = colori base). */
+let themeGrade: { tint: RGB; alpha: number } | null = null;
+
+/** Disegna con la tinta del tema (0 = colori base, 1..9 = temi). */
+function withTheme(theme: number, draw: () => void) {
+  const t = Math.max(0, Math.min(THEME_TINTS.length - 1, Math.round(theme)));
+  const prev = themeGrade;
+  themeGrade = t > 0 ? { tint: THEME_TINTS[t], alpha: THEME_ALPHA[t] } : null;
+  try { draw(); } finally { themeGrade = prev; }
+}
+
 const css = (c: RGB, a = 1): string => {
-  const r = Math.max(0, Math.min(255, Math.round(c[0])));
-  const g = Math.max(0, Math.min(255, Math.round(c[1])));
-  const b = Math.max(0, Math.min(255, Math.round(c[2])));
+  const g2 = themeGrade ? mixc(c, themeGrade.tint, themeGrade.alpha) : c;
+  const r = Math.max(0, Math.min(255, Math.round(g2[0])));
+  const g = Math.max(0, Math.min(255, Math.round(g2[1])));
+  const b = Math.max(0, Math.min(255, Math.round(g2[2])));
   return a >= 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${a})`;
 };
 
@@ -182,6 +214,10 @@ function linef(g: G, a: P, b: P) {
 
 function shadowDiamond(g: G, dx: number, dy: number, ha: number, hb: number) {
   const [ox, oy] = shadowOffset(dx, dy);
+  // bordo morbido dell'ombra e nucleo più scuro
+  g.fillStyle = 'rgba(8, 18, 32, 0.15)';
+  diamond(g, ox + 1.6, oy + 1.2, ha * SHADOW.scale * 1.06, hb * SHADOW.scale * 1.06);
+  g.fill();
   g.fillStyle = SHADOW.color;
   diamond(g, ox, oy, ha * SHADOW.scale, hb * SHADOW.scale);
   g.fill();
@@ -823,7 +859,7 @@ function dormer(g: G, cx: number, cy: number, ha: number, hb: number, roof: RGB,
 /** Case unifamiliari (livello 1) e ville a due piani (livello 2): 8 stili x 2 fasce di pregio. */
 function house(g: G, ha: number, hb: number, level: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const wall = ZONE_WALLS.r[(style + (rich ? 3 : 0)) % 8];
   const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
   const two = level === 2;
@@ -961,7 +997,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
 /** Palazzine (livello 3): 8 stili x 2 fasce di pregio. */
 function apartment(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.r[style];
   const roofList: RGB[] = [[150, 126, 108], [132, 132, 138], [164, 136, 112], [176, 92, 66], [108, 120, 132], [140, 96, 82], [120, 134, 120], [158, 130, 100]];
   const roof = roofList[(style + (rich ? 3 : 0)) % 8];
@@ -1064,7 +1100,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
 /** Torri residenziali (livello 4): 8 stili x 2 fasce di pregio. */
 function resTower(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.r[style];
   const trims: RGB[] = [[120, 126, 134], [146, 132, 118], [104, 116, 128], [156, 126, 110], [128, 136, 124], [140, 110, 96], [112, 124, 138], [150, 128, 104]];
   const trim = trims[style];
@@ -1218,7 +1254,7 @@ function resTower(g: G, ha: number, hb: number, v: number) {
 /** Negozi (livello 1): 8 stili x 2 fasce di pregio. */
 function shop(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.c[style];
   const accents: RGB[] = [[214, 74, 62], [58, 124, 190], [58, 152, 104], [214, 142, 52], [128, 84, 162], [206, 96, 138], [52, 158, 164], [182, 116, 58]];
   const acc = accents[(style + (rich ? 2 : 0)) % 8];
@@ -1363,7 +1399,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
 /** Uffici medi (livello 2): 8 stili x 2 fasce di pregio. */
 function officeMid(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.c[style];
   const roofList: RGB[] = [[108, 118, 128], [122, 112, 100], [96, 120, 130], [134, 122, 108], [100, 112, 122], [116, 108, 98], [98, 118, 122], [124, 116, 106]];
   const roof = roofList[(style + (rich ? 2 : 0)) % 8];
@@ -1493,7 +1529,7 @@ function awningSmall(g: G, bha: number, bhb: number, h: number, col: RGB) {
 /** Grattacieli di uffici (livelli 3 e 4): 8 stili x 2 fasce di pregio. */
 function officeTower(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.c[style];
   const roofList: RGB[] = [[112, 124, 136], [126, 118, 106], [104, 124, 134], [140, 128, 112], [108, 120, 130], [122, 112, 100], [100, 122, 126], [130, 120, 108]];
   const roof = roofList[(style + (rich ? 2 : 0)) % 8];
@@ -1678,7 +1714,7 @@ function hazardStripes(g: G, cx: number, cyBase: number, ha: number, hb: number,
 
 function warehouse(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.i[style];
   const roof = ZONE_ROOFS.i[(style + (rich ? 2 : 0)) % 8];
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.14) => ({
@@ -1824,7 +1860,7 @@ function smallTruck(g: G, x: number, y: number, v: number) {
 /** Fabbriche (livello 2): 8 stili x 2 fasce di pregio. */
 function factory(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const bodies: RGB[] = [[172, 98, 74], [150, 148, 142], [182, 162, 128], [118, 128, 138], [138, 108, 96], [166, 140, 106], [128, 136, 126], [156, 118, 98]];
   const body = bodies[style];
   const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104], [110, 104, 96], [88, 104, 112], [118, 108, 96], [100, 110, 102]];
@@ -1969,7 +2005,7 @@ function factory(g: G, ha: number, hb: number, v: number) {
 /** Impianti grandi (livelli 3 e 4): 8 stili x 2 fasce di pregio. */
 function plant(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const bodies: RGB[] = [[154, 150, 142], [170, 142, 112], [128, 134, 142], [160, 152, 130], [142, 160, 150], [176, 158, 122], [134, 144, 136], [166, 134, 100]];
   const body = bodies[style];
   const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
@@ -2143,11 +2179,38 @@ const ZONE_RISE: Record<ZoneType, number[]> = {
   i: [0, 36, 64, 86, 92],
 };
 
-/** Varianti per zona e livello: 8 stili x 2 fasce di pregio (16 edifici diversi). */
-export const ZONE_VARIANTS = 16;
+/** Varianti per zona e livello: 8 stili x 2 fasce di pregio x 10 temi = 160 edifici diversi. */
+export const ZONE_STYLES = 8;
+export const ZONE_RICH_BANDS = 2;
+export const ZONE_THEMES = 10;
+export const ZONE_VARIANTS = ZONE_STYLES * ZONE_RICH_BANDS * ZONE_THEMES;
 
 /** Ingrandimento del disegno degli edifici di zona: riempiono meglio il lotto (come nel gioco). */
 const ZONE_FILL = 1.12;
+
+/** Indice di variante da stile (0..7), fascia di pregio e tema (0..9): 0..159. */
+export function zoneVariant(style: number, rich: boolean, theme: number): number {
+  const s = ((Math.round(style) % ZONE_STYLES) + ZONE_STYLES) % ZONE_STYLES;
+  const t = ((Math.round(theme) % ZONE_THEMES) + ZONE_THEMES) % ZONE_THEMES;
+  return s + (rich ? ZONE_STYLES : 0) + t * ZONE_STYLES * ZONE_RICH_BANDS;
+}
+
+/** Stile di base (0..7) di una variante. */
+export function variantStyle(v: number): number {
+  return ((Math.round(v) % ZONE_STYLES) + ZONE_STYLES) % ZONE_STYLES;
+}
+
+/** Fascia di pregio (modesta o ricca) di una variante. */
+export function variantRich(v: number): boolean {
+  const k = ((Math.round(v) % (ZONE_STYLES * ZONE_RICH_BANDS)) + ZONE_STYLES * ZONE_RICH_BANDS) % (ZONE_STYLES * ZONE_RICH_BANDS);
+  return k >= ZONE_STYLES;
+}
+
+/** Tema di colore (0..9) di una variante. */
+export function variantTheme(v: number): number {
+  const base = ZONE_STYLES * ZONE_RICH_BANDS;
+  return Math.floor(Math.round(v) / base) % ZONE_THEMES;
+}
 
 export function getZoneSprite(zone: ZoneType, level: number, variant: number): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
@@ -2160,7 +2223,10 @@ export function getZoneSprite(zone: ZoneType, level: number, variant: number): S
       sp = makeOverrideSprite(ov, HB);
     } else {
       const painter = zonePainters[zone][lvl] ?? zonePainters[zone][1];
-      sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr), 34, 24, 24, 46);
+      // la variante comprende stile, fascia di pregio e tema di colore (0..159)
+      sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => {
+        withTheme(variantTheme(vr), () => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr));
+      }, 34, 24, 24, 46);
     }
     cache.set(key, sp);
   }
@@ -4249,7 +4315,7 @@ function lotUnits(size: number, ha: number, hb: number): { u: number; t: number;
 function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
   const { u, t, at } = lotUnits(2, ha, hb);
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const wall = ZONE_WALLS.r[(style + (rich ? 3 : 0)) % 8];
   const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
   plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
@@ -4339,7 +4405,7 @@ function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
 function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
   const { u, t, at } = lotUnits(3, ha, hb);
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const wall = ZONE_WALLS.r[(style + (rich ? 3 : 0)) % 8];
   const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
   plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
@@ -4415,7 +4481,7 @@ function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
 function lotC2(g: G, ha: number, hb: number, lvl: number, v: number) {
   const { u, t, at } = lotUnits(2, ha, hb);
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.c[style];
   const roofList: RGB[] = [[112, 124, 136], [126, 118, 106], [104, 124, 134], [140, 128, 112], [108, 120, 130], [122, 112, 100], [100, 122, 126], [130, 120, 108]];
   const roof = roofList[(style + (rich ? 2 : 0)) % 8];
@@ -4497,7 +4563,7 @@ function lotC2(g: G, ha: number, hb: number, lvl: number, v: number) {
 function lotC3(g: G, ha: number, hb: number, lvl: number, v: number) {
   const { u, t, at } = lotUnits(3, ha, hb);
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const body = ZONE_WALLS.c[style];
   const roofList: RGB[] = [[112, 124, 136], [126, 118, 106], [104, 124, 134], [140, 128, 112], [108, 120, 130], [122, 112, 100], [100, 122, 126], [130, 120, 108]];
   const roof = roofList[(style + (rich ? 2 : 0)) % 8];
@@ -4566,7 +4632,7 @@ function lotC3(g: G, ha: number, hb: number, lvl: number, v: number) {
 function lotI2(g: G, ha: number, hb: number, lvl: number, v: number) {
   const { u, t, at } = lotUnits(2, ha, hb);
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const bodies: RGB[] = [[176, 160, 128], [160, 148, 124], [152, 132, 108], [168, 158, 140], [148, 140, 132], [184, 170, 140], [140, 130, 118], [172, 150, 118]];
   const body = bodies[style];
   const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104]];
@@ -4665,7 +4731,7 @@ function lotI2(g: G, ha: number, hb: number, lvl: number, v: number) {
 function lotI3(g: G, ha: number, hb: number, lvl: number, v: number) {
   const { u, t, at } = lotUnits(3, ha, hb);
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const bodies: RGB[] = [[176, 160, 128], [160, 148, 124], [152, 132, 108], [168, 158, 140], [148, 140, 132], [184, 170, 140], [140, 130, 118], [172, 150, 118]];
   const body = bodies[style];
   const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104]];
@@ -4879,7 +4945,7 @@ function lotWarehouse(g: G, x: number, y: number, size: number, h: number, body:
  */
 function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: number) {
   const style = v % 8;
-  const rich = v >= 8;
+  const rich = variantRich(v);
   const wall = ZONE_WALLS[zone][(style + (rich ? 3 : 0)) % 8];
   const roof = ZONE_ROOFS[zone][(style + 3 + (rich ? 2 : 0)) % 8];
   const at = (dr: number, dc: number): P => [(dc - dr) * HA, (dc + dr) * HB];
@@ -5136,9 +5202,13 @@ export function getLotSprite(zone: ZoneType, level: number, tiles: number, varia
       sp = makeOverrideSprite(ov, hb);
     } else if (square) {
       const painter = LOT_PROJECTS[zone][w] ?? LOT_PROJECTS[zone][2];
-      sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g, a, b) => painter(g, a, b, lvl, vr), 30, 24, 24, 44);
+      sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g, a, b) => {
+        withTheme(variantTheme(vr), () => painter(g, a, b, lvl, vr));
+      }, 30, 24, 24, 44);
     } else {
-      sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g) => lotGeneric(g, w, h, zone, lvl, vr), 30, 24, 24, 44);
+      sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g) => {
+        withTheme(variantTheme(vr), () => lotGeneric(g, w, h, zone, lvl, vr));
+      }, 30, 24, 24, 44);
     }
     lotCache.set(key, sp);
   }

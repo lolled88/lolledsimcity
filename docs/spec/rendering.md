@@ -267,6 +267,19 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   lastricati)» in `tests/engine.test.ts` e quattro verifiche «edifici: …» in
   `scenecheck.js`; verifica visiva con l'anteprima di tutti gli edifici di zona e
   di un quartiere in città.
+- **Varietà 10× (160 varianti per zona e livello)**: `zoneVariant(style, rich, theme)`
+  compone 8 stili × 2 fasce di pregio × 10 temi = 160 varianti (`ZONE_STYLES` 8,
+  `ZONE_RICH_BANDS` 2, `ZONE_THEMES` 10, `ZONE_VARIANTS` 160; helper
+  `variantStyle`/`variantRich`/`variantTheme`); `withTheme` applica al disegno una
+  tinta del tema (mattone, ardesia, salvia, ocra, malva, pietra scura, bianco
+  moderno, legno, blu notte; `THEME_TINTS`/`THEME_ALPHA`) attraverso `css`, mentre
+  i semi delle finestre e dei dettagli cambiano con il tema (variante passata ai
+  pittori, `rich = variantRich(v)`); `iso.ts` sceglie stile, fascia e tema dai
+  semi del tile (`hash2i` 31/33/35); l'ombra a terra ha due strati (bordo morbido
+  e nucleo). Test: «rendering: varianti degli edifici (8 stili x 2 pregi x 10 temi
+  = 160)» in `tests/engine.test.ts` e verifiche «sprite: 160 varianti di zona …» e
+  «sprite: lotti 2×2 con 10 temi di colore distinti» in `scenecheck.js`;
+  verifica visiva dei 10 temi e di un quartiere in città.
 
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),

@@ -13,7 +13,7 @@ import { hash2i } from '@/game/rng';
 import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
-import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
+import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, ZONE_STYLES, ZONE_THEMES, zoneVariant, type Sprite } from './sprites';
 import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
@@ -2038,12 +2038,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     } else if (st.kind === 'special' && st.skind) {
       drawSpecialZoneTile(ctx, sx, sy, ha, hb, zoom, st.skind, st.r, st.c);
     } else if (st.kind === 'zone' && st.zone) {
-      // 16 edifici diversi per zona e livello: 8 stili x 2 fasce di pregio; il
-      // valore del quartiere decide se cresce la versione modesta o quella ricca
+      // 160 edifici diversi per zona e livello: 8 stili x 2 fasce di pregio x 10 temi;
+      // il valore del quartiere decide se cresce la versione modesta o quella ricca
       const value = city.valueAt(st.r, st.c);
-      const baseV = Math.floor(hash2i(st.c, st.r, 31) * 8);
+      const style = Math.floor(hash2i(st.c, st.r, 31) * ZONE_STYLES);
       const richP = value <= 0.34 ? 0 : value >= 0.62 ? 1 : (value - 0.34) / 0.28;
-      const variant = baseV + (hash2i(st.c, st.r, 33) < richP ? 8 : 0);
+      const rich = hash2i(st.c, st.r, 33) < richP;
+      const theme = Math.floor(hash2i(st.c, st.r, 35) * ZONE_THEMES);
+      const variant = zoneVariant(style, rich, theme);
       const lvl = st.lvl ?? 1;
       // fasi di costruzione: dopo ogni crescita si vede il cantiere per qualche giorno
       const stamp = city.zoneStamps.get(st.r * MAP_W + st.c);
