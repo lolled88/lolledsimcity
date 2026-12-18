@@ -548,8 +548,34 @@ function solarRoof(g: G, cx: number, cy: number, ha: number, hb: number, seed: n
   }
 }
 
+/** Ingresso con pensilina sulla facciata in ombra: porta scura, tettoia vetrata e telaio colorato. */
+function entrance(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, col: RGB) {
+  g.fillStyle = DETAILS.entranceDoor;
+  quad(g, [
+    facePoint(1, cx, cyBase, ha, hb, h, 0.42, 0.72), facePoint(1, cx, cyBase, ha, hb, h, 0.58, 0.72),
+    facePoint(1, cx, cyBase, ha, hb, h, 0.58, 1), facePoint(1, cx, cyBase, ha, hb, h, 0.42, 1),
+  ]);
+  g.fill();
+  const a = facePoint(1, cx, cyBase, ha, hb, h, 0.34, 0.64);
+  const b = facePoint(1, cx, cyBase, ha, hb, h, 0.66, 0.64);
+  const d = 3;
+  g.fillStyle = DETAILS.entranceShadow;
+  quad(g, [[a[0] + 1, a[1] + d + 1.4], [b[0] + 1, b[1] + d + 1.4], [b[0] + 1, b[1] + 1.4], [a[0] + 1, a[1] + 1.4]]);
+  g.fill();
+  g.fillStyle = DETAILS.entranceGlass;
+  quad(g, [[a[0] + d * 0.4, a[1] + d * 0.4], [b[0] + d * 0.4, b[1] + d * 0.4], [b[0], b[1]], [a[0], a[1]]]);
+  g.fill();
+  g.strokeStyle = css(col);
+  g.lineWidth = 0.8;
+  linef(g, a, b);
+}
+
 /** Insegna luminosa su paline. */
+
 function signBoard(g: G, x: number, y: number, w: number, h: number, col: RGB) {
+  // ombra sotto il cartellone e bordo luminoso in alto
+  g.fillStyle = DETAILS.signShadow;
+  g.fillRect(x - w * 0.58, y + h, w * 1.16, 2.2);
   g.fillStyle = '#3a3f46';
   g.fillRect(x - w * 0.42, y, 2, h * 0.5);
   g.fillRect(x + w * 0.42 - 2, y, 2, h * 0.5);
@@ -557,7 +583,8 @@ function signBoard(g: G, x: number, y: number, w: number, h: number, col: RGB) {
   g.fillRect(x - w * 0.56, y - 2, w * 1.12, h + 2);
   g.fillStyle = css(col);
   g.fillRect(x - w * 0.5, y, w, h);
-  g.fillStyle = 'rgba(255, 250, 224, 0.85)';
+  g.fillStyle = DETAILS.signGlow;
+  g.fillRect(x - w * 0.52, y - 1.4, w * 1.04, 1.4);
   for (let k = 0; k < 3; k++) g.fillRect(x - w * 0.36 + k * w * 0.27, y + h * 0.32, w * 0.16, h * 0.36);
 }
 
@@ -1065,6 +1092,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
   const body = ZONE_WALLS.c[style];
   const accents: RGB[] = [[214, 74, 62], [58, 124, 190], [58, 152, 104], [214, 142, 52], [128, 84, 162], [206, 96, 138], [52, 158, 164], [182, 116, 58]];
   const acc = accents[(style + (rich ? 2 : 0)) % 8];
+  const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
   plinth(g, ha, hb, [216, 208, 194], 0.95);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.18) => ({
     dark: [72, 104, 132] as RGB, lit: [255, 238, 180] as RGB, litChance: 0.55, seed, padT: 0.12, padV,
@@ -1081,8 +1109,9 @@ function shop(g: G, ha: number, hb: number, v: number) {
     // negozio d'angolo con tenda
     const bha = ha * 0.82, bhb = hb * 0.82, h = 18;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 3, 2, winOpts(3, 2, v + 4, 0.58));
+    entrance(g, 0, 0, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 0);
     awning(bha, bhb, h, shade(acc, 0.8), 1);
     drawBox(g, 0, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
@@ -1096,8 +1125,9 @@ function shop(g: G, ha: number, hb: number, v: number) {
       const cy = hb * 0.02 - k * hb * 0.1;
       const w2 = mixc(body, k % 2 === 0 ? [255, 252, 244] : [176, 168, 154], 0.22);
       const hh = 15 + (k === 1 ? 3 : 0);
-      const cyTop = drawBox(g, cx, cy, ha * 0.36, hb * 0.42, hh, w2);
+      const cyTop = drawBox(g, cx, cy, ha * 0.36, hb * 0.42, hh, w2, { foundation: baseCol });
       windowGrid(g, cx, cy, ha * 0.36, hb * 0.42, hh, 2, 2, winOpts(2, 2, v + k * 3, 0.52));
+      entrance(g, cx, cy, ha * 0.36, hb * 0.42, hh, accents[(k + v) % 8]);
       g.fillStyle = css(accents[(k + v) % 8]);
       const q1 = facePoint(0, cx, cy, ha * 0.36, hb * 0.42, hh, 0.1, 0.56);
       const q2 = facePoint(0, cx, cy, ha * 0.36, hb * 0.42, hh, 0.9, 0.56);
@@ -1109,8 +1139,9 @@ function shop(g: G, ha: number, hb: number, v: number) {
     // tavola calda con insegna rotonda
     const bha = ha * 0.7, bhb = hb * 0.62, h = 16;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.06, 0, bha, bhb, h, 3, 2, winOpts(3, 2, v + 6, 0.5));
+    entrance(g, -ha * 0.06, 0, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 0);
     g.fillStyle = css(acc);
     g.beginPath(); g.arc(ha * 0.52, cyTop - 12, 6.5, 0, Math.PI * 2); g.fill();
@@ -1142,8 +1173,9 @@ function shop(g: G, ha: number, hb: number, v: number) {
     // caffè con terrazza e ombrelloni
     const bha = ha * 0.7, bhb = hb * 0.66, h = 20;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, 3, 2, winOpts(3, 2, v + 10, 0.42));
+    entrance(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 1);
     drawBox(g, -ha * 0.12, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
     // ombrelloni
@@ -1158,8 +1190,9 @@ function shop(g: G, ha: number, hb: number, v: number) {
     // supermercato con insegna grande
     const bha = ha * 0.84, bhb = hb * 0.72, h = 22;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 5, 1, winOpts(5, 1, v + 12, 0.6));
+    entrance(g, 0, 0, bha, bhb, h, acc);
     signBoard(g, 0, cyTop - 11, 26, 7, acc);
     drawBox(g, 0, cyTop, bha * 0.96, bhb * 0.96, 2, shade(body, 1.05), { top: [140, 146, 152] });
     roofParts(g, cyTop + 2, bha * 0.7, bhb * 0.5, v, false);
@@ -1167,9 +1200,10 @@ function shop(g: G, ha: number, hb: number, v: number) {
     // negozio di abbigliamento con vetrina e manichini
     const bha = ha * 0.76, bhb = hb * 0.72, h = 24;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     glassWall(g, 0, 0, bha, bhb, 13, [196, 226, 244], [96, 132, 162], 2, 3, v + 14);
     windowGrid(g, 0, 0, bha, bhb, h, 5, 1, { ...winOpts(5, 1, v + 14, 0.14), padV: 0.68 });
+    entrance(g, 0, 0, bha, bhb, h, acc);
     awning(bha, bhb, h, acc, 0);
     signBoard(g, bha * 0.3, cyTop - 10, 20, 6, acc);
     if (rich) {
@@ -1206,6 +1240,7 @@ function officeMid(g: G, ha: number, hb: number, v: number) {
   const gTops: RGB[] = [[126, 174, 206], [118, 190, 184], [146, 186, 134], [176, 164, 126]];
   const gBots: RGB[] = [[62, 102, 136], [54, 120, 122], [78, 116, 72], [112, 96, 64]];
   const gt = gTops[style % 4], gb = gBots[style % 4];
+  const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
   plinth(g, ha, hb, [208, 204, 194], 0.95);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
     dark: [78, 106, 132] as RGB, lit: [255, 238, 178] as RGB, litChance: 0.5, seed, padT: 0.1, padV,
@@ -1214,8 +1249,9 @@ function officeMid(g: G, ha: number, hb: number, v: number) {
     // palazzo con podio e torre in vetro
     const ph = 14;
     shadowDiamond(g, 22, 6, ha * 0.9, hb * 0.9);
-    const podTop = drawBox(g, 0, 0, ha * 0.86, hb * 0.86, ph, mixc(body, [182, 188, 194], 0.4));
+    const podTop = drawBox(g, 0, 0, ha * 0.86, hb * 0.86, ph, mixc(body, [182, 188, 194], 0.4), { foundation: baseCol });
     windowGrid(g, 0, 0, ha * 0.86, hb * 0.86, ph, 4, 2, winOpts(4, 2, v + 1));
+    entrance(g, 0, 0, ha * 0.86, hb * 0.86, ph, gt);
     const h = 40;
     const tha = ha * 0.68, thb = hb * 0.68;
     const base = podTop + hb * 0.2;
@@ -1227,8 +1263,9 @@ function officeMid(g: G, ha: number, hb: number, v: number) {
     // banca con colonne e scalinata
     const bha = ha * 0.84, bhb = hb * 0.66, h = 26;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.1);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, mixc(body, [226, 220, 206], 0.4));
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, mixc(body, [226, 220, 206], 0.4), { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 5, 0.2));
+    entrance(g, 0, 0, bha, bhb, h, [226, 220, 206]);
     // frontone con timpano
     g.fillStyle = css(shade(body, 1.08));
     quad(g, [[-bha, cyTop + hb], [0, cyTop - hb - 10], [bha, cyTop - hb + 0], [bha, cyTop], [-bha, cyTop]]);
@@ -1247,57 +1284,69 @@ function officeMid(g: G, ha: number, hb: number, v: number) {
     // albergo con insegna
     const bha = ha * 0.76, bhb = hb * 0.7, h = 42;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 5, winOpts(4, 5, v + 7, 0.12));
     balconies(g, 0, 0, bha, bhb, h, [0.3, 0.55]);
+    entrance(g, 0, 0, bha, bhb, h, [214, 74, 62]);
     drawBox(g, 0, cyTop, bha * 0.96, bhb * 0.96, 2.4, shade(body, 1.05), { top: roof });
     signBoard(g, 0, cyTop - 12, 22, 8, [214, 74, 62]);
     roofParts(g, cyTop + 2.4, bha * 0.6, bhb * 0.6, v, false);
+    if (rich) antenna(g, bha * 0.3, cyTop - 1, DETAILS.antennaHeight);
   } else if (style === 3) {
     // sede TV con cartellone sul tetto
     const bha = ha * 0.8, bhb = hb * 0.74, h = 36;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof });
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof, foundation: baseCol });
     glassWall(g, 0, 0, bha, bhb, h, gt, gb, 8, 4, v + 9);
+    entrance(g, 0, 0, bha, bhb, h, [58, 124, 190]);
     signBoard(g, 0, cyTop - 2, 30, 14, [58, 124, 190]);
+    if (rich) antenna(g, bha * 0.42, cyTop + 2, DETAILS.antennaHeight);
   } else if (style === 4) {
     // palazzina in vetro con tetto inclinato
     const bha = ha * 0.7, bhb = hb * 0.7, h = 34;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.12, bhb * 1.12);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     glassWall(g, 0, 0, bha, bhb, h, gt, gb, 8, 3, v + 11);
+    entrance(g, 0, 0, bha, bhb, h, gt);
     g.fillStyle = css(shade(roof, 1.04));
     quad(g, [[-bha, cyTop + hb], [0, cyTop - hb], [bha, cyTop - hb - 9], [0, cyTop + hb - 9]]);
     g.fill();
     roofParts(g, cyTop + 2, bha * 0.5, hb * 0.5, v, false);
+    if (rich) antenna(g, -bha * 0.34, cyTop + 3, DETAILS.antennaHeight);
   } else if (style === 5) {
     // piccolo centro commerciale con atrio vetrato
     const bha = ha * 0.86, bhb = hb * 0.72, h = 20;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 5, 1, winOpts(5, 1, v + 13, 0.55));
+    entrance(g, 0, 0, bha, bhb, h, [58, 152, 104]);
     // atrio
     const aTop = drawBox(g, 0, hb * 0.36, ha * 0.3, hb * 0.32, h + 12, mixc(body, [200, 226, 240], 0.6));
     glassWall(g, 0, hb * 0.36, ha * 0.3, hb * 0.32, h + 12, [200, 230, 248], [90, 140, 172], 4, 3, v + 15);
     void aTop;
     signBoard(g, -bha * 0.2, cyTop - 11, 22, 7, [58, 152, 104]);
+    if (rich) antenna(g, bha * 0.38, cyTop, DETAILS.antennaHeight);
   } else if (style === 6) {
     // grande magazzino con insegna
     const bha = ha * 0.86, bhb = hb * 0.76, h = 28;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 17, 0.14));
+    entrance(g, 0, 0, bha, bhb, h, [214, 142, 52]);
     awningSmall(g, bha, bhb, h, [214, 74, 62]);
     signBoard(g, 0, cyTop - 12, 30, 8, [214, 142, 52]);
     roofParts(g, cyTop + 2, bha * 0.6, hb * 0.5, v, false);
+    if (rich) antenna(g, bha * 0.34, cyTop - 1, DETAILS.antennaHeight);
   } else {
     // uffici con terrazza sul tetto
     const bha = ha * 0.74, bhb = hb * 0.68, h = 38;
     shadowDiamond(g, h * 0.3, h * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(4, 4, v + 19, 0.12));
+    entrance(g, 0, 0, bha, bhb, h, roof);
     drawBox(g, 0, cyTop, bha * 0.94, bhb * 0.94, 2.4, shade(body, 1.05), { top: roof });
     roofGarden(g, 0, cyTop - 3, bha * 0.56, bhb * 0.56, v);
+    if (rich) antenna(g, bha * 0.44, cyTop - 2, DETAILS.antennaHeight);
     if (rich) solarRoof(g, -bha * 0.36, cyTop + 3, bha * 0.22, hb * 0.2, v);
   }
   tree(g, ha * 0.58, hb * 0.12, 6, v + 1);
@@ -1321,6 +1370,7 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   const gTops: RGB[] = [[142, 190, 222], [130, 206, 198], [160, 200, 146], [196, 182, 142]];
   const gBots: RGB[] = [[58, 100, 136], [48, 122, 124], [72, 116, 70], [112, 94, 62]];
   const gt = gTops[style % 4], gb = gBots[style % 4];
+  const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
   plinth(g, ha, hb, [208, 204, 194], 0.95);
   const spire = (x: number, y: number, hgt: number) => {
     g.fillStyle = '#b9c6d2';
@@ -1330,8 +1380,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   if (style === 0) {
     // torre a scatola in vetro con podio e guglia
     shadowDiamond(g, 34, 9, ha * 0.95, hb * 0.95);
-    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 1);
+    entrance(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224]);
     const h1 = 48 + (rich ? 10 : 0);
     const tha = ha * 0.68, thb = hb * 0.68;
     const b1 = podTop + hb * 0.18;
@@ -1343,8 +1394,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   } else if (style === 1) {
     // torri gemelle su podio
     shadowDiamond(g, 30, 8, ha * 0.98, hb * 0.98);
-    const podTop = drawBox(g, 0, 0, ha * 0.92, hb * 0.92, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.92, hb * 0.92, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.92, hb * 0.92, 16, [150, 196, 224], [70, 116, 150], 4, 6, v + 2);
+    entrance(g, 0, 0, ha * 0.92, hb * 0.92, 16, [150, 196, 224]);
     for (const [ox, oy, hh] of [[-ha * 0.3, -hb * 0.12, 50], [ha * 0.3, hb * 0.12, 62 + (rich ? 10 : 0)]] as [number, number, number][]) {
       const base = podTop + oy + hb * 0.1;
       const top = drawBox(g, ox, base, ha * 0.34, hb * 0.34, hh, body, { top: roof });
@@ -1355,8 +1407,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   } else if (style === 2) {
     // torre a gradoni con coronamento a corona
     shadowDiamond(g, 30, 8, ha * 0.95, hb * 0.95);
-    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 14, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 14, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 14, [150, 196, 224], [70, 116, 150], 4, 5, v + 3);
+    entrance(g, 0, 0, ha * 0.9, hb * 0.9, 14, [150, 196, 224]);
     const tha = ha * 0.66, thb = hb * 0.66;
     const b1 = podTop + hb * 0.16;
     const t1 = drawBox(g, 0, b1, tha, thb, 26, body, { top: shade(body, 1.06) });
@@ -1368,8 +1421,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   } else if (style === 3) {
     // torre cilindrica in vetro con podio
     shadowDiamond(g, 28, 8, ha * 0.92, hb * 0.92);
-    const podTop = drawBox(g, 0, 0, ha * 0.88, hb * 0.88, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.88, hb * 0.88, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.88, hb * 0.88, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 4);
+    entrance(g, 0, 0, ha * 0.88, hb * 0.88, 16, [150, 196, 224]);
     const rx = ha * 0.52;
     const hh = 58 + (rich ? 12 : 0);
     const gy = podTop + hb * 0.1;
@@ -1397,8 +1451,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   } else if (style === 4) {
     // torre con tetto inclinato a vela
     shadowDiamond(g, 32, 8, ha * 0.94, hb * 0.94);
-    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 5);
+    entrance(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224]);
     const hh = 52 + (rich ? 10 : 0);
     const tha = ha * 0.66, thb = hb * 0.66;
     const b1 = podTop + hb * 0.16;
@@ -1417,8 +1472,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   } else if (style === 5) {
     // torre sottile con antenna e balconi d'angolo
     shadowDiamond(g, 34, 9, ha * 0.94, hb * 0.94);
-    const podTop = drawBox(g, 0, 0, ha * 0.88, hb * 0.88, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.88, hb * 0.88, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.88, hb * 0.88, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 6);
+    entrance(g, 0, 0, ha * 0.88, hb * 0.88, 16, [150, 196, 224]);
     const hh = 68 + (rich ? 10 : 0);
     const tha = ha * 0.46, thb = hb * 0.46;
     const b1 = podTop + hb * 0.14;
@@ -1433,8 +1489,9 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
   } else if (style === 6) {
     // torre con giardino pensile a metà altezza
     shadowDiamond(g, 32, 8, ha * 0.95, hb * 0.95);
-    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.9, hb * 0.9, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224], [70, 116, 150], 4, 5, v + 7);
+    entrance(g, 0, 0, ha * 0.9, hb * 0.9, 16, [150, 196, 224]);
     const tha = ha * 0.68, thb = hb * 0.68;
     const b1 = podTop + hb * 0.16;
     const t1 = drawBox(g, 0, b1, tha, thb, 30, body, { top: shade(body, 1.06) });
@@ -1443,11 +1500,13 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
     const t2 = drawBox(g, 0, t1, tha * 0.62, thb * 0.62, 26 + (rich ? 8 : 0), body, { top: [112, 124, 136] });
     glassWall(g, 0, t1, tha * 0.62, thb * 0.62, 26 + (rich ? 8 : 0), gt, gb, 8, 3, v + 11);
     drawBox(g, 0, t2, tha * 0.5, thb * 0.5, 2.6, roof, { top: roof });
+    if (rich) antenna(g, tha * 0.32, t2 - 1, DETAILS.antennaHeight);
   } else {
     // torre con doppia punta e corpo esagonale
     shadowDiamond(g, 32, 8, ha * 0.96, hb * 0.96);
-    const podTop = drawBox(g, 0, 0, ha * 0.92, hb * 0.92, 16, mixc(body, [176, 186, 194], 0.45));
+    const podTop = drawBox(g, 0, 0, ha * 0.92, hb * 0.92, 16, mixc(body, [176, 186, 194], 0.45), { foundation: baseCol });
     glassWall(g, 0, 0, ha * 0.92, hb * 0.92, 16, [150, 196, 224], [70, 116, 150], 4, 6, v + 8);
+    entrance(g, 0, 0, ha * 0.92, hb * 0.92, 16, [150, 196, 224]);
     const tha = ha * 0.6, thb = hb * 0.6;
     const b1 = podTop + hb * 0.16;
     const hh = 48 + (rich ? 10 : 0);

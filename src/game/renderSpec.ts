@@ -94,6 +94,14 @@ export const DETAILS = {
   dormerWidth: 0.26,
   dormerHeight: 3.2,
   dormerPane: 'rgba(255, 228, 150, 0.85)',
+  /** ingressi di negozi e uffici: pensilina vetrata, porta scura, ombra e telaio colorato */
+  entranceMix: 0.6,
+  entranceGlass: 'rgba(198, 226, 242, 0.85)',
+  entranceDoor: 'rgba(28, 36, 46, 0.82)',
+  entranceShadow: 'rgba(12, 18, 26, 0.28)',
+  /** insegne: bordo luminoso in alto e ombra sotto il cartellone */
+  signGlow: 'rgba(255, 248, 220, 0.9)',
+  signShadow: 'rgba(14, 18, 24, 0.32)',
 } as const;
 
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */

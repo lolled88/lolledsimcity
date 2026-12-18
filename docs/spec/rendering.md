@@ -89,6 +89,20 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   cinque verifiche «case: …» in `scenecheck.js`; verifica visiva con case di
   zona dipinte in città.
 
+- **Incremento 2 — commercio (negozi, uffici e torri)**: nuovo blocco `DETAILS`
+  per ingressi e insegne (`entranceGlass` `rgba(198, 226, 242, 0.85)`,
+  `entranceDoor` `rgba(28, 36, 46, 0.82)`, `entranceShadow`
+  `rgba(12, 18, 26, 0.28)`, `signGlow` `rgba(255, 248, 220, 0.9)`, `signShadow`
+  `rgba(14, 18, 24, 0.32)`); `sprites.ts`: nuovo helper `entrance` (porta scura,
+  pensilina vetrata sporgente con ombra e telaio colorato) sulla facciata in
+  ombra, `signBoard` con bordo luminoso in alto e ombra sotto il cartellone;
+  `shop` (stili 0, 1, 2, 4, 5, 6), `officeMid` (tutti gli 8 stili) e
+  `officeTower` (podio di tutti gli 8 stili) hanno zoccolo e ingresso; antenna
+  TV sugli uffici di pregio (stili 2–7 di `officeMid` e stile 6 di
+  `officeTower`). Test: «rendering: ingressi e insegne del commercio» in
+  `tests/engine.test.ts` e tre verifiche «commercio: …» in `scenecheck.js`;
+  verifica visiva con anteprima di negozi, uffici e torri.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -121,6 +135,10 @@ palette ancora), 5 verifiche «case: …» della Fase 2 (gronda e colmo, persian
 antenna, abbaino, zoccolo), oltre alle verifiche esistenti su strade, sprite,
 zone, lotti, animazioni, disastri, architetto e sostituzione.
 `tests/engine.test.ts` (Fase 2): «rendering: dettagli delle case (gronda, colmo,
-zoccolo, persiane, antenna, abbaino)».
+zoccolo, persiane, antenna, abbaino)», «rendering: ingressi e insegne del
+commercio (pensilina, porta, bordo luminoso, ombra)».
+`scenecheck.js` (Fase 2): verifiche «commercio: …» (ingressi in negozi, uffici e
+torri; insegne con bordo luminoso; antenna sugli uffici e sulle torri di
+pregio).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

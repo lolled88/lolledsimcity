@@ -4813,6 +4813,11 @@ async function main() {
       alphaOf(DETAILS.dormerPane) === 0.85 &&
       luminance(mixRgb(PALETTE.grass, DETAILS.foundationColor, DETAILS.foundationMix)) < luminance(PALETTE.sidewalk),
       DETAILS);
+    check('rendering: ingressi e insegne del commercio (pensilina, porta, bordo luminoso, ombra)',
+      alphaOf(DETAILS.entranceGlass) === 0.85 && alphaOf(DETAILS.entranceDoor) === 0.82 &&
+      alphaOf(DETAILS.entranceShadow) === 0.28 && DETAILS.entranceMix > 0 && DETAILS.entranceMix < 1 &&
+      alphaOf(DETAILS.signGlow) === 0.9 && alphaOf(DETAILS.signShadow) === 0.32,
+      DETAILS);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&
