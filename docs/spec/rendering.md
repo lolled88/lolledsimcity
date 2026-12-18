@@ -216,7 +216,16 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   ampiezza 0,2, velocità del tratteggio 14 px/s); `iso.ts` (`drawPreview`):
   l'anteprima valida ha un bordo esterno che respira, quella bloccata una croce
   d'errore pulsante al centro, l'impronta un tratteggio che scorre attorno al
-  lotto n×n e una croce d'errore al centro quando è bloccata. Test:
+  lotto n×n e una croce d'errore al centro quando è bloccata.
+  **Fantasma dentro l'impronta**: in `drawPreview` lo sprite fantasma è
+  ritagliato al prisma verticale dell'impronta (angoli del lotto alla quota
+  dei rispettivi tile, `cornerAt`/`unrotateTile`, clip prima di `blit`), così
+  l'ombra dello sprite non esce dai lotti che coprirà; il fantasma è ancorato
+  alla stessa quota della posa in `drawScene` (tile in alto ruotato del
+  blocco). Test: «feedback: il fantasma è ritagliato dentro l'impronta (niente
+  ombra fuori dal lotto)» e «feedback: in vista ruotata il fantasma coincide
+  con l'edificio posato (quota compresa)» in `scenecheck.js`. Vedi anche il
+  blocco `FEEDBACK` qui sotto. Test:
   «rendering: feedback di piazzamento» in `tests/engine.test.ts` e cinque
   verifiche «feedback: …» in `scenecheck.js`; verifica visiva con anteprima di
   trascinamento valido, bloccato, neutro e impronta valida e bloccata.

@@ -817,8 +817,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [city, setCity] = useState<City | null>(null);
   const cityRef = useRef<City | null>(null);
   // anteprima e cursore si disegnano nel loop animazioni senza ridisegnare la mappa
-  const uiRef = useRef<{ hover: TileCoord | null; preview: { tool: Tool; a: TileCoord; b: TileCoord } | null; tool: Tool; architectPlace: number | null; showPipes: boolean }>(
-    { hover: null, preview: null, tool: 'pan', architectPlace: null, showPipes: false },
+  const uiRef = useRef<{ hover: TileCoord | null; preview: { tool: Tool; a: TileCoord; b: TileCoord } | null; tool: Tool; architectPlace: number | null; giftPlace: boolean; showPipes: boolean }>(
+    { hover: null, preview: null, tool: 'pan', architectPlace: null, giftPlace: false, showPipes: false },
   );
   const rafHover = useRef<number | null>(null);
   const pendingHover = useRef<{ h: TileCoord | null } | null>(null);
@@ -889,13 +889,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [customReward, setCustomReward] = useState(15000);
   const [architectOpen, setArchitectOpen] = useState(false);
   const [architectPlace, setArchitectPlace] = useState<number | null>(null);
+  // regalo della Fondazione (City Arch): modalità di piazzamento a mano libera
+  const [giftPlace, setGiftPlace] = useState(false);
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   // i valori correnti per il loop di disegno (nessun re-render necessario)
   useEffect(() => {
-    uiRef.current = { ...uiRef.current, hover, tool, architectPlace, showPipes };
-  }, [hover, tool, architectPlace, showPipes]);
+    uiRef.current = { ...uiRef.current, hover, tool, architectPlace, giftPlace, showPipes };
+  }, [hover, tool, architectPlace, giftPlace, showPipes]);
   const cheatBufRef = useRef('');
   // sostituzione (WP-08): finestra Replace aperta dalla Query e Peek-a-boo
   const [replaceKey, setReplaceKey] = useState<Exclude<BuildingKey, ZoneType> | null>(null);
@@ -1044,6 +1046,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           if (got) dirtyRef.current = true;
         }
         cityRef.current = c;
+        // se il regalo della Fondazione è accettato ma l'arco non è ancora
+        // posato (anche dopo un ricaricamento) si riprende la modalità di posa
+        setGiftPlace(c.arcoPending());
         setMeta({
           name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '',
           regionId: data.region_id, pw: c.plotW, ph: c.plotH,
@@ -1352,12 +1357,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         h: 'hospital', p: 'police', f: 'fire', j: 'park', k: 'school',
         t: 'rail', y: 'landfill', u: 'park', n: 'tree', '[': 'lower', ']': 'raise', '\\': 'level',
       };
-      if (key in tools) { setTool(tools[key]); return; }
+      if (key in tools) { setTool(tools[key]); setGiftPlace(false); return; }
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
-        setArchitectPlace(null); setCreatorOpen(false); setExchangeOpen(false); setTutorialOpen(false);
+        setArchitectPlace(null); setGiftPlace(false); setCreatorOpen(false); setExchangeOpen(false); setTutorialOpen(false);
         setOptionsOpen(false); setPrefsOpen(false);
         setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
         setReplaceKey(null); setPeekReplace(false);
@@ -1510,10 +1515,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const c = cityRef.current;
     if (!c) return;
     c.resolveDialog(kind, accept);
+    if (kind === 'gift_arco' && accept) {
+      // il City Arch si posa dove vuole il sindaco: fantasma e impronta 3×3
+      setArchitectPlace(null);
+      setGiftPlace(true);
+      setTool('pan');
+      setPreview(null);
+      setOpenGroup(null);
+      setHoverTool(null);
+      showNotice('City Arch gift accepted: click a free 3×3 area to place it, or press Esc to cancel.');
+    }
     setTickerDialog((t) => (t === kind ? null : t));
     dirtyRef.current = true;
     bump();
-  }, [bump]);
+  }, [bump, showNotice, setPreview]);
 
   /** Cambia un regolamento di 10 punti (Meet · Ordinances, WP-09). */
   const changeKnob = useCallback((i: number, delta: number) => {
@@ -1748,6 +1763,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         if (ui.architectPlace !== null) {
           const plan = c.canPlaceCustomBuilding(ui.architectPlace, ui.hover.row, ui.hover.col);
           footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, customId: ui.architectPlace };
+        } else if (ui.giftPlace) {
+          const plan = c.canPlaceBuilding('arco', ui.hover.row, ui.hover.col);
+          footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, key: 'arco' };
         } else if (isBuildingTool(ui.tool)) {
           const key = ui.tool as Exclude<BuildingKey, ZoneType>;
           const plan = c.canPlaceBuilding(key, ui.hover.row, ui.hover.col);
@@ -1833,7 +1851,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!cityRef.current) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
     const p = pointerPos(e);
-    const panning = e.button === 1 || e.button === 2 || tool === 'pan' || spaceRef.current;
+    const placing = architectPlace !== null || giftPlace;
+    const panning = e.button === 1 || e.button === 2 || spaceRef.current || (tool === 'pan' && !placing);
     if (panning) {
       dragRef.current = { mode: 'pan', startX: e.clientX, startY: e.clientY, cam: camRef.current };
       return;
@@ -1852,6 +1871,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     setOpenGroup(null);
     setHoverTool(null);
     setHoverGroup(null);
+    if (giftPlace) {
+      // regalo della Fondazione: l'arco si posa sul lotto 3×3 sotto il cursore
+      const c = cityRef.current;
+      if (!c) return;
+      const res = c.apply([{ type: 'build', key: 'arco', row: t.row, col: t.col }]);
+      if (res.changed) {
+        playEffect('build');
+        dirtyRef.current = true;
+        bump();
+        setGiftPlace(false);
+        showNotice('City Arch placed: the Foundation gift now stands in your city.');
+      } else if (res.message) {
+        showNotice(res.message);
+      }
+      return;
+    }
     if (architectPlace !== null) {
       const c = cityRef.current;
       if (!c) return;
@@ -2030,6 +2065,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const plan = city.canPlaceCustomBuilding(architectPlace, hover.row, hover.col);
       return { label: cb.name, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: cb.cost };
     }
+    if (giftPlace) {
+      const bt = BUILDINGS.arco;
+      const plan = city.canPlaceBuilding('arco', hover.row, hover.col);
+      return { label: bt.label, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: bt.cost };
+    }
     if (isBuildingTool(tool)) {
       const key = tool as Exclude<BuildingKey, ZoneType>;
       const bt = BUILDINGS[key];
@@ -2069,6 +2109,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   });
   const pickTool = (t: Tool) => {
     setTool(t);
+    setGiftPlace(false);
     if (t !== 'query') setQueryTile(null);
   };
   const dispatchTeam = (kind: 'fire' | 'police' | 'repair') => {
@@ -2378,7 +2419,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             onPointerLeave={() => { hoverRef.current = null; queueHover(null); }}
             onWheel={onWheel}
             onContextMenu={(e) => e.preventDefault()}
-            className={`absolute inset-0 h-full w-full touch-none select-none ${tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
+            className={`absolute inset-0 h-full w-full touch-none select-none ${tool === 'pan' && architectPlace === null && !giftPlace ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
           />
         </div>
 
@@ -3936,7 +3977,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <Architect
                   city={city}
                   onNotice={showNotice}
-                  onPlace={(id) => { setArchitectOpen(false); setArchitectPlace(id); }}
+                  onPlace={(id) => { setArchitectOpen(false); setGiftPlace(false); setArchitectPlace(id); }}
                   onShare={copyShare}
                   onChange={() => { dirtyRef.current = true; setVersion((v) => v + 1); }}
                 />
@@ -4317,6 +4358,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             </div>
           );
         })()}
+        {giftPlace && (
+          <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-[#f3c75b]/50 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-100 shadow-xl">
+            <span>🏆 Placing <b>City Arch</b> (3×3) — click a free 3×3 area</span>
+            <button
+              onClick={() => {
+                setGiftPlace(false);
+                showNotice('City Arch placement stopped: pick City Arch from Specials → Landmarks to place it later.');
+              }}
+              className="rounded border border-amber-200/30 bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-50 hover:bg-amber-400/35"
+            >
+              Done
+            </button>
+          </div>
+        )}
         {connectAsk && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setConnectAsk(null)}>
             <div className="w-[min(92%,25rem)] rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] p-4 text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>

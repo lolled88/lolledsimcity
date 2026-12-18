@@ -25,12 +25,12 @@ import type { BuildingKey, CityStats, ZoneType } from './types';
 // Stato di una città salvato in JSON (colonna `state jsonb`) + mappa compressa
 // in `data bytea`. Il terreno si rigenera dal seed + settore, salvo le modifiche
 // del paesaggio (alzare/abbassare/livellare, alberi piantati).
-// Versione dello stato: 7 = opzioni della città (sindaco, difficoltà, anno
-// iniziale, disastri, auto budget, grafica). I salvataggi senza `options`
-// restano leggibili con i valori di riserva.
+// Versione dello stato: 8 = regalo della Fondazione (City Arch) risolto una
+// volta sola e posato dal sindaco (idle / accepted / refused). La 7 era lo
+// stato con le opzioni della città; i salvataggi vecchi restano leggibili.
 // ---------------------------------------------------------------------------
 
-export const CITY_STATE_VERSION = 7;
+export const CITY_STATE_VERSION = 8;
 
 export interface CityState {
   version?: number;
@@ -68,6 +68,8 @@ export interface CityState {
   scenarioRuntime?: ScenarioRuntimeState | null;
   /** WP-10: scenari salvati dal sindaco nella libreria della città (fino a 8) */
   scenarioLibrary?: ScenarioDef[];
+  /** regalo della Fondazione (City Arch): idle, accettato (da posare) o rifiutato */
+  arcoGift?: 'idle' | 'accepted' | 'refused';
   /** eventi del calendario già visti (chiave anno:id) */
   seenEvents?: string[];
   ages: Record<number, number>;
@@ -108,6 +110,7 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     scenario: null,
     scenarioRuntime: null,
     scenarioLibrary: [],
+    arcoGift: 'idle',
     seenEvents: [],
     dealsSince: 0,
     rebuildQueue: [],
@@ -179,6 +182,7 @@ export function stateOf(city: City): CityState {
       : null,
     scenarioRuntime: city.scenarioRuntime ? copyRuntime(city.scenarioRuntime) : null,
     scenarioLibrary: city.scenarioLibrary.map(copyScenarioDef),
+    arcoGift: city.arcoGift,
     seenEvents: city.seenEvents.slice(-48),
     dealsSince: city.dealsSince,
     rebuildQueue: city.rebuildQueue.map((rq) => ({ ...rq })),
@@ -484,6 +488,9 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
   if (Array.isArray(state.dialogs)) {
     city.dialogs = state.dialogs.filter((d): d is DialogKind => DIALOG_KINDS.includes(d as DialogKind));
   }
+  city.arcoGift = state.arcoGift === 'accepted' || state.arcoGift === 'refused'
+    ? state.arcoGift
+    : city.findBuildings('arco').length ? 'accepted' : 'idle';
   if (state.stats && typeof state.stats === 'object') {
     const saved = state.stats;
     city.stats = {

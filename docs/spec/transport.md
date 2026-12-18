@@ -13,6 +13,13 @@ pp. 43-44.
   passano sotto roccia/neve (arco di pietra agli imbocchi) e si pagano a tile.
 - Le **strade costruite si collegano alle superstrade/ferrovie regionali**;
   queste ultime non si distruggono né si costruiscono sopra.
+- **Autostrade regionali dritte**: ogni autostrada regionale è una fascia di
+  3 tile che segue una riga (o una colonna) di tile; cambia quota solo ai
+  confini di 16 settori con un angolo di 90° e un tratto verticale (o
+  orizzontale) di 3 tile che raccorda i due tratti. Dentro un settore
+  l'autostrada è quindi perfettamente dritta, senza scalini di un tile; il
+  contorno del lotto reso nel gioco è un blocco di asfalto pieno all'angolo.
+  Vedi `terrain.md` per la formula e i test.
 - Le zone hanno bisogno di una **strada di accesso** (street/road/avenue) entro
   3 tile, non della superstrada.
 - **Trasporti pubblici** (WP-03): fermata bus lungo la strada, stazione metro

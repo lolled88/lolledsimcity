@@ -22,6 +22,18 @@ pp. 63-65; View Data pp. 65-67.
   elimina, ingrandisci.
 - **Hide toolbars**: nasconde le barre con un tasto o un'icona.
 - **Toolbar principale**: anteprima blu/rossa, costo vivo, annulla con Shift.
+- **Regalo della Fondazione (City Arch)**: il dialogo `gift_arco` si risolve
+  una volta sola (`City.arcoGift`: `idle` → `accepted` o `refused`). Rifiutando
+  non torna più; accettando si entra in **modalità di piazzamento** (`giftPlace`
+  in `CityGame.tsx`, con banner «Placing City Arch (3×3)»), il cursore si
+  muove libero anche con lo strumento mano (il pan è sospeso finché si posa),
+  e si vede il **fantasma** dell'arco e l'**impronta** 3×3 (tile verdi/rossi,
+  tratteggio e etichetta 3×3) già ritagliata dentro il lotto. Il click posa
+  l'arco sul lotto 3×3 valido (anche in vista ruotata), poi la modalità
+  finisce e il dialogo non torna; Esc/Done interrompe la posa (l'arco resta
+  nel catalogo Specials → Landmarks). Se il salvataggio è accettato ma l'arco
+  non è ancora posato, ricaricando la città si riprende la modalità di posa.
+  Anche la finestra Rewards segna il regalo come non più disponibile.
 
 ## Cosa c'è oggi
 - `CityGame.tsx`: barra in basso con nome, settore, popolazione, fondi, data,

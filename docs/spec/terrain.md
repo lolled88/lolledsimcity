@@ -93,6 +93,26 @@ modificato entra nel blob solo se diverso da quello della regione
   strade/viali e zone attorno al centro del lotto; `applySingle` scarta da solo
   i tile occupati (acqua, roccia, strade già presenti) quindi il terreno non
   viene mai sovrascritto (salvo togliere gli alberi sotto strade e zone).
+- **Autostrade regionali dritte con angoli** (`hwSegCenter`, `onHwRow`,
+  `onHwCol`, `hwRowPath`, `hwColPath`): le basi sono i settori 16 e 48. Una
+  regione è lunga 64 settori: `HW_RUN_W`/`HW_RUN_H` = 16 settori (4.096 tile)
+  dividono l'autostrada in 4 tratti rettilinei; `HW_STEP` = 24 tile e
+  `HW_SHIFTS` = `[0, 2, -1, -2, 1]` (scostamenti ciclici dal centro del
+  settore, mai fuori fascia) spostano ogni tratto di 0–48 tile dalla riga (o
+  colonna) di base, con due tratti consecutivi sempre diversi di almeno 24
+  tile. Tra un tratto e il successivo, nelle colonne (o righe) dell'angolo
+  (confine di 16 settori, ±1 tile) `onHwRow`/`onHwCol` disegnano il tratto
+  perpendicolare di 3 tile che raccorda le due quote: l'angolo è un vero
+  angolo di 90° (asfalto pieno nel blocco 3×3 in `iso.ts`), non uno scalino
+  di un tile; dentro un settore lontano dagli angoli l'autostrada è una fascia
+  di 3 tile perfettamente dritta per tutta la larghezza. `regionRoutes`
+  restituisce per le autostrade tracciati vettoriali (0..1) con i punti
+  esatti degli angoli (`hwRowPath`/`hwColPath`), mentre ferrovie (`railRowCenter`/
+  `railColCenter`) e fiumi restano morbidi. Test: «regione: due autostrade
+  orizzontali e due verticali, dritte con angoli ad arco», «autostrada
+  regionale dritta nel settore: fascia di 3 tile senza scalini», «angolo
+  dell'autostrada regionale: raccordo verticale e poi di nuovo dritta»,
+  «autostrada regionale continua tra i settori».
 - **`terrainPresets.ts`**: `TERRAIN_PRESETS` — Archipelago, Green valley,
   Highland, Coastal desert, ognuno con `RegionOptions` (0–1) e seed base di 16
   caratteri esadecimali; nel wizard regione si scelgono con un clic.

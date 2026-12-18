@@ -271,7 +271,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
               <div>
                 <p className="text-sm text-slate-400">
                   Every region is a continuous world of {SECTORS}×{SECTORS} sectors ({SECTORS * SECTORS} city plots linked together),
-                  with curving regional highways and railways, two rivers and lots of different sizes.
+                  with straight regional highways (90° corners at sector borders), railways, two rivers and lots of different sizes.
                 </p>
                 <label className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">Region name</label>
                 <input
@@ -370,7 +370,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
                     <RegionThumb seed={encodeRegionSeed(wizard.previewBase, wizard.options)} />
                   </div>
                   <p className="mt-2 text-[11px] leading-snug text-slate-400">
-                    Rivers, angular highways, railways and the sea are drawn on the preview. The same seed drives the region and its cities (64×64 sectors, drag to pan and scroll to zoom in the region view).
+                    Rivers, straight highways with 90° corners, railways and the sea are drawn on the preview. The same seed drives the region and its cities (64×64 sectors, drag to pan and scroll to zoom in the region view).
                   </p>
                   <button
                     onClick={() => setWizard({ ...wizard, options: { ...DEFAULT_REGION_OPTIONS }, preset: null })}
@@ -614,7 +614,7 @@ function traceRoute(ctx: CanvasRenderingContext2D, path: { x: number; y: number 
   });
 }
 
-/** Fiumi, ferrovie e autostrade regionali come curve morbide (anche in miniatura). */
+/** Fiumi, ferrovie e autostrade regionali (autostrade dritte con angoli ad arco, ferrovie morbide), anche in miniatura. */
 function drawRegionRoutes(ctx: CanvasRenderingContext2D, routes: RegionRoutes, C: number, mini = false) {
   ctx.save();
   ctx.lineJoin = 'round';
@@ -711,7 +711,7 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   ctx.closePath();
 }
 
-/** Fiumi, autostrade e ferrovie regionali (curve), rosa dei venti e scala. */
+/** Fiumi, autostrade (dritte con angoli ad arco) e ferrovie regionali, rosa dei venti e scala. */
 function drawRegionOverlays(ctx: CanvasRenderingContext2D, routes: RegionRoutes, C: number) {
   drawRegionRoutes(ctx, routes, C, false);
   ctx.save();

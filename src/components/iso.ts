@@ -2785,10 +2785,28 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
         ctx.stroke();
       }
     }
-    // sprite fantasma dell'edificio alla sua quota
+    // angoli del lotto n×n alla quota dei rispettivi tile: il contorno segue
+    // il rilievo e resta coerente con i tile illuminati dell'impronta; in vista
+    // ruotata l'angolo in alto è il tile (R0, C0) del blocco ruotato
     const [R0, C0] = blockOrigin(rot, fp.row, fp.col, n, n);
+    const cornerAt = (dR: number, dC: number, ox: number, oy: number) => {
+      const [wr, wc] = unrotateTile(rot, R0 + dR, C0 + dC);
+      return {
+        x: w / 2 + ((C0 + dC - cam.cx) - (R0 + dR - cam.cy)) * ha + ox,
+        y: h / 2 + ((C0 + dC - cam.cx) + (R0 + dR - cam.cy)) * hb - tileElevationPx(city, wr, wc, zoom) + oy,
+      };
+    };
+    const topC = cornerAt(0, 0, 0, -hb);
+    const rightC = cornerAt(0, n - 1, ha, 0);
+    const bottomC = cornerAt(n - 1, n - 1, 0, hb);
+    const leftC = cornerAt(n - 1, 0, -ha, 0);
+    const cx = (topC.x + rightC.x + bottomC.x + leftC.x) / 4;
+    const cy = (topC.y + rightC.y + bottomC.y + leftC.y) / 4;
+    // sprite fantasma dell'edificio alla stessa quota della posa in drawScene
+    const [ar, ac] = unrotateTile(rot, R0, C0);
     const sx0 = w / 2 + ((C0 - cam.cx) - (R0 - cam.cy)) * ha;
-    const sy0 = h / 2 + ((C0 - cam.cx) + (R0 - cam.cy)) * hb - tileElevationPx(city, fp.row, fp.col, zoom);
+    const sy0 = h / 2 + ((C0 - cam.cx) + (R0 - cam.cy)) * hb - tileElevationPx(city, ar, ac, zoom);
+    const anchorY = sy0 + (n - 1) * hb;
     let spr: Sprite | null = null;
     if (fp.customId !== undefined) {
       const cb = city.customBuildings[fp.customId];
@@ -2797,16 +2815,23 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
       spr = getBuildingSprite(fp.key, n);
     }
     if (spr) {
+      // il fantasma resta dentro i lotti che coprirà: si ritaglia al prisma
+      // verticale dell'impronta, così l'ombra dello sprite non esce dal lotto
+      const topY = Math.min(topC.y, leftC.y, rightC.y, anchorY - spr.oy * zoom);
       ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(bottomC.x, bottomC.y);
+      ctx.lineTo(leftC.x, leftC.y);
+      ctx.lineTo(leftC.x, topY);
+      ctx.lineTo(rightC.x, topY);
+      ctx.lineTo(rightC.x, rightC.y);
+      ctx.closePath();
+      ctx.clip();
       ctx.globalAlpha = fp.ok ? 0.58 : 0.32;
-      blit(ctx, spr, sx0, sy0 + (n - 1) * hb, zoom);
+      blit(ctx, spr, sx0, anchorY, zoom);
       ctx.restore();
     }
     // contorno esterno del lotto n×n con tratteggio che scorre (evidenzia lo spazio occupato)
-    const topC = { x: sx0, y: sy0 - hb };
-    const rightC = { x: sx0 + n * ha, y: sy0 + (n - 1) * hb };
-    const bottomC = { x: sx0, y: sy0 + (2 * n - 1) * hb };
-    const leftC = { x: sx0 - n * ha, y: sy0 + (n - 1) * hb };
     const zk = Math.max(0.7, Math.min(1.35, zoom));
     const dash = 8 * Math.max(0.6, zoom);
     const gap = 5 * Math.max(0.6, zoom);
@@ -2827,8 +2852,6 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
     ctx.restore();
     // croce d'errore al centro del lotto quando l'impronta è bloccata
     if (!fp.ok) {
-      const cx = sx0;
-      const cy = sy0 + (n - 1) * hb;
       const ew = n * ha * FEEDBACK.errorMarkSize * (0.85 + pulse * 0.15);
       const eh = n * hb * FEEDBACK.errorMarkSize * (0.85 + pulse * 0.15);
       ctx.save();
@@ -2842,8 +2865,8 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
     }
     // etichetta della misura n×n sopra l'impronta
     const label = `${n}×${n}`;
-    const lx = sx0;
-    const ly = sy0 - hb - 14 * zk;
+    const lx = topC.x;
+    const ly = topC.y - 14 * zk;
     ctx.save();
     ctx.font = `800 ${Math.max(12, FEEDBACK.footLabelFontPx * zk)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';

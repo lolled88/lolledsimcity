@@ -494,6 +494,13 @@ export class City {
   rci: [number, number, number] = [10, 0, 0];
   stats: CityStats;
   dialogs: DialogKind[] = [];
+  /** regalo della Fondazione (City Arch): idle, accettato o rifiutato */
+  arcoGift: 'idle' | 'accepted' | 'refused' = 'idle';
+
+  /** Vero se l'arco donato dalla Fondazione è accettato e aspetta di essere posato. */
+  arcoPending(): boolean {
+    return this.arcoGift === 'accepted' && !this.findBuildings('arco').length;
+  }
 
   zoneTiles: number[] = [];
   /** tile delle zone speciali (discarica, aeroporto, porto) */
@@ -697,7 +704,7 @@ export class City {
     return [
       item('gift_arco', 'City Arch gift',
         'The Foundation donates the City Arch, a monument: needs 3,000 residents and no arch yet.',
-        !this.findBuildings('arco').length && pop > 3000),
+        this.arcoGift === 'idle' && !this.findBuildings('arco').length && pop > 3000),
       item('gift_fusion', 'S.C. 3000 Reactor',
         'A benefactor offers a fusion reactor: clean power for the whole city. Needs 4,000 residents and no reactor yet.',
         pop > 4000 && (this.countBuildings('fusion') + this.countBuildings('fusion_plant') + this.countBuildings('nuclear')) === 0),
@@ -2054,6 +2061,8 @@ export class City {
     let dirtyAdjust = false;
     if (!accept) {
       if (kind === 'petition') { this.stats.approval = Math.max(0, this.stats.approval - 4); dirtyAdjust = true; }
+      // il regalo della Fondazione rifiutato non si ripresenta più
+      if (kind === 'gift_arco') this.arcoGift = 'refused';
       if (kind === 'deal_renegotiate') {
         this.deals = { power: 0, water: 0, garbage: 0 };
         this.dealsSince = this.generated;
@@ -2063,11 +2072,11 @@ export class City {
       return;
     }
     if (kind === 'gift_arco') {
-      const c = Math.floor(MAP_W / 2) - 1;
-      const before = this.funds;
-      const r = this.apply([{ type: 'build', key: 'arco', row: Math.floor(MAP_H / 2) - 1, col: c }]);
-      if (!r.changed) this.dialogs.push('gift_arco');
-      this.funds = before + 40000;
+      // il regalo si risolve una volta sola: accettandolo il sindaco sceglie
+      // dove posare l'arco (modalità di piazzamento in CityGame), senza posa
+      // automatica al centro; il dialogo non torna più
+      this.arcoGift = 'accepted';
+      this.funds += 40000;
     } else if (kind === 'gift_fusion') {
       const before = this.funds;
       const r = this.apply([{ type: 'build', key: 'fusion_plant', row: 8, col: 8 }]);
@@ -3603,7 +3612,7 @@ export class City {
     s.history = [...s.history.slice(-47), s.population];
     s.season = SEASONS[Math.floor(this.month / 3) % 4];
     s.buildings = this.zoneTiles.length + this.specialTiles.length + this.buildings.size;
-    if (!this.findBuildings('arco').length && s.population > 3000 && !this.dialogs.includes('gift_arco')) this.dialogs.push('gift_arco');
+    if (this.arcoGift === 'idle' && !this.findBuildings('arco').length && s.population > 3000 && !this.dialogs.includes('gift_arco')) this.dialogs.push('gift_arco');
     if (this.dialogs.length === 0 && this.generated % 300 === 60 && taxR > 0.62 && pop > 300) this.dialogs.push('petition');
     if (this.dialogs.length === 0 && this.generated % 420 === 120 && this.business < 4 && pop > 2500) this.dialogs.push('casino');
     if (this.dialogs.length === 0 && this.generated % 520 === 220 && this.business < 4 && pop > 6000) this.dialogs.push('prison');

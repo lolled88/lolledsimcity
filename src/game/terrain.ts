@@ -182,16 +182,27 @@ function climateOf(seed: string): Climate | null {
 }
 
 // ---------------------------------------------------------------------------
-// Autostrade e ferrovie regionali: poche curve, per lo più dritte con qualche
-// ampia curva ad angolo (niente serpentine frequenti). Le basi sono i settori
-// 16, 48 (autostrade) e 8, 56 (ferrovie) in una regione 64×64; la deviazione
-// resta dentro il settore, così ogni settore toccato dalla rotta la prosegue
-// identica.
+// Autostrade e ferrovie regionali. Le autostrade sono dritte: ogni tratto
+// segue esattamente una riga (o una colonna) di tile e cambia quota solo con
+// angoli di 90° ai confini di sedici settori, dove un tratto verticale (o
+// orizzontale) di 3 tile le raccorda; nel settore, quindi, l'autostrada è una
+// fascia di 3 tile perfettamente dritta. Le ferrovie restano morbide. Le basi
+// sono i settori 16, 48 (autostrade) e 8, 56 (ferrovie) in una regione 64×64;
+// la deviazione resta dentro il settore, così ogni settore toccato dalla rotta
+// la prosegue identica.
 // ---------------------------------------------------------------------------
 const HW_BASES = [Math.max(1, REGION_SECTORS >> 2), Math.max(1, (REGION_SECTORS * 3) >> 2)];
 const RAIL_BASES = [Math.max(1, REGION_SECTORS >> 3), Math.max(1, (REGION_SECTORS * 7) >> 3)];
-const ROUTE_DEV = 120;
 const RAIL_DEV = 108;
+/** Lunghezza di un tratto rettilineo dell'autostrada: 16 settori. */
+const HW_RUN_W = Math.max(1, SECTOR_W * 16);
+const HW_RUN_H = Math.max(1, SECTOR_H * 16);
+/** Scostamento in tile tra due tratti consecutivi (differenza minima 24 tile). */
+const HW_STEP = 24;
+/** Scostamenti ciclici dei tratti: due tratti consecutivi differiscono
+ *  sempre di almeno un passo e ogni regione ha sia salite sia discese, così
+ *  le autostrade hanno pochi angoli ma non sono una griglia di linee dritte. */
+const HW_SHIFTS = [0, 2, -1, -2, 1];
 
 /** Onda triangolare morbida: tratti dritti con poche curve ad angolo. */
 function routeBend(t: number) {
@@ -199,20 +210,76 @@ function routeBend(t: number) {
   return 4 * Math.abs(f - 0.5) - 1; // -1..1, vertici ad angolo
 }
 
-function hwRowCenter(seedNum: number, base: number, wx: number) {
-  const W = REGION_SECTORS * SECTOR_W;
-  const phase = ((seedNum % 6283) / 1000) + base * 0.137;
-  return (base + 0.5) * SECTOR_H +
-    routeBend(wx / W + phase) * ROUTE_DEV * 0.62 +
-    (fbm(wx / (W * 0.7), base * 3.1 + 2.5, seedNum + 141, 2) - 0.5) * ROUTE_DEV * 0.5;
+/** Riga (o colonna) centrale del tratto rettilineo `seg` dell'autostrada. */
+function hwSegCenter(seedNum: number, base: number, seg: number, vertical: boolean) {
+  const size = vertical ? SECTOR_W : SECTOR_H;
+  const start = (Math.abs(seedNum) + (base + 1) * 7 + (vertical ? 3 : 0)) % HW_SHIFTS.length;
+  const shift = HW_SHIFTS[(start + seg) % HW_SHIFTS.length];
+  return (base + 0.5) * size + shift * HW_STEP;
 }
 
-function hwColCenter(seedNum: number, base: number, wy: number) {
+/** Vero se (wx, wy) è nell'autostrada orizzontale `base`: fascia di 3 tile
+ *  dritta e, nell'angolo, il tratto verticale che raccorda i due tratti. */
+function onHwRow(seedNum: number, base: number, wx: number, wy: number): boolean {
+  const W = REGION_SECTORS * SECTOR_W;
+  const runs = Math.max(1, Math.ceil(W / HW_RUN_W));
+  const turn = Math.round(wx / HW_RUN_W);
+  if (turn >= 1 && turn < runs && Math.abs(wx - turn * HW_RUN_W) <= 1) {
+    const a = hwSegCenter(seedNum, base, turn - 1, false);
+    const b = hwSegCenter(seedNum, base, turn, false);
+    return wy >= Math.min(a, b) - 1 && wy <= Math.max(a, b) + 1;
+  }
+  const seg = Math.max(0, Math.min(runs - 1, Math.floor(wx / HW_RUN_W)));
+  return Math.abs(wy - hwSegCenter(seedNum, base, seg, false)) <= 1;
+}
+
+/** Vero se (wx, wy) è nell'autostrada verticale `base`: fascia di 3 tile
+ *  dritta e, nell'angolo, il tratto orizzontale che raccorda i due tratti. */
+function onHwCol(seedNum: number, base: number, wx: number, wy: number): boolean {
   const H = REGION_SECTORS * SECTOR_H;
-  const phase = ((seedNum >> 5) % 6283) / 1000 + base * 0.211;
-  return (base + 0.5) * SECTOR_W +
-    routeBend(wy / H + phase) * ROUTE_DEV * 0.62 +
-    (fbm(wy / (H * 0.7), base * 4.3 + 5.5, seedNum + 151, 2) - 0.5) * ROUTE_DEV * 0.5;
+  const runs = Math.max(1, Math.ceil(H / HW_RUN_H));
+  const turn = Math.round(wy / HW_RUN_H);
+  if (turn >= 1 && turn < runs && Math.abs(wy - turn * HW_RUN_H) <= 1) {
+    const a = hwSegCenter(seedNum, base, turn - 1, true);
+    const b = hwSegCenter(seedNum, base, turn, true);
+    return wx >= Math.min(a, b) - 1 && wx <= Math.max(a, b) + 1;
+  }
+  const seg = Math.max(0, Math.min(runs - 1, Math.floor(wy / HW_RUN_H)));
+  return Math.abs(wx - hwSegCenter(seedNum, base, seg, true)) <= 1;
+}
+
+/** Tracciato (0..1) dell'autostrada orizzontale: tratti rettilinei con
+ *  angoli esatti a 90° nei punti di raccordo. */
+function hwRowPath(seedNum: number, base: number): { x: number; y: number }[] {
+  const W = REGION_SECTORS * SECTOR_W;
+  const H = REGION_SECTORS * SECTOR_H;
+  const runs = Math.max(1, Math.ceil(W / HW_RUN_W));
+  const pts: { x: number; y: number }[] = [{ x: 0, y: hwSegCenter(seedNum, base, 0, false) / H }];
+  for (let t = 1; t < runs; t++) {
+    const X = t * HW_RUN_W;
+    if (X >= W) break;
+    pts.push({ x: X / W, y: hwSegCenter(seedNum, base, t - 1, false) / H });
+    pts.push({ x: X / W, y: hwSegCenter(seedNum, base, t, false) / H });
+  }
+  pts.push({ x: 1, y: hwSegCenter(seedNum, base, runs - 1, false) / H });
+  return pts;
+}
+
+/** Tracciato (0..1) dell'autostrada verticale: tratti rettilinei con angoli
+ *  esatti a 90° nei punti di raccordo. */
+function hwColPath(seedNum: number, base: number): { x: number; y: number }[] {
+  const W = REGION_SECTORS * SECTOR_W;
+  const H = REGION_SECTORS * SECTOR_H;
+  const runs = Math.max(1, Math.ceil(H / HW_RUN_H));
+  const pts: { x: number; y: number }[] = [{ x: hwSegCenter(seedNum, base, 0, true) / W, y: 0 }];
+  for (let t = 1; t < runs; t++) {
+    const Y = t * HW_RUN_H;
+    if (Y >= H) break;
+    pts.push({ x: hwSegCenter(seedNum, base, t - 1, true) / W, y: Y / H });
+    pts.push({ x: hwSegCenter(seedNum, base, t, true) / W, y: Y / H });
+  }
+  pts.push({ x: hwSegCenter(seedNum, base, runs - 1, true) / W, y: 1 });
+  return pts;
 }
 
 function railRowCenter(seedNum: number, base: number, wx: number) {
@@ -325,7 +392,7 @@ export function regionRiverPaths(seed: string, samples = 512): { x: number; y: n
 export interface RegionRoutes {
   /** i due fiumi regionali (verticale e orizzontale) */
   rivers: { x: number; y: number }[][];
-  /** le due autostrade orizzontali e due verticali, curve */
+  /** le due autostrade orizzontali e due verticali, dritte con angoli ad arco */
   highways: { x: number; y: number }[][];
   /** le due ferrovie orizzontali e due verticali, curve */
   rails: { x: number; y: number }[][];
@@ -349,18 +416,8 @@ export function regionRoutes(seed: string, samples = 512): RegionRoutes {
 
   const highways: { x: number; y: number }[][] = [];
   for (const base of HW_BASES) {
-    const row: { x: number; y: number }[] = [];
-    for (let i = 0; i <= samples; i++) {
-      const wx = (i / samples) * W;
-      row.push({ x: wx / W, y: hwRowCenter(seedNum, base, wx) / H });
-    }
-    highways.push(row);
-    const col: { x: number; y: number }[] = [];
-    for (let i = 0; i <= samples; i++) {
-      const wy = (i / samples) * H;
-      col.push({ x: hwColCenter(seedNum, base, wy) / W, y: wy / H });
-    }
-    highways.push(col);
+    highways.push(hwRowPath(seedNum, base));
+    highways.push(hwColPath(seedNum, base));
   }
 
   const rails: { x: number; y: number }[][] = [];
@@ -408,9 +465,9 @@ export function generateTerrain(seed: string, sx: number, sy: number): Terrain {
       const { tile, height: e } = baseTileAt(seedNum, wx, wy, climate);
       height[i] = e;
       let t = tile;
-      // autostrade regionali: due curve orizzontali e due verticali
-      if (hwRowBase >= 0 && Math.abs(wy - hwRowCenter(seedNum, hwRowBase, wx)) <= 1) t = T.HIGHWAY;
-      if (hwColBase >= 0 && Math.abs(wx - hwColCenter(seedNum, hwColBase, wy)) <= 1) t = T.HIGHWAY;
+      // autostrade regionali: tratti dritti con angoli di 90° ai confini
+      if (hwRowBase >= 0 && onHwRow(seedNum, hwRowBase, wx, wy)) t = T.HIGHWAY;
+      if (hwColBase >= 0 && onHwCol(seedNum, hwColBase, wx, wy)) t = T.HIGHWAY;
       // ferrovie interregionali: due curve orizzontali e due verticali
       if (railRowBase >= 0 && Math.abs(wy - railRowCenter(seedNum, railRowBase, wx)) < 0.5) t = T.RAIL;
       if (railColBase >= 0 && Math.abs(wx - railColCenter(seedNum, railColBase, wy)) < 0.5) t = T.RAIL;

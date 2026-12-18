@@ -1740,13 +1740,29 @@ async function main() {
           return typeof v === 'number' && v >= 0 && v <= 1;
         })));
 
-    // ------------------------------------------- rotte regionali curve
+    // -------------------------------------- rotte regionali: autostrade dritte
     const routes = regionRoutes('regione-test', 64);
-    check('regione: due autostrade orizzontali e due verticali',
-      routes.highways.length === 4 && routes.highways.every((p) => p.length === 65));
+    check('regione: due autostrade orizzontali e due verticali, dritte con angoli ad arco',
+      routes.highways.length === 4 &&
+      routes.highways.every((p) => p.length >= 4) &&
+      routes.highways.every((p) => p.every((q) => q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)) &&
+      routes.highways.every((p, k) => {
+        // ogni tratto è orizzontale o verticale: niente scalini diagonali
+        let horiz = 0, vert = 0;
+        for (let i = 1; i < p.length; i++) {
+          const dx = Math.abs(p[i].x - p[i - 1].x);
+          const dy = Math.abs(p[i].y - p[i - 1].y);
+          if (dx > 1e-9 && dy > 1e-9) return false;
+          if (dx > 1e-9) horiz++;
+          if (dy > 1e-9) vert++;
+        }
+        // si entra e si esce dal bordo, con almeno un angolo di 90°
+        const along = p.map((q) => (k % 2 === 0 ? q.x : q.y));
+        return horiz >= 2 && vert >= 2 && Math.min(...along) === 0 && Math.max(...along) === 1;
+      }));
     check('regione: due ferrovie orizzontali e due verticali',
       routes.rails.length === 4 && routes.rails.every((p) => p.length === 65));
-    check('regione: autostrade e ferrovie restano dentro il settore (curve, non griglia)',
+    check('regione: autostrade e ferrovie restano dentro il settore (deviazioni, non griglia)',
       routes.highways.concat(routes.rails).every((p) => p.every((q) =>
         q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)) &&
       routes.highways.every((p, k) => {
@@ -1754,6 +1770,42 @@ async function main() {
         const xs = p.map((q) => (row ? q.y : q.x));
         return Math.max(...xs) - Math.min(...xs) > 0.004 && Math.max(...xs) - Math.min(...xs) < 0.08;
       }));
+    // nel settore l'autostrada è una fascia di 3 tile perfettamente dritta
+    const straightHw = new City('regione-test', 10, 16);
+    let hwCols = 0;
+    let hwStraight = true;
+    const hwRowsSeen = new Set<number>();
+    for (let c = 0; c < MAP_W; c++) {
+      const rows: number[] = [];
+      for (let r = 0; r < MAP_H; r++) if (straightHw.terrain.tiles[r * MAP_W + c] === T.HIGHWAY) rows.push(r);
+      if (!rows.length) continue;
+      hwCols++;
+      if (rows.length !== 3 || rows[2] - rows[0] !== 2) hwStraight = false;
+      for (const r of rows) hwRowsSeen.add(r);
+    }
+    check('autostrada regionale dritta nel settore: fascia di 3 tile senza scalini',
+      hwCols === MAP_W && hwStraight && hwRowsSeen.size === 3, [hwCols, hwStraight, hwRowsSeen.size]);
+    // all'angolo (confine di 16 settori) il tratto verticale raccorda e prosegue nel settore vicino
+    const turnW = new City('regione-test', 31, 16);
+    const turnE = new City('regione-test', 32, 16);
+    let turnRows = 0;
+    let turnOk = true;
+    for (let y = 0; y < MAP_H; y++) {
+      if (turnW.terrain.tiles[y * MAP_W + 255] !== T.HIGHWAY) continue;
+      turnRows++;
+      if (turnE.terrain.tiles[y * MAP_W] !== T.HIGHWAY && turnE.terrain.tiles[y * MAP_W + 1] !== T.HIGHWAY) turnOk = false;
+    }
+    let turnStraightEast = true;
+    let turnEastCols = 0;
+    for (let c = 2; c < MAP_W; c++) {
+      const rows: number[] = [];
+      for (let r = 0; r < MAP_H; r++) if (turnE.terrain.tiles[r * MAP_W + c] === T.HIGHWAY) rows.push(r);
+      if (!rows.length) continue;
+      turnEastCols++;
+      if (rows.length !== 3 || rows[2] - rows[0] !== 2) turnStraightEast = false;
+    }
+    check('angolo dell\'autostrada regionale: raccordo verticale e poi di nuovo dritta',
+      turnRows > 20 && turnOk && turnEastCols > 200 && turnStraightEast, [turnRows, turnOk, turnEastCols, turnStraightEast]);
     check('regione: fiumi e rotte non sono più una linea dritta',
       routes.rivers.every((p) => {
         const vert = Math.abs(p[0].x - p[p.length - 1].x) < 0.01;
@@ -2011,15 +2063,17 @@ async function main() {
       })());
   }
 
-  // salvataggio v7: opzioni round-trip e vecchi salvataggi senza opzioni
+  // salvataggio v8: opzioni, regalo dell'arco e vecchi salvataggi senza opzioni
   {
     const c = new City('regione-test', 2, 2, undefined, undefined, 1, 1, {
       mayor: 'Ada Lovelace', difficulty: 'hard', startYear: 1950, disasters: false, autoBudget: false, look: 'desert',
     });
     c.funds = 4321.5;
+    c.arcoGift = 'accepted';
     const st = JSON.parse(JSON.stringify(stateOf(c)));
-    check('salvataggio: lo stato è versione 7 e porta le opzioni',
-      st.version === CITY_STATE_VERSION && CITY_STATE_VERSION === 7 &&
+    check('salvataggio: lo stato è versione 8 e porta le opzioni',
+      st.version === CITY_STATE_VERSION && CITY_STATE_VERSION === 8 &&
+      st.arcoGift === 'accepted' &&
       st.options.mayor === 'Ada Lovelace' && st.options.difficulty === 'hard' &&
       st.options.startYear === 1950 && st.options.disasters === false && st.options.autoBudget === false &&
       st.options.look === 'desert', st.options);
@@ -2028,13 +2082,14 @@ async function main() {
     check('salvataggio: le opzioni tornano uguali dopo il round-trip',
       copy.options.mayor === 'Ada Lovelace' && copy.options.difficulty === 'hard' &&
       copy.options.startYear === 1950 && copy.options.disasters === false && copy.options.autoBudget === false &&
-      copy.options.look === 'desert' && copy.year === 1950 && copy.funds === 4321.5 &&
+      copy.options.look === 'desert' && copy.arcoGift === 'accepted' && copy.year === 1950 && copy.funds === 4321.5 &&
       JSON.stringify(stateOf(copy).options) === JSON.stringify(st.options) &&
       stateOf(copy).version === CITY_STATE_VERSION,
       [copy.options, copy.year, copy.funds]);
     const oldState = { ...st };
     delete oldState.options;
     delete oldState.version;
+    delete oldState.arcoGift;
     oldState.funds = 7777;
     oldState.year = 3000;
     const old = new City('regione-test', 2, 2);
@@ -2042,7 +2097,8 @@ async function main() {
     check('salvataggio: un vecchio stato senza opzioni resta leggibile con la riserva',
       old.funds === 7777 && old.year === 3000 && old.options.difficulty === 'normal' &&
       old.options.disasters === true && old.options.autoBudget === true &&
-      old.options.look === 'classic' && old.options.mayor === DEFAULT_CITY_OPTIONS.mayor, old.options);
+      old.options.look === 'classic' && old.options.mayor === DEFAULT_CITY_OPTIONS.mayor &&
+      old.arcoGift === 'idle', [old.options, old.arcoGift]);
     const broken = new City('regione-test', 2, 2);
     applyState(broken, { funds: 100, options: { mayor: '', difficulty: 'boh', startYear: 9999, look: 42 } as never });
     check('salvataggio: opzioni rotte nel salvataggio non rompono la città',
@@ -4297,6 +4353,37 @@ async function main() {
       !!rwArco && rwArco.available && !!rwCasino && rwCasino.available && !!rwPrison && !rwPrison.available &&
       !!rwPet && rwPet.available && !rwPet.pending,
       [petFin, petApp, offFin, garEnv, dism, dism2, rwOffer, rwCash, rwGarbage, rwArco, rwCasino, rwPrison, rwPet]);
+
+    // regalo della Fondazione (City Arch): si accetta, si posa dove si vuole e i messaggi finiscono
+    const arc = new City('regione-test', 29, 4);
+    arc.funds = 10000;
+    arc.dialogs = ['gift_arco'];
+    const arcBefore = arc.funds;
+    let arcPlan: ReturnType<City['canPlaceBuilding']> | null = null;
+    for (let r = 12; r < 240 && !arcPlan; r += 3) for (let c = 12; c < 240 && !arcPlan; c += 3) {
+      const p = arc.canPlaceBuilding('arco', r, c);
+      if (p.ok) arcPlan = p;
+    }
+    const arcPlanOk = !!arcPlan;
+    arc.resolveDialog('gift_arco', true);
+    check('regalo City Arch: accettare non posa più al centro, dà il contributo e non riapre il dialogo',
+      arcPlanOk && arcPlan!.size === 3 && arc.arcoGift === 'accepted' && arc.arcoPending() &&
+      arc.dialogs.length === 0 && arc.findBuildings('arco').length === 0 &&
+      arc.funds === arcBefore + 40000 &&
+      arc.rewards().find((r) => r.id === 'gift_arco')?.available === false,
+      [arcPlan, arc.arcoGift, arc.funds, arc.dialogs]);
+    const arcRes = arc.apply([{ type: 'build', key: 'arco', row: arcPlan!.origin.row, col: arcPlan!.origin.col }]);
+    const arcBuilt = arc.findBuildings('arco');
+    check('regalo City Arch: si posa sul lotto 3×3 scelto dal sindaco e il regalo è concluso',
+      arcRes.changed && arcRes.cost === 0 && !arc.arcoPending() && arcBuilt.length === 1 &&
+      arcBuilt[0].o === arcPlan!.origin.row * MAP_W + arcPlan!.origin.col,
+      [arcRes, arcBuilt]);
+    const arcNo = new City('regione-test', 29, 4);
+    arcNo.dialogs = ['gift_arco'];
+    arcNo.resolveDialog('gift_arco', false);
+    check('regalo City Arch: rifiutare chiude il dialogo per sempre',
+      arcNo.arcoGift === 'refused' && arcNo.dialogs.length === 0 && !arcNo.arcoPending() &&
+      arcNo.findBuildings('arco').length === 0, [arcNo.arcoGift, arcNo.dialogs]);
 
     // ticker: voce breve dell'advisor più urgente e notizia di riserva
     const tipCity = new City('regione-test', 29, 5);

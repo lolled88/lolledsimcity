@@ -65,7 +65,7 @@ pp. 139-154); Building Replacement pp. 72-84.
   `desc`.
 - Persistenza: `CityState.customBuildings` (con `design` ripulito da
   `cleanDesign`, misura max 4 con design), `replacements`,
-  `activeCustom` (`null`/assente = tutti attivi); versione 7 invariata.
+  `activeCustom` (`null`/assente = tutti attivi); versione 8 (aggiunto `arcoGift`).
 
 ## Numeri nostri
 - 14 materiali (brick, stone, concrete, glass, steel, wood, plaster, tile,

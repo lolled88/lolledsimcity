@@ -54,7 +54,7 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
 | Termini | energia `min(240, eccedenza) × 0,10` (compra +200 a 90 §/giorno); acqua `min(220, eccedenza) × 0,07` (compra +160 a 55 §/giorno); rifiuti 12 unità, 45 § vendita sotto 50%, 40 § acquisto sopra 70% |
 | Vicino bisognoso | quantità ×1,5 (fino al tetto), prezzo ×1,25; costo ×0,75 se ha ciò che compri |
 | Aggiornamento | ogni 30 giorni; `refreshIn` da 30 a 1 |
-| Rewards | 9 voci: City Arch (>3000 abitanti), Reactor (>4000), donazione (aura ≥ 60), offerta regionale (dopo 30 giorni), casinò (>2500), carcere (>6000), petizione (tasse > 62%), rifiuti (>70%), rinegoziazione |
+| Rewards | 9 voci: City Arch (>3000 abitanti, una volta sola: rifiutato non torna, accettato si posa dove si vuole), Reactor (>4000), donazione (aura ≥ 60), offerta regionale (dopo 30 giorni), casinò (>2500), carcere (>6000), petizione (tasse > 62%), rifiuti (>70%), rinegoziazione |
 | Impact Analysis | 7 advisor (Finance, Transport, Environment, Planning, Safety, Health & Education, Utilities) con valore prima/dopo, Δ e testo |
 | Ticker | voce breve dell'advisor più urgente (arancione, priorità 1) |
 
@@ -70,7 +70,11 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
 - Dismiss: chiude solo la petizione, senza toccare l'approvazione; se non c'è
   petizione restituisce false.
 - Rewards: `pending` quando il dialogo è in `dialogs`, `available` quando la
-  città soddisfa le condizioni adesso, altrimenti `locked`.
+  città soddisfa le condizioni adesso, altrimenti `locked`. Il City Arch è
+  disponibile solo con `arcoGift === 'idle'`; dopo l'accettazione non si posa
+  più al centro da solo (lo posa il sindaco con fantasma e impronta 3×3) e il
+  dialogo non viene più ripresentato (`arcoPending()` è vero finché l'arco non
+  è costruito).
 - Impact Analysis di un dialogo neutro (notizie): 7 righe con Δ 0.
 - Ticker: senza problemi aperti resta il titolo di riserva; con problemi
   l'advisor più urgente (corrente, acqua, traffico, inquinamento, rifiuti,
