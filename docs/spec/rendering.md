@@ -243,6 +243,31 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   verifiche «loader locale: …» in `scenecheck.js` (override usati per zona,
   edificio, lotto e fattoria; ritorno al procedurale).
 
+## Ritocco grafica edifici (dopo la Fase 2)
+- **Blocco `FACADE`** in `renderSpec.ts`: corsi di mattoni (`courseStep` 2,4 px,
+  `courseLight` `rgba(255, 248, 236, 0.12)`, `courseShade` `rgba(20, 14, 10, 0.16)`),
+  cornice (`corniceLight` `rgba(255, 250, 238, 0.34)`, `corniceShade`
+  `rgba(16, 12, 10, 0.36)`, `corniceDrop` 2,4), parapetto dei tetti piani
+  (`parapetLight` `rgba(255, 250, 240, 0.42)`, `parapetShade`
+  `rgba(14, 12, 10, 0.38)`), tetto piano bituminoso (`tarRoof` [86, 88, 92],
+  `tarLight`, `tarShade`), lucernario (`skylightGlass`, `skylightFrame`),
+  condotti (`vent` [156, 160, 166]), infissi (`paneDivide`, `paneReflect`,
+  `paneDark` 0,88) e lotti (`kerbLight`, `kerbShade`, `apronColor` [168, 163, 154],
+  `apronInset` 0,93, `innerInset` 0,82, macchie e vialetto).
+- **`sprites.ts`**: `plinth` diventa un lotto lastricato (marciapiede in cemento,
+  cordolo chiaro a sinistra e in ombra a destra, terreno interno con macchie);
+  `drawBox` disegna corsi di mattoni sfalsati, una cornice sporgente sotto il tetto
+  e, sui tetti piani, il parapetto con luce a sinistra, ombra a destra e ombra
+  interna; `windowGrid` aggiunge riflesso del cielo, vetro più scuro a metà e
+  montanti a croce; nuovo `skylight` e `roofParts` con graniglia, lucernario e
+  condotto; gli edifici di zona sono disegnati al 112% (`ZONE_FILL` 1,12) con
+  margini del canvas più ampi e palette più calde e sature (`ZONE_WALLS`,
+  `ZONE_ROOFS`).
+- **Test**: «rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti
+  lastricati)» in `tests/engine.test.ts` e quattro verifiche «edifici: …» in
+  `scenecheck.js`; verifica visiva con l'anteprima di tutti gli edifici di zona e
+  di un quartiere in città.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;

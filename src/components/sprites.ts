@@ -1,5 +1,5 @@
 import { hash2i } from '@/game/rng';
-import { DETAILS, EFFECTS, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
+import { DETAILS, EFFECTS, FACADE, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
 import {
   buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
 } from '@/game/assetOverride';
@@ -100,20 +100,47 @@ function drawBox(
       g.fill();
     }
   }
-  // material bands and masonry joints on both walls
+  // corsi di mattoni e conci sfalsati su entrambe le facciate
   if (h >= 8) {
-    for (let k = 1; k <= 3; k++) {
-      const v = k / 4;
-      const a = facePoint(0, cx, cyBase, ha, hb, h, 0, v);
-      const b = facePoint(0, cx, cyBase, ha, hb, h, 1, v);
-      g.strokeStyle = `rgba(255, 255, 255, ${LIGHT.masonryLight})`;
-      g.lineWidth = 0.8;
-      linef(g, a, b);
-      const c2 = facePoint(1, cx, cyBase, ha, hb, h, 0, v);
-      const d2 = facePoint(1, cx, cyBase, ha, hb, h, 1, v);
-      g.strokeStyle = `rgba(20, 24, 30, ${LIGHT.masonryShade})`;
-      linef(g, c2, d2);
+    const rows = Math.max(1, Math.floor(h / FACADE.courseStep));
+    for (const side of [0, 1] as const) {
+      g.lineWidth = 0.6;
+      g.strokeStyle = side === 0 ? FACADE.courseLight : FACADE.courseShade;
+      for (let k = 1; k < rows; k++) {
+        const v = k / rows;
+        linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
+      }
+      // conci sfalsati: trattini verticali brevi a metà di ogni corso
+      g.lineWidth = 0.55;
+      g.strokeStyle = side === 0 ? FACADE.courseShade : FACADE.courseLight;
+      for (let k = 0; k < rows; k++) {
+        const v0 = k / rows;
+        const v1 = (k + 0.56) / rows;
+        const off = (k % 2) * 0.11;
+        for (let t = 0.1 + off; t < 0.92; t += 0.22) {
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, t, v0), facePoint(side, cx, cyBase, ha, hb, h, t, v1));
+        }
+      }
     }
+  }
+  // cornice sporgente sotto il tetto: fascia chiara a sinistra e in ombra a destra
+  if (h >= 10) {
+    const dv = Math.min(0.22, FACADE.corniceDrop / h);
+    g.fillStyle = FACADE.corniceLight;
+    quad(g, [
+      facePoint(0, cx, cyBase, ha, hb, h, 0, 0), facePoint(0, cx, cyBase, ha, hb, h, 1, 0),
+      facePoint(0, cx, cyBase, ha, hb, h, 1, dv), facePoint(0, cx, cyBase, ha, hb, h, 0, dv),
+    ]);
+    g.fill();
+    g.fillStyle = FACADE.corniceShade;
+    quad(g, [
+      facePoint(1, cx, cyBase, ha, hb, h, 0, 0), facePoint(1, cx, cyBase, ha, hb, h, 1, 0),
+      facePoint(1, cx, cyBase, ha, hb, h, 1, dv), facePoint(1, cx, cyBase, ha, hb, h, 0, dv),
+    ]);
+    g.fill();
+    g.strokeStyle = 'rgba(16, 12, 10, 0.42)';
+    g.lineWidth = 0.9;
+    linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, dv + 0.03), facePoint(0, cx, cyBase, ha, hb, h, 1, dv + 0.03));
   }
   // cornice shadow under the roof and ambient occlusion at ground
   g.strokeStyle = `rgba(18, 14, 12, ${LIGHT.corniceAlpha})`;
@@ -128,6 +155,20 @@ function drawBox(
     g.fillStyle = css(opts.top ?? roofShade(body));
     diamond(g, cx, cyTop, ha, hb);
     g.fill();
+    // parapetto sul bordo del tetto: luce a sinistra, ombra a destra e ombra interna
+    if (h >= 10) {
+      g.lineWidth = Math.max(1, 1.4);
+      g.strokeStyle = FACADE.parapetLight;
+      linef(g, [cx, cyTop - hb], [cx - ha, cyTop]);
+      linef(g, [cx - ha, cyTop], [cx, cyTop + hb]);
+      g.strokeStyle = FACADE.parapetShade;
+      linef(g, [cx + ha, cyTop], [cx, cyTop + hb]);
+      linef(g, [cx, cyTop - hb], [cx + ha, cyTop]);
+      g.lineWidth = 0.8;
+      const pia = ha * 0.9, pib = hb * 0.9;
+      linef(g, [cx, cyTop - pib], [cx + pia, cyTop]);
+      linef(g, [cx, cyTop + pib], [cx - pia, cyTop]);
+    }
   }
   return cyTop;
 }
@@ -180,6 +221,25 @@ function windowGrid(
         g.fillStyle = css(lit && opts.lit ? opts.lit : opts.dark);
         quad(g, [p1, p2, p3, p4]);
         g.fill();
+        // vetro più scuro a metà, riflesso del cielo in alto a sinistra e montanti
+        if (wt > 0.014) {
+          const glassCol = lit && opts.lit ? opts.lit : opts.dark;
+          g.fillStyle = css(shade(glassCol, hash2i(c + seed * 5, r * 7 + side * 3, 79) < 0.5 ? 1 : FACADE.paneDark));
+          quad(g, [p1, p2, p3, p4]);
+          g.fill();
+          g.fillStyle = FACADE.paneReflect;
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.42, vc - wv * 0.4),
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.08, vc - wv * 0.4),
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.22, vc - wv * 0.04),
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.46, vc - wv * 0.04),
+          ]);
+          g.fill();
+          g.strokeStyle = FACADE.paneDivide;
+          g.lineWidth = 0.5;
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc, vc + wv / 2));
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc));
+        }
         // sill and top shadow
         g.strokeStyle = LIGHT.windowSill;
         g.lineWidth = 0.7;
@@ -486,18 +546,44 @@ function makeOverrideSprite(bm: OverrideBitmap, hb: number): Sprite {
 // ============================================================================
 
 const ZONE_WALLS: Record<ZoneType, RGB[]> = {
-  r: [[236, 224, 202], [242, 214, 186], [228, 224, 212], [212, 226, 236], [234, 206, 190], [222, 228, 214], [246, 228, 208], [216, 212, 204]],
-  c: [[220, 218, 210], [198, 210, 220], [228, 220, 204], [206, 216, 224], [190, 204, 216], [226, 214, 196], [202, 214, 210], [216, 222, 228]],
-  i: [[176, 160, 128], [160, 148, 124], [152, 132, 108], [168, 158, 140], [148, 140, 132], [184, 170, 140], [140, 130, 118], [172, 150, 118]],
+  r: [[210, 190, 158], [202, 170, 136], [216, 202, 176], [186, 170, 150], [200, 156, 128], [188, 180, 162], [212, 194, 164], [174, 152, 128]],
+  c: [[178, 174, 162], [160, 172, 184], [186, 174, 152], [164, 174, 182], [146, 160, 176], [182, 164, 140], [162, 172, 166], [174, 180, 186]],
+  i: [[158, 140, 110], [144, 130, 108], [136, 116, 94], [150, 140, 122], [132, 124, 116], [166, 150, 120], [126, 114, 102], [154, 132, 102]],
 };
 const ZONE_ROOFS: Record<ZoneType, RGB[]> = {
-  r: [[180, 84, 60], [162, 74, 54], [122, 136, 148], [156, 90, 60], [140, 72, 58], [104, 118, 130], [170, 98, 72], [116, 104, 92]],
-  c: [[74, 110, 138], [62, 96, 122], [88, 122, 146], [70, 104, 132], [52, 86, 112], [94, 128, 152], [80, 114, 140], [64, 100, 128]],
-  i: [[110, 104, 92], [96, 108, 118], [124, 98, 78], [102, 110, 104], [86, 92, 100], [132, 106, 82], [92, 102, 112], [116, 100, 88]],
+  r: [[172, 78, 54], [152, 68, 48], [108, 120, 134], [146, 84, 54], [130, 66, 50], [94, 108, 122], [160, 92, 66], [104, 94, 82]],
+  c: [[66, 98, 124], [56, 84, 108], [80, 110, 132], [62, 92, 116], [48, 76, 100], [86, 114, 136], [72, 102, 126], [58, 90, 114]],
+  i: [[102, 96, 84], [88, 100, 110], [114, 90, 70], [94, 102, 96], [78, 84, 92], [122, 98, 74], [84, 94, 104], [106, 92, 80]],
 };
 
+/**
+ * Base del lotto: lastra di cemento con cordolo chiaro a sinistra e in ombra a
+ * destra, terreno interno (prato, piazza o cortile) e qualche macchia.
+ */
 function plinth(g: G, ha: number, hb: number, color: RGB, inset = 0.95) {
-  fillDiamond(g, 0, 0, ha * inset, hb * inset, css(color));
+  fillDiamond(g, 0, 0, ha * inset, hb * inset, css(FACADE.apronColor));
+  const ia = ha * inset * FACADE.innerInset;
+  const ib = hb * inset * FACADE.innerInset;
+  fillDiamond(g, 0, 0, ia, ib, css(color));
+  // macchie e graniglia sul terreno interno
+  for (let k = 0; k < 5; k++) {
+    const ang = k * 1.26 + 0.4;
+    const rad = 0.32 + (k % 3) * 0.18;
+    const x = Math.cos(ang) * ia * rad;
+    const y = Math.sin(ang) * ib * rad;
+    g.fillStyle = k % 2 === 0 ? FACADE.speckLight : FACADE.speckShade;
+    g.beginPath();
+    g.ellipse(x, y, Math.max(1.2, ia * 0.16), Math.max(0.7, ib * 0.16), 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  // cordolo: luce sui lati a sinistra, ombra su quelli a destra
+  g.lineWidth = Math.max(1, ha * 0.05);
+  g.strokeStyle = FACADE.kerbLight;
+  linef(g, [0, -hb * inset], [-ha * inset, 0]);
+  linef(g, [-ha * inset, 0], [0, hb * inset]);
+  g.strokeStyle = FACADE.kerbShade;
+  linef(g, [ha * inset, 0], [0, hb * inset]);
+  linef(g, [0, -hb * inset], [ha * inset, 0]);
 }
 
 // --- dettagli di contorno (piscine, parcheggi, tetti verdi, insegne, container)
@@ -546,6 +632,20 @@ function roofGarden(g: G, x: number, y: number, ha: number, hb: number, seed: nu
   g.fillStyle = 'rgba(214, 204, 180, 0.75)';
   quad(g, [[x - ha * 0.1, y + hb * 0.34], [x + ha * 0.1, y + hb * 0.24], [x + ha * 0.16, y + hb * 0.36], [x - ha * 0.04, y + hb * 0.46]]);
   g.fill();
+}
+
+/** Lucernario vetrato sul tetto piano con telaio scuro e montante. */
+function skylight(g: G, x: number, y: number, w: number) {
+  const h = Math.max(2, w * 0.5);
+  g.fillStyle = FACADE.skylightFrame;
+  quad(g, [[x, y - h], [x + w, y], [x, y + h], [x - w, y]]);
+  g.fill();
+  g.fillStyle = FACADE.skylightGlass;
+  quad(g, [[x, y - h * 0.68], [x + w * 0.72, y], [x, y + h * 0.68], [x - w * 0.72, y]]);
+  g.fill();
+  g.strokeStyle = FACADE.paneDivide;
+  g.lineWidth = 0.6;
+  linef(g, [x - w * 0.72, y], [x + w * 0.72, y]);
 }
 
 /** Pannelli solari inclinati su un tetto piano. */
@@ -657,8 +757,23 @@ function balconies(
   }
 }
 
-/** Tetto piano con accessori (unità aria, serbatoio, antenna). */
+/** Tetto piano con accessori (unità aria, lucernario, serbatoio, antenna). */
 function roofParts(g: G, top: number, bha: number, bhb: number, seed: number, mast = true) {
+  // graniglia chiara e macchie scure del tetto bituminoso
+  for (let k = 0; k < 6; k++) {
+    const hx = hash2i(k + seed * 7, seed + 3, 601);
+    const hy = hash2i(k + 5, seed * 3 + 1, 603);
+    g.fillStyle = k % 3 === 0 ? FACADE.tarShade : FACADE.tarLight;
+    g.beginPath();
+    g.ellipse(
+      (hx - 0.5) * bha * 1.3, top + (hy - 0.5) * bhb * 1.2,
+      Math.max(1, bha * (0.08 + hx * 0.08)), Math.max(0.6, bhb * (0.07 + hy * 0.07)), 0, 0, Math.PI * 2,
+    );
+    g.fill();
+  }
+  // lucernario vetrato e condotto dell'aria
+  skylight(g, bha * 0.14, top + bhb * 0.04, Math.max(3, bha * 0.16));
+  drawBox(g, bha * 0.08, top - bhb * 0.66, 5.4, 2.6, 4.4, FACADE.vent, { top: shade(FACADE.vent, 1.12) });
   drawBox(g, -bha * 0.28, top - 2.4, 7, 3.4, 6, [184, 180, 174], { top: [150, 150, 148] });
   cylinder(g, bha * 0.36, top - 2.4, 5, 8, [166, 194, 212], { cap: [206, 224, 236] });
   if (mast) {
@@ -668,7 +783,6 @@ function roofParts(g: G, top: number, bha: number, bhb: number, seed: number, ma
     g.fillStyle = '#e34b3f';
     g.beginPath(); g.arc(-bha * 0.1, top - 18 - (seed % 5), 1.6, 0, Math.PI * 2); g.fill();
   }
-  void bhb;
 }
 
 // ============================================================================
@@ -2032,6 +2146,9 @@ const ZONE_RISE: Record<ZoneType, number[]> = {
 /** Varianti per zona e livello: 8 stili x 2 fasce di pregio (16 edifici diversi). */
 export const ZONE_VARIANTS = 16;
 
+/** Ingrandimento del disegno degli edifici di zona: riempiono meglio il lotto (come nel gioco). */
+const ZONE_FILL = 1.12;
+
 export function getZoneSprite(zone: ZoneType, level: number, variant: number): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
   const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
@@ -2043,7 +2160,7 @@ export function getZoneSprite(zone: ZoneType, level: number, variant: number): S
       sp = makeOverrideSprite(ov, HB);
     } else {
       const painter = zonePainters[zone][lvl] ?? zonePainters[zone][1];
-      sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => painter(g, ha, hb, vr), 26, 18, 18, 34);
+      sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr), 34, 24, 24, 46);
     }
     cache.set(key, sp);
   }

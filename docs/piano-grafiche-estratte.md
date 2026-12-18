@@ -150,3 +150,9 @@ Fasi 0, 1, 2, 3, 4 e 5 sono fatte (`docs/spec/assets-reference.md`,
 `src/game/assetOverride.ts`). Non restano passi del piano: eventuali ritocchi
 grafici possono seguire le regole di `docs/spec/rendering.md`, con
 `scenecheck.js` e verifica visiva.
+
+**Ritocco grafica edifici** (dopo la Fase 2, su richiesta): blocco `FACADE` in
+`renderSpec.ts` e, in `sprites.ts`, lotti lastricati con cordolo, corsi di mattoni
+sfalsati, cornice sporgente, parapetto e lucernari/condotti sui tetti piani, vetri
+con riflesso e montanti, edifici di zona al 112% con palette più calde e sature;
+scheda `rendering.md` aggiornata, test motore e scenecheck nuovi, anteprime visive.

@@ -43,7 +43,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4902,6 +4902,21 @@ async function main() {
       FEEDBACK.marchSpeed > 0 && FEEDBACK.errorMarkSize > 0.1 && FEEDBACK.errorMarkSize < 0.6 &&
       FEEDBACK.labelFontPx > 8 && FEEDBACK.footLabelFontPx > FEEDBACK.labelFontPx,
       FEEDBACK);
+    check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
+      FACADE.courseStep > 1 && FACADE.courseStep < 5 &&
+      alphaOf(FACADE.courseLight) === 0.12 && alphaOf(FACADE.courseShade) === 0.16 &&
+      alphaOf(FACADE.corniceLight) === 0.34 && alphaOf(FACADE.corniceShade) === 0.36 &&
+      FACADE.corniceDrop > 1 && FACADE.corniceDrop < 5 &&
+      alphaOf(FACADE.parapetLight) === 0.42 && alphaOf(FACADE.parapetShade) === 0.38 &&
+      alphaOf(FACADE.tarLight) === 0.42 && alphaOf(FACADE.tarShade) === 0.5 &&
+      alphaOf(FACADE.skylightGlass) === 0.9 && alphaOf(FACADE.skylightFrame) === 0.9 &&
+      alphaOf(FACADE.paneDivide) === 0.5 && alphaOf(FACADE.paneReflect) === 0.26 &&
+      FACADE.paneDark > 0.5 && FACADE.paneDark < 1 &&
+      alphaOf(FACADE.kerbLight) === 0.34 && alphaOf(FACADE.kerbShade) === 0.42 &&
+      FACADE.apronInset > FACADE.innerInset && FACADE.innerInset > 0.6 && FACADE.innerInset < 0.95 &&
+      alphaOf(FACADE.ventShade) === 0.42 && alphaOf(FACADE.tarShade) === 0.5 &&
+      alphaOf(FACADE.pathColor) === 0.95,
+      FACADE);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

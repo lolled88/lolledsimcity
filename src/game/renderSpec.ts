@@ -332,6 +332,45 @@ export const FEEDBACK = {
   marchSpeed: 14,
 } as const;
 
+/** Edifici (ritocco grafica Fase 2): corsi di mattoni, cornici, parapetti, tetti e lotti. */
+export const FACADE = {
+  /** corsi di mattoni orizzontali: passo in px logici e trasparenza (luce a sinistra, ombra a destra) */
+  courseStep: 2.4,
+  courseLight: 'rgba(255, 248, 236, 0.12)',
+  courseShade: 'rgba(20, 14, 10, 0.16)',
+  /** cornice sotto il tetto: fascia chiara in alto e ombra scura sotto */
+  corniceLight: 'rgba(255, 250, 238, 0.34)',
+  corniceShade: 'rgba(16, 12, 10, 0.36)',
+  corniceDrop: 2.4,
+  /** parapetto dei tetti piani: bordo chiaro in alto a sinistra e in ombra a destra */
+  parapetLight: 'rgba(255, 250, 240, 0.42)',
+  parapetShade: 'rgba(14, 12, 10, 0.38)',
+  parapetDrop: 2.2,
+  /** tetto piano bituminoso: fondo scuro, ghiaia chiara e macchie */
+  tarRoof: [86, 88, 92] as Rgb,
+  tarLight: 'rgba(226, 224, 214, 0.42)',
+  tarShade: 'rgba(42, 44, 50, 0.5)',
+  /** lucernario e condotti sul tetto */
+  skylightGlass: 'rgba(176, 222, 244, 0.9)',
+  skylightFrame: 'rgba(64, 74, 86, 0.9)',
+  vent: [156, 160, 166] as Rgb,
+  ventShade: 'rgba(20, 22, 26, 0.42)',
+  /** infissi: montanti delle vetrate e riflesso del cielo */
+  paneDivide: 'rgba(28, 36, 48, 0.5)',
+  paneReflect: 'rgba(226, 244, 255, 0.26)',
+  paneDark: 0.88,
+  /** lotti: cordolo, marciapiede, prato/ cortile, macchie e vialetto */
+  kerbLight: 'rgba(255, 250, 240, 0.34)',
+  kerbShade: 'rgba(28, 24, 20, 0.42)',
+  apronColor: [168, 163, 154] as Rgb,
+  apronInset: 0.93,
+  innerInset: 0.82,
+  speckLight: 'rgba(232, 230, 220, 0.16)',
+  speckShade: 'rgba(40, 42, 46, 0.16)',
+  pathColor: 'rgba(214, 202, 178, 0.95)',
+  pathEdge: 'rgba(120, 110, 92, 0.4)',
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */
