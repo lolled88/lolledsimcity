@@ -3389,6 +3389,37 @@ async function main() {
       dzc.types[deIdx] === 0 && dzc.pipes[deIdx] === 1 && isRoadCode(dzc.types[DZ.r * MAP_W + DZ.c]),
       [emptyDe, deRes, dzc.types[deIdx], dzc.pipes[deIdx]]);
 
+    // zone a densità media e alta: strada ed de-zone le tolgono da zoneTiles e azzerano i livelli
+    const hzc = new City('regione-test', 24, 15);
+    hzc.funds = 300000;
+    const HZ = findBuildable(hzc, 12, 14);
+    const hr = snap(HZ.r, 2), hc0 = snap(HZ.c, 2);
+    hzc.apply([
+      { type: 'zone', zone: 'c', density: 2, row: hr, col: hc0 },
+      { type: 'zone', zone: 'r', density: 1, row: hr, col: hc0 + 1 },
+      { type: 'zone', zone: 'i', density: 2, row: hr, col: hc0 + 2 },
+    ]);
+    const hIdx = [hr * MAP_W + hc0, hr * MAP_W + hc0 + 1, hr * MAP_W + hc0 + 2];
+    const hzBefore = hzc.zoneTiles.length;
+    for (const i of hIdx) {
+      const code = hzc.zoneOf(i) === 'i' ? 3 : 2;
+      hzc.promote(i, code);
+      hzc.promote(i, code);
+    }
+    const hzLevels = hIdx.map((i) => hzc.levelOf(i));
+    const hRoad = hzc.apply([{ type: 'road', row: hr, col: hc0 }]);
+    const hDe = hzc.apply([{ type: 'dezone', row: hr, col: hc0 + 1 }]);
+    const hInList = hIdx.map((i) => hzc.zoneTiles.includes(i));
+    const hLvAfter = hIdx.map((i) => hzc.levelOf(i));
+    hzc.simulate([], []);
+    check('zone di densità media e alta: strada e de-zone le tolgono da zoneTiles e azzerano i livelli',
+      hzBefore === 3 && hzLevels.every((l) => l >= 2) && hRoad.changed && hDe.changed &&
+      !hInList[0] && !hInList[1] && hInList[2] &&
+      hLvAfter[0] === 0 && hLvAfter[1] === 0 && hLvAfter[2] === hzLevels[2] &&
+      hzc.zoneTiles.length === 1 && isRoadCode(hzc.types[hIdx[0]]) && hzc.types[hIdx[1]] === 0 &&
+      hzc.zoneOf(hIdx[2]) === 'i' && hzc.stats.jobs >= 0 && Number.isFinite(hzc.stats.population),
+      [hzBefore, hInList, hLvAfter, hzc.zoneTiles.length, hzc.stats.jobs]);
+
     // salvataggio: le zone speciali (codici 60..62) e i rifiuti restano nel blob e nello stato
     const sv = new City('regione-test', 24, 14);
     sv.funds = 500000;

@@ -2625,7 +2625,8 @@ export class City {
   private dropZone(i: number) {
     this.fires.delete(i);
     const c = this.types[i];
-    if (c < 1 || c > 3) return;
+    // anche le zone di densità media e alta (codici 40..45) vanno tolte dall'elenco
+    if (!isZoneCode(c)) return;
     const k = this.zoneTiles.indexOf(i);
     if (k >= 0) this.zoneTiles.splice(k, 1);
     this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
