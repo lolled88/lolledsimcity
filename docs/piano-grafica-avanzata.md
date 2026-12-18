@@ -1,0 +1,378 @@
+# Piano di grafica avanzata senza regressioni di performance
+
+Questo piano prosegue `docs/piano-performance.md` e
+`docs/piano-grafiche-estratte.md` (Fasi 0–5, tutte chiuse) e i lavori su
+autostrade, fantasma e barra in basso. L'obiettivo è **alzare la grafica**
+(sprite più ricchi, materiali, ombre, dettagli, animazioni) **senza peggiorare
+le performance**: ogni punto si misura prima e dopo sullo stesso banco di prova e
+si accetta solo se non regredisce, con obiettivi di miglioramento in basso.
+
+## 1. Principi (regole di ingaggio)
+
+1. **Il dettaglio si cuoce, non si disegna a ogni frame.** Ogni nuovo
+   particolare va in uno sprite o in una cache fuori schermo (creato una volta,
+   poi solo `drawImage`) oppure viene tolto dal percorso per frame. Se un
+   dettaglio richiede più chiamate di disegno per tile a ogni frame, non entra.
+2. **LOD per zoom.** Sotto 1,55× (dove i tile visibili sono tanti e il costo è
+   alto) si usano gli sprite; sopra 1,55× (dove i tile visibili sono pochi e il
+   gioco è già vicino) si può restare sul vettoriale nitido o usare sprite a
+   risoluzione piena. La soglia è `RENDER_BUDGET.spriteMaxZoom`.
+3. **Chiavi di cache stabili.** Le cache nuove si chiavano su
+   `(seed/epoch del terreno, stagione e grafica, rotazione, LOD)` e non sul
+   contatore `version` (che cambia a ogni giorno simulato): così la cache
+   sopravvive ai tick e alle mosse di camera. Si svuotano solo su modifica del
+   terreno, costruzione/demolizione, cambio stagione/grafica o città diversa.
+4. **Tetti di memoria.** Ogni cache nuova ha un tetto di pixel in
+   `RENDER_BUDGET` e un LRU come `pixelCache`/`SPRITE_CACHE_BUDGET`; il tetto
+   complessivo delle cache nuove è 25M pixel (~100 MB), oltre ai 51,5M pixel
+   già usati (zona 16M, lotti 20M, edifici 8M, fattorie 1,5M, progetti 6M).
+   Se una cache supera il tetto, il LRU scarta gli sprite meno recenti.
+5. **Accettazione.** Misure accoppiate (stessa sessione, stesso banco, stessi
+   percorsi) prima/dopo: nessuna voce oltre **+5%** o +0,2 ms rispetto alla
+   base; si tengono anche le **chiamate di disegno** (deterministiche) e i
+   **pixel** delle cache (deterministici). Se un punto non passa, si tiene il
+   percorso vecchio sotto LOD o non si fonde.
+6. **Niente asset esterni.** Tutto procedurale e originale, come sempre: le
+   grafiche estratte restano solo riferimento di studio.
+7. **Ogni punto si chiude** con: `npx tsc --noEmit`, `npx eslint src tests`,
+   `./tests/run.sh`, `npx tsc -p /tmp/scenecheck.tsconfig.json` +
+   `scenecheck.js` (casi nuovi su chiamate, cache, allineamento), `run_app`,
+   verifica visiva a zoom 0,65× / 1× / 2,2×, commit, push, e2e live 12/12,
+   scheda aggiornata.
+
+## 2. Misure di partenza
+
+Banco di prova temporaneo (pagina `perf3-preview`, poi tolta): città di prova
+con **900 zone sviluppate** (livelli 2–3, niente cantieri), strade a griglia
+ogni 5 tile, lago 14×10, **8 edifici** in vista (carbone, petrolio, torre
+dell'acqua, torre, polizia, vigili, parco, scuola), 1280×800, DPR 1× e 2×
+(Retina come `CityGame`). Mediana di 15 misure con 5–20 ripetizioni per
+campione; la risoluzione di `performance.now()` in pagina è ~0,1 ms e varia di
+~±0,5 ms tra una sessione e l'altra: contano i confronti accoppiati.
+
+| Voce | DPR 1× | DPR 2× |
+| --- | --- | --- |
+| `drawScene` zoom 0,65 | 7,0–7,7 ms | 8,3–8,7 ms |
+| `drawScene` zoom 1 | 3,8 ms | 4,4 ms |
+| `drawScene` zoom 1,55 | 1,8–2,0 ms | 2,0 ms |
+| `drawScene` zoom 2,2 | 1,2 ms | 1,2–1,4 ms |
+| overlay `pol` in più (zoom 1) | +1,2 ms | +1,2 ms |
+| overlay `zones` in più (zoom 1) | +0,8 ms | +1,0 ms |
+| overlay `net` in più (zoom 1) | +0,0 ms | +0,0 ms |
+| `drawAnimations` zoom 1 | 4,7 ms | 4,8 ms |
+| `drawAnimations` zoom 2,2 | 2,15 ms | 2,2 ms |
+| frame di pan (scena + copia + animazioni, zoom 1) | 7,0 ms | 7,0 ms |
+| `drawPreview` (impronta + fantasma) | < 0,1 ms | < 0,1 ms |
+
+Chiamate di disegno in un frame a zoom 1 (contesto avvolto da un proxy che
+conta ogni metodo, senza misurare il tempo):
+
+| Percorso | Chiamate | Le voci più pesanti |
+| --- | --- | --- |
+| `drawScene` (senza overlay) | 60.130 | `lineTo` 18.851, `beginPath` 11.893, `stroke` 7.772, `fill` 4.275, `drawImage` 121 |
+| `drawScene` con overlay `pol` | 70.497 | +10.367 chiamate dell'overlay |
+| `drawAnimations` | 18.223 | `beginPath` 5.443, `fill` 5.016, `arc` 3.951, `roundRect` 1.033, `stroke` 427 |
+
+Memoria degli sprite dopo il riscaldamento (`spriteCacheInfo()`): zona 97
+sprite / 4,12M pixel, edifici 9 / 1,04M, lotti 340 / 20,35M (la cache dei
+lotti è già al tetto di 20M: il LRU scarta), fattorie 0, progetti 0.
+
+**Cosa dicono le misure.** Oltre il 95% delle chiamate di `drawScene` sono
+disegno vettoriale per tile (terreno, alberi, strade, dettagli): gli sprite
+degli edifici e dei lotti sono solo 121 `drawImage`. Anche
+`drawAnimations` è tutto vettoriale: 18.223 chiamate per frame (auto, pedoni,
+onde, battigia). Quindi:
+
+- il costo per frame si abbassa **spostando in sprite** quello che oggi è
+  vettoriale per tile (punti 1–3 e 5);
+- la grafica si alza **a costo per frame zero** arricchendo gli sprite già in
+  cache (punto 4);
+- il margine per i punti 1–3 è ampio: a zoom 0,65 la scena costa 7–8,7 ms
+  (quasi la metà di un frame a 30 fps) e le animazioni 4,7 ms a zoom 1;
+- i lotti sono già al tetto di memoria: i nuovi dettagli dei lotti (punto 4)
+  devono stare nel tetto di 20M o il tetto va alzato con misura.
+
+## 3. Budget proposti (`src/game/renderSpec.ts`)
+
+Nuovo blocco `RENDER_BUDGET` (numeri di riferimento, usato da cache, LOD e
+test; nessun effetto grafico da solo):
+
+| Voce | Valore | Uso |
+| --- | --- | --- |
+| `spriteMaxZoom` | 1,55 | sotto: sprite; sopra: vettoriale nitido (o sprite LOD alto) |
+| `groundPx` | 12.000.000 | cache sprite del terreno e degli alberi |
+| `roadPx` | 8.000.000 | cache sprite di strade, incroci e rotaie |
+| `actorPx` | 3.000.000 | cache sprite di auto, pedoni, treni, barche |
+| `waterPx` | 2.000.000 | cache dei frame di acqua e battigia |
+| `totalPx` | 25.000.000 | tetto complessivo delle cache nuove (~100 MB) |
+| `sceneCalls` | 30.000 | tetto delle chiamate a zoom 1 (base 60.130) |
+| `animCalls` | 6.000 | tetto delle chiamate delle animazioni (base 18.223) |
+
+Obiettivi (stretch, da verificare a ogni punto; non sono limiti di
+accettazione): `drawScene` zoom 1 ≤ 2,5 ms, zoom 0,65 ≤ 4,5 ms,
+`drawAnimations` zoom 1 ≤ 2,5 ms, frame di pan ≤ 5 ms.
+
+## 4. Punti del piano
+
+### Punto 0 — Banco, budget e misure (prerequisito) — ⬜
+
+- **Cosa**: fissare i budget e un metodo di misura ripetibile prima di
+  toccare la grafica.
+- **Come**: blocco `RENDER_BUDGET` in `renderSpec.ts`; in
+  `src/components/sprites.ts` esportare il piccolo store di cache (oppure
+  estrarlo in `src/components/spriteStore.ts`: `pixelCache`, `BoundedCache`,
+  `info()`) così i moduli nuovi lo riusano senza duplicarlo. Banco
+  temporaneo come quello di questa scheda (pagina `perf3-preview`, poi tolta)
+  con: città a 900 zone, lago, 8 edifici, zoom 0,65/1/1,55/2,2, DPR 1×/2×,
+  misure accoppiate con ripetizioni, conteggio chiamate con proxy,
+  `spriteCacheInfo()`.
+- **Test**: caso motore «rendering: budget di grafica (soglia sprite, tetti di
+  pixel)» sui valori di `RENDER_BUDGET`; verifica `scenecheck.js` «budget:
+  chiamate di disegno sotto il tetto a zoom 1» con la città di prova; la
+  scheda `rendering.md` riceve la sezione «Budget e misure» con i numeri di
+  questa scheda.
+- **Perché non peggiora**: nessuna modifica al disegno.
+- **Fatto quando**: budget presenti, test verdi, basi registrate qui.
+
+### Punto 1 — Terreno, alberi e acqua ferma in sprite — ⬜
+
+- **Cosa**: togliere dal frame il terreno vettoriale per tile (prato, bosco,
+  roccia, neve, sabbia, acqua, spiaggia, canne, fiori, sassi) e gli alberi
+  (specie, arbusti, alberi giganti), mettendoli in sprite in cache.
+- **Come**: nuovo modulo `src/components/terrainSprites.ts` (con
+  `spriteStore`): `getGroundSprite(kind, tone, hk, variant)` e
+  `getTreeSprite(species, variant)` con `makeTightSprite`/`makeSprite` e LRU
+  `groundPx` 12M; chiave `(tipo, tono stagionale, fascia di quota hk,
+  variante 0..31, LOD)`; `drawScene` usa `blit` per i tile piatti e per gli
+  alberi quando `zoom <= RENDER_BUDGET.spriteMaxZoom`, altrimenti resta il
+  codice vettoriale attuale (che resta anche per pendenze, scarpate e
+  terrazze, più rare). L'acqua ferma (riflessi, caustiche, battigia di base)
+  va nello sprite; le onde animate restano in `anim.ts` fino al punto 5.
+  Alberi: 5 specie × 8 varianti × 2 taglie (normale/gigante) ≈ 80 sprite,
+  ~0,4M pixel; terreno: varianti realmente viste (tipo × hk × variante ×
+  tono), LRU a 12M pixel; prima generazione misurata a parte (vedi rischi).
+- **Grafica nuova (dentro gli sprite, quindi a costo per frame zero)**:
+  prato con ciuffi d'erba in tre toni, trifogli, fiorellini bianchi e
+  gialli, sassolini e terra nuda; bosco con aghi/lettiera, funghi e radici;
+  roccia con strati, crepe e muschio; neve con dune, croste e ombre blu;
+  sabbia con ondine, conchiglie e sassi; acqua con gradiente di
+  profondità, caustiche ferme e anello di battigia; alberi con chioma a
+  strati (luce in alto a sinistra, ombra a destra), rami visibili, tronco
+  con corteccia e ombra a terra più morbida; alberi giganti con più piani
+  di chioma e radici.
+- **Perché non peggiora**: il costo passa dal disegno vettoriale per tile
+  (decine di chiamate per tile) a un `drawImage` per tile; la memoria è
+  limitata da LRU (12M pixel); sopra 1,55× resta il vettoriale nitido.
+- **Misure e test**: confronto accoppiato sul banco del punto 0; obiettivo
+  chiamate `drawScene` zoom 1 ≤ 40.000, zoom 0,65 ≤ 5,5 ms; casi motore
+  «prestazioni: sprite del terreno (tetto di pixel, LRU, chiave stabile)»,
+  «prestazioni: gli alberi usano lo sprite sotto 1,55×»; `scenecheck.js`
+  «terreno: sprite del prato al posto del vettoriale», «alberi: sprite
+  della specie e della variante», «sprite: budget del terreno rispettato»;
+  verifica visiva a zoom 0,65×, 1×, 2,2× su un settore con prato, bosco,
+  roccia, neve, sabbia, lago e fiume; nessuna cucitura tra i tile.
+- **Rischi e rimedi**: prima visione di un settore nuovo può generare
+  molti sprite in un frame (scatto): si misura il **primo frame** e, se
+  serve, si genera una variante ridotta durante il pan e quella piena a
+  riposo; ripetizione visibile delle decorazioni: 32 varianti × 4
+  rotazioni? (le rotazioni raddoppiano la memoria: prima 32 varianti, si
+  valuta solo dopo la misura); alberi tagliati ai bordi dello sprite: usare
+  `makeTightSprite` e margini come per le zone.
+
+### Punto 2 — Strade, incroci, ponti e rotaie in sprite — ⬜
+
+- **Cosa**: spostare in sprite i tile stradali piatti (street, road, avenue,
+  highway, railtrack) con i loro incroci, strisce pedonali, corsie, cordoli,
+  usura, buche e macchie; ponti, rampe, gallerie e tratti in pendenza
+  possono restare vettoriali in un primo tempo (sono pochi e hanno quote
+  continue).
+- **Come**: nuovo modulo `src/components/roadSprites.ts`: chiave `(tipo di
+  strada, maschera di connessioni 0..15, fascia di usura 0..3, LOD, rotazione
+  della vista)`, sprite con ancora uguale a `screenAt`/`surfacePoint` del
+  tile (stessa geometria di `roadPaint.ts`); nel passaggio strade di
+  `drawScene`, sotto 1,55×, `blit` invece di `quad`/`line`; sopra 1,55×
+  resta il vettoriale. La cache è svuotata quando cambia la connettività
+  delle strade o l'usura (bucket) o la stagione/grafica.
+- **Grafica nuova**: asfalto con grana e venature, toppe e crepe, tombini e
+  caditoie, cordoli con bisello chiaro/scuro, strisce pedonali consumate,
+  corsie con usura, macchie d'olio e pozzanghere ferme, segnaletica
+  orizzontale più ricca, raccordi puliti con auto e pedoni.
+- **Perché non peggiora**: le strade sono una parte grande delle chiamate
+  di `drawScene` (decine di `quad`/`line`/`stroke` per tile); lo sprite le
+  riduce a un `drawImage` per tile; LRU a 8M pixel; ponti/rampe restano
+  vettoriali poiché le quote sono continue.
+- **Misure e test**: obiettivo chiamate `drawScene` zoom 1 ≤ 30.000 e
+  zoom 0,65 ≤ 4,5 ms; casi motore sul budget e sulla chiave; verifiche
+  `scenecheck.js`: strade dritte, incroci a T e a croce, strisce pedonali,
+  usura, allineamento con ponti e rampe; verifica visiva a zoom 1× e 2,2×;
+  test e2e invariati.
+- **Rischi e rimedi**: allineamento ai bordi con auto/pedoni e con il
+  rilievo: usare la stessa proiezione e ancora del vettoriale e un caso
+  `scenecheck` che confronta le posizioni; varianti usura: bucket larghi
+  (0..3) per non invalidare la cache a ogni giorno; ponti/rampe: restano
+  vettoriali finché la misura non dimostra un vantaggio.
+
+### Punto 3 — Auto, pedoni, treni, barche e aerei in sprite — ⬜
+
+- **Cosa**: togliere da `drawAnimations` il disegno vettoriale per attore
+  (auto con 3.805 `arc` e 5.016 `fill` per frame, pedoni, semafori, treni,
+  barche, aerei) e usare sprite pre-renderizzati per angolo e frame.
+- **Come**: nuovo modulo `src/components/actorSprites.ts`: auto (4 tipi × 8
+  colori × 16 angoli), pedoni (6 colori × 2 pelli × 8 direzioni × 4 frame di
+  camminata), treni (3 tipi di carrozza × 16 angoli), barche (4 tipi × 16
+  angoli × 2 taglie), aerei e dirigibile (16 angoli); niente `rotate` a ogni
+  frame: ogni angolo è un frame pronto, si fa solo `drawImage` con l'ancora
+  al suolo. Palette e sorteggi restano quelli di `ACTORS`/`anim.ts`, quindi
+  posizioni, colori e attività non cambiano. Budget `actorPx` 3M pixel.
+- **Grafica nuova**: auto con carrozzeria a due toni, finestrini, fari e
+  fanali, ruote visibili, ombra a terra; furgoni, camion e mezzi pubblici
+  dedicati; pedoni con cappotti, cappelli, borse, passo a 4 frame; treni con
+  carrozze, finestrini e fanali; barche con scafo, cabina e scia ferma;
+  aerei e dirigibile più definiti; semafori e lampioni restano vettoriali
+  (pochi).
+- **Perché non peggiora**: da decine di chiamate per attore a una sola
+  `drawImage`; il budget adattivo `ANIM_BUDGET` resta attivo e i livelli 1–2
+  saltano gli effetti non essenziali come oggi; la cache è piccola e stabile.
+- **Misure e test**: obiettivo chiamate `drawAnimations` zoom 1 ≤ 6.000 e
+  costo ≤ 2,5 ms, zoom 2,2 ≤ 1,2 ms; casi motore «prestazioni: sprite
+  degli attori (budget, LRU)»; `scenecheck.js`: «attori: auto in sprite»,
+  «attori: pedoni in sprite», «attori: budget rispettato»; verifica visiva
+  di giorno e in inverno, su strada, ponte, incrocio, treno e porto; e2e
+  invariati (le API non cambiano).
+- **Rischi e rimedi**: orientamento sbagliato degli angoli: un caso
+  `scenecheck` misura l'angolo dello sprite rispetto alla direzione della
+  strada; memoria: 3M pixel bastano per ~500 frame; se il budget viene
+  superato si riduce il numero di colori o di angoli (8 invece di 16 per i
+  veicoli lontani, con LOD).
+
+### Punto 4 — Edifici, zone e lotti: più dettagli nel bake — ⬜
+
+- **Cosa**: il guadagno grafico più grande a costo per frame nullo: gli
+  sprite di edifici, zone e lotti sono già in cache e si blittano; si
+  arricchiscono i disegni procedurali al momento della creazione dello
+  sprite.
+- **Come**: `sprites.ts` (e `renderSpec.ts` per i colori): materiali di
+  facciata (mattoni con corsi e fughe, pietra a blocchi, cemento con giunti,
+  pannelli metallici, vetro con riflesso), finestre con telaio, davanzale,
+  tende e persiane, ingressi con pannelli, pensiline e ombre, balconi con
+  ringhiere e piante, tetti con tegole, ardesia, rame, ghiaia e membrane,
+  accessori sul tetto (serbatoi, unità aria, condotti, antenne, lucernari),
+  insegne con alone caldo, vetrine, dettagli industriali (tubi, silos,
+  camini, valvole), zoccolo con ombra di contatto morbida, cortili e lotti
+  con aiuole, staccionate, auto parcheggiate ferme (dipinte nello sprite,
+  non attori) e alberi da cortile. I 160 stili × pregio × tema restano, con
+  più cura nei pregi e nei temi.
+- **Perché non peggiora**: è tutto disegnato una volta dentro lo sprite;
+  il frame vede solo i `drawImage` di oggi. Il vincolo è la **memoria**:
+  restare nei tetti di zona 16M, lotti 20M, edifici 8M (i lotti sono già
+  a 20,35M con 340 sprite: il punto 0 misura e, se serve, alza il tetto
+  dei lotti di 4M con misura o riduce i dettagli dei lotti più grandi);
+  controllo con `spriteCacheInfo()` e caso motore sul tetto.
+- **Misure e test**: nessuna regressione di tempo; pixel di zona/lotti/
+  edifici entro i tetti (o tetto rivisto qui); casi motore «rendering:
+  dettagli fini…» già presenti estesi (materiali, finestre, tetti, accessori,
+  cortili); nuove verifiche `scenecheck.js`: materiali di facciata, tetti,
+  finestre con telaio, accessori sul tetto, auto ferme nei lotti; verifica
+  visiva a zoom 1× e 2,2× di case, palazzine, negozi, uffici, capannoni,
+  lotti 2×2 e 4×4.
+- **Rischi e rimedi**: sprite più grandi → pixel oltre il tetto: controllare
+  con `spriteCacheInfo()` e ridurre i dettagli più minuti nelle varianti
+  piccole; tempo di creazione del primo sprite (una volta) può salire: si
+  misura il primo frame e si tengono i dettagli leggeri.
+
+### Punto 5 — Acqua, onde e battigia in sprite animati — ⬜
+
+- **Cosa**: sostituire in `drawAnimations` il disegno vettoriale per tile
+  d'acqua (onde, battigia, scintillii: parte dei 18.223 chiamate per frame)
+  con frame pre-renderizzati.
+- **Come**: nuovo modulo `src/components/waterSprites.ts`: frame per tile
+  d'acqua interno (4 varianti × 6 frame), per bordo di riva (16 maschere × 6
+  frame) e per fiume/mare (stesse maschere con tono diverso), a LOD 1,55×;
+  in `drawAnimations` il passaggio acqua diventa `drawImage`; il budget
+  adattivo resta e al livello 2 disegna meno frame (come oggi salta `deco`).
+  Budget `waterPx` 2M pixel.
+- **Grafica nuova**: caustiche in movimento su due strati, onde lunghe che
+  scorrono, battigia con due righe di schiuma, schiuma che sale e scende,
+  riflessi del cielo, scintillii del sole e increspature; il movimento è
+  deterministico (tempo + hash del tile, nessuno stato casuale).
+- **Perché non peggiora**: da decine di chiamate per tile d'acqua a un
+  `drawImage` per tile; la cache è piccola (2M pixel); le onde si disegnano
+  solo dove serve.
+- **Misure e test**: obiettivo `drawAnimations` zoom 1 ≤ 2,5 ms e chiamate
+  ≤ 6.000 (con il punto 3); casi motore sulla cache; `scenecheck.js`:
+  «acqua: frame animati sotto 1,55×», «budget acqua rispettato», «la
+  battigia segue le rive»; verifica visiva di lago, fiume e mare a zoom 1×
+  e 2,2×, di giorno e in inverno.
+- **Rischi e rimedi**: cuciture tra i tile: le maschere derivano da
+  `isWaterR` come oggi e si verificano a bordo; peso della cache: LRU a 2M;
+  se le prestazioni non guadagnano, si limita ai soli tile d'acqua interni e
+  si tengono le rive vettoriali.
+
+### Punto 6 — Qualità adattiva, luce e atmosfera — ⬜
+
+- **Cosa**: mantenere le prestazioni su macchine lente e alzare la grafica
+  su macchine veloci, più un'atmosfera leggera.
+- **Come**:
+  - **Qualità adattiva**: come `ANIM_BUDGET`, un `RENDER_QUALITY` in
+    `renderSpec.ts` con tre livelli — 0 piena (sprite + dettagli extra + LOD
+    alto), 1 standard (sprite + dettagli normali), 2 essenziale (vettoriale
+    per terreno/strade, niente accessori extra) — scelto da una media mobile
+    dei frame in `CityGame` e dalla preferenza **Graphics quality** (Auto /
+    High / Performance) in `prefs.ts`, con `window.__perf`/`animBudgetInfo`
+    per la verifica; il livello non cambia il risultato del gioco.
+  - **Luce e atmosfera**: una velatura di luce per stagione/grafica già
+    cotta in `terrainPalette` e ombre di contatto nei sprite (punto 4); se
+    la misura lascia margine, un ciclo giorno/notte facoltativo con una
+    sola velatura a schermo intero (un gradiente, < 0,1 ms) e finestre
+    accese cotte negli sprite notturni (solo per gli edifici visibili, con
+    LRU), spento di default.
+- **Perché non peggiora**: sui frame lenti il livello scende da solo e
+  torna al vettoriale (che è la base misurata), quindi non si scende sotto
+  la base; sui frame veloci si sale di dettaglio; la velatura è una
+  chiamata per frame.
+- **Misure e test**: casi motore sul `RENDER_QUALITY`; `scenecheck.js`:
+  «qualità: livello 2 torna al vettoriale», «qualità: livello 0 disegna gli
+  accessori extra»; verifica visiva dei tre livelli; e2e invariati.
+- **Rischi e rimedi**: cambi di livello troppo frequenti: isteresi come
+  `ANIM_BUDGET` (6 frame lenti/veloci); il ciclo giorno/notte si fa solo
+  se il banco mostra margine (altrimenti resta la luce per stagione).
+
+### Punto 7 — Verifica finale e documentazione — ⬜
+
+- Tabella finale delle misure accoppiate (stessa sessione) e delle chiamate;
+  `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
+  `scenecheck.js`, `run_app`, e2e live 12/12; schede `rendering.md`,
+  `docs/piano-performance.md` (rimando), `README.md` e questa scheda
+  aggiornate; commit e push.
+
+## 5. Ordine e criteri
+
+1. Punto 0 — banco, budget, misure.
+2. Punto 1 — terreno e alberi in sprite.
+3. Punto 2 — strade in sprite.
+4. Punto 3 — attori in sprite.
+5. Punto 4 — dettagli di edifici, zone e lotti nel bake.
+6. Punto 5 — acqua in sprite animati.
+7. Punto 6 — qualità adattiva e atmosfera.
+8. Punto 7 — verifica finale.
+
+Ogni punto è un incremento a sé: commit, push e deploy; si parte dal punto
+successivo solo se il precedente ha superato l'accettazione (nessuna voce
+oltre +5% o +0,2 ms, chiamate e pixel sotto i tetti). Il punto 4 può essere
+anticipato se si vuole un guadagno grafico immediato senza toccare il
+renderer, perché non cambia il costo per frame.
+
+## 6. Trappole da evitare
+
+- **Non** ridisegnare a ogni frame quello che si può cuocere (sprite, pattern,
+  gradienti riusati come `cloudGrad`).
+- **Non** usare `version` come chiave di cache: cambia a ogni giorno simulato
+  (e a ogni azione) e rigenererebbe tutto.
+- **Non** alzare i tetti di memoria senza misura: i lotti sono già a 20,35M
+  pixel; un tetto più alto si paga in MB (~4 byte per pixel).
+- **Non** usare sprite a 1× ingranditi a zoom 2,2: sopra 1,55× si resta
+  vettoriali o si usa un LOD a risoluzione piena.
+- **Non** dimenticare la vista ruotata (`rot` 0..3): le cache dei tile devono
+  includere la rotazione o usare la geometria in coordinate mondo.
+- **Non** cambiare il comportamento del gioco: i punti 1–6 toccano solo il
+  disegno; posizioni, colori, sorteggi e API restano quelli.
