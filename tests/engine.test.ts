@@ -56,7 +56,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, ROAD, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, ROAD, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -5277,6 +5277,31 @@ async function main() {
         pedWalkFrame(0, 0) === 0 && pedWalkFrame(0.25, 0) === 1 &&
         ACTORS.coats.length === 8 && ACTORS.paints.length === 8,
         [CAR_ANGLES, PED_LOOKS, pedLook(0.42), pedLook(0.999), pedWalkFrame(0, 0), pedWalkFrame(0.25, 0)]);
+      // dettagli del bake (punto 4): materiali, tetti, tende, accessori e auto ferme
+      check('rendering: dettagli del bake (materiali, tetti, tende, accessori, cortili)',
+        alphaOf(BAKE.stoneJointLight) === 0.22 && alphaOf(BAKE.stoneJointShade) === 0.28 &&
+        alphaOf(BAKE.concreteJoint) === 0.22 && alphaOf(BAKE.concreteTie) === 0.35 && alphaOf(BAKE.concreteStain) === 0.12 &&
+        alphaOf(BAKE.metalRibLight) === 0.22 && alphaOf(BAKE.metalRibShade) === 0.28 && alphaOf(BAKE.metalSeam) === 0.35 &&
+        alphaOf(BAKE.stuccoStain) === 0.1 && alphaOf(BAKE.stuccoCrack) === 0.28 &&
+        alphaOf(BAKE.slateLight) === 0.16 && alphaOf(BAKE.slateShade) === 0.32 &&
+        alphaOf(BAKE.copperPatina) === 0.4 && alphaOf(BAKE.copperSeam) === 0.35 &&
+        alphaOf(BAKE.gravelLight) === 0.4 && alphaOf(BAKE.gravelShade) === 0.4 &&
+        alphaOf(BAKE.membraneSeam) === 0.3 && alphaOf(BAKE.membraneHighlight) === 0.16 &&
+        alphaOf(BAKE.curtainLight) === 0.55 && alphaOf(BAKE.curtainShade) === 0.45 &&
+        alphaOf(BAKE.doorPanel) === 0.16 && alphaOf(BAKE.doorHandle) === 0.9 &&
+        alphaOf(BAKE.hvacShade) === 0.45 && alphaOf(BAKE.hvacLight) === 0.35 &&
+        alphaOf(BAKE.ductBand) === 0.4 && BAKE.hvacBody.every((c) => c >= 0 && c <= 255) &&
+        BAKE.ductColor.every((c) => c >= 0 && c <= 255) && BAKE.valveWheel.every((c) => c >= 0 && c <= 255) &&
+        alphaOf(BAKE.railColor) === 0.75 && alphaOf(BAKE.railLight) === 0.5 &&
+        alphaOf(BAKE.balconyBloom) === 0.9 && alphaOf(BAKE.signHalo) === 0.18 &&
+        BAKE.flowerBlooms.length === 3 && BAKE.flowerBlooms.every((c) => alphaOf(c) === 0.95) &&
+        BAKE.carBody.length === 8 && new Set(BAKE.carBody).size === 8 &&
+        BAKE.carBody.every((c) => hexToRgb(c) !== null) && alphaOf(BAKE.carGlass) === 0.7 &&
+        alphaOf(BAKE.carShadow) === 0.26 && alphaOf(BAKE.carTyre) === 0.8 && alphaOf(BAKE.contactShadow) === 0.22 &&
+        BAKE.hvacChance > 0 && BAKE.hvacChance < 1 && BAKE.plantChance > 0 && BAKE.plantChance < 1 &&
+        BAKE.flowerBedChance > 0 && BAKE.flowerBedChance < 1 && BAKE.parkedCarChance > 0 && BAKE.parkedCarChance < 1 &&
+        SPRITE_CACHE_BUDGET.lot === 20 * 1024 * 1024,
+        BAKE);
     }
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&

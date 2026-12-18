@@ -1,5 +1,5 @@
 import { hash2i } from '../game/rng';
-import { DETAILS, EFFECTS, FACADE, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '../game/renderSpec';
+import { BAKE, DETAILS, EFFECTS, FACADE, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '../game/renderSpec';
 import {
   buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
 } from '../game/assetOverride';
@@ -69,6 +69,19 @@ function withTheme(theme: number, draw: () => void) {
   try { draw(); } finally { themeGrade = prev; }
 }
 
+/** Materiale di facciata scelto automaticamente nel bake (pietra, cemento, metallo, intonaco). */
+type FacadeMaterial = 'brick' | 'stone' | 'concrete' | 'metal' | 'stucco';
+
+/** Contesto del bake (zona, stile, pregio, tema) per i materiali automatici. */
+let bakeFinish: { zone: ZoneType; style: number; rich: boolean; theme: number } | null = null;
+
+/** Disegna lo sprite con il contesto di bake attivo (materiali automatici). */
+function withBake<T>(zone: ZoneType, variant: number, draw: () => T): T {
+  const prev = bakeFinish;
+  bakeFinish = { zone, style: variantStyle(variant), rich: variantRich(variant), theme: variantTheme(variant) };
+  try { return draw(); } finally { bakeFinish = prev; }
+}
+
 const css = (c: RGB, a = 1): string => {
   const g2 = themeGrade ? mixc(c, themeGrade.tint, themeGrade.alpha) : c;
   const r = Math.max(0, Math.min(255, Math.round(g2[0])));
@@ -105,7 +118,7 @@ function facePoint(side: 0 | 1, cx: number, cyBase: number, ha: number, hb: numb
 /** Scatola isometrica con facce sfumate (sinistra illuminata, destra in ombra). Ritorna cy del tetto. */
 function drawBox(
   g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, body: RGB,
-  opts: { top?: RGB | null; leftMul?: number; rightMul?: number; foundation?: RGB } = {},
+  opts: { top?: RGB | null; leftMul?: number; rightMul?: number; foundation?: RGB; material?: FacadeMaterial } = {},
 ): number {
   const cyTop = cyBase - h;
   const lm = opts.leftMul ?? LIGHT.leftMul;
@@ -132,27 +145,147 @@ function drawBox(
       ]);
       g.fill();
     }
+    // ombra di contatto morbida alla base dello zoccolo
+    g.strokeStyle = BAKE.contactShadow;
+    g.lineWidth = 2.2;
+    linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, 0.985), facePoint(0, cx, cyBase, ha, hb, h, 1, 0.985));
+    linef(g, facePoint(1, cx, cyBase, ha, hb, h, 0, 0.985), facePoint(1, cx, cyBase, ha, hb, h, 1, 0.985));
   }
-  // corsi di mattoni e conci sfalsati su entrambe le facciate
+  // rivestimento delle facciate: mattoni (default), pietra, cemento, metallo o intonaco
+  const autoMat: FacadeMaterial | undefined = bakeFinish
+    ? (bakeFinish.rich
+      ? (bakeFinish.zone === 'r' ? 'stone' : bakeFinish.zone === 'c' ? 'concrete' : 'metal')
+      : (bakeFinish.zone === 'i' ? 'metal'
+        : bakeFinish.zone === 'c' && (bakeFinish.style === 4 || bakeFinish.style === 7) ? 'concrete'
+        : bakeFinish.zone === 'r' && (bakeFinish.theme === 4 || bakeFinish.theme === 6) ? 'stucco' : undefined))
+    : undefined;
+  const mat = opts.material ?? autoMat ?? 'brick';
   if (h >= 8) {
-    const rows = Math.max(1, Math.floor(h / FACADE.courseStep));
-    for (const side of [0, 1] as const) {
-      g.lineWidth = 0.6;
-      g.strokeStyle = side === 0 ? FACADE.courseLight : FACADE.courseShade;
-      for (let k = 1; k < rows; k++) {
-        const v = k / rows;
-        linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
-      }
-      // conci sfalsati: trattini verticali brevi a metà di ogni corso
-      g.lineWidth = 0.55;
-      g.strokeStyle = side === 0 ? FACADE.courseShade : FACADE.courseLight;
-      for (let k = 0; k < rows; k++) {
-        const v0 = k / rows;
-        const v1 = (k + 0.56) / rows;
-        const off = (k % 2) * 0.11;
-        for (let t = 0.1 + off; t < 0.92; t += 0.22) {
-          linef(g, facePoint(side, cx, cyBase, ha, hb, h, t, v0), facePoint(side, cx, cyBase, ha, hb, h, t, v1));
+    if (mat === 'brick') {
+      // corsi di mattoni e conci sfalsati su entrambe le facciate
+      const rows = Math.max(1, Math.floor(h / FACADE.courseStep));
+      for (const side of [0, 1] as const) {
+        g.lineWidth = 0.6;
+        g.strokeStyle = side === 0 ? FACADE.courseLight : FACADE.courseShade;
+        for (let k = 1; k < rows; k++) {
+          const v = k / rows;
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
         }
+        // conci sfalsati: trattini verticali brevi a metà di ogni corso
+        g.lineWidth = 0.55;
+        g.strokeStyle = side === 0 ? FACADE.courseShade : FACADE.courseLight;
+        for (let k = 0; k < rows; k++) {
+          const v0 = k / rows;
+          const v1 = (k + 0.56) / rows;
+          const off = (k % 2) * 0.11;
+          for (let t = 0.1 + off; t < 0.92; t += 0.22) {
+            linef(g, facePoint(side, cx, cyBase, ha, hb, h, t, v0), facePoint(side, cx, cyBase, ha, hb, h, t, v1));
+          }
+        }
+      }
+    } else if (mat === 'stone') {
+      // pietra a blocchi: corsi alti, giunti sfalsati e velo di tinta
+      const rows = Math.max(1, Math.floor(h / 5));
+      for (const side of [0, 1] as const) {
+        g.fillStyle = css(BAKE.stoneTint, side === 0 ? 0.16 : 0.1);
+        quad(g, [
+          facePoint(side, cx, cyBase, ha, hb, h, 0, 0), facePoint(side, cx, cyBase, ha, hb, h, 1, 0),
+          facePoint(side, cx, cyBase, ha, hb, h, 1, 1), facePoint(side, cx, cyBase, ha, hb, h, 0, 1),
+        ]);
+        g.fill();
+        g.lineWidth = 0.7;
+        g.strokeStyle = side === 0 ? BAKE.stoneJointLight : BAKE.stoneJointShade;
+        for (let k = 1; k < rows; k++) {
+          const v = k / rows;
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
+        }
+        g.lineWidth = 0.6;
+        g.strokeStyle = side === 0 ? BAKE.stoneJointShade : BAKE.stoneJointLight;
+        for (let k = 0; k < rows; k++) {
+          const v0 = k / rows;
+          const v1 = (k + 0.82) / rows;
+          const off = (k % 2) * 0.17;
+          for (let t = 0.08 + off; t < 0.9; t += 0.34) {
+            linef(g, facePoint(side, cx, cyBase, ha, hb, h, t, v0), facePoint(side, cx, cyBase, ha, hb, h, t, v1));
+          }
+        }
+        g.strokeStyle = side === 0 ? BAKE.stoneJointLight : BAKE.stoneJointShade;
+        g.lineWidth = 0.7;
+        linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0.02, 0.03), facePoint(side, cx, cyBase, ha, hb, h, 0.98, 0.03));
+      }
+    } else if (mat === 'concrete') {
+      // cemento con giunti dei pannelli, fori dei tiranti e macchie
+      const rows = Math.max(1, Math.floor(h / 9));
+      for (const side of [0, 1] as const) {
+        g.strokeStyle = BAKE.concreteJoint;
+        g.lineWidth = 0.7;
+        for (const t of [0.25, 0.5, 0.75]) {
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, t, 0), facePoint(side, cx, cyBase, ha, hb, h, t, 1));
+        }
+        for (let k = 1; k <= rows; k++) {
+          const v = k / (rows + 1);
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
+        }
+        g.fillStyle = BAKE.concreteTie;
+        for (let k = 0; k <= rows; k++) {
+          const v = (k + 0.5) / (rows + 1);
+          for (const t of [0.25, 0.5, 0.75]) {
+            const p = facePoint(side, cx, cyBase, ha, hb, h, t, v);
+            g.fillRect(p[0] - 0.5, p[1] - 0.5, 1, 1);
+          }
+        }
+        for (let k = 0; k < 2; k++) {
+          const p = facePoint(side, cx, cyBase, ha, hb, h, 0.24 + k * 0.4 + side * 0.1, 0.28 + k * 0.34);
+          g.fillStyle = BAKE.concreteStain;
+          g.beginPath();
+          g.ellipse(p[0], p[1], 2.4, 1.9, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    } else if (mat === 'metal') {
+      // pannelli metallici: coste verticali, giunti orizzontali e riflesso in alto
+      for (const side of [0, 1] as const) {
+        g.lineWidth = 0.6;
+        let n = 0;
+        for (let t = 0.07; t < 0.95; t += 0.09) {
+          g.strokeStyle = (n + side) % 2 === 0 ? BAKE.metalRibLight : BAKE.metalRibShade;
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, t, 0), facePoint(side, cx, cyBase, ha, hb, h, t, 1));
+          n++;
+        }
+        g.strokeStyle = BAKE.metalSeam;
+        g.lineWidth = 0.9;
+        const seams = Math.max(1, Math.floor(h / 14));
+        for (let k = 1; k <= seams; k++) {
+          const v = k / (seams + 1);
+          linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
+        }
+        g.fillStyle = BAKE.metalRibLight;
+        quad(g, [
+          facePoint(side, cx, cyBase, ha, hb, h, 0.03, 0.06), facePoint(side, cx, cyBase, ha, hb, h, 0.97, 0.06),
+          facePoint(side, cx, cyBase, ha, hb, h, 0.97, 0.16), facePoint(side, cx, cyBase, ha, hb, h, 0.03, 0.16),
+        ]);
+        g.fill();
+      }
+    } else {
+      // intonaco con macchie e crepe
+      for (const side of [0, 1] as const) {
+        for (let k = 0; k < 2; k++) {
+          const p = facePoint(side, cx, cyBase, ha, hb, h, 0.22 + k * 0.42 + side * 0.08, 0.24 + k * 0.36);
+          g.fillStyle = BAKE.stuccoStain;
+          g.beginPath();
+          g.ellipse(p[0], p[1], 3.2, 2.2, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.strokeStyle = BAKE.stuccoCrack;
+        g.lineWidth = 0.6;
+        const p1 = facePoint(side, cx, cyBase, ha, hb, h, 0.64 - side * 0.12, 0.22);
+        const p2 = facePoint(side, cx, cyBase, ha, hb, h, 0.7 - side * 0.12, 0.35);
+        const p3 = facePoint(side, cx, cyBase, ha, hb, h, 0.62 - side * 0.12, 0.5);
+        g.beginPath();
+        g.moveTo(p1[0], p1[1]);
+        g.lineTo(p2[0], p2[1]);
+        g.lineTo(p3[0], p3[1]);
+        g.stroke();
       }
     }
   }
@@ -201,6 +334,26 @@ function drawBox(
       const pia = ha * 0.9, pib = hb * 0.9;
       linef(g, [cx, cyTop - pib], [cx + pia, cyTop]);
       linef(g, [cx, cyTop + pib], [cx - pia, cyTop]);
+      // manto del tetto piano: membrana con giunti, riflesso e ghiaia
+      g.strokeStyle = BAKE.membraneSeam;
+      g.lineWidth = 0.6;
+      linef(g, [cx - ha * 0.56, cyTop - hb * 0.27], [cx + ha * 0.56, cyTop - hb * 0.27]);
+      linef(g, [cx - ha * 0.56, cyTop + hb * 0.27], [cx + ha * 0.56, cyTop + hb * 0.27]);
+      linef(g, [cx - ha * 0.16, cyTop - hb * 0.62], [cx - ha * 0.16, cyTop + hb * 0.62]);
+      g.fillStyle = BAKE.membraneHighlight;
+      quad(g, [
+        [cx - ha * 0.46, cyTop - hb * 0.42], [cx + ha * 0.04, cyTop - hb * 0.64],
+        [cx + ha * 0.28, cyTop - hb * 0.54], [cx - ha * 0.22, cyTop - hb * 0.32],
+      ]);
+      g.fill();
+      for (let k = 0; k < 4; k++) {
+        const hx = hash2i(k + 3, Math.round(Math.abs(cx) + Math.abs(cyBase) + ha), 617);
+        const hy = hash2i(k + 11, Math.round(Math.abs(cyTop) + hb), 619);
+        g.fillStyle = k % 2 === 0 ? BAKE.gravelLight : BAKE.gravelShade;
+        g.beginPath();
+        g.ellipse(cx + (hx - 0.5) * ha * 0.9, cyTop + (hy - 0.5) * hb * 0.85, 1.5, 0.75, 0, 0, Math.PI * 2);
+        g.fill();
+      }
     }
   }
   return cyTop;
@@ -226,7 +379,7 @@ function shadowDiamond(g: G, dx: number, dy: number, ha: number, hb: number) {
 
 function windowGrid(
   g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, cols: number, rows: number,
-  opts: { dark: RGB; lit?: RGB; litChance?: number; padT?: number; padV?: number; seed?: number; shutters?: RGB; box?: boolean },
+  opts: { dark: RGB; lit?: RGB; litChance?: number; padT?: number; padV?: number; seed?: number; shutters?: RGB; box?: boolean; curtains?: boolean },
 ) {
   const padT = opts.padT ?? 0.09;
   const padV = opts.padV ?? 0.1;
@@ -276,6 +429,28 @@ function windowGrid(
           g.lineWidth = 0.5;
           linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc, vc + wv / 2));
           linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc));
+        }
+        // tende: due bande laterali su alcune finestre
+        if (opts.curtains && wt > 0.045) {
+          const drape = hash2i(c + seed * 3 + side * 11, r * 5 + seed, 83);
+          if (drape < 0.6) {
+            const ct = wt * 0.26;
+            g.fillStyle = side === 0 ? BAKE.curtainLight : BAKE.curtainShade;
+            quad(g, [
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 + ct, vc - wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 + ct, vc + wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2),
+            ]);
+            g.fill();
+            quad(g, [
+              facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 - ct, vc - wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc + wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 - ct, vc + wv / 2),
+            ]);
+            g.fill();
+          }
         }
         // sill and top shadow
         g.strokeStyle = LIGHT.windowSill;
@@ -446,6 +621,40 @@ function roofTiles(g: G, pts: P[], roof: RGB, mul: number) {
     const a = lerp(pts[0], pts[3], t);
     const b = lerp(pts[1], pts[2], t);
     g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+  }
+  // finitura del tetto: ardesia a scaglie, rame con patina o tegole a file sfalsate
+  const sel = hash2i(Math.round(roof[0] * 7 + roof[1] * 5 + roof[2] * 3 + pts[0][0] * 11), Math.round(pts[0][1] * 13 + pts[2][0] * 7), 611);
+  if (sel < 0.34) {
+    g.lineWidth = 0.6;
+    for (let k = 0; k < 4; k++) {
+      g.strokeStyle = k % 2 === 0 ? BAKE.slateLight : BAKE.slateShade;
+      const tt = ((k + 0.5) / 4) * 0.94 + 0.03;
+      const a0 = lerp(pts[0], pts[3], tt);
+      const b0 = lerp(pts[1], pts[2], tt);
+      for (const q of [0.24, 0.74]) {
+        linef(g, lerp(a0, b0, q - 0.11), lerp(a0, b0, q + 0.11));
+      }
+    }
+  } else if (sel < 0.5) {
+    g.fillStyle = BAKE.copperPatina;
+    quad(g, pts);
+    g.fill();
+    g.strokeStyle = BAKE.copperSeam;
+    g.lineWidth = 0.6;
+    for (let k = 1; k < 4; k++) {
+      const t = k / 4;
+      linef(g, lerp(pts[0], pts[3], t), lerp(pts[1], pts[2], t));
+    }
+  } else {
+    g.strokeStyle = BAKE.slateLight;
+    g.lineWidth = 0.5;
+    for (let k = 1; k < LIGHT.roofBands; k++) {
+      const t = Math.max(0.02, (k - 0.35) / LIGHT.roofBands);
+      const a = lerp(pts[0], pts[3], t);
+      const b = lerp(pts[1], pts[2], t);
+      linef(g, lerp(a, b, 0.06), lerp(a, b, 0.2));
+      linef(g, lerp(a, b, 0.56), lerp(a, b, 0.7));
+    }
   }
 }
 
@@ -780,6 +989,11 @@ function plinth(g: G, ha: number, hb: number, color: RGB, inset = 0.95) {
     g.ellipse(x, y, Math.max(1.2, ia * 0.16), Math.max(0.7, ib * 0.16), 0, 0, Math.PI * 2);
     g.fill();
   }
+  // ombra di contatto morbida lungo il bordo interno del cordolo
+  g.strokeStyle = BAKE.contactShadow;
+  g.lineWidth = Math.max(1.2, ha * 0.07);
+  diamond(g, 0, 0, ha * inset * 0.94, hb * inset * 0.94);
+  g.stroke();
   // cordolo: luce sui lati a sinistra, ombra su quelli a destra
   g.lineWidth = Math.max(1, ha * 0.05);
   g.strokeStyle = FACADE.kerbLight;
@@ -815,14 +1029,10 @@ function parkingLot(g: G, cx: number, cy: number, ha: number, hb: number, cols: 
     const t = k / cols;
     linef(g, [cx - ha * 0.8 + ha * 1.6 * t, cy - hb * 0.8 + hb * 1.6 * t], [cx - ha * 0.35 + ha * 1.6 * t, cy - hb * 0.35 + hb * 1.6 * t]);
   }
-  const cars = ['#d94f43', '#e8b24a', '#4f86c6', '#e6e8ea', '#5a9c6a', '#c47a3e'];
   for (let k = 0; k < cols; k++) {
     if (hash2i(k + seed, seed * 3 + 1, 91) > 0.58) continue;
     const t = (k + 0.5) / cols - 0.5;
-    g.fillStyle = cars[(k + seed) % cars.length];
-    g.beginPath();
-    g.ellipse(cx + ha * 1.1 * t, cy + hb * 1.1 * t, Math.max(1.6, ha * 0.16), Math.max(1, hb * 0.14), 0, 0, Math.PI * 2);
-    g.fill();
+    parkedCar(g, cx + ha * 1.1 * t, cy + hb * 1.1 * t, Math.PI / 2, Math.floor(k + seed), 0.55);
   }
 }
 
@@ -888,6 +1098,25 @@ function entrance(g: G, cx: number, cyBase: number, ha: number, hb: number, h: n
   g.strokeStyle = css(col);
   g.lineWidth = 0.8;
   linef(g, a, b);
+  // pannelli della porta e maniglia
+  g.fillStyle = BAKE.doorPanel;
+  for (const [v0, v1] of [[0.78, 0.86], [0.9, 0.97]]) {
+    quad(g, [
+      facePoint(1, cx, cyBase, ha, hb, h, 0.46, v0), facePoint(1, cx, cyBase, ha, hb, h, 0.54, v0),
+      facePoint(1, cx, cyBase, ha, hb, h, 0.54, v1), facePoint(1, cx, cyBase, ha, hb, h, 0.46, v1),
+    ]);
+    g.fill();
+  }
+  g.fillStyle = BAKE.doorHandle;
+  const hd = facePoint(1, cx, cyBase, ha, hb, h, 0.565, 0.85);
+  g.fillRect(hd[0], hd[1], 1.1, 1.1);
+  // ombra morbida sotto la pensilina
+  g.fillStyle = BAKE.contactShadow;
+  quad(g, [
+    [a[0] + 1, a[1] + d + 1.4], [b[0] + 1, b[1] + d + 1.4],
+    [b[0] + 1, b[1] + d + 0.4], [a[0] + 1, a[1] + d + 0.4],
+  ]);
+  g.fill();
 }
 
 /** Insegna luminosa su paline. */
@@ -906,6 +1135,9 @@ function signBoard(g: G, x: number, y: number, w: number, h: number, col: RGB) {
   g.fillStyle = DETAILS.signGlow;
   g.fillRect(x - w * 0.52, y - 1.4, w * 1.04, 1.4);
   for (let k = 0; k < 3; k++) g.fillRect(x - w * 0.36 + k * w * 0.27, y + h * 0.32, w * 0.16, h * 0.36);
+  // alone caldo del cartellone
+  g.fillStyle = BAKE.signHalo;
+  g.fillRect(x - w * 0.56, y - 1.8, w * 1.12, h + 4.4);
 }
 
 /** Portico d'ingresso: tettoia spiovente, pali, ringhiera e gradini sulla facciata in ombra. */
@@ -1027,6 +1259,9 @@ function neonSign(g: G, x: number, y: number, w: number, h: number, col: RGB, ve
   }
   g.fillStyle = DETAILS.signGlow;
   g.fillRect(x - w / 2 - 1.8, y - h - 1.8, w + 3.6, 1.2);
+  // alone caldo attorno alle lettere accese
+  g.fillStyle = BAKE.signHalo;
+  g.fillRect(x - w / 2 - 1.2, y - h - 1.2, w + 2.4, h + 2.4);
 }
 
 /** Serbatoio d'acqua in legno su gambe d'acciaio (tetti di palazzi e capannoni). */
@@ -1056,6 +1291,109 @@ function waterTower(g: G, x: number, y: number, r: number, h: number) {
   g.lineTo(x, y - h * 1.3);
   g.lineTo(x + r, y - h);
   g.closePath();
+  g.fill();
+}
+
+/** Aiuola fiorita: terra, foglie e fiori colorati (giardini, piazze e cortili). */
+function flowerBed(g: G, x: number, y: number, ha: number, hb: number, seed: number) {
+  fillDiamond(g, x, y, ha, hb, css(BAKE.flowerSoil));
+  fillDiamond(g, x, y - hb * 0.1, ha * 0.78, hb * 0.72, css(BAKE.flowerLeaf, 0.9));
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.57 + seed * 0.7;
+    const px = x + Math.cos(a) * ha * 0.5;
+    const py = y + Math.sin(a) * hb * 0.44;
+    g.fillStyle = BAKE.flowerBlooms[(k + Math.floor(seed)) % BAKE.flowerBlooms.length];
+    g.beginPath();
+    g.arc(px, py, Math.max(0.9, ha * 0.2), 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+/** Automobile ferma dipinta nel lotto (non è un attore delle animazioni). */
+function parkedCar(g: G, x: number, y: number, angle: number, colorIdx: number, size = 1) {
+  const len = 6.4 * size;
+  const wid = 3.1 * size;
+  const c = Math.cos(angle);
+  const sn = Math.sin(angle);
+  const pt = (lx: number, ly: number): P => [x + lx * c - ly * sn, y + lx * sn + ly * c];
+  const poly = (pts: P[]) => { quad(g, pts); g.fill(); };
+  const box = (x0: number, y0: number, w: number, h: number) =>
+    poly([pt(x0, y0), pt(x0 + w, y0), pt(x0 + w, y0 + h), pt(x0, y0 + h)]);
+  const oct = (x0: number, y0: number, w: number, h: number, r: number) =>
+    poly([pt(x0 + r, y0), pt(x0 + w - r, y0), pt(x0 + w, y0 + r), pt(x0 + w, y0 + h - r),
+      pt(x0 + w - r, y0 + h), pt(x0 + r, y0 + h), pt(x0, y0 + h - r), pt(x0, y0 + r)]);
+  // ombra a terra
+  g.fillStyle = BAKE.carShadow;
+  g.beginPath();
+  g.ellipse(x - 0.6 * size, y + 1.2 * size, len * 0.62, wid * 0.62, 0, 0, Math.PI * 2);
+  g.fill();
+  // carrozzeria, tetto chiaro, vetri e ruote
+  g.fillStyle = BAKE.carBody[((colorIdx % BAKE.carBody.length) + BAKE.carBody.length) % BAKE.carBody.length];
+  oct(-len / 2, -wid / 2, len, wid, 1.1 * size);
+  g.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  box(-len * 0.4, -wid * 0.32, len * 0.8, wid * 0.24);
+  g.fillStyle = BAKE.carGlass;
+  box(-len * 0.14, -wid * 0.36, len * 0.34, wid * 0.72);
+  g.fillStyle = BAKE.carTyre;
+  for (const wx of [-len * 0.3, len * 0.26]) {
+    box(wx, -wid * 0.62, len * 0.15, wid * 0.22);
+    box(wx, wid * 0.4, len * 0.15, wid * 0.22);
+  }
+}
+
+/** Unità esterna di climatizzazione sul tetto: scatola, ventola e ombra. */
+function hvacUnit(g: G, x: number, y: number, w: number) {
+  const h = Math.max(2.6, w * 0.42);
+  g.fillStyle = 'rgba(8, 18, 32, 0.22)';
+  g.beginPath();
+  g.ellipse(x + 1.4, y + 1.2, w * 0.62, h * 0.5, 0, 0, Math.PI * 2);
+  g.fill();
+  const top = drawBox(g, x, y, w * 0.55, w * 0.32, h, BAKE.hvacBody, { top: shade(BAKE.hvacBody, 1.12) });
+  g.fillStyle = BAKE.hvacShade;
+  g.beginPath();
+  g.ellipse(x, top + 0.4, w * 0.28, w * 0.16, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = BAKE.hvacLight;
+  g.beginPath();
+  g.ellipse(x - w * 0.06, top, w * 0.16, w * 0.09, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = BAKE.hvacShade;
+  g.lineWidth = 0.5;
+  linef(g, [x - w * 0.2, top + 0.4], [x + w * 0.2, top + 0.4]);
+}
+
+/** Valvola della conduttura: volantino rosso, stelo e razze. */
+function roofValve(g: G, x: number, y: number, r: number) {
+  g.strokeStyle = FACADE.pipeShade;
+  g.lineWidth = Math.max(0.9, r * 0.5);
+  linef(g, [x, y], [x, y - r * 2.2]);
+  g.strokeStyle = css(BAKE.valveWheel);
+  g.lineWidth = Math.max(0.9, r * 0.55);
+  g.beginPath();
+  g.arc(x, y - r * 2.4, r, 0, Math.PI * 2);
+  g.stroke();
+  linef(g, [x - r, y - r * 2.4], [x + r, y - r * 2.4]);
+  linef(g, [x, y - r * 3.4], [x, y - r * 1.4]);
+}
+
+/** Vetrina del negozio sul lato in ombra: cornice, vetro, oggetti e luce calda. */
+function shopFront(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, col: RGB, seed: number) {
+  const a0 = 0.1, a1 = 0.9, v0 = 0.58, v1 = 0.9;
+  const fp = (t: number, v: number) => facePoint(1, cx, cyBase, ha, hb, h, t, v);
+  g.fillStyle = 'rgba(26, 32, 40, 0.85)';
+  quad(g, [fp(a0 - 0.03, v0 - 0.04), fp(a1 + 0.03, v0 - 0.04), fp(a1 + 0.03, v1 + 0.03), fp(a0 - 0.03, v1 + 0.03)]);
+  g.fill();
+  g.fillStyle = 'rgba(206, 232, 246, 0.82)';
+  quad(g, [fp(a0, v0), fp(a1, v0), fp(a1, v1), fp(a0, v1)]);
+  g.fill();
+  for (let k = 0; k < 4; k++) {
+    const t = a0 + (a1 - a0) * (0.16 + k * 0.22);
+    g.fillStyle = k % 2 === 0 ? css(col) : BAKE.flowerBlooms[(k + Math.floor(seed)) % BAKE.flowerBlooms.length];
+    quad(g, [fp(t - 0.04, v1 - 0.18), fp(t + 0.04, v1 - 0.18), fp(t + 0.04, v1 - 0.04), fp(t - 0.04, v1 - 0.04)]);
+    g.fill();
+  }
+  g.fillStyle = DETAILS.signGlow;
+  quad(g, [fp(a0, v0 - 0.05), fp(a1, v0 - 0.05), fp(a1, v0 - 0.01), fp(a0, v0 - 0.01)]);
   g.fill();
 }
 
@@ -1124,6 +1462,39 @@ function balconies(
       g.strokeStyle = 'rgba(80, 96, 110, 0.55)';
       g.lineWidth = 0.7;
       linef(g, [a[0] + d[0], a[1] + d[1] - 3], [b[0] + d[0], b[1] + d[1] - 3]);
+      // ringhiera con montanti in ombra e corrimano illuminato
+      g.strokeStyle = BAKE.railColor;
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(a[0] + d[0], a[1] + d[1] - 3);
+      g.lineTo(b[0] + d[0], b[1] + d[1] - 3);
+      for (const k of [1, 2]) {
+        const t = k / 3;
+        const px = a[0] + (b[0] - a[0]) * t + d[0];
+        const py = a[1] + (b[1] - a[1]) * t + d[1] - 3;
+        g.moveTo(px, py);
+        g.lineTo(px, py - 2.4);
+      }
+      g.stroke();
+      g.strokeStyle = BAKE.railLight;
+      g.lineWidth = 0.5;
+      linef(g, [a[0] + d[0], a[1] + d[1] - 5.4], [b[0] + d[0], b[1] + d[1] - 5.4]);
+      // piante e fiori su alcuni balconi
+      if (hash2i(Math.round(cx + a[0] * 3 + b[0] * 5), Math.round(cyBase + a[1] * 7 + vr * 31 + side * 13), 623) < BAKE.plantChance) {
+        const mx = (a[0] + b[0]) / 2 + d[0];
+        const my = (a[1] + b[1]) / 2 + d[1];
+        g.fillStyle = css(BAKE.balconyPlant);
+        g.beginPath();
+        g.ellipse(mx, my - 1.8, 2.2, 1.3, 0, 0, Math.PI * 2);
+        g.fill();
+        if (hash2i(Math.round(mx * 3), Math.round(my * 5), 627) < 0.5) {
+          g.fillStyle = BAKE.balconyBloom;
+          g.beginPath();
+          g.arc(mx - 0.6, my - 2.4, 0.9, 0, Math.PI * 2);
+          g.arc(mx + 1, my - 2.1, 0.8, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
     }
   }
 }
@@ -1230,6 +1601,22 @@ function roofParts(g: G, top: number, bha: number, bhb: number, seed: number, ma
     g.fillStyle = '#e34b3f';
     g.beginPath(); g.arc(-bha * 0.1, top - 18 - (seed % 5), 1.6, 0, Math.PI * 2); g.fill();
   }
+  // unità di climatizzazione con condotto verso il bordo del tetto
+  if (hash2i(Math.round(seed * 13) + 1, Math.round(bha * 3 + bhb * 5), 613) < BAKE.hvacChance) {
+    const hx = -bha * 0.06, hy = top + bhb * 0.22;
+    const hw = Math.max(4, bha * 0.22);
+    hvacUnit(g, hx, hy, hw);
+    g.strokeStyle = css(BAKE.ductColor);
+    g.lineWidth = Math.max(1.1, bha * 0.045);
+    linef(g, [hx + hw * 0.3, hy + 0.6], [bha * 0.52, top - bhb * 0.05]);
+    g.strokeStyle = BAKE.ductBand;
+    g.lineWidth = 0.6;
+    linef(g, [hx + hw * 0.52, hy - 0.2], [hx + hw * 0.52, hy + 1.4]);
+  }
+  // valvola rossa della conduttura accanto al serbatoio
+  if (hash2i(Math.round(seed * 5) + 2, 3, 631) < 0.5) {
+    roofValve(g, bha * 0.36, top - 3.2, Math.max(1.3, bha * 0.045));
+  }
 }
 
 // ============================================================================
@@ -1281,7 +1668,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
   g.fill();
   const baseCol = mixc(wall, DETAILS.foundationColor, DETAILS.foundationMix);
   const shutters = mixc(roof, DETAILS.shutterColor, DETAILS.shutterMix);
-  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18, shutters, box: true });
+  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18, shutters, box: true, curtains: true });
   if (style === 0) {
     // villetta con tetto a due falde
     const bh = two ? 22 : 13;
@@ -1405,6 +1792,14 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     if (two || rich) antenna(g, bha * 0.24, cyTop - 12, DETAILS.antennaHeight);
     cylinder(g, bha * 0.4, cyTop - 3, 2.4, 8, [150, 92, 72], { cap: [90, 80, 74] });
   }
+  // giardino: aiuola fiorita e automobile ferma sul vialetto
+  if (rich) {
+    flowerBed(g, -ha * 0.32, hb * 0.36, ha * 0.15, hb * 0.09, v + 3);
+    parkedCar(g, ha * 0.3, hb * 0.42, 0, v + style, 0.7);
+  } else if ((style + level + v) % 2 === 0) {
+    flowerBed(g, -ha * 0.32, hb * 0.34, ha * 0.14, hb * 0.085, v + 5);
+    if (level === 2) parkedCar(g, ha * 0.3, hb * 0.42, 0, v + style, 0.68);
+  }
   // staccionata lungo i lati in primo piano e cassetta della posta sul vialetto
   picketFence(g, ha, hb, rich ? 0.9 : 0.86);
   drawBox(g, ha * 0.32, hb * 0.46, 1.8, 1.4, 3.4, [186, 74, 62], { top: [140, 58, 50] });
@@ -1431,7 +1826,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
   g.fillStyle = 'rgba(216, 204, 178, 0.9)';
   quad(g, [[-ha * 0.08, hb * 0.55], [ha * 0.04, hb * 0.62], [ha * 0.22, hb * 0.5], [ha * 0.1, hb * 0.44]]);
   g.fill();
-  const winOpts = (seed: number, padT = 0.1, padV = 0.14) => ({ dark: [86, 104, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.44, seed, padT, padV, box: rich });
+  const winOpts = (seed: number, padT = 0.1, padV = 0.14) => ({ dark: [86, 104, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.44, seed, padT, padV, box: rich, curtains: true });
   if (style === 0) {
     // blocco con balconi
     const bha = ha * 0.78, bhb = hb * 0.78, h = 36;
@@ -1524,6 +1919,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     drawBox(g, 0, cyTop, bha * 0.6, bhb * 0.6, 3, [186, 190, 194], { top: [150, 156, 162] });
     if (rich) solarRoof(g, 0, cyTop + 3.4, bha * 0.3, bhb * 0.3, v);
   }
+  flowerBed(g, -ha * 0.34, hb * 0.34, ha * 0.15, hb * 0.09, v + 4);
   if (rich) {
     pool(g, ha * 0.56, hb * 0.36, ha * 0.12, hb * 0.085);
     tree(g, -ha * 0.62, hb * 0.24, 7 + (v % 2), v + 2);
@@ -1713,6 +2109,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 3, 2, winOpts(3, 2, v + 4, 0.58));
     entrance(g, 0, 0, bha, bhb, h, acc);
+    shopFront(g, 0, 0, bha, bhb, h, acc, v + 1);
     awning(bha, bhb, h, acc, 0);
     awning(bha, bhb, h, shade(acc, 0.8), 1);
     stripedAwning(g, 0, 0, bha, bhb, h, acc, [238, 234, 222]);
@@ -1730,6 +2127,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
       const cyTop = drawBox(g, cx, cy, ha * 0.36, hb * 0.42, hh, w2, { foundation: baseCol });
       windowGrid(g, cx, cy, ha * 0.36, hb * 0.42, hh, 2, 2, winOpts(2, 2, v + k * 3, 0.52));
       entrance(g, cx, cy, ha * 0.36, hb * 0.42, hh, accents[(k + v) % 8]);
+      shopFront(g, cx, cy, ha * 0.36, hb * 0.42, hh, accents[(k + v) % 8], v + k);
       g.fillStyle = css(accents[(k + v) % 8]);
       const q1 = facePoint(0, cx, cy, ha * 0.36, hb * 0.42, hh, 0.1, 0.56);
       const q2 = facePoint(0, cx, cy, ha * 0.36, hb * 0.42, hh, 0.9, 0.56);
@@ -1744,6 +2142,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.06, 0, bha, bhb, h, 3, 2, winOpts(3, 2, v + 6, 0.5));
     entrance(g, -ha * 0.06, 0, bha, bhb, h, acc);
+    shopFront(g, -ha * 0.06, 0, bha, bhb, h, acc, v + 3);
     awning(bha, bhb, h, acc, 0);
     g.fillStyle = css(acc);
     g.beginPath(); g.arc(ha * 0.52, cyTop - 12, 6.5, 0, Math.PI * 2); g.fill();
@@ -1779,6 +2178,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     const cyTop = drawBox(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, 3, 2, winOpts(3, 2, v + 10, 0.42));
     entrance(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, acc);
+    shopFront(g, -ha * 0.12, -hb * 0.06, bha, bhb, h, acc, v + 5);
     awning(bha, bhb, h, acc, 1);
     neonSign(g, -ha * 0.12 - bha - 4, cyTop + 4, 5.5, 11, acc, true);
     drawBox(g, -ha * 0.12, cyTop, bha * 0.95, bhb * 0.95, 2, shade(body, 1.05), { top: shade(body, 1.16) });
@@ -1797,6 +2197,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 5, 1, winOpts(5, 1, v + 12, 0.6));
     entrance(g, 0, 0, bha, bhb, h, acc);
+    shopFront(g, 0, 0, bha, bhb, h, acc, v + 7);
     signBoard(g, 0, cyTop - 11, 26, 7, acc);
     drawBox(g, 0, cyTop, bha * 0.96, bhb * 0.96, 2, shade(body, 1.05), { top: [140, 146, 152] });
     roofParts(g, cyTop + 2, bha * 0.7, bhb * 0.5, v, false);
@@ -1808,6 +2209,7 @@ function shop(g: G, ha: number, hb: number, v: number) {
     glassWall(g, 0, 0, bha, bhb, 13, [196, 226, 244], [96, 132, 162], 2, 3, v + 14);
     windowGrid(g, 0, 0, bha, bhb, h, 5, 1, { ...winOpts(5, 1, v + 14, 0.14), padV: 0.68 });
     entrance(g, 0, 0, bha, bhb, h, acc);
+    shopFront(g, 0, 0, bha, bhb, h, acc, v + 9);
     awning(bha, bhb, h, acc, 0);
     signBoard(g, bha * 0.3, cyTop - 10, 20, 6, acc);
     stripedAwning(g, 0, 0, bha, bhb, h, acc, [240, 236, 226]);
@@ -2252,6 +2654,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     fillDiamond(g, 0, 0, ha * 0.92, hb * 0.92, 'rgba(196, 188, 168, 0.95)');
     containers(g, -ha * 0.08, -hb * 0.06, ha * 0.6, hb * 0.56, v + 2, 2, 3);
     waterTower(g, ha * 0.52, hb * 0.04, 5, 13);
+    roofValve(g, ha * 0.52 + 5, hb * 0.04, 1.4);
     smallTruck(g, ha * 0.58, hb * 0.44, v + 2);
     g.strokeStyle = 'rgba(228, 228, 220, 0.5)';
     g.lineWidth = 0.7;
@@ -2322,6 +2725,7 @@ function factory(g: G, ha: number, hb: number, v: number) {
     stack(bha * 0.5, cyTop + 2, 5, 30);
     stack(bha * 0.18, cyTop + 4, 4, 22);
     cylinder(g, -bha * 0.52, 0, 8, 16, [190, 196, 200], { cap: [214, 220, 224] });
+    roofValve(g, -bha * 0.52 + 8, 0, 1.6);
     if (rich) signBoard(g, -bha * 0.1, cyTop - 10, 20, 6, [214, 142, 52]);
   } else if (style === 1) {
     // stabilimento in metallo con denti di sega
@@ -2506,6 +2910,7 @@ function plant(g: G, ha: number, hb: number, v: number) {
       g.fillRect(ox - 1.4, oy + r - 1, 2.8, 6);
     }
     cylinder(g, ha * 0.56, -hb * 0.4, 6, 30, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+    roofValve(g, ha * 0.56 + 6, -hb * 0.4, 1.5);
     g.fillStyle = DETAILS.antennaTip;
     g.beginPath(); g.arc(ha * 0.56, -hb * 0.4 - 31.5, 1.6, 0, Math.PI * 2); g.fill();
     cylinder(g, -ha * 0.62, hb * 0.1, 4.5, 34, [160, 104, 90], { bands: true, cap: [56, 50, 48] });
@@ -2655,7 +3060,7 @@ export function getZoneSprite(zone: ZoneType, level: number, variant: number): S
       const painter = zonePainters[zone][lvl] ?? zonePainters[zone][1];
       // la variante comprende stile, fascia di pregio e tema di colore (0..159)
       sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => {
-        withTheme(variantTheme(vr), () => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr));
+        withTheme(variantTheme(vr), () => withBake(zone, vr, () => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr)));
       }, 0, 0, 0, 0, 1, true);
     }
     cache.set(key, sp);
@@ -4751,6 +5156,7 @@ function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
   plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
     dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV, box: true,
+    curtains: true,
   });
   if (lvl <= 2) {
     // villa con giardino, rimessa e piscina
@@ -4778,6 +5184,9 @@ function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
     // piscina e giardino
     const [px, py] = at(0.72, 0.48);
     pool(g, px, py, u * 0.3, t * 0.2);
+    // aiuola e automobile ferma sul vialetto
+    flowerBed(g, px - u * 0.55, py + t * 0.32, u * 0.2, t * 0.14, v + 4);
+    if (rich || lvl === 2) parkedCar(g, at(0.5, 0.3)[0], at(0.5, 0.3)[1], Math.PI / 4, v + style, 0.72);
     for (let k = 0; k < 3; k++) {
       const [tx, ty] = at(-0.6 + k * 0.56, 0.92 - k * 0.2);
       tree(g, tx, ty, 8 + ((style + k) % 3), v + k);
@@ -4807,6 +5216,7 @@ function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
     fillDiamond(g, cx, cy, u * 0.52, t * 0.52, 'rgba(96, 156, 88, 0.95)');
     tree(g, cx, cy, 10, v);
     pool(g, cx + u * 0.2, cy + t * 0.16, u * 0.2, t * 0.12);
+    flowerBed(g, cx - u * 0.52, cy + t * 0.42, u * 0.24, t * 0.15, v + 6);
     roofGarden(g, ax - u * 0.06, ay - 38 - h1 * 0.5, u * 0.3, t * 0.34, v + 2);
   } else {
     // due torri su podio con piscina
@@ -4842,11 +5252,13 @@ function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
   plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
     dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV, box: true,
+    curtains: true,
   });
   if (lvl <= 2) {
     // tre villette attorno a una stradina
     const [rx, ry] = at(0, 0);
     fillDiamond(g, rx, ry, u * 0.42, t * 1.5, 'rgba(214, 204, 180, 0.95)');
+    if ((v + 1) % 2 === 0) parkedCar(g, rx, ry + t * 0.95, Math.PI / 2, v + 2, 0.66);
     for (let k = 0; k < 3; k++) {
       const [hx, hy] = at(-0.72 + k * 0.72, -0.62 + (k === 1 ? -0.2 : 0.2));
       const bha = u * 0.5, bhb = t * 0.5;
@@ -4881,6 +5293,7 @@ function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
     pool(g, cx, cy, u * 0.34, t * 0.24);
     tree(g, cx - u * 0.4, cy + t * 0.2, 10, v);
     tree(g, cx + u * 0.4, cy - t * 0.1, 9, v + 1);
+    flowerBed(g, cx, cy + t * 0.56, u * 0.26, t * 0.16, v + 5);
     // parcheggio
     const [lx, ly] = at(1.15, 0.1);
     parkingLot(g, lx, ly, u * 0.7, t * 0.42, 4, v + 3);
@@ -4937,6 +5350,7 @@ function lotC2(g: G, ha: number, hb: number, lvl: number, v: number) {
     const [px, py] = at(0.55, 0.55);
     parkingLot(g, px, py, u * 0.86, t * 0.86, 6, v + 5);
     tree(g, at(-1.0, 0.5)[0], at(-1.0, 0.5)[1], 9, v);
+    flowerBed(g, at(-0.5, 0.85)[0], at(-0.5, 0.85)[1], u * 0.3, t * 0.2, v + 3);
   } else if (lvl === 2) {
     // uffici medi con piazza e fontana
     const [ox, oy] = at(-0.5, -0.55);
@@ -4950,6 +5364,7 @@ function lotC2(g: G, ha: number, hb: number, lvl: number, v: number) {
     fillDiamond(g, px, py, u * 0.8, t * 0.8, 'rgba(214, 206, 190, 0.95)');
     pool(g, px, py, u * 0.34, t * 0.24);
     tree(g, at(-1.0, 0.7)[0], at(-1.0, 0.7)[1], 9, v);
+    flowerBed(g, at(-0.4, 0.8)[0], at(-0.4, 0.8)[1], u * 0.28, t * 0.18, v + 4);
     tree(g, at(0.7, -1.0)[0], at(0.7, -1.0)[1], 8, v + 1);
   } else if (lvl === 3) {
     // blocco uffici ad L + piazza
@@ -4988,6 +5403,7 @@ function lotC2(g: G, ha: number, hb: number, lvl: number, v: number) {
     const [qx, qy] = at(0.9, -0.5);
     pool(g, qx, qy, u * 0.34, t * 0.22);
     tree(g, at(-0.9, 0.6)[0], at(-0.9, 0.6)[1], 9, v);
+    flowerBed(g, at(-0.4, 0.9)[0], at(-0.4, 0.9)[1], u * 0.28, t * 0.18, v + 5);
   }
 }
 
@@ -5143,6 +5559,7 @@ function lotI2(g: G, ha: number, hb: number, lvl: number, v: number) {
     for (const [dr, dc, r, hh] of tanks) {
       const [tx, ty] = at(dr, dc);
       cylinder(g, tx, ty, r, hh, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+      roofValve(g, tx + r, ty, Math.max(1.3, r * 0.22));
     }
     const [sx, sy] = at(0.8, 0.8);
     cylinder(g, sx, sy, 13, 20, [196, 202, 206], { cap: [224, 228, 232] });
@@ -5240,6 +5657,7 @@ function lotI3(g: G, ha: number, hb: number, lvl: number, v: number) {
     for (const [dr, dc, r, hh] of towers) {
       const [tx, ty] = at(dr, dc);
       cylinder(g, tx, ty, r, hh, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+      roofValve(g, tx + r, ty, Math.max(1.3, r * 0.22));
     }
     for (const [dr, dc, r] of [[0.95, 0.95, 16], [0.35, 1.1, 12], [1.1, 0.35, 12]] as [number, number, number][]) {
       const [sx, sy] = at(dr, dc);
@@ -5285,9 +5703,12 @@ function lotHouse(g: G, x: number, y: number, size: number, h: number, wall: RGB
   const top = drawBox(g, x, y, bha, bhb, h, wall, { top: shade(wall, 0.98) });
   windowGrid(g, x, y, bha, bhb, h, size >= 0.85 ? 3 : 2, h > 20 ? 2 : 1, {
     dark: [88, 112, 132], lit: [255, 232, 160], litChance: 0.44, seed, padT: 0.14, padV: 0.16, box: true,
+    curtains: true,
   });
   door(g, x, y, bha, bhb, h, roof, 0.44);
   downspout(g, x, y, bha, bhb, h);
+  // aiuola fiorita ai piedi della casa
+  if (seed % 3 === 0) flowerBed(g, x - bha * 0.62, y + bhb * 0.52, bha * 0.26, bhb * 0.16, seed + 1);
   if (gable) {
     gableRoof(g, x, top, bha * 1.05, bhb * 1.05, Math.max(6, size * 6), roof, seed % 2 === 0);
   } else {
@@ -5312,6 +5733,7 @@ function lotBlock(g: G, x: number, y: number, size: number, h: number, body: RGB
   } else {
     windowGrid(g, x, y, bha, bhb, h, opts.cols, opts.floors, {
       dark: [82, 108, 132], lit: [255, 232, 160], litChance: 0.46, seed: opts.seed, padT: 0.12, padV: 0.13,
+      curtains: true,
     });
   }
   drawBox(g, x, top, bha * 1.03, bhb * 1.03, 2.4, shade(body, 1.07), { top: roof });
@@ -5429,6 +5851,7 @@ function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: 
           if (cell >= 1.25) {
             tree(g, x + HA * size * 0.72, y - HB * size * 0.3, 7 + ((ix + iy) % 3), v + ix + iy);
             if ((ix + iy + style) % 3 === 0) pool(g, x - HA * size * 0.78, y + HB * size * 0.28, HA * 0.24, HB * 0.14);
+            if ((ix + iy + style) % 2 === 0) flowerBed(g, x - HA * size * 0.5, y + HB * size * 0.56, HA * size * 0.3, HB * size * 0.2, v + ix * 3 + iy);
             // cortile: capanno degli attrezzi, stendino o orto a seconda del sorteggio
             const yard = (ix * 3 + iy * 5 + style) % 3;
             if (yard === 0) yardShed(g, x - HA * size * 0.66, y + HB * size * 0.44, v + ix * 3 + iy);
@@ -5456,6 +5879,7 @@ function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: 
       const cs = Math.max(0.32, Math.min(1, Math.min(w, h) * 0.26));
       fillDiamond(g, cx, cy, HA * cs, HB * cs, 'rgba(96, 156, 88, 0.92)');
       tree(g, cx, cy, 9, v);
+      flowerBed(g, cx - HA * cs * 0.5, cy + HB * cs * 0.45, HA * 0.24, HB * 0.15, v + 4);
       if (w * h >= 12) pool(g, cx + HA * cs * 0.7, cy + HB * cs * 0.4, HA * 0.26, HB * 0.16);
     } else {
       // torri su podio con piscina e giardini
@@ -5525,6 +5949,7 @@ function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: 
       fillDiamond(g, px, py, HA * 0.36, HB * 0.36, 'rgba(214, 206, 190, 0.95)');
       pool(g, px, py, HA * 0.24, HB * 0.14);
       tree(g, px - HA * 0.45, py + HB * 0.28, 8, v);
+      flowerBed(g, px + HA * 0.42, py + HB * 0.24, HA * 0.26, HB * 0.16, v + 2);
     } else {
       // torri di uffici su podio con piazza
       const pod = Math.max(1.2, Math.min(w, h) * 0.7);
@@ -5551,6 +5976,7 @@ function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: 
       const [qx, qy] = at(longW ? h * 0.34 : -h * 0.34, longW ? -w * 0.32 : w * 0.32);
       fillDiamond(g, qx, qy, HA * 0.34, HB * 0.34, 'rgba(214, 206, 190, 0.95)');
       pool(g, qx, qy, HA * 0.22, HB * 0.13);
+      flowerBed(g, qx + HA * 0.42, qy + HB * 0.22, HA * 0.24, HB * 0.14, v + 3);
       if (Math.abs(w - h) >= 1) edgeGarden(0.38);
     }
   } else {
@@ -5570,6 +5996,7 @@ function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: 
       if (w * h >= 4) {
         const [tx, ty] = at(longW ? -h * 0.3 : h * 0.3, longW ? w * 0.32 : -w * 0.3);
         cylinder(g, tx, ty, HA * 0.26, 13, [176, 172, 164], { cap: [206, 202, 194], bands: true });
+        roofValve(g, tx + HA * 0.26, ty, 1.5);
       }
       const [trx, try_] = at(longW ? h * 0.3 : -h * 0.3, longW ? -w * 0.28 : w * 0.28);
       smallTruck(g, trx, try_, v);
@@ -5645,7 +6072,7 @@ export function getLotSprite(zone: ZoneType, level: number, tiles: number, varia
       }, 0, 0, 0, 0, 1, true);
     } else {
       sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g) => {
-        withTheme(variantTheme(vr), () => lotGeneric(g, w, h, zone, lvl, vr));
+        withTheme(variantTheme(vr), () => withBake(zone, vr, () => lotGeneric(g, w, h, zone, lvl, vr)));
       }, 0, 0, 0, 0, 1, true);
     }
     lotCache.set(key, sp);

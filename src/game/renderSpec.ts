@@ -156,6 +156,68 @@ export const ROAD = {
   variants: 4,
 } as const;
 
+/** Dettagli del bake di edifici, zone e lotti (punto 4 della grafica avanzata). */
+export const BAKE = {
+  /** pietra a blocchi: giunti chiari e scuri e velo di tinta */
+  stoneJointLight: 'rgba(255, 250, 240, 0.22)',
+  stoneJointShade: 'rgba(24, 20, 16, 0.28)',
+  stoneTint: [186, 176, 158] as Rgb,
+  /** cemento con giunti: linee dei pannelli, fori dei tiranti e macchie */
+  concreteJoint: 'rgba(40, 42, 44, 0.22)',
+  concreteTie: 'rgba(36, 38, 42, 0.35)',
+  concreteStain: 'rgba(60, 60, 58, 0.12)',
+  /** pannelli metallici: coste verticali, giunti orizzontali e riflesso */
+  metalRibLight: 'rgba(255, 255, 255, 0.22)',
+  metalRibShade: 'rgba(20, 24, 30, 0.28)',
+  metalSeam: 'rgba(20, 24, 30, 0.35)',
+  /** intonaco: macchie e crepe */
+  stuccoStain: 'rgba(70, 62, 52, 0.10)',
+  stuccoCrack: 'rgba(50, 42, 34, 0.28)',
+  /** tetti: ardesia a scaglie, rame con patina, ghiaia e membrana */
+  slateLight: 'rgba(230, 238, 246, 0.16)',
+  slateShade: 'rgba(16, 18, 22, 0.32)',
+  copperPatina: 'rgba(150, 200, 174, 0.4)',
+  copperSeam: 'rgba(40, 70, 60, 0.35)',
+  gravelLight: 'rgba(255, 254, 250, 0.4)',
+  gravelShade: 'rgba(50, 54, 60, 0.4)',
+  membraneSeam: 'rgba(24, 26, 30, 0.3)',
+  membraneHighlight: 'rgba(220, 230, 240, 0.16)',
+  /** tende alle finestre */
+  curtainLight: 'rgba(248, 240, 224, 0.55)',
+  curtainShade: 'rgba(120, 100, 84, 0.45)',
+  /** porta d'ingresso: pannelli e maniglia */
+  doorPanel: 'rgba(255, 250, 240, 0.16)',
+  doorHandle: 'rgba(226, 216, 180, 0.9)',
+  /** accessori sul tetto: unità aria, condotti e valvole */
+  hvacBody: [176, 182, 188] as Rgb,
+  hvacShade: 'rgba(24, 28, 34, 0.45)',
+  hvacLight: 'rgba(240, 244, 248, 0.35)',
+  ductColor: [154, 160, 168] as Rgb,
+  ductBand: 'rgba(30, 34, 40, 0.4)',
+  valveWheel: [200, 66, 54] as Rgb,
+  /** balconi: ringhiere e piante */
+  railColor: 'rgba(40, 46, 54, 0.75)',
+  railLight: 'rgba(220, 226, 234, 0.5)',
+  balconyPlant: [74, 138, 74] as Rgb,
+  balconyBloom: 'rgba(232, 112, 122, 0.9)',
+  /** insegna: alone caldo */
+  signHalo: 'rgba(255, 236, 180, 0.18)',
+  /** cortili e lotti: aiuole, automobili ferme (dipinte) e ombra di contatto */
+  flowerSoil: [104, 76, 54] as Rgb,
+  flowerLeaf: [74, 138, 70] as Rgb,
+  flowerBlooms: ['rgba(236, 112, 122, 0.95)', 'rgba(242, 202, 88, 0.95)', 'rgba(226, 150, 220, 0.95)'] as string[],
+  carBody: ['#d94f43', '#e8b24a', '#4f86c6', '#e6e8ea', '#5a9c6a', '#7a6ba8', '#c47a3e', '#2f3a44'] as string[],
+  carGlass: 'rgba(170, 210, 238, 0.7)',
+  carShadow: 'rgba(8, 18, 32, 0.26)',
+  carTyre: 'rgba(20, 22, 26, 0.8)',
+  contactShadow: 'rgba(8, 18, 32, 0.22)',
+  /** probabilità (sorteggio del tile) di accessori e piante */
+  hvacChance: 0.6,
+  plantChance: 0.55,
+  flowerBedChance: 0.6,
+  parkedCarChance: 0.5,
+} as const;
+
 /** Paesaggio (Fase 2): specie di alberi per ambiente, arbusti, canne, sabbia bagnata e neve. */
 export const LANDSCAPE = {
   /** ombra a terra e tronco degli alberi */

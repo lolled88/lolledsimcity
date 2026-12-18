@@ -428,40 +428,92 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 - **Fatto quando**: attori in sprite a ogni zoom (LOD pieno sopra 1,55×),
   obiettivi di chiamate e tempo raggiunti, test e verifica visiva verdi — ✅.
 
-### Punto 4 — Edifici, zone e lotti: più dettagli nel bake — ⬜
+### Punto 4 — Edifici, zone e lotti: più dettagli nel bake — ✅ Fatto
 
 - **Cosa**: il guadagno grafico più grande a costo per frame nullo: gli
   sprite di edifici, zone e lotti sono già in cache e si blittano; si
   arricchiscono i disegni procedurali al momento della creazione dello
   sprite.
-- **Come**: `sprites.ts` (e `renderSpec.ts` per i colori): materiali di
-  facciata (mattoni con corsi e fughe, pietra a blocchi, cemento con giunti,
-  pannelli metallici, vetro con riflesso), finestre con telaio, davanzale,
-  tende e persiane, ingressi con pannelli, pensiline e ombre, balconi con
-  ringhiere e piante, tetti con tegole, ardesia, rame, ghiaia e membrane,
-  accessori sul tetto (serbatoi, unità aria, condotti, antenne, lucernari),
-  insegne con alone caldo, vetrine, dettagli industriali (tubi, silos,
-  camini, valvole), zoccolo con ombra di contatto morbida, cortili e lotti
-  con aiuole, staccionate, auto parcheggiate ferme (dipinte nello sprite,
-  non attori) e alberi da cortile. I 160 stili × pregio × tema restano, con
-  più cura nei pregi e nei temi.
+- **Come**: `sprites.ts` (e `renderSpec.ts` per i colori, nuovo blocco
+  `BAKE`). Materiali di facciata scelti nel bake con contesto `withBake`
+  (zona, stile, pregio, tema): mattoni con corsi e conci (default), pietra
+  a blocchi con giunti sfalsati e velo di tinta (pregio residenziale),
+  cemento con giunti dei pannelli, fori dei tiranti e macchie (pregio
+  commerciale, uffici moderni), pannelli metallici con coste verticali,
+  giunti e riflesso (industria), intonaco con macchie e crepe (temi 4 e 6
+  residenziali); vetro con riflesso già in `glassWall`. Finestre con
+  telaio, davanzale, persiane e ora tende (`curtains` in `windowGrid`:
+  due bande laterali su ~60% delle finestre, chiare a sinistra e in ombra a
+  destra). Ingressi con pannelli della porta, maniglia e ombra morbida
+  sotto la pensilina (`entrance`), poiché il portone esistente resta.
+  Balconi con ringhiere, montanti, corrimano illuminato, piante e fiori
+  (`balconies`). Tetti a falde con tegole a file sfalsate, ardesia a
+  scaglie o rame con patina e giunti (`roofTiles`); tetti piani con
+  membrana (giunti, riflesso) e ghiaia (`drawBox`). Accessori sul tetto
+  in `roofParts`: unità di climatizzazione con ventola e ombra, condotto
+  con fascetta e valvola rossa della conduttura; valvole anche su
+  serbatoi e cisterne di fabbriche, impianti, capannoni e lotti
+  industriali. Insegne con alone caldo (`signBoard`, `neonSign`), vetrine
+  con cornice, vetro, oggetti in mostra e luce calda (`shopFront` in
+  negozi e file di negozi). Zoccolo con ombra di contatto morbida alla
+  base e lungo il cordolo (`drawBox`, `plinth`). Cortili e lotti con
+  aiuole fiorite (`flowerBed` in case, palazzine, villette, cortili,
+  piazze e lotti), staccionate e alberi esistenti, auto ferme dipinte
+  nello sprite (`parkedCar` in vialetti, parcheggi e piazzole: non sono
+  attori delle animazioni). I 160 stili × pregio × tema restano, con più
+  cura nei pregi e nei temi.
 - **Perché non peggiora**: è tutto disegnato una volta dentro lo sprite;
-  il frame vede solo i `drawImage` di oggi. Il vincolo è la **memoria**:
-  restare nei tetti di zona 16M, lotti 20M, edifici 8M (i lotti sono già
-  a 20,35M con 340 sprite: il punto 0 misura e, se serve, alza il tetto
-  dei lotti di 4M con misura o riduce i dettagli dei lotti più grandi);
-  controllo con `spriteCacheInfo()` e caso motore sul tetto.
-- **Misure e test**: nessuna regressione di tempo; pixel di zona/lotti/
-  edifici entro i tetti (o tetto rivisto qui); casi motore «rendering:
-  dettagli fini…» già presenti estesi (materiali, finestre, tetti, accessori,
-  cortili); nuove verifiche `scenecheck.js`: materiali di facciata, tetti,
-  finestre con telaio, accessori sul tetto, auto ferme nei lotti; verifica
-  visiva a zoom 1× e 2,2× di case, palazzine, negozi, uffici, capannoni,
-  lotti 2×2 e 4×4.
-- **Rischi e rimedi**: sprite più grandi → pixel oltre il tetto: controllare
-  con `spriteCacheInfo()` e ridurre i dettagli più minuti nelle varianti
-  piccole; tempo di creazione del primo sprite (una volta) può salire: si
-  misura il primo frame e si tengono i dettagli leggeri.
+  il frame vede solo i `drawImage` di oggi (chiamate della città densa a
+  zoom 1 invariate: 1.699). I dettagli stanno dentro gli ingombri esistenti
+  o crescono di pochi pixel, quindi i pixel delle cache restano nei tetti:
+  zona 16M, lotti 20M, edifici 8M — il tetto dei lotti **non** è stato
+  alzato: nella prova di pressione (3 zone × 4 livelli × 12 varianti per
+  2×2, 3×3 e 4×4) la cache arriva a 20,9M pixel sul tetto di 21M con
+  LRU, e nella città densa usa 89 sprite / 6,1M pixel. Controllo con
+  `spriteCacheInfo()` e caso motore sul tetto.
+- **Misure dopo il punto 4** (banco temporaneo `bake-preview`, poi tolto;
+  città vetrina con case, palazzine, negozi, uffici, torri, capannoni,
+  impianti e lotti 2×2/3×3/4×4; città densa del punto 0 per il confronto):
+
+| Voce | Prima (punto 3) | Dopo il punto 4 |
+| --- | --- | --- |
+| chiamate `drawScene` zoom 1, città densa | 1.699 | 1.699 (`drawImage` 1.695, invariate) |
+| `drawScene` zoom 1, città densa | 1,13–1,25 ms | 1,25–2,00 ms (stesso carico, dentro il rumore) |
+| primo sprite di zona (casa, variante 0) | — | 0,0–1,0 ms |
+| frame a freddo città densa (cache vuote) | 3–4 ms (punto 3) | 54–57 ms (una volta sola; bake di zona/lotti/edifici) |
+| città vetrina: primo frame / a caldo | — | 36–40 ms / 1,00–2,00 ms |
+| cache città densa | zona 47/0,39M (punto 1) | zona 16 / 747.405 px · lotti 89 / 6.147.694 px · edifici 8 / 922.464 px |
+| pressione zone (3 × 4 × 160 varianti) | — | 504 sprite / 16.764.789 px su 16M (LRU) |
+| pressione lotti (3 × 4 × 3 taglie × 12 varianti) | — | 188 sprite / 20.905.362 px su 20M (LRU) |
+| pressione edifici (153 livelli) | — | 68 sprite / 8.374.080 px su 8M (LRU) |
+| fattorie (4 × 8 varianti) | — | 8 sprite / 451.584 px su 1,5M |
+| città vetrina: cache | — | zona 3 / 104.592 px · lotti 32 / 2.536.792 px |
+
+  **Esito**: nessuna regressione di tempo per frame (stesse chiamate e
+  stessi blit), pixel di zona, lotti, edifici e fattorie entro i tetti;
+  il tetto dei lotti resta 20M (misurato 20,9M in pressione con LRU).
+- **Test**: caso motore «rendering: dettagli del bake (materiali, tetti,
+  tende, accessori, cortili)» in `tests/engine.test.ts` (471 test);
+  verifiche `scenecheck.js` «bake: materiali di facciata (pietra, cemento,
+  pannelli metallici, intonaco)», «bake: tetti con ardesia, rame, tegole,
+  membrana e ghiaia», «bake: tende alle finestre, porte con pannelli e
+  maniglia, balconi con ringhiere e piante», «bake: accessori sul tetto
+  (unità aria, condotti e valvole)», «bake: cortili e lotti con aiuole,
+  auto ferme dipinte e alberi» e «bake: pixel di zona, lotti ed edifici
+  entro i tetti» (203 verifiche); verifica visiva a zoom 1× (tutte le zone
+  e i lotti) e 2,2× (case e negozi; palazzine, uffici e torri;
+  capannoni, impianti e lotti) su case, palazzine, negozi, uffici, torri,
+  capannoni, impianti e lotti 2×2/3×3/4×4
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/dettagli-nel-bake-zone-lotti-ed-edifici-a-zoom-1x-e-2-2x.jpg));
+  `run_app` ed e2e live 12/12.
+- **Rischi e rimedi**: sprite più grandi → pixel oltre il tetto: misurato
+  in pressione, tutti i tetti rispettati, nessun dettaglio da togliere;
+  tempo di creazione del primo sprite (una volta): 1,0 ms per una zona,
+  54–57 ms il primo frame a freddo della città densa (cache vuote), poi
+  1–2 ms; se in futuro servisse, i dettagli sono già leggeri (poche
+  chiamate per sprite) e si può ripassare il tetto dei lotti con misura.
+- **Fatto quando**: dettagli nuovi dentro gli sprite, pixel entro i tetti,
+  nessuna regressione, test e verifica visiva verdi — ✅.
 
 ### Punto 5 — Acqua, onde e battigia in sprite animati — ⬜
 
@@ -534,7 +586,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 2. Punto 1 — terreno e alberi in sprite — ✅ Fatto
 3. Punto 2 — strade in sprite — ✅ Fatto
 4. Punto 3 — attori e sbuffi di fumo in sprite — ✅ Fatto
-5. Punto 4 — dettagli di edifici, zone e lotti nel bake.
+5. Punto 4 — dettagli di edifici, zone e lotti nel bake — ✅ Fatto
 6. Punto 5 — acqua in sprite animati.
 7. Punto 6 — qualità adattiva e atmosfera.
 8. Punto 7 — verifica finale.

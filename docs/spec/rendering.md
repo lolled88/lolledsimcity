@@ -726,3 +726,74 @@ budget degli attori rispettato (LRU, pixel)» (197 verifiche); verifica
 visiva di giorno e in inverno a zoom 1×, 0,65× e 2,2× (LOD pieno) su
 strada, incrocio, ponte, treno, porto con navi, aerei e dirigibile
 (anteprima `screenshots/attori-in-sprite-con-sbuffi-di-fumo-in-sprite-giorno-inverno.jpg`).
+
+
+## Grafica avanzata, punto 4 — più dettagli nel bake (edifici, zone e lotti)
+
+Blocco `BAKE` in `src/game/renderSpec.ts` (colori e probabilità:
+giunti di pietra, cemento e metallo, intonaco, ardesia, rame, ghiaia e
+membrana, tende, pannelli e maniglia della porta, unità aria, condotti e
+valvole, ringhiere e piante dei balconi, alone delle insegne, aiuole, auto
+ferme dipinte e ombra di contatto). In `src/components/sprites.ts`:
+
+- **Materiali di facciata** (`drawBox`, `material` o scelta automatica con
+  `withBake(zone, variante)`): mattoni con corsi e conci (default), pietra
+  a blocchi con giunti sfalsati e velo di tinta (pregio residenziale),
+  cemento con giunti dei pannelli, fori dei tiranti e macchie (pregio
+  commerciale e uffici moderni), pannelli metallici con coste verticali,
+  giunti e riflesso (industria), intonaco con macchie e crepe (temi 4 e 6
+  residenziali); vetro con riflesso in `glassWall`.
+- **Finestre** (`windowGrid`): telaio, davanzale, persiane, riflesso e ora
+  tende (`curtains`: due bande laterali su ~60% delle finestre, chiare a
+  sinistra e in ombra a destra) in case, palazzine, villette, lotti e
+  blocchi.
+- **Ingressi e vetrine**: `entrance` con pannelli della porta, maniglia e
+  ombra morbida sotto la pensilina; `shopFront` con cornice, vetro,
+  oggetti in mostra e luce calda su negozi e file di negozi.
+- **Balconi** (`balconies`): ringhiere con montanti in ombra, corrimano
+  illuminato, piante e fiori su alcuni balconi.
+- **Tetti**: `roofTiles` con tegole a file sfalsate, ardesia a scaglie
+  (`slateLight`/`slateShade`) o rame con patina e giunti (`copperPatina`/
+  `copperSeam`); `drawBox` con membrana (giunti, riflesso) e ghiaia sui
+  tetti piani.
+- **Accessori sul tetto** (`roofParts`, `hvacUnit`, `roofValve`): unità di
+  climatizzazione con ventola e ombra, condotto con fascetta, valvola rossa
+  della conduttura; valvole anche su serbatoi e cisterne di fabbriche,
+  impianti, capannoni e lotti industriali.
+- **Insegne** (`signBoard`, `neonSign`): alone caldo; **zoccolo**
+  (`drawBox`, `plinth`): ombra di contatto morbida alla base e lungo il
+  cordolo; **cortili e lotti**: `flowerBed` (terra, foglie, fiori) in
+  case, palazzine, villette, cortili, piazze e lotti, `parkedCar` (auto
+  ferme dipinte nello sprite, non attori) in vialetti, parcheggi e
+  piazzole; restano staccionate, orti, capanni, stendini e alberi.
+
+Misure (banco temporaneo `bake-preview`, poi tolto; città vetrina con
+case, palazzine, negozi, uffici, torri, capannoni, impianti e lotti
+2×2/3×3/4×4; città densa del punto 0):
+
+| Voce | Prima (punto 3) | Dopo il punto 4 |
+| --- | --- | --- |
+| chiamate `drawScene` zoom 1, città densa | 1.699 | 1.699 (`drawImage` 1.695, invariate) |
+| `drawScene` zoom 1, città densa | 1,13–1,25 ms | 1,25–2,00 ms (stesso carico) |
+| primo sprite di zona (casa, variante 0) | — | 0,0–1,0 ms |
+| frame a freddo città densa (cache vuote) | 3–4 ms | 54–57 ms (una volta sola) |
+| città vetrina: primo frame / a caldo | — | 36–40 ms / 1,00–2,00 ms |
+| cache città densa | zona 47/0,39M (punto 1) | zona 16 / 747.405 px · lotti 89 / 6.147.694 px · edifici 8 / 922.464 px |
+| pressione zone (3 × 4 × 160 varianti) | — | 504 sprite / 16.764.789 px su 16M (LRU) |
+| pressione lotti (3 × 4 × 3 taglie × 12 varianti) | — | 188 sprite / 20.905.362 px su 20M (LRU) |
+| pressione edifici (153 livelli) | — | 68 sprite / 8.374.080 px su 8M (LRU) |
+| fattorie (4 × 8 varianti) | — | 8 sprite / 451.584 px su 1,5M |
+| città vetrina: cache | — | zona 3 / 104.592 px · lotti 32 / 2.536.792 px |
+
+Tetti di memoria rispettati senza alzare quello dei lotti (20M: 20,9M in
+pressione con LRU). Test: `tests/engine.test.ts` «rendering: dettagli del
+bake (materiali, tetti, tende, accessori, cortili)» (471 test);
+`scenecheck.js` «bake: materiali di facciata (pietra, cemento, pannelli
+metallici, intonaco)», «bake: tetti con ardesia, rame, tegole, membrana e
+ghiaia», «bake: tende alle finestre, porte con pannelli e maniglia,
+balconi con ringhiere e piante», «bake: accessori sul tetto (unità aria,
+condotti e valvole)», «bake: cortili e lotti con aiuole, auto ferme
+dipinte e alberi» e «bake: pixel di zona, lotti ed edifici entro i tetti»
+(203 verifiche); verifica visiva a zoom 1× e 2,2× di case, palazzine,
+negozi, uffici, torri, capannoni, impianti e lotti 2×2/3×3/4×4
+(anteprima `screenshots/dettagli-nel-bake-zone-lotti-ed-edifici-a-zoom-1x-e-2-2x.jpg`).
