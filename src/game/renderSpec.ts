@@ -211,6 +211,45 @@ export const EFFECTS = {
   flagPole: 'rgba(216, 220, 224, 0.95)',
 } as const;
 
+/** Veicoli, pedoni e semafori (Fase 2): vernici, vetri, luci, vestiti e segnali. */
+export const ACTORS = {
+  /** vernici dei veicoli (8 colori) */
+  paints: ['#d94f43', '#e8b24a', '#4f86c6', '#e6e8ea', '#5a9c6a', '#7a6ba8', '#c47a3e', '#2f3a44'] as const,
+  /** vetri: auto, furgone e camion */
+  glass: 'rgba(210, 234, 250, 0.85)',
+  glassVan: 'rgba(236, 240, 244, 0.75)',
+  glassTruck: 'rgba(190, 226, 246, 0.88)',
+  /** ruote, ombra a terra, cassone e costole del camion, portapacchi del furgone */
+  tyre: 'rgba(16, 18, 22, 0.9)',
+  shadow: 'rgba(8, 18, 30, 0.32)',
+  cargo: 'rgba(232, 236, 240, 0.95)',
+  cargoRib: 'rgba(150, 158, 166, 0.6)',
+  rack: 'rgba(70, 78, 88, 0.85)',
+  /** fari, luce posteriore e alone dei fari */
+  headlight: 'rgba(255, 244, 190, 0.9)',
+  taillight: 'rgba(220, 70, 60, 0.85)',
+  lightCone: 'rgba(255, 246, 200, 0.24)',
+  /** pedoni: cappotti, pelle, capelli, gambe, borsa e cappello */
+  coats: ['#3f5f8a', '#7a4a3c', '#4f7a54', '#8a6a3e', '#6b4f7a', '#3f6a72', '#a05a4e', '#c9b28a'] as const,
+  skins: ['#e8c9a6', '#d9b08c', '#b98a62', '#f0d4b8', '#8a5c3c'] as const,
+  hairs: ['#2a221c', '#4a3524', '#7a5a34', '#c9b28a', '#1c1c20'] as const,
+  legsDark: '#2f3a4a',
+  legsLight: '#4a3c30',
+  pedShadow: 'rgba(8, 16, 28, 0.35)',
+  bag: '#7a5a3c',
+  cap: '#c8503c',
+  bagChance: 0.74,
+  capChance: 0.86,
+  /** semafori: palo e scatola scuri, rosso, giallo e verde con alone e luce accesa */
+  trafficPole: [36, 42, 50] as Rgb,
+  trafficBox: [20, 24, 30] as Rgb,
+  trafficRed: [255, 82, 72] as Rgb,
+  trafficAmber: [255, 210, 80] as Rgb,
+  trafficGreen: [80, 230, 120] as Rgb,
+  trafficGlow: 0.3,
+  trafficLit: 0.98,
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */

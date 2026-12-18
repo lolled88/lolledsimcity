@@ -164,6 +164,24 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   scia delle barche, bandiera); verifica visiva con anteprima di fumo, incendio,
   cantiere e lago con barche.
 
+- **Incremento 7 — veicoli e pedoni (auto, furgoni, camion, pedoni, semafori)**:
+  nuovo blocco `ACTORS` in `renderSpec.ts` (vernici dei veicoli: 8 colori;
+  vetri `rgba(210, 234, 250, 0.85)` per le auto, `rgba(236, 240, 244, 0.75)` per i
+  furgoni e `rgba(190, 226, 246, 0.88)` per i camion; ruote `rgba(16, 18, 22, 0.9)`,
+  ombra `rgba(8, 18, 30, 0.32)`, cassone `rgba(232, 236, 240, 0.95)`, costole
+  `rgba(150, 158, 166, 0.6)`, portapacchi `rgba(70, 78, 88, 0.85)`, fari
+  `rgba(255, 244, 190, 0.9)`, luci posteriori `rgba(220, 70, 60, 0.85)`, alone
+  `rgba(255, 246, 200, 0.24)`; pedoni: 8 cappotti, 5 tinte della pelle, 5 capelli,
+  gambe, ombra `rgba(8, 16, 28, 0.35)`, borsa `#7a5a3c` (da 0,74), cappello `#c8503c`
+  (da 0,86); semafori: palo `[36, 42, 50]`, scatola `[20, 24, 30]`, verde
+  `[80, 230, 120]`, giallo `[255, 210, 80]`, rosso `[255, 82, 72]`, alone 0,3 e luce
+  accesa 0,98); `anim.ts`: auto, furgoni e camion usano il blocco (il furgone ha il
+  portapacchi sul tetto), pedoni con cappello e borsa, semafori con palo, scatola e
+  luce dello stato. Test: «rendering: veicoli e pedoni (vernici, vetri, fari,
+  vestiti, semafori)» in `tests/engine.test.ts` e quattro verifiche «veicoli: …»,
+  «pedoni: …», «semafori: …» in `scenecheck.js`; verifica visiva con anteprima di
+  un quartiere con strade, fermate dei bus, auto, pedoni e incroci.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -202,14 +220,15 @@ sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)», «rendering:
 marciapiedi e ombra dei ponti (cordolo, giunti dei lastroni, impalcato)»,
 «rendering: paesaggio (specie per ambiente, neve sugli abeti, canne e sabbia
 bagnata)», «rendering: effetti (fumo, fuoco, polvere, scintille, vapore, scia,
-bandiere)».
+bandiere)», «rendering: veicoli e pedoni (vernici, vetri, fari, vestiti, semafori)».
 `scenecheck.js` (Fase 2): verifiche «commercio: …» (ingressi in negozi, uffici e
 torri; insegne con bordo luminoso; antenna sugli uffici e sulle torri di
 pregio), «industria: …» (strisce di sicurezza, luci sulle ciminiere, insegne di
 pregio), «strade: …» (giunti e cordolo negli angoli esposti, ombra
 dell'impalcato sull'acqua), «paesaggio: …» (pini e sequoie nel bosco, abeti
 innevati e dune, palme e sabbia bagnata, canne sulla riva, querce, arbusti e
-sassi) e «effetti: …» (fumo dei camini, fiamme e brace, cantiere, scia delle
-barche, bandiera).
+sassi), «effetti: …» (fumo dei camini, fiamme e brace, cantiere, scia delle
+barche, bandiera) e «veicoli/pedoni/semafori: …» (vernici, vetri e fari; furgoni e
+camion; vestiti e accessori dei pedoni; luci degli incroci).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

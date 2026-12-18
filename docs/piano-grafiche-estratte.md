@@ -82,7 +82,7 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 **T** — `scenecheck.js` con controlli nuovi per ogni elemento; `tsc`/`eslint`; verifica visiva.
 **D** — un commit per gruppo, deploy Vercel.
 
-**Stato** — 🟡 In corso (incrementi 1–6): **case** (livello 1–2): gronda in ombra e luce sul colmo, zoccolo, persiane con stecche, antenna TV su ville a due piani e case di pregio, abbaino con vetro acceso (stili 0, 2, 6); **commercio** (negozi, uffici, torri): ingressi con porta scura e pensilina vetrata, zoccolo, insegne con bordo luminoso e ombra, antenna sugli uffici e sulle torri di pregio; **industria** (capannoni, fabbriche, impianti): strisce di sicurezza gialle e scure su banchine e portoni, zoccolo, insegne con bordo luminoso sui capannoni e sulle fabbriche di pregio, luce rossa di segnalazione in cima a ciminiere, sfere, silos, torri e altoforno; **strade**: giunti dei lastroni del marciapiede e bordo del cordolo (in ombra a destra, illuminato a sinistra) negli angoli esposti, ombra dell'impalcato sull'acqua sotto i ponti; **paesaggio**: specie di alberi per ambiente (quercia sul prato, pino e sequoia nel bosco, abete innevato sulla neve, palma sulla sabbia), arbusti, sassi, dune e abeti sulla neve, canne lungo le rive, sabbia bagnata sulla spiaggia; **effetti**: fumo dei camini con ombra e luce, fiamme e brace degli incendi, polvere, scintille, vapore e luce di ingombro dei cantieri, scia e ombra delle barche, bandiere degli arredi. `DETAILS`, `LANDSCAPE` e `EFFECTS` in `renderSpec.ts`, helper `roofEdge`/`antenna`/`dormer`/`entrance`/`hazardStripes` in `sprites.ts`, scheda `rendering.md` aggiornata, 6 test motore e 25 verifiche scenecheck nuove, anteprime visive. Prossimi incrementi: veicoli e pedoni.
+**Stato** — ✅ Fatto (incrementi 1–7): **case** (livello 1–2): gronda in ombra e luce sul colmo, zoccolo, persiane con stecche, antenna TV su ville a due piani e case di pregio, abbaino con vetro acceso (stili 0, 2, 6); **commercio** (negozi, uffici, torri): ingressi con porta scura e pensilina vetrata, zoccolo, insegne con bordo luminoso e ombra, antenna sugli uffici e sulle torri di pregio; **industria** (capannoni, fabbriche, impianti): strisce di sicurezza gialle e scure su banchine e portoni, zoccolo, insegne con bordo luminoso sui capannoni e sulle fabbriche di pregio, luce rossa di segnalazione in cima a ciminiere, sfere, silos, torri e altoforno; **strade**: giunti dei lastroni del marciapiede e bordo del cordolo (in ombra a destra, illuminato a sinistra) negli angoli esposti, ombra dell'impalcato sull'acqua sotto i ponti; **paesaggio**: specie di alberi per ambiente (quercia sul prato, pino e sequoia nel bosco, abete innevato sulla neve, palma sulla sabbia), arbusti, sassi, dune e abeti sulla neve, canne lungo le rive, sabbia bagnata sulla spiaggia; **effetti**: fumo dei camini con ombra e luce, fiamme e brace degli incendi, polvere, scintille, vapore e luce di ingombro dei cantieri, scia e ombra delle barche, bandiere degli arredi; **veicoli e pedoni**: vernici, vetri, ruote, fari e alone dei veicoli, furgoni con portapacchi, camion con cassone e costole, pedoni con cappotti, pelle, capelli, ombra, cappelli e borse, semafori con palo e scatola scuri e luci verde, gialla e rossa. `DETAILS`, `LANDSCAPE`, `EFFECTS` e `ACTORS` in `renderSpec.ts`, helper `roofEdge`/`antenna`/`dormer`/`entrance`/`hazardStripes` in `sprites.ts`, scheda `rendering.md` aggiornata, 7 test motore e 29 verifiche scenecheck nuove, anteprime visive. Prossimo passo: Fase 3 (animazioni e feedback visivo).
 
 ### Fase 3 — Animazioni e feedback visivo
 
@@ -139,8 +139,9 @@ Fase 4 è indipendente e opzionale; va fatta solo dopo Fase 1 e con revisione le
 
 ## 7. Prossimo passo consigliato
 
-Fase 0 e Fase 1 sono fatte (`docs/spec/assets-reference.md`, `docs/spec/rendering.md`,
-`src/game/renderSpec.ts`). Il passo successivo è la **Fase 2**: migliorare in modo
-incrementale, un tipo per commit e solo con primitive procedurali, edifici di zona per livello,
-strade, paesaggio, effetti, veicoli e pedoni seguendo le regole di `rendering.md`; ogni passo
-con `scenecheck.js` e verifica visiva.
+Fasi 0, 1 e 2 sono fatte (`docs/spec/assets-reference.md`, `docs/spec/rendering.md`,
+`src/game/renderSpec.ts`). Il passo successivo è la **Fase 3**: animazioni e feedback
+visivo in `anim.ts` (cicli coerenti con i frame osservati, particelle per
+costruzione/demolizione e crescita lotti, feedback di piazzamento) con `scenecheck.js`
+e verifica visiva a ogni passo. Poi la Fase 5 (verifica finale e documentazione); la
+Fase 4 resta opzionale.

@@ -8,7 +8,7 @@ import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
 import { BALANCE } from '@/game/balance';
-import { EFFECTS, LOD, type Rgb } from '@/game/renderSpec';
+import { ACTORS, EFFECTS, LOD, type Rgb } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -43,7 +43,7 @@ const BEACON_COLORS: Record<string, string> = {
   officeTower: '255, 70, 60',
 };
 
-const CAR_COLORS = ['#d94f43', '#e8b24a', '#4f86c6', '#e6e8ea', '#5a9c6a', '#7a6ba8', '#c47a3e', '#2f3a44'];
+const CAR_COLORS = ACTORS.paints;
 
 function fract(v: number) {
   return v - Math.floor(v);
@@ -304,15 +304,15 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const k = Math.max(0.6, Math.min(1.4, zoom));
         const phase = (time * 0.55 + hash2i(c, r, 337)) % 1;
         const state = phase < 0.46 ? 0 : phase < 0.54 ? 1 : 2;
-        const col = state === 0 ? '80, 230, 120' : state === 1 ? '255, 210, 80' : '255, 82, 72';
-        ctx.strokeStyle = 'rgba(36, 42, 50, 0.9)';
+        const col: Rgb = state === 0 ? ACTORS.trafficGreen : state === 1 ? ACTORS.trafficAmber : ACTORS.trafficRed;
+        ctx.strokeStyle = rgba(ACTORS.trafficPole, 0.9);
         ctx.lineWidth = Math.max(1, 1.4 * k);
         ctx.beginPath(); ctx.moveTo(x + ha * 0.42, y - hb * 0.05); ctx.lineTo(x + ha * 0.42, y - 10 * k); ctx.stroke();
-        ctx.fillStyle = 'rgba(20, 24, 30, 0.92)';
+        ctx.fillStyle = rgba(ACTORS.trafficBox, 0.92);
         ctx.fillRect(x + ha * 0.42 - 2.2 * k, y - 14 * k, 4.4 * k, 7.2 * k);
-        ctx.fillStyle = `rgba(${col}, 0.3)`;
+        ctx.fillStyle = rgba(col, ACTORS.trafficGlow);
         ctx.beginPath(); ctx.arc(x + ha * 0.42, y - 11.2 * k, 4.2 * k, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `rgba(${col}, 0.98)`;
+        ctx.fillStyle = rgba(col, ACTORS.trafficLit);
         ctx.beginPath(); ctx.arc(x + ha * 0.42, y - 11.2 * k, 1.8 * k, 0, Math.PI * 2); ctx.fill();
       }
     }
@@ -759,21 +759,17 @@ function constructionFx(
   }
 }
 
-const PED_COLORS = ['#3f5f8a', '#7a4a3c', '#4f7a54', '#8a6a3e', '#6b4f7a', '#3f6a72', '#a05a4e', '#c9b28a'];
-const PED_SKIN = ['#e8c9a6', '#d9b08c', '#b98a62', '#f0d4b8', '#8a5c3c'];
-const PED_HAIR = ['#2a221c', '#4a3524', '#7a5a34', '#c9b28a', '#1c1c20'];
-
 function drawPed(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, seed: number, time: number) {
   const k = Math.max(0.55, Math.min(1.4, zoom));
   const step = Math.sin(time * 7 + seed * 31);
   const bob = Math.abs(step) * 0.9 * k;
   // ombra
-  ctx.fillStyle = 'rgba(8, 16, 28, 0.35)';
+  ctx.fillStyle = ACTORS.pedShadow;
   ctx.beginPath();
   ctx.ellipse(x + 1.2 * k, y + 0.9 * k, 2.1 * k, 0.85 * k, 0, 0, Math.PI * 2);
   ctx.fill();
   // gambe
-  ctx.strokeStyle = seed > 0.5 ? '#2f3a4a' : '#4a3c30';
+  ctx.strokeStyle = seed > 0.5 ? ACTORS.legsDark : ACTORS.legsLight;
   ctx.lineWidth = Math.max(0.8, 1.1 * k);
   ctx.beginPath();
   ctx.moveTo(x - 0.5 * k, y - 2.4 * k - bob);
@@ -782,7 +778,7 @@ function drawPed(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: numb
   ctx.lineTo(x + 0.5 * k + step * 1.2 * k, y - 0.15 * k);
   ctx.stroke();
   // busto / cappotto
-  const coat = PED_COLORS[Math.floor(seed * PED_COLORS.length) % PED_COLORS.length];
+  const coat = ACTORS.coats[Math.floor(seed * ACTORS.coats.length) % ACTORS.coats.length];
   ctx.fillStyle = coat;
   ctx.beginPath();
   ctx.roundRect(x - 1.15 * k, y - 5.5 * k - bob, 2.3 * k, 3.5 * k, 0.8 * k);
@@ -797,17 +793,25 @@ function drawPed(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: numb
   ctx.lineTo(x + 1.6 * k + step * 0.8 * k, y - 3 * k - bob);
   ctx.stroke();
   // testa e capelli
-  ctx.fillStyle = PED_SKIN[Math.floor(seed * 17 * PED_SKIN.length) % PED_SKIN.length];
+  ctx.fillStyle = ACTORS.skins[Math.floor(seed * 17 * ACTORS.skins.length) % ACTORS.skins.length];
   ctx.beginPath();
   ctx.arc(x, y - 6.6 * k - bob, 1.25 * k, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = PED_HAIR[Math.floor(seed * 29 * PED_HAIR.length) % PED_HAIR.length];
+  ctx.fillStyle = ACTORS.hairs[Math.floor(seed * 29 * ACTORS.hairs.length) % ACTORS.hairs.length];
   ctx.beginPath();
   ctx.arc(x, y - 7.15 * k - bob, 1.05 * k, Math.PI, Math.PI * 2);
   ctx.fill();
-  if (seed > 0.74) {
+  if (seed > ACTORS.capChance) {
+    // berretto a visiera
+    ctx.fillStyle = ACTORS.cap;
+    ctx.beginPath();
+    ctx.roundRect(x - 1.4 * k, y - 8.2 * k - bob, 2.8 * k, 0.9 * k, 0.5 * k);
+    ctx.fill();
+    ctx.fillRect(x + 0.9 * k, y - 7.7 * k - bob, 1.1 * k, 0.5 * k);
+  }
+  if (seed > ACTORS.bagChance) {
     // borsa o zaino
-    ctx.fillStyle = '#7a5a3c';
+    ctx.fillStyle = ACTORS.bag;
     ctx.fillRect(x + 1.3 * k, y - 3.7 * k - bob, 1.2 * k, 1.6 * k);
   }
 }
@@ -819,17 +823,17 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
-  ctx.fillStyle = 'rgba(8, 18, 30, 0.32)';
+  ctx.fillStyle = ACTORS.shadow;
   ctx.beginPath();
   ctx.ellipse(-1 * zoom, 1.4 * zoom, len * 0.62, wid * 0.62, 0, 0, Math.PI * 2);
   ctx.fill();
   if (kind === 2) {
     // camion: cassone chiaro dietro e cabina colorata davanti
-    ctx.fillStyle = 'rgba(232, 236, 240, 0.95)';
+    ctx.fillStyle = ACTORS.cargo;
     ctx.beginPath();
     ctx.roundRect(-len * 0.48, -wid * 0.52, len * 0.62, wid * 1.04, Math.max(0.5, 0.7 * zoom));
     ctx.fill();
-    ctx.strokeStyle = 'rgba(150, 158, 166, 0.6)';
+    ctx.strokeStyle = ACTORS.cargoRib;
     ctx.lineWidth = Math.max(0.5, 0.6 * k);
     for (let i = 0; i < 3; i++) {
       const px = -len * 0.42 + i * len * 0.17;
@@ -839,7 +843,7 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
     ctx.beginPath();
     ctx.roundRect(len * 0.16, -wid * 0.5, len * 0.32, wid, Math.max(0.6, 1 * zoom));
     ctx.fill();
-    ctx.fillStyle = 'rgba(190, 226, 246, 0.88)';
+    ctx.fillStyle = ACTORS.glassTruck;
     ctx.beginPath();
     ctx.roundRect(len * 0.27, -wid * 0.36, len * 0.15, wid * 0.72, Math.max(0.4, 0.5 * zoom));
     ctx.fill();
@@ -849,7 +853,7 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
     ctx.beginPath();
     ctx.roundRect(-len / 2, -wid / 2, len, wid, Math.max(1, 1.4 * zoom));
     ctx.fill();
-    ctx.fillStyle = kind === 1 ? 'rgba(236, 240, 244, 0.75)' : 'rgba(210, 234, 250, 0.85)';
+    ctx.fillStyle = kind === 1 ? ACTORS.glassVan : ACTORS.glass;
     ctx.beginPath();
     ctx.roundRect(-len * 0.16, -wid * 0.38, kind === 1 ? len * 0.5 : len * 0.34, wid * 0.76, Math.max(0.6, 0.8 * zoom));
     ctx.fill();
@@ -861,10 +865,17 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
       ctx.strokeStyle = 'rgba(80, 86, 94, 0.5)';
       ctx.lineWidth = Math.max(0.5, 0.6 * zoom);
       ctx.beginPath(); ctx.moveTo(-len * 0.08, -wid * 0.42); ctx.lineTo(-len * 0.08, wid * 0.42); ctx.stroke();
+      // portapacchi sul tetto del furgone
+      ctx.strokeStyle = ACTORS.rack;
+      ctx.lineWidth = Math.max(0.6, 0.8 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.44, -wid * 0.56); ctx.lineTo(-len * 0.04, -wid * 0.56);
+      ctx.moveTo(-len * 0.44, wid * 0.56); ctx.lineTo(-len * 0.04, wid * 0.56);
+      ctx.stroke();
     }
   }
   // ruote
-  ctx.fillStyle = 'rgba(16, 18, 22, 0.9)';
+  ctx.fillStyle = ACTORS.tyre;
   for (const wx of [-len * 0.3, len * 0.28]) {
     ctx.beginPath();
     ctx.roundRect(wx, -wid * 0.62, len * 0.15, wid * 0.24, Math.max(0.4, 0.5 * zoom));
@@ -872,19 +883,19 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
     ctx.fill();
   }
   // fari e luci posteriori
-  ctx.fillStyle = 'rgba(255, 244, 190, 0.9)';
+  ctx.fillStyle = ACTORS.headlight;
   ctx.beginPath();
   ctx.roundRect(len * 0.42, -wid * 0.38, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));
   ctx.roundRect(len * 0.42, wid * 0.12, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));
   ctx.fill();
-  ctx.fillStyle = 'rgba(220, 70, 60, 0.85)';
+  ctx.fillStyle = ACTORS.taillight;
   ctx.beginPath();
   ctx.roundRect(-len * 0.48, -wid * 0.36, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
   ctx.roundRect(-len * 0.48, wid * 0.1, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
   ctx.fill();
   // alone dei fari
   const head = ctx.createRadialGradient(len * 0.55, 0, 0.3, len * 0.55, 0, len * 0.95);
-  head.addColorStop(0, 'rgba(255, 246, 200, 0.24)');
+  head.addColorStop(0, ACTORS.lightCone);
   head.addColorStop(1, 'rgba(255, 246, 200, 0)');
   ctx.fillStyle = head;
   ctx.beginPath();

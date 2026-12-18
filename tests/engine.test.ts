@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4855,6 +4855,19 @@ async function main() {
       EFFECTS.dustPuffs >= 3 && EFFECTS.dustAlpha > 0 && EFFECTS.dustAlpha < 0.5 &&
       EFFECTS.steamAlpha > 0 && EFFECTS.steamAlpha < 0.4,
       EFFECTS);
+    check('rendering: veicoli e pedoni (vernici, vetri, fari, vestiti, semafori)',
+      ACTORS.paints.length === 8 && ACTORS.coats.length === 8 &&
+      ACTORS.skins.length === 5 && ACTORS.hairs.length === 5 &&
+      alphaOf(ACTORS.glass) === 0.85 && alphaOf(ACTORS.glassVan) === 0.75 && alphaOf(ACTORS.glassTruck) === 0.88 &&
+      alphaOf(ACTORS.tyre) === 0.9 && alphaOf(ACTORS.shadow) === 0.32 && alphaOf(ACTORS.cargo) === 0.95 &&
+      alphaOf(ACTORS.cargoRib) === 0.6 && alphaOf(ACTORS.rack) === 0.85 &&
+      alphaOf(ACTORS.headlight) === 0.9 && alphaOf(ACTORS.taillight) === 0.85 && alphaOf(ACTORS.lightCone) === 0.24 &&
+      alphaOf(ACTORS.pedShadow) === 0.35 &&
+      ACTORS.bagChance > 0.5 && ACTORS.capChance > ACTORS.bagChance &&
+      ACTORS.trafficGlow === 0.3 && ACTORS.trafficLit === 0.98 &&
+      luminance(ACTORS.trafficGreen) > luminance(ACTORS.trafficRed) &&
+      luminance(ACTORS.trafficAmber) > luminance(ACTORS.trafficRed),
+      ACTORS);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&
