@@ -378,6 +378,24 @@ export const FACADE = {
   tankRoof: [106, 85, 64] as Rgb,
   porchStep: 'rgba(206, 200, 186, 0.95)',
   neonFrame: 'rgba(20, 24, 30, 0.9)',
+  /** pluviale in ghisa: tubo in ombra e luce, fascette di sostegno */
+  pipeShade: 'rgba(52, 58, 66, 0.85)',
+  pipeLight: 'rgba(206, 214, 222, 0.55)',
+  pipeBracket: 'rgba(28, 32, 38, 0.7)',
+  /** fioriere sotto le finestre del piano terra: legno, foglie e fiori */
+  planterWood: [142, 100, 72] as Rgb,
+  planterShade: [104, 72, 52] as Rgb,
+  planterLeaf: [74, 146, 70] as Rgb,
+  planterBlooms: ['rgba(232, 112, 122, 0.95)', 'rgba(240, 198, 84, 0.95)'] as string[],
+  /** cortili: capanno degli attrezzi, stendino e orto */
+  shedWall: [176, 142, 104] as Rgb,
+  shedShade: [128, 100, 74] as Rgb,
+  shedRoof: [118, 102, 86] as Rgb,
+  clothesPole: 'rgba(196, 202, 208, 0.9)',
+  clothesLine: 'rgba(226, 230, 232, 0.75)',
+  clothes: ['rgba(236, 238, 240, 0.92)', 'rgba(214, 96, 88, 0.92)', 'rgba(96, 138, 198, 0.92)', 'rgba(240, 212, 120, 0.92)'] as string[],
+  veggieSoil: [114, 86, 60] as Rgb,
+  veggieRow: [84, 150, 78] as Rgb,
 } as const;
 
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */

@@ -4953,6 +4953,18 @@ async function main() {
       luminance(FACADE.tankWood) > luminance(FACADE.tankRoof) &&
       alphaOf(FACADE.porchStep) === 0.95 && alphaOf(FACADE.neonFrame) === 0.9,
       FACADE);
+    check('rendering: dettagli fini (pluviali, fioriere, capanni, stendini e orti)',
+      alphaOf(FACADE.pipeShade) === 0.85 && alphaOf(FACADE.pipeLight) === 0.55 && alphaOf(FACADE.pipeBracket) === 0.7 &&
+      luminance(FACADE.planterWood) > luminance(FACADE.planterShade) &&
+      luminance(FACADE.planterLeaf) > luminance(FACADE.planterWood) &&
+      FACADE.planterBlooms.length >= 2 && FACADE.planterBlooms.every((b) => alphaOf(b) === 0.95) &&
+      new Set(FACADE.planterBlooms).size === FACADE.planterBlooms.length &&
+      FACADE.clothes.length >= 3 && FACADE.clothes.every((c) => alphaOf(c) === 0.92) &&
+      new Set(FACADE.clothes).size === FACADE.clothes.length &&
+      alphaOf(FACADE.clothesPole) === 0.9 && alphaOf(FACADE.clothesLine) === 0.75 &&
+      luminance(FACADE.shedWall) > luminance(FACADE.shedShade) &&
+      luminance(FACADE.veggieRow) > luminance(FACADE.veggieSoil),
+      FACADE);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

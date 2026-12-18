@@ -3,8 +3,8 @@
 Richiesta: aumentare la grafica e migliorare le performance del renderer.
 Il piano parte dalle misure fatte nel browser (1280×800) su una città di prova
 da 510 zone (`perf2`), a zoom 1 salvo dove indicato, e procede per punti: ogni
-punto si chiude con test, verifica visiva, commit e deploy. I punti 1, 2 e 3
-sono fatti; i punti 4–5 restano da fare.
+punto si chiude con test, verifica visiva, commit e deploy. I punti 1–4 sono
+fatti; resta il punto 5 (misure e regressione).
 
 ## Misure di partenza (prima del punto 1)
 
@@ -137,15 +137,50 @@ restano auto e pedoni ma niente onde, semafori e uccelli; con frame veloci
 torna al livello 0 con gli effetti di nuovo presenti), con un contesto finto
 che ritarda ogni chiamata di 0,05 ms per simulare un frame lento.
 
-## 4. Grafica: più qualità con la memoria liberata — da fare
+## 4. Grafica: più dettagli con la memoria liberata — ✅ Fatto
 
-- Con le cache limitate e gli sprite ritagliati c'è margine per alzare il
-  dettaglio senza tornare a centinaia di MB: più archetipi e varianti sugli
-  stili che ne hanno meno, dettagli a zoom alto (cornici, persiane, balconi,
-  insegne), ombre più morbide e superfici dei lotti più varie. Ogni aggiunta
-  va misurata con `spriteCacheInfo()` (sprite e pixel per famiglia) e con il
-  tetto `SPRITE_CACHE_BUDGET`, e verificata con `scenecheck.js` e anteprima
-  visiva.
+Con le cache limitate e gli sprite ritagliati si è alzato il dettaglio senza
+allargare gli sprite: i nuovi particolari stanno dentro l'ingombro già usato
+e le misure dei pixel restano quelle del punto 1.
+
+Cosa è cambiato in `src/game/renderSpec.ts` (`FACADE`) e `src/components/sprites.ts`:
+
+- **Pluviali in ghisa** (`downspout`, colori `pipeShade`, `pipeLight`,
+  `pipeBracket`): tubo in ombra con riga di luce, due fascette di sostegno e
+  curva in basso sul cantonale visibile; su tutte le case (8 stili), su tutte
+  le palazzine con scatola (stili 0, 1, 2, 3, 5, 6) e sulle villette dei lotti
+  2×2 e 3×3.
+- **Fioriere sotto le finestre del piano terra** (opzione `box` di
+  `windowGrid`; colori `planterWood`, `planterShade`, `planterLeaf`,
+  `planterBlooms`): cassetta di legno, fascia di foglie e due ciuffi di fiori
+  (rosa o gialli a seconda del sorteggio); su tutte le case, sulle palazzine
+  di pregio (non su quelle modeste), sulle villette dei lotti (2×2, 3×3 e
+  generici) e sui lotti delle case.
+  Le misure sono in frazioni dell'altezza del muro (v 0 in cima, 1 alla base):
+  la prima stesura usava pixel al posto di frazioni e le fioriere uscivano
+  come lunghe strisce sotto il lotto, corrette con la verifica visiva.
+- **Cortili dei lotti grandi** (`lotGeneric`, case di livello 1–2 con celle
+  da 1,25 tile in su): a seconda del sorteggio un **capanno degli attrezzi**
+  (`yardShed`: scatola in legno, porta scura, tetto a due falde; colori
+  `shedWall`, `shedShade`, `shedRoof`), uno **stendino** (`clothesline`: due
+  pali, corda e quattro panni colorati; `clothesPole`, `clothesLine`,
+  `clothes`) o un **orto** (`veggiePatch`: terra smossa e file di verdure;
+  `veggieSoil`, `veggieRow`).
+
+**Misure** (`spriteCacheInfo()` e ingombri): `r1` 156×106 (16,5k px), `r2`
+171×149 (25,5k px), `r3` 192×168 (32,3k px; di pregio 192×174), `r4` 236×262
+(61,8k px), `c3` 235×290 (68,2k px), `i1` 191×130 (24,8k px); lotti 2×2
+261×178 (46,5k px) e 4×4 509×284 (144,6k px); 160 varianti di `r1` in cache =
+2,84M pixel, sotto il tetto di 16M pixel della zona. Tutti gli ingombri sono
+uguali a prima del punto 4 (i dettagli stanno dentro la sagoma).
+
+**Verifiche**: 5 verifiche nuove «dettagli: …» in `scenecheck.js` (pluviale in
+ghisa su tutte le case; fioriere con legno, foglie e fiori; palazzine di pregio
+con fioriere e pluviale, le modeste senza fioriere; villette dei lotti con
+fioriere, pluviale e staccionata; cortili grandi con capanno, stendino e orto)
+e caso «rendering: dettagli fini (pluviali, fioriere, capanni, stendini e
+orti)» in `tests/engine.test.ts`; verifica visiva con l'anteprima ingrandita
+di case, palazzine e lotti (immagini in `screenshots/`).
 
 ## 5. Misure e regressione — da fare
 
@@ -157,12 +192,13 @@ che ritarda ogni chiamata di 0,05 ms per simulare un frame lento.
   `scenecheck.js`, `run_app` e e2e live; riferimenti: punto 1 con 448 test
   motore e 160 verifiche `scenecheck.js`; punto 2 con 449 test motore e 163
   verifiche `scenecheck.js`; punto 3 con 449 test motore e 167 verifiche
-  `scenecheck.js`; e2e live 12/12.
+  `scenecheck.js`; punto 4 con 450 test motore e 172 verifiche `scenecheck.js`;
+  e2e live 12/12.
 
 ## Ordine
 
 1. Memoria e cache degli sprite ✅
 2. Scena: overlay e `drawScene` ✅
 3. Animazioni: budget adattivo ✅
-4. Grafica: più qualità con la memoria liberata
+4. Grafica: più dettagli con la memoria liberata ✅
 5. Misure e regressione

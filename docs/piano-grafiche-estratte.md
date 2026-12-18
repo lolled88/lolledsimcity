@@ -183,3 +183,12 @@ riusato; chiamate di disegno per frame da 1542 a 673 (livello 1) e 501 (livello
 2) nel banco di prova, `drawAnimations` da 1,40 a 1,20 ms (0,80 ms con effetti
 spenti); scheda `rendering.md` e quattro verifiche scenecheck nuove; punto 4
 (più dettagli grafici con la memoria liberata) nel piano di performance.
+
+**Dettagli fini (punto 4 di `docs/piano-performance.md`)**: pluviali in ghisa
+sulle case (tutti gli stili) e sulle palazzine, fioriere con legno, foglie e
+fiori sotto le finestre del piano terra (case, palazzine di pregio, villette
+dei lotti), cortili dei lotti grandi con capanno degli attrezzi, stendino o
+orto a sorteggio; ingombri degli sprite uguali a prima (i dettagli stanno
+dentro la sagoma), 5 verifiche scenecheck «dettagli: …» e caso nel motore
+nuovi, verifica visiva con l'anteprima ingrandita; scheda `rendering.md`
+aggiornata; resta il punto 5 (misure e regressione) del piano di performance.

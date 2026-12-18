@@ -225,7 +225,7 @@ function shadowDiamond(g: G, dx: number, dy: number, ha: number, hb: number) {
 
 function windowGrid(
   g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, cols: number, rows: number,
-  opts: { dark: RGB; lit?: RGB; litChance?: number; padT?: number; padV?: number; seed?: number; shutters?: RGB },
+  opts: { dark: RGB; lit?: RGB; litChance?: number; padT?: number; padV?: number; seed?: number; shutters?: RGB; box?: boolean },
 ) {
   const padT = opts.padT ?? 0.09;
   const padV = opts.padV ?? 0.1;
@@ -309,6 +309,40 @@ function windowGrid(
               g.lineTo(b[0], b[1]);
               g.stroke();
             }
+          }
+        }
+        // fioriera sotto la finestra del piano terra: legno, foglie e fiori
+        if (opts.box && r === rows - 1) {
+          // misure in frazioni dell'altezza del muro (v 0 in cima, 1 alla base)
+          const bv0 = vc + wv / 2 + fv + 0.03;
+          const bv1 = Math.min(0.98, bv0 + Math.max(0.08, wv * 0.3));
+          const bt0 = tc - wt / 2 - ft * 0.4;
+          const bt1 = tc + wt / 2 + ft * 0.4;
+          const bw = bt1 - bt0;
+          g.fillStyle = side === 0 ? css(FACADE.planterWood) : css(FACADE.planterShade);
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, bt0, bv0), facePoint(side, cx, cyBase, ha, hb, h, bt1, bv0),
+            facePoint(side, cx, cyBase, ha, hb, h, bt1, bv1), facePoint(side, cx, cyBase, ha, hb, h, bt0, bv1),
+          ]);
+          g.fill();
+          const lv0 = bv0 - Math.max(0.12, wv * 0.32);
+          g.fillStyle = css(FACADE.planterLeaf);
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, bt0 + bw * 0.06, lv0), facePoint(side, cx, cyBase, ha, hb, h, bt1 - bw * 0.06, lv0),
+            facePoint(side, cx, cyBase, ha, hb, h, bt1 - bw * 0.06, bv0 + 0.02), facePoint(side, cx, cyBase, ha, hb, h, bt0 + bw * 0.06, bv0 + 0.02),
+          ]);
+          g.fill();
+          const bloom = FACADE.planterBlooms[Math.floor(hash2i(c + seed * 13 + side * 7, r * 5 + seed, 97) * FACADE.planterBlooms.length) % FACADE.planterBlooms.length];
+          g.fillStyle = bloom;
+          for (const f of [0.32, 0.68]) {
+            const tf = bt0 + bw * f;
+            quad(g, [
+              facePoint(side, cx, cyBase, ha, hb, h, tf - wt * 0.09, lv0 - Math.max(0.08, wv * 0.18)),
+              facePoint(side, cx, cyBase, ha, hb, h, tf + wt * 0.09, lv0 - Math.max(0.08, wv * 0.18)),
+              facePoint(side, cx, cyBase, ha, hb, h, tf + wt * 0.09, bv0 + 0.02),
+              facePoint(side, cx, cyBase, ha, hb, h, tf - wt * 0.09, bv0 + 0.02),
+            ]);
+            g.fill();
           }
         }
       }
@@ -1144,6 +1178,82 @@ function balconies(
   }
 }
 
+/** Pluviale in ghisa sul cantonale visibile: tubo con luce, fascette e curva in basso. */
+function downspout(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, side: 0 | 1 = 1) {
+  if (h < 9) return;
+  const t = side === 0 ? 0.08 : 0.92;
+  const a = facePoint(side, cx, cyBase, ha, hb, h, t, 0.04);
+  const b = facePoint(side, cx, cyBase, ha, hb, h, t, 0.96);
+  g.strokeStyle = FACADE.pipeShade;
+  g.lineWidth = Math.max(1, Math.min(2.2, ha * 0.05));
+  linef(g, a, b);
+  g.strokeStyle = FACADE.pipeLight;
+  g.lineWidth = Math.max(0.5, Math.min(1, ha * 0.022));
+  linef(g, [a[0] - 0.6, a[1]], [b[0] - 0.6, b[1]]);
+  g.strokeStyle = FACADE.pipeBracket;
+  g.lineWidth = 1;
+  for (const v of [0.24, 0.68]) {
+    const p = facePoint(side, cx, cyBase, ha, hb, h, t, v);
+    linef(g, [p[0] - 1.5, p[1] - 0.4], [p[0] + 1.5, p[1] + 0.5]);
+  }
+  const e = facePoint(side, cx, cyBase, ha, hb, h, t + (side === 0 ? 0.07 : -0.07), 0.98);
+  linef(g, b, e);
+}
+
+/** Capanno degli attrezzi del cortile: porta scura, tetto a due falde e ombra. */
+function yardShed(g: G, x: number, y: number, seed: number) {
+  const ha = HA * 0.46, hb = HB * 0.46, h = 9;
+  g.fillStyle = 'rgba(8, 18, 32, 0.22)';
+  diamond(g, x + 2, y + 1.6, ha * 1.08, hb * 1.08);
+  g.fill();
+  const top = drawBox(g, x, y, ha, hb, h, FACADE.shedWall, { top: shade(FACADE.shedWall, 0.9) });
+  g.fillStyle = css(FACADE.shedShade);
+  quad(g, [
+    facePoint(1, x, y, ha, hb, h, 0.34, 0.3), facePoint(1, x, y, ha, hb, h, 0.66, 0.3),
+    facePoint(1, x, y, ha, hb, h, 0.66, 1), facePoint(1, x, y, ha, hb, h, 0.34, 1),
+  ]);
+  g.fill();
+  gableRoof(g, x, top, ha * 1.06, hb * 1.06, 5.5, FACADE.shedRoof, seed % 2 === 0);
+}
+
+/** Stendino del cortile: due pali, la corda e i panni colorati appesi. */
+function clothesline(g: G, x: number, y: number, seed: number) {
+  const wgt = HA * 0.52, hgt = 12;
+  const ax = x - wgt, bx = x + wgt;
+  g.strokeStyle = FACADE.clothesPole;
+  g.lineWidth = 1.2;
+  linef(g, [ax, y], [ax, y - hgt]);
+  linef(g, [bx, y], [bx, y - hgt]);
+  g.strokeStyle = FACADE.clothesLine;
+  g.lineWidth = 0.7;
+  linef(g, [ax, y - hgt + 1.2], [bx, y - hgt + 1.2]);
+  for (let k = 0; k < 4; k++) {
+    const cx = ax + (bx - ax) * (0.18 + k * 0.22);
+    const cw = 3.4 + ((seed + k) % 2);
+    const ch = 5.5 + ((seed + k * 3) % 3);
+    g.fillStyle = FACADE.clothes[(seed + k) % FACADE.clothes.length];
+    quad(g, [[cx - cw / 2, y - hgt + 1.4], [cx + cw / 2, y - hgt + 1.4], [cx + cw / 2, y - hgt + 1.4 + ch], [cx - cw / 2, y - hgt + 1.4 + ch]]);
+    g.fill();
+  }
+}
+
+/** Orto del cortile: terra smossa e file di verdure. */
+function veggiePatch(g: G, x: number, y: number, seed: number) {
+  const ha = HA * 0.56, hb = HB * 0.5;
+  fillDiamond(g, x, y, ha, hb, css(FACADE.veggieSoil));
+  g.fillStyle = css(FACADE.veggieRow);
+  for (let r = -1; r <= 1; r++) {
+    const rw = ha * (0.62 - Math.abs(r) * 0.18);
+    for (let k = -1; k <= 1; k++) {
+      const px = x + k * rw * 0.72 + (r % 2) * 1.4;
+      const py = y + r * hb * 0.34;
+      g.beginPath();
+      g.ellipse(px, py, 2 + ((k + r + seed) % 2), 1.3, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+}
+
 /** Tetto piano con accessori (unità aria, lucernario, serbatoio, antenna). */
 function roofParts(g: G, top: number, bha: number, bhb: number, seed: number, mast = true) {
   // graniglia chiara e macchie scure del tetto bituminoso
@@ -1221,7 +1331,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
   g.fill();
   const baseCol = mixc(wall, DETAILS.foundationColor, DETAILS.foundationMix);
   const shutters = mixc(roof, DETAILS.shutterColor, DETAILS.shutterMix);
-  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18, shutters });
+  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18, shutters, box: true });
   if (style === 0) {
     // villetta con tetto a due falde
     const bh = two ? 22 : 13;
@@ -1231,6 +1341,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     windowGrid(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, two ? 3 : 2, two ? 2 : 1, winOpts(v + level * 5));
     door(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, roof);
     porch(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, wall, roof);
+    downspout(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh);
     gableRoof(g, -ha * 0.1, cyTop, bha * 1.04, bhb * 1.04, two ? 12 : 10, roof, true);
     if (two || rich) antenna(g, -ha * 0.1 + bha * 0.22, cyTop - (two ? 12 : 10), DETAILS.antennaHeight);
     if (rich) dormer(g, -ha * 0.1 + bha * 0.25, cyTop - bhb * 0.25 - 6, bha, bhb, roof, wall);
@@ -1244,6 +1355,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const cyTop = drawBox(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, 4, two ? 2 : 1, winOpts(v + 3));
     door(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, roof);
+    downspout(g, ha * 0.06, -hb * 0.06, bha, bhb, bh);
     gableRoof(g, ha * 0.06, cyTop, bha * 1.03, bhb * 1.06, 9, roof, false);
     if (two || rich) antenna(g, ha * 0.06 + bha * 0.3, cyTop - 9, DETAILS.antennaHeight);
     const pTop = drawBox(g, ha * 0.06 + bha * 0.74, hb * 0.16, ha * 0.16, hb * 0.2, 8, mixc(wall, [210, 198, 176], 0.4), { top: roof });
@@ -1257,6 +1369,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     windowGrid(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, 2, two ? 2 : 1, winOpts(v + 5));
     door(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, roof);
     porch(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, wall, roof);
+    downspout(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh);
     gableRoof(g, -ha * 0.18, cyTop, bha * 1.04, bhb * 1.04, 11, roof, true);
     if (two || rich) antenna(g, -ha * 0.18 + bha * 0.22, cyTop - 11, DETAILS.antennaHeight);
     if (rich) dormer(g, -ha * 0.18 + bha * 0.25, cyTop - bhb * 0.25 - 5.5, bha, bhb, roof, wall);
@@ -1272,6 +1385,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const cyTop = drawBox(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 7));
     door(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, roof);
+    downspout(g, ha * 0.08, -hb * 0.08, bha, bhb, bh);
     gableRoof(g, ha * 0.08, cyTop, bha * 1.04, bhb * 1.04, 10, roof, false);
     if (two || rich) antenna(g, ha * 0.08 + bha * 0.26, cyTop - 10, DETAILS.antennaHeight);
     const sx = -ha * 0.46, sy = hb * 0.12;
@@ -1290,6 +1404,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     shadowDiamond(g, bh * 0.3, bh * 0.08, ha * 0.72, hb * 0.72);
     const cyTop = drawBox(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, 2, 2, winOpts(v + 11));
+    downspout(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh);
     gableRoof(g, -ha * 0.26, cyTop, bha * 1.04, bhb * 1.04, 9, roof, true);
     if (two || rich) antenna(g, -ha * 0.26 + bha * 0.2, cyTop - 9, DETAILS.antennaHeight);
     const wh = two ? 10 : 9;
@@ -1307,6 +1422,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
       const w2 = mixc(wall, k === 0 ? [255, 250, 240] : [150, 140, 126], 0.22);
       const cyTop = drawBox(g, cx, cy, bha, bhb, bh, w2, { top: shade(w2, 0.98), foundation: baseCol });
       windowGrid(g, cx, cy, bha, bhb, bh, 1, two ? 2 : 1, { ...winOpts(v + k * 3), litChance: 0.52, padT: 0.24 });
+      if (k === 0) downspout(g, cx, cy, bha, bhb, bh);
       gableRoof(g, cx, cyTop, bha * 1.04, bhb * 1.04, 10, roof, false);
       if ((two || rich) && k === 0) antenna(g, cx, cyTop - 10, DETAILS.antennaHeight);
       drawBox(g, cx - bha * 0.3, cyTop - 2, 2.6, 1.4, 5, [150, 92, 72], { top: [90, 80, 74] });
@@ -1321,6 +1437,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     windowGrid(g, cx, cy, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 15));
     door(g, cx, cy, bha, bhb, bh, roof);
     porch(g, cx, cy, bha, bhb, bh, wall, roof);
+    downspout(g, cx, cy, bha, bhb, bh);
     pyramidRoof(g, cx, cyTop, bha * 1.06, bhb * 1.06, 11, roof);
     if (two || rich) antenna(g, cx + bha * 0.24, cyTop - 5, DETAILS.antennaHeight);
     if (rich) dormer(g, cx + bha * 0.22, cyTop - bhb * 0.3 - 4.5, bha, bhb, roof, wall);
@@ -1333,6 +1450,7 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const cyTop = drawBox(g, 0, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     porch(g, 0, -hb * 0.06, bha, bhb, bh, wall, roof);
     windowGrid(g, 0, -hb * 0.06, bha, bhb, bh, 3, 1, { ...winOpts(v + 17), padT: 0.12, padV: 0.22 });
+    downspout(g, 0, -hb * 0.06, bha, bhb, bh);
     gableRoof(g, 0, cyTop, bha * 1.12, bhb * 1.12, 12, roof, true);
     if (two || rich) antenna(g, bha * 0.24, cyTop - 12, DETAILS.antennaHeight);
     cylinder(g, bha * 0.4, cyTop - 3, 2.4, 8, [150, 92, 72], { cap: [90, 80, 74] });
@@ -1363,7 +1481,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
   g.fillStyle = 'rgba(216, 204, 178, 0.9)';
   quad(g, [[-ha * 0.08, hb * 0.55], [ha * 0.04, hb * 0.62], [ha * 0.22, hb * 0.5], [ha * 0.1, hb * 0.44]]);
   g.fill();
-  const winOpts = (seed: number, padT = 0.1, padV = 0.14) => ({ dark: [86, 104, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.44, seed, padT, padV });
+  const winOpts = (seed: number, padT = 0.1, padV = 0.14) => ({ dark: [86, 104, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.44, seed, padT, padV, box: rich });
   if (style === 0) {
     // blocco con balconi
     const bha = ha * 0.78, bhb = hb * 0.78, h = 36;
@@ -1372,6 +1490,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     drawBox(g, 0, 0, bha * 1.03, bhb * 1.03, 7, shade(body, 0.8), { top: null });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 3));
     balconies(g, 0, 0, bha, bhb, h, [0.32, 0.56]);
+    downspout(g, 0, 0, bha, bhb, h);
     fireEscape(g, 0, 0, bha, bhb, h, 4);
     drawBox(g, 0, cyTop, bha * 0.97, bhb * 0.97, 2.6, shade(body, 1.06), { top: roof });
     roofParts(g, cyTop + 2.6, bha, bhb, v);
@@ -1383,6 +1502,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     drawBox(g, cx, 0, bha, bhb, h, body);
     windowGrid(g, cx, 0, bha, bhb, h, 3, 5, winOpts(v + 5));
     balconies(g, cx, 0, bha, bhb, h, [0.24, 0.44, 0.64]);
+    downspout(g, cx, 0, bha, bhb, h);
     fireEscape(g, cx, 0, bha, bhb, h, 5);
     drawBox(g, cx - bha * 0.1, -bhb * 0.1, bha * 0.28, bhb * 0.28, 12, mixc(body, [170, 176, 182], 0.5), { top: roof });
     windowGrid(g, cx - bha * 0.1, -bhb * 0.1, bha * 0.28, bhb * 0.28, 12, 1, 2, winOpts(v + 7, 0.24, 0.16));
@@ -1392,6 +1512,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     shadowDiamond(g, h * 0.18, h * 0.07, bha * 1.12, bhb * 1.12);
     const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
     windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 9));
+    downspout(g, 0, 0, bha, bhb, h);
     pyramidRoof(g, 0, cyTop, bha * 0.94, bhb * 0.94, 10, roof);
     if (rich) roofGarden(g, 0, cyTop - 5, bha * 0.44, bhb * 0.44, v);
   } else if (style === 3) {
@@ -1403,6 +1524,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     drawBox(g, -ha * 0.14, -hb * 0.14, ha * 0.52, hb * 0.52, 2.6, shade(body, 1.05), { top: roof });
     const t2 = drawBox(g, ha * 0.22, hb * 0.2, ha * 0.4, hb * 0.4, h1, body, { top: roof });
     windowGrid(g, ha * 0.22, hb * 0.2, ha * 0.4, hb * 0.4, h1, 3, 5, winOpts(v + 13, 0.12, 0.12));
+    downspout(g, ha * 0.22, hb * 0.2, ha * 0.4, hb * 0.4, h1);
     cylinder(g, ha * 0.22 + ha * 0.14, t2 - 2, 4.4, 7, [166, 194, 212], { cap: [206, 224, 236] });
   } else if (style === 4) {
     // case a schiera: tre unità con timpani
@@ -1422,6 +1544,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     shadowDiamond(g, 12, 5, ha * 0.86, hb * 0.86);
     const t1 = drawBox(g, 0, 0, ha * 0.78, hb * 0.78, 30, body);
     windowGrid(g, 0, 0, ha * 0.78, hb * 0.78, 30, 4, 3, winOpts(v + 15));
+    downspout(g, 0, 0, ha * 0.78, hb * 0.78, 30);
     const t2 = drawBox(g, 0, t1, ha * 0.6, hb * 0.6, 10, shade(body, 1.05));
     windowGrid(g, 0, t1, ha * 0.6, hb * 0.6, 10, 3, 2, winOpts(v + 17, 0.14, 0.16));
     drawBox(g, 0, t2, ha * 0.5, hb * 0.5, 2.4, shade(body, 1.06), { top: roof });
@@ -1433,6 +1556,7 @@ function apartment(g: G, ha: number, hb: number, v: number) {
     const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
     windowGrid(g, 0, 0, bha, bhb, h, 4, 4, winOpts(v + 19));
     balconies(g, 0, 0, bha, bhb, h, [0.3, 0.52]);
+    downspout(g, 0, 0, bha, bhb, h);
     g.fillStyle = 'rgba(40, 48, 58, 0.55)';
     quad(g, [
       facePoint(1, 0, 0, bha, bhb, h, 0.2, 0.78), facePoint(1, 0, 0, bha, bhb, h, 0.8, 0.78),
@@ -4676,7 +4800,7 @@ function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
   const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
   plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
-    dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV,
+    dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV, box: true,
   });
   if (lvl <= 2) {
     // villa con giardino, rimessa e piscina
@@ -4689,6 +4813,7 @@ function lotR2(g: G, ha: number, hb: number, lvl: number, v: number) {
     const cyTop = drawBox(g, hx, hy, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
     windowGrid(g, hx, hy, bha, bhb, bh, 4, lvl === 2 ? 2 : 1, winOpts(4, lvl === 2 ? 2 : 1, v + lvl * 7));
     door(g, hx, hy, bha, bhb, bh, roof, 0.42);
+    downspout(g, hx, hy, bha, bhb, bh);
     gableRoof(g, hx, cyTop, bha * 1.05, bhb * 1.05, 12, roof, style % 2 === 0);
     drawBox(g, hx - bha * 0.4, cyTop - 2, 3.4, 2, 7, [150, 92, 72], { top: [90, 80, 74] });
     // rimessa
@@ -4766,7 +4891,7 @@ function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
   const roof = ZONE_ROOFS.r[(style + 3 + (rich ? 2 : 0)) % 8];
   plinth(g, ha, hb, rich ? [128, 184, 104] : [146, 192, 106], 0.97);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.16) => ({
-    dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV,
+    dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.12, padV, box: true,
   });
   if (lvl <= 2) {
     // tre villette attorno a una stradina
@@ -4780,6 +4905,7 @@ function lotR3(g: G, ha: number, hb: number, lvl: number, v: number) {
       const cyTop = drawBox(g, hx, hy, bha, bhb, bh, mixc(wall, [255, 250, 240], k % 2 ? 0.15 : 0), { top: shade(wall, 0.98) });
       windowGrid(g, hx, hy, bha, bhb, bh, 3, lvl === 2 ? 2 : 1, winOpts(3, lvl === 2 ? 2 : 1, v + k * 5));
       door(g, hx, hy, bha, bhb, bh, roof, 0.44);
+      if (k === 0) downspout(g, hx, hy, bha, bhb, bh);
       gableRoof(g, hx, cyTop, bha * 1.04, bhb * 1.04, 10, roof, k % 2 === 0);
     }
     const [px, py] = at(0.9, 0.6);
@@ -5208,9 +5334,10 @@ function lotHouse(g: G, x: number, y: number, size: number, h: number, wall: RGB
   g.fill();
   const top = drawBox(g, x, y, bha, bhb, h, wall, { top: shade(wall, 0.98) });
   windowGrid(g, x, y, bha, bhb, h, size >= 0.85 ? 3 : 2, h > 20 ? 2 : 1, {
-    dark: [88, 112, 132], lit: [255, 232, 160], litChance: 0.44, seed, padT: 0.14, padV: 0.16,
+    dark: [88, 112, 132], lit: [255, 232, 160], litChance: 0.44, seed, padT: 0.14, padV: 0.16, box: true,
   });
   door(g, x, y, bha, bhb, h, roof, 0.44);
+  downspout(g, x, y, bha, bhb, h);
   if (gable) {
     gableRoof(g, x, top, bha * 1.05, bhb * 1.05, Math.max(6, size * 6), roof, seed % 2 === 0);
   } else {
@@ -5352,6 +5479,11 @@ function lotGeneric(g: G, w: number, h: number, zone: ZoneType, lvl: number, v: 
           if (cell >= 1.25) {
             tree(g, x + HA * size * 0.72, y - HB * size * 0.3, 7 + ((ix + iy) % 3), v + ix + iy);
             if ((ix + iy + style) % 3 === 0) pool(g, x - HA * size * 0.78, y + HB * size * 0.28, HA * 0.24, HB * 0.14);
+            // cortile: capanno degli attrezzi, stendino o orto a seconda del sorteggio
+            const yard = (ix * 3 + iy * 5 + style) % 3;
+            if (yard === 0) yardShed(g, x - HA * size * 0.66, y + HB * size * 0.44, v + ix * 3 + iy);
+            else if (yard === 1) clothesline(g, x + HA * size * 0.76, y + HB * size * 0.4, v + ix + iy * 2);
+            else veggiePatch(g, x - HA * size * 0.72, y + HB * size * 0.38, v + ix * 5 + iy);
           }
         }
       }

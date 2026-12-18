@@ -293,7 +293,7 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   fabbriche stile 1. Test: campi `FACADE` nel caso «rendering: edifici» e sei
   verifiche «archetipi: …» in `scenecheck.js`; verifica visiva dell'anteprima.
 
-## Prestazioni (punti 1, 2 e 3 del piano di performance)
+## Prestazioni e dettagli fini (punti 1–4 del piano di performance)
 - **Cache con tetto di pixel** (`src/components/sprites.ts`):
   `SPRITE_CACHE_BUDGET` = zona 16M, lotti 20M, edifici 8M, fattorie 1,5M,
   progetti 6M (pixel; ~64 MB di canvas per famiglia, tetto rigido ~197 MB).
@@ -375,7 +375,32 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   restano auto e pedoni ma niente onde, semafori e uccelli; con frame veloci
   torna al livello 0 con gli effetti di nuovo presenti), con un contesto
   finto che ritarda ogni chiamata di 0,05 ms.
-- Dettagli, misure e punti 4–5 del piano in `docs/piano-performance.md`.
+### Punto 4 — Grafica: più dettagli con la memoria liberata
+- **Pluviali in ghisa** (`downspout` in `sprites.ts`; `FACADE.pipeShade`,
+  `pipeLight`, `pipeBracket`): tubo in ombra con riga di luce, due fascette e
+  curva in basso sul cantonale visibile; su tutte le case (8 stili), sulle
+  palazzine con scatola (stili 0, 1, 2, 3, 5, 6) e sulle villette dei lotti
+  2×2 e 3×3.
+- **Fioriere sotto le finestre del piano terra** (opzione `box` di
+  `windowGrid`; `FACADE.planterWood`, `planterShade`, `planterLeaf`,
+  `planterBlooms`): cassetta di legno, fascia di foglie e due ciuffi di fiori
+  (rosa o gialli dal sorteggio); su tutte le case, sulle palazzine di pregio,
+  sulle villette dei lotti e sui lotti generici di case. Le misure sono in
+  frazioni dell'altezza del muro (v 0 in cima, 1 alla base), non in pixel.
+- **Cortili dei lotti grandi** (`lotGeneric`, case di livello 1–2 con celle da
+  1,25 tile in su): a sorteggio un capanno degli attrezzi (`yardShed`;
+  `FACADE.shedWall`, `shedShade`, `shedRoof`), uno stendino (`clothesline`;
+  `clothesPole`, `clothesLine`, `clothes`) o un orto (`veggiePatch`;
+  `veggieSoil`, `veggieRow`).
+- **Misure**: ingombri uguali a prima del punto 4 (i dettagli stanno dentro la
+  sagoma): `r1` 156×106, `r2` 171×149, `r3` 192×168 (di pregio 192×174), `r4`
+  236×262, `c3` 235×290, `i1` 191×130, lotto 2×2 261×178, lotto 4×4 509×284;
+  160 varianti di `r1` = 2,84M pixel sotto il tetto di 16M pixel.
+- **Test**: caso «rendering: dettagli fini (pluviali, fioriere, capanni,
+  stendini e orti)» in `tests/engine.test.ts` e cinque verifiche «dettagli: …»
+  in `scenecheck.js` (pluviale su tutte le case; fioriere; palazzine di pregio
+  sì e modeste no; villette dei lotti; cortili con capanno, stendino e orto).
+- Dettagli, misure e punto 5 del piano in `docs/piano-performance.md`.
 
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
@@ -447,5 +472,9 @@ dei lotti si riusano dalla cache (zona, livello e sorteggio)» e `scenecheck.js`
 «overlay zone: tinta 0,55 solo dai colori delle zone».
 Prestazioni (punto 3 del piano): `scenecheck.js` «budget animazioni: …» (livello
 0 disegna tutto, con frame lenti sale al livello 2, al livello 2 restano auto e
-pedoni, con frame veloci torna al livello 0); dettagli in
+pedoni, con frame veloci torna al livello 0).
+Prestazioni e dettagli (punto 4 del piano): `tests/engine.test.ts` «rendering:
+dettagli fini (pluviali, fioriere, capanni, stendini e orti)» e
+`scenecheck.js` «dettagli: …» (pluviale in ghisa, fioriere, palazzine di
+pregio, villette dei lotti, cortili dei lotti grandi); dettagli in
 `docs/piano-performance.md`.
