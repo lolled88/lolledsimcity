@@ -117,6 +117,8 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 - aggiornamento di `docs/sc3000-analysis.md` (stato grafica) e `README.md`;
 - commit e deploy.
 
+**Stato** — ✅ Fatto: verifica finale eseguita (tsc, eslint, 439 test motore di cui 17 di rendering, 142 verifiche `scenecheck.js` tutte verdi, e2e live 12/12), `docs/sc3000-analysis.md` (Revisione 19) e `README.md` aggiornati, commit e deploy Vercel pubblicati. Fase 4 (loader locale "bring your own assets") non fatta perché opzionale.
+
 ## 4. Cosa NON fare
 
 - Non aggiungere file PNG/BMP/JPG del gioco originale a `public/`, `src/`, `docs/` o al repository.
