@@ -20,7 +20,7 @@ export const STARTER_TOWNS: StarterTown[] = [
   { key: 'hamlet', name: 'Hamlet', desc: 'A road cross with homes and shops, a power plant, a water tower and a small park.' },
   { key: 'crossroads', name: 'Crossroads', desc: 'An avenue and a road meeting in the middle: homes, shops, industry, a school, a police station and a park.' },
   { key: 'grid', name: 'Town grid', desc: 'A 3×3 street grid with residential, commercial and industrial blocks, a coal plant, a water tower, a school and a park.' },
-  { key: 'station', name: 'Station square', desc: 'An avenue with shops in the middle, homes on the sides, a plaza, a train station, a school and a park.' },
+  { key: 'station', name: 'Station square', desc: 'An avenue with shops in the middle, homes on the sides, a plaza, a train station, a coal plant, a school and a park.' },
 ];
 
 export function starterTownFor(key: string): StarterTown | null {
@@ -98,6 +98,7 @@ export function starterTownOps(key: StarterTownKey, w: number, h: number, year =
     return ops;
   }
   if (key === 'station') {
+    build('coal', snapv(cr - half - 4, 3), snapv(cc + half - 4, 3));
     build('plaza', snapv(cr - 2, 2), snapv(cc - 2, 2));
     build('rail', snapv(cr + 2, 2), snapv(cc + 2, 2));
     build('school', snapv(cr - half - 2, 2), snapv(cc - 4, 2));

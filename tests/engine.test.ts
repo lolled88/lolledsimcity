@@ -2726,72 +2726,82 @@ async function main() {
         [pumpOnSea, desPlan, tw, des, poweredOk, poweredNo, capPowered, capUnpowered]);
     }
 
-    // elettricità: catena entro 5 tile, linea elettrica che porta corrente a distanza e irradia 5 tile
+    // elettricità: la centrale alimenta entro il suo raggio (96 tile) e la catena
+    // fra edifici è di 5 tile; la linea elettrica porta corrente a distanza e
+    // irradia 5 tile lungo il percorso
     const ec = new City('regione-test', 20, 20);
     ec.funds = 500000;
-    const EA = findBuildable(ec, 40, 40);
-    const ER = snap(EA.r, 3) + 3, EC = snap(EA.c, 3) + 3;
-    const coalRes = ec.apply([{ type: 'coal', row: ER, col: EC }]);
-    const w1 = ec.apply([{ type: 'water', row: ER + 2, col: EC + 7 }]);
-    const w2 = ec.apply([{ type: 'water', row: ER + 2, col: EC + 12 }]);
-    const w3 = ec.apply([{ type: 'water', row: ER + 2, col: EC + 18 }]);
-    const zOps: Op[] = [
-      { type: 'zone', zone: 'r', row: ER + 5, col: EC + 1 },
-      { type: 'zone', zone: 'r', row: ER + 8, col: EC + 1 },
-    ];
-    ec.apply(zOps);
+    for (let r = 30; r < 200; r++) for (let c = 20; c < 150; c++) {
+      ec.terrain.tiles[r * MAP_W + c] = T.GRASS;
+      ec.terrain.height[r * MAP_W + c] = 0.2;
+    }
+    const coalRes = ec.apply([{ type: 'coal', row: 60, col: 24 }]);
+    ec.apply([
+      { type: 'zone', zone: 'r', row: 60, col: 74 },
+      { type: 'zone', zone: 'r', row: 160, col: 24 },
+    ]);
     const lay1 = ec.siteLayers();
-    const z5i = (ER + 5) * MAP_W + EC + 1;
-    const z6i = (ER + 8) * MAP_W + EC + 1;
-    const w1o = (ER + 2) * MAP_W + EC + 7;
-    const w2o = (ER + 2) * MAP_W + EC + 12;
-    const w3o = (ER + 2) * MAP_W + EC + 18;
-    check('elettricità: catena entro 5 tile (zona a 5 sì, a 6 no; torri in catena)',
-      coalRes.changed && w1.changed && w2.changed && w3.changed &&
-      lay1.powered[z5i] === 1 && lay1.powered[z6i] === 0 &&
-      lay1.poweredBuildings.has(w1o) && lay1.poweredBuildings.has(w2o) && !lay1.poweredBuildings.has(w3o),
-      [lay1.powered[z5i], lay1.powered[z6i], [...lay1.poweredBuildings]]);
+    const zNear = 60 * MAP_W + 74, zOut = 160 * MAP_W + 24;
+    check('elettricità: la centrale alimenta entro il suo raggio (zona a 50 sì, a 98 no)',
+      coalRes.changed && lay1.powered[zNear] === 1 && lay1.powered[zOut] === 0,
+      [lay1.powered[zNear], lay1.powered[zOut]]);
+    const polRes = ec.apply([{ type: 'police', row: 60, col: 118 }]);
+    ec.apply([
+      { type: 'zone', zone: 'c', row: 60, col: 124 },
+      { type: 'zone', zone: 'c', row: 60, col: 126 },
+    ]);
+    const lay1b = ec.siteLayers();
+    const zChain = 60 * MAP_W + 124, zFar = 60 * MAP_W + 126;
+    check('elettricità: catena fra edifici entro 5 tile (zona a 5 dalla stazione sì, a 7 no)',
+      polRes.changed && lay1b.poweredBuildings.has(60 * MAP_W + 118) &&
+      lay1b.powered[zChain] === 1 && lay1b.powered[zFar] === 0,
+      [lay1b.poweredBuildings.has(60 * MAP_W + 118), lay1b.powered[zChain], lay1b.powered[zFar]]);
     const wireOps: Op[] = [];
-    for (let dx = 4; dx <= 28; dx++) wireOps.push({ type: 'wire', row: ER, col: EC + dx });
-    for (let dy = 1; dy <= 28; dy++) wireOps.push({ type: 'wire', row: ER + dy, col: EC + 28 });
+    for (let r = 62; r <= 180; r++) wireOps.push({ type: 'wire', row: r, col: 30 });
     const wireRes = ec.apply(wireOps);
     ec.apply([
-      { type: 'zone', zone: 'c', row: ER + 28, col: EC + 33 },
-      { type: 'zone', zone: 'c', row: ER + 28, col: EC + 34 },
-      { type: 'zone', zone: 'c', row: ER + 28, col: EC + 4 },
+      { type: 'zone', zone: 'c', row: 180, col: 35 },
+      { type: 'zone', zone: 'c', row: 180, col: 36 },
     ]);
     const lay2 = ec.siteLayers();
-    const wz5 = (ER + 28) * MAP_W + EC + 33;
-    const wz6 = (ER + 28) * MAP_W + EC + 34;
-    const wfar = (ER + 28) * MAP_W + EC + 4;
+    const wz5 = 180 * MAP_W + 35, wz6 = 180 * MAP_W + 36;
     check('elettricità: la linea elettrica porta corrente a distanza e irradia 5 tile',
-      wireRes.changed && lay2.powered[wz5] === 1 && lay2.powered[wz6] === 0 && lay2.powered[wfar] === 0 &&
-      lay2.wireReach[(ER + 20) * MAP_W + EC + 28] === 1,
-      [lay2.powered[wz5], lay2.powered[wz6], lay2.powered[wfar], lay2.wireReach[(ER + 20) * MAP_W + EC + 28]]);
+      wireRes.changed && lay2.powered[wz5] === 1 && lay2.powered[wz6] === 0 &&
+      lay2.wireReach[120 * MAP_W + 30] === 1,
+      [lay2.powered[wz5], lay2.powered[wz6], lay2.wireReach[120 * MAP_W + 30]]);
 
-    // acqua: i tubi alimentati annaffiano entro 7 tile, non a catena
+    // acqua: la torre annaffia entro il suo raggio (40 tile) e i tubi entro 7
+    // tile, non a catena; una fila di tubi staccata dalla torre non annaffia
     const wc = new City('regione-test', 20, 21);
     wc.funds = 500000;
-    const WA = findBuildable(wc, 32, 32);
-    wc.apply([{ type: 'water', row: WA.r + 10, col: WA.c + 2 }]);
+    for (let r = 20; r < 120; r++) for (let c = 20; c < 140; c++) {
+      wc.terrain.tiles[r * MAP_W + c] = T.GRASS;
+      wc.terrain.height[r * MAP_W + c] = 0.2;
+    }
+    const towerRes = wc.apply([{ type: 'water', row: 60, col: 30 }]);
     const wp: Op[] = [];
-    for (let dx = 3; dx <= 8; dx++) wp.push({ type: 'pipe', row: WA.r + 10, col: WA.c + dx });
-    for (let dx = 3; dx <= 8; dx++) wp.push({ type: 'pipe', row: WA.r + 20, col: WA.c + 20 + dx });
+    for (let r = 61; r <= 90; r++) wp.push({ type: 'pipe', row: r, col: 30 });
+    for (let c = 31; c <= 60; c++) wp.push({ type: 'pipe', row: 90, col: c });
+    for (let c = 100; c <= 110; c++) wp.push({ type: 'pipe', row: 30, col: c });
     const wpRes = wc.apply(wp);
     wc.apply([
-      { type: 'zone', zone: 'r', row: WA.r + 10, col: WA.c + 15 },
-      { type: 'zone', zone: 'r', row: WA.r + 10, col: WA.c + 16 },
-      { type: 'zone', zone: 'r', row: WA.r + 20, col: WA.c + 24 },
+      { type: 'zone', zone: 'r', row: 60, col: 68 },
+      { type: 'zone', zone: 'r', row: 101, col: 30 },
+      { type: 'zone', zone: 'r', row: 90, col: 67 },
+      { type: 'zone', zone: 'r', row: 90, col: 68 },
+      { type: 'zone', zone: 'r', row: 30, col: 115 },
     ]);
     const wlay = wc.siteLayers();
-    const wa15 = wlay.watered[(WA.r + 10) * MAP_W + WA.c + 15];
-    const wa16 = wlay.watered[(WA.r + 10) * MAP_W + WA.c + 16];
-    const waFar = wlay.watered[(WA.r + 20) * MAP_W + WA.c + 24];
-    check('acqua: i tubi annaffiano entro 7 tile (non a catena) e solo se alimentati',
-      wpRes.changed && wa15 === 1 && wa16 === 0 && waFar === 0 &&
-      wlay.wetPipes[(WA.r + 10) * MAP_W + WA.c + 8] === 1 &&
-      wlay.wetPipes[(WA.r + 20) * MAP_W + WA.c + 24] === 0,
-      [wa15, wa16, waFar]);
+    const waTowerIn = wlay.watered[60 * MAP_W + 68];
+    const waTowerOut = wlay.watered[101 * MAP_W + 30];
+    const waPipeIn = wlay.watered[90 * MAP_W + 67];
+    const waPipeOut = wlay.watered[90 * MAP_W + 68];
+    const waLoose = wlay.watered[30 * MAP_W + 115];
+    check('acqua: la torre annaffia entro il suo raggio (40 tile) e i tubi entro 7 tile (non a catena)',
+      towerRes.changed && wpRes.changed &&
+      waTowerIn === 1 && waTowerOut === 0 && waPipeIn === 1 && waPipeOut === 0 && waLoose === 0 &&
+      wlay.wetPipes[75 * MAP_W + 30] === 1 && wlay.wetPipes[30 * MAP_W + 105] === 0,
+      [waTowerIn, waTowerOut, waPipeIn, waPipeOut, waLoose, wlay.wetPipes[30 * MAP_W + 105]]);
 
     // trattamento acque: riduce l'inquinamento dell'acqua
     const envc = new City('regione-test', 20, 22);
@@ -3623,8 +3633,9 @@ async function main() {
       ab.unserved.set(abB.o, BALANCE.rules.abandon.days - 1);
       ab.abandoned.set(abB.o, { reason: ab2?.reason ?? 'No power', days: BALANCE.rules.abandon.collapseDays - 1 });
       ab.simulate([], []);
-      check('abbandono: l\'edificio storico si riprende se torna servito e crolla dopo 90 giorni',
-        recovered && !ab.buildings.has(abB.o) && ab.rebuildQueue.some((rq) => rq.o === abB.o && rq.key === 'hospital'),
+      check('abbandono: l\'edificio storico si riprende se torna servito e crolla dopo 90 giorni senza rinascere',
+        recovered && !ab.buildings.has(abB.o) && !ab.rebuildQueue.some((rq) => rq.o === abB.o) &&
+        ab.types[abB.o] === 0 && !ab.abandoned.has(abB.o),
         [recovered, ab.buildings.has(abB.o), ab.rebuildQueue.slice(-2), ab2]);
     }
     // stato: storico e abbandono restano nel salvataggio

@@ -161,7 +161,9 @@ pp. 63-65; View Data pp. 65-67.
 - **Stato edifici** (WP-06): `City.historical` e `City.abandoned`; un edificio
   senza corrente o acqua per 45 giorni va in abbandono (`No power`/`No water`),
   non dà più posti di lavoro, si riprende se torna servito e crolla dopo 90
-  giorni di abbandono (anche se storico).
+  giorni di abbandono (anche se storico): il crollo lo toglie dalla mappa e
+  non lo rimette in coda di ricostruzione (quella è per incendi e disastri),
+  così non rinasce all'infinito senza servizi.
 - **Auto budget** (WP-00): a fine anno, con l'opzione attiva, il pannello
   Budget si apre da solo se i fondi sono negativi, con un avviso.
 - **Anno di invenzione** nel pannello dello strumento: riga
@@ -203,6 +205,15 @@ pp. 63-65; View Data pp. 65-67.
 
 ## Numeri e regole di interfaccia
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
+- Impaginazione: la mappa (canvas, palette, pannello dati, minimappa, ticker,
+  riquadri di aiuto e finestre) sta in un'area che finisce sopra il **footer**;
+  il footer è in flusso e va a capo (`flex-wrap`) quando i pulsanti non ci
+  stanno, senza schiacciarsi né coprire il resto; il pannello «City data» ha
+  l'altezza massima con scorrimento (`max-h-[calc(100%-12rem)]`) e non finisce
+  dietro la minimappa; il riquadro dello strumento sta a sinistra della
+  minimappa (`right-[9.5rem]`); il ticker è centrato nello spazio libero a
+  sinistra del pannello (`right-[23.75rem]`); l'etichetta «Simulation Paused»
+  è una pillola sopra il ticker (`bottom-[5.25rem]`).
 - Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
   blackout, rifiuti > 70, inquinamento acqua > 65, sciopero dei trasporti,
   incendi accesi con posizione, sciopero di polizia o pompieri), stato 3

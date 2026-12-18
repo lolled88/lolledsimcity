@@ -2840,16 +2840,20 @@ export class City {
     const wireR = rules.wireRadius ?? rules.powerRadius;
     const waterR = rules.waterRadius;
 
-    // --- energia: gli edifici alimentati accendono quelli entro 5 tile (catena);
+    // --- energia: le centrali (e la torre dell'energia) illuminano il loro
+    //     raggio di copertura (96 tile per il carbone, 42 la torre, ...);
+    //     ogni altro edificio alimentato accende quelli entro 5 tile (catena);
     //     le linee elettriche portano energia a qualsiasi distanza e irradiano
     //     5 tile lungo il percorso (le strade non conducono).
     const powerCover = new Uint8Array(TILE);
     const poweredBuildings = new Set<number>();
+    const powerRadiusOf = (b: Building) => (b.bt.power > 0 || b.key === 'tower' ? Math.max(powerR, b.bt.radius || 0) : powerR);
     const energize = (b: Building) => {
       if (poweredBuildings.has(b.o)) return;
       poweredBuildings.add(b.o);
+      const rad = powerRadiusOf(b);
       for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
-        stampCover(powerCover, b.o + dy * MAP_W + dx, powerR);
+        stampCover(powerCover, b.o + dy * MAP_W + dx, rad);
       }
     };
     for (const b of buildings) if (b.bt.power > 0 || b.key === 'tower') energize(b);
@@ -2876,16 +2880,22 @@ export class City {
     }
 
     // --- acqua: torri, pompe e dissalatori sono sorgenti (pompe e dissalatori
-    //     solo se alimentati); i tubi alimentati annaffiano entro 7 tile, non a
-    //     catena. Le zone a densità media o alta vogliono i tubi.
+    //     solo se alimentati) e annaffiano il loro raggio di copertura (40 la
+    //     torre, 54 la pompa, 50 il dissalatore); i tubi alimentati annaffiano
+    //     entro 7 tile, non a catena. Le zone a densità media o alta vogliono
+    //     i tubi.
     const waterBuildings = new Set<number>();
     const sourceTiles: number[] = [];
+    const wetCover = new Uint8Array(TILE);
     for (const b of buildings) {
       if (b.bt.water <= 0) continue;
       if ((b.key === 'pump' || b.key === 'desalination') && !poweredBuildings.has(b.o)) continue;
       waterBuildings.add(b.o);
+      const rad = Math.max(waterR, b.bt.radius || 0);
       for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
-        sourceTiles.push(b.o + dy * MAP_W + dx);
+        const t = b.o + dy * MAP_W + dx;
+        sourceTiles.push(t);
+        stampCover(wetCover, t, rad);
       }
     }
     const pipeSeeds: number[] = [];
@@ -2897,8 +2907,6 @@ export class City {
       if (r < MAP_H - 1 && this.pipes[i + MAP_W] === 1) pipeSeeds.push(i + MAP_W);
     }
     const wetPipes = pipeSeeds.length ? this.flood(pipeSeeds, (i) => this.pipes[i] === 1) : new Uint8Array(TILE);
-    const wetCover = new Uint8Array(TILE);
-    for (const i of sourceTiles) stampCover(wetCover, i, waterR);
     for (let i = 0; i < TILE; i++) if (wetPipes[i] === 1) stampCover(wetCover, i, waterR);
     const dense = this.zoneTiles.some((i) => densityOfCode(this.types[i]) >= 1);
     let pipeCover: Uint8Array | null = null;
@@ -2973,8 +2981,9 @@ export class City {
       if (n >= abT.days) {
         const days = (this.abandoned.get(b.o)?.days ?? 0) + 1;
         if (days >= abT.collapseDays) {
-          // un edificio abbandonato da troppo tempo crolla (anche se storico)
-          this.rebuildQueue.push({ o: b.o, key: b.key, days: 8 });
+          // un edificio abbandonato da troppo tempo crolla e sparisce (anche se
+          // storico): non entra in coda di ricostruzione, che e' per incendi e
+          // disastri (altrimenti senza servizi crollerebbe e rinascerebbe in giro)
           this.bulldoze(b.o, true);
         } else {
           this.abandoned.set(b.o, { reason: !pOk ? 'No power' : 'No water', days });
@@ -3269,9 +3278,10 @@ export class City {
     s.garbageStored = storedCap > 0 ? Math.round((stored / storedCap) * 100) : 0;
     // effetto centro città: chi costruisce vicino al centro ha valore del terreno più alto
     const lvT = th.landValue;
+    const midR = Math.floor(MAP_H / 2), midC = Math.floor(MAP_W / 2);
     let avgDist = 0;
-    for (const i of this.zoneTiles) avgDist += Math.hypot(Math.floor(i / MAP_W) - 128, (i % MAP_W) - 128);
-    avgDist = this.zoneTiles.length ? avgDist / this.zoneTiles.length : 181;
+    for (const i of this.zoneTiles) avgDist += Math.hypot(Math.floor(i / MAP_W) - midR, (i % MAP_W) - midC);
+    avgDist = this.zoneTiles.length ? avgDist / this.zoneTiles.length : Math.hypot(midR, midC);
     const centerBonus = (1 - Math.min(1, avgDist / lvT.centerRadius)) * lvT.centerMax;
     const customLandmarks = buildings.reduce((a, b) => a + (b.customId !== undefined && b.bt.landmark ? 1 : 0), 0);
     // --- aura del quartiere (cap. 16): attrattiva di parchi, cultura e servizi

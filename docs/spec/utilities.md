@@ -5,13 +5,18 @@ Build Utilities pp. 50-53; Utilities Dept pp. 114-120; Utilities p. 264;
 Disasters pp. 386-407 (meltdown).
 
 ## Regole del manuale (riscritte con parole nostre)
-- **Elettricità**: edifici e zone **entro 5 tile** da un edificio alimentato
-  sono alimentati (catena); le **linee elettriche** portano energia a qualsiasi
-  distanza e irradiano 5 tile lungo il percorso; attraversano acqua e terreno,
-  non la montagna; niente linee sulla strada, e le strade non conducono energia.
-- **Acqua**: i tubi alimentati annaffiano **entro 7 tile** (non a catena);
-  torri dell'acqua ovunque; pompe: stazione di pompaggio vicino ad **acqua
-  dolce** (fiumi, laghi, stagni scavati) e alimentata; **trattamento acque**
+- **Elettricità**: ogni **centrale** alimenta **entro il suo raggio** (96 tile
+  carbone, petrolio, gas, nucleare, microonde e fusione; 80 solare; 60 eolico;
+  120 il reattore; 42 la torre dell'energia); gli altri edifici alimentati
+  accendono quelli e le zone **entro 5 tile** (catena); le **linee elettriche**
+  portano energia a qualsiasi distanza e irradiano 5 tile lungo il percorso;
+  attraversano acqua e terreno, non la montagna; niente linee sulla strada, e
+  le strade non conducono energia.
+- **Acqua**: le **torri dell'acqua** (40 tile), le **pompe** (54) e i
+  **dissalatori** (50) annaffiano **entro il loro raggio**; i tubi alimentati
+  annaffiano **entro 7 tile** (non a catena); pompe: stazione di pompaggio
+  vicino ad **acqua dolce** (fiumi, laghi, stagni scavati) e alimentata;
+  **trattamento acque**
   (1935) riduce l'inquinamento; **dissalazione** (1960) sul **mare**
   (`isSeaWater`) produce molta acqua, ma pompe e dissalatori rendono solo se
   alimentati; l'acqua non arriva alle zone a densità media o alta senza tubi.
@@ -50,8 +55,11 @@ Disasters pp. 386-407 (meltdown).
   `max(0,68; 1 − anni totali / 70 × 0,42)` e `età = max(0,25; 1 − anni di
   vita / vita × 0,75)` (fusione 80, nucleare 50, microonde 50, altre 45, reattore 200).
 - Energia: `powerRadius` 5 tile (catena fra edifici), `wireRadius` 5 tile
-  (alone di ogni linea alimentata; le linee conducono a qualsiasi distanza).
-  Acqua: `waterRadius` 7 tile dai tubi alimentati e dalle sorgenti.
+  (alone di ogni linea alimentata; le linee conducono a qualsiasi distanza);
+  centrali e torre dell'energia usano il loro raggio (`BALANCE.buildings`, la
+  stessa «Coverage radius» mostrata dal pannello dello strumento).
+  Acqua: `waterRadius` 7 tile dai tubi alimentati; torri, pompe e dissalatori
+  usano il loro raggio (40, 54, 50).
 - Inquinamento dell'acqua 0..1: `0,05 + industrie × 0,006 + inceneritori ×
   0,05 + discariche × 0,06 + termovalorizzatori × 0,04 − trattamento × 0,12 −
   parchi × 0,004`; pompe e dissalatori producono `× (1 − inquinamento × 0,4)`.
@@ -102,9 +110,11 @@ esiste, nel 2000 sì», «invenzioni: l'anno della città sblocca l'edificio
 (solare 1990)», «trucchi: boomtown alza i sussidi RCI e aggiunge 5.000 §».
 In WP-04 si aggiungono: «mare: il seed con l'opzione mare ha acqua salata e i
 laghi restano dolci», «dissalazione: sul mare si costruisce il dissalatore
-(1960), non la pompa», «elettricità: catena entro 5 tile», «elettricità: la
-linea elettrica porta corrente a distanza e irradia 5 tile», «acqua: i tubi
-annaffiano entro 7 tile (non a catena)», «trattamento acque», «inquinamento
+(1960), non la pompa», «elettricità: la centrale alimenta entro il suo raggio
+(zona a 50 sì, a 98 no)», «elettricità: catena fra edifici entro 5 tile»,
+«elettricità: la linea elettrica porta corrente a distanza e irradia 5 tile»,
+«acqua: la torre annaffia entro il suo raggio (40 tile) e i tubi entro 7 tile
+(non a catena)», «trattamento acque», «inquinamento
 acqua: la pompa sporca rende meno», «discarica: capacità 4 × 1.500 unità,
 stoccaggio, decomposizione e blocco della ruspa», «centrali: l'usura abbassa la
 produzione e il sovraccarico porta al blackout», «centrali: dopo 120 giorni di
