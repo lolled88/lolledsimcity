@@ -117,6 +117,60 @@ export const DETAILS = {
   bridgeShadow: 'rgba(8, 22, 40, 0.24)',
 } as const;
 
+/** Paesaggio (Fase 2): specie di alberi per ambiente, arbusti, canne, sabbia bagnata e neve. */
+export const LANDSCAPE = {
+  /** ombra a terra e tronco degli alberi */
+  treeShadow: 'rgba(10, 24, 36, 0.2)',
+  trunk: '#5f452c',
+  trunkShade: 'rgba(40, 22, 16, 0.42)',
+  /** quercia (prato e pianura): chioma a lobi */
+  oakDark: [58, 116, 64] as Rgb,
+  oakMid: [70, 128, 70] as Rgb,
+  oakLight: [82, 142, 78] as Rgb,
+  oakRim: [98, 156, 86] as Rgb,
+  oakGlint: 'rgba(224, 246, 196, 0.34)',
+  /** pino (bosco e colline): cono a tre piani */
+  pineDark: [44, 96, 64] as Rgb,
+  pineMid: [56, 110, 72] as Rgb,
+  pineLight: [72, 124, 82] as Rgb,
+  /** abete innevato (neve e quote alte): chioma scura e cappello di neve */
+  firDark: [40, 82, 62] as Rgb,
+  firMid: [52, 98, 74] as Rgb,
+  snowCap: 'rgba(246, 252, 255, 0.92)',
+  snowCapShade: 'rgba(190, 210, 230, 0.75)',
+  /** sequoia (colline e boschi alti): tronco altissimo e chioma stretta */
+  sequoiaTrunk: '#6e3f2c',
+  sequoiaDark: [58, 110, 68] as Rgb,
+  sequoiaLight: [79, 138, 86] as Rgb,
+  /** palma (spiagge e rive sabbiose): tronco curvo e foglie a ventaglio */
+  palmTrunk: '#8a6a44',
+  palmLeaf: [63, 127, 78] as Rgb,
+  palmLeafLight: [95, 158, 98] as Rgb,
+  /** arbusti sparsi sul prato */
+  bushDark: [46, 92, 58] as Rgb,
+  bushLight: [72, 122, 76] as Rgb,
+  /** sassi sulla roccia */
+  pebbleLight: 'rgba(255, 250, 238, 0.5)',
+  pebbleShade: 'rgba(76, 70, 62, 0.35)',
+  /** canne sulla riva (acqua accanto alla terra) */
+  reed: [86, 128, 72] as Rgb,
+  reedTip: 'rgba(150, 118, 78, 0.85)',
+  /** sabbia bagnata lungo la riva */
+  wetSand: 'rgba(150, 128, 92, 0.45)',
+  /** neve: croste chiare e in ombra delle dune del vento */
+  driftLight: 'rgba(255, 255, 255, 0.55)',
+  driftShade: 'rgba(150, 176, 204, 0.4)',
+  /** quote minime (passi di quota) per pino e sequoia */
+  pineStep: 3,
+  sequoiaStep: 5,
+  /** soglie di comparsa: abeti sulla neve, palme sulla sabbia, arbusti, canne, dune */
+  firChance: 0.78,
+  palmChance: 0.93,
+  bushChance: 0.965,
+  reedChance: 0.62,
+  driftChance: 0.55,
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */

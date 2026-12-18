@@ -131,6 +131,22 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   dell'impalcato);
   verifica visiva con anteprima di strade, vicoli ciechi, incroci e ponte.
 
+- **Incremento 5 — paesaggio (specie per ambiente, neve, rive)**: nuovo blocco
+  `LANDSCAPE` in `renderSpec.ts` (ombra e tronco degli alberi `rgba(10, 24, 36, 0.2)`
+  e `#5f452c`, palette di quercia, pino, abete, sequoia e palma, neve sugli abeti
+  `rgba(246, 252, 255, 0.92)` con ombra `rgba(190, 210, 230, 0.75)`, arbusti, sassi,
+  canne con punta `rgba(150, 118, 78, 0.85)`, sabbia bagnata `rgba(150, 128, 92, 0.45)`,
+  dune di neve chiare e in ombra, quote minime per pino (3) e sequoia (5), soglie di
+  comparsa per abeti, palme, arbusti, canne e dune); `iso.ts`: specie scelta per
+  ambiente — quercia sul prato, pino e sequoia nel bosco (sequoia sulle quote alte),
+  abete innevato sulla neve, palma sulla sabbia; arbusti sul prato, sassi sulla
+  roccia, dune e abeti sulla neve, canne lungo le rive, sabbia bagnata sulla
+  spiaggia accanto all'acqua. Test: «rendering: paesaggio (specie per ambiente,
+  neve sugli abeti, canne e sabbia bagnata)» in `tests/engine.test.ts` e cinque
+  verifiche «paesaggio: …» in `scenecheck.js` (pini e sequoie, abeti e dune, palme
+  e sabbia bagnata, canne, querce, arbusti e sassi); verifica visiva con anteprima
+  di prato, bosco, spiaggia con lago, roccia e neve.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -166,11 +182,15 @@ zone, lotti, animazioni, disastri, architetto e sostituzione.
 zoccolo, persiane, antenna, abbaino)», «rendering: ingressi e insegne del
 commercio (pensilina, porta, bordo luminoso, ombra)», «rendering: strisce di
 sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)», «rendering:
-marciapiedi e ombra dei ponti (cordolo, giunti dei lastroni, impalcato)».
+marciapiedi e ombra dei ponti (cordolo, giunti dei lastroni, impalcato)»,
+«rendering: paesaggio (specie per ambiente, neve sugli abeti, canne e sabbia
+bagnata)».
 `scenecheck.js` (Fase 2): verifiche «commercio: …» (ingressi in negozi, uffici e
 torri; insegne con bordo luminoso; antenna sugli uffici e sulle torri di
 pregio), «industria: …» (strisce di sicurezza, luci sulle ciminiere, insegne di
-pregio) e «strade: …» (giunti e cordolo negli angoli esposti, ombra
-dell'impalcato sull'acqua).
+pregio), «strade: …» (giunti e cordolo negli angoli esposti, ombra
+dell'impalcato sull'acqua) e «paesaggio: …» (pini e sequoie nel bosco, abeti
+innevati e dune, palme e sabbia bagnata, canne sulla riva, querce, arbusti e
+sassi).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

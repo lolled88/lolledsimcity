@@ -14,7 +14,7 @@ import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
-import { DETAILS, ISO, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
+import { DETAILS, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -866,6 +866,35 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         if (edge3) line(ctx, sx - ha, sy, sx, sy - hb);
         if (edge2) line(ctx, sx - ha, sy, sx, sy + hb);
         if (edge1) line(ctx, sx, sy + hb, sx + ha, sy);
+        // canne sulla riva: ciuffi con punta scura lungo gli archi di terra
+        if (edge0 || edge1 || edge2 || edge3) {
+          const corners: [number, number][] = [[sx, sy - hb], [sx + ha, sy], [sx, sy + hb], [sx - ha, sy]];
+          const edgePoint = (k: number, f: number) => {
+            const a = corners[k], b = corners[(k + 1) % 4];
+            const px = a[0] + (b[0] - a[0]) * f;
+            const py = a[1] + (b[1] - a[1]) * f;
+            return { x: sx + (px - sx) * 0.88, y: sy + (py - sy) * 0.88 };
+          };
+          const landEdges = [edge0, edge1, edge2, edge3];
+          ctx.strokeStyle = css(LANDSCAPE.reed);
+          ctx.lineWidth = Math.max(0.7, 1.1 * zoom);
+          for (let k = 0; k < 4; k++) {
+            if (!landEdges[k] || hash2i(c, r, 95 + k) <= LANDSCAPE.reedChance) continue;
+            for (const f of [0.35, 0.65]) {
+              const p = edgePoint(k, f);
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(p.x - 0.7 * zoom, p.y - 3 * zoom);
+              ctx.moveTo(p.x + 0.5 * zoom, p.y);
+              ctx.lineTo(p.x + 0.3 * zoom, p.y - 2.6 * zoom);
+              ctx.stroke();
+              ctx.fillStyle = LANDSCAPE.reedTip;
+              ctx.beginPath();
+              ctx.ellipse(p.x - 0.7 * zoom, p.y - 3.2 * zoom, Math.max(0.5, 0.8 * zoom), Math.max(1, 1.4 * zoom), 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
       } else {
         if (t === T.SNOW) ctx.fillStyle = pal.snowRamp[hk];
         else if (t === T.ROCK) ctx.fillStyle = pal.rockRamp[hk];
@@ -915,6 +944,19 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
               ctx.fill();
             }
           }
+          // flora del prato: albero isolato raro (specie per quota e vicinanza al bosco) e arbusti
+          if (showFlora) {
+            if (hash2i(c, r, 73) > 0.975) {
+              const nearForest = terrainR(R - 1, C) === T.FOREST || terrainR(R + 1, C) === T.FOREST ||
+                terrainR(R, C - 1) === T.FOREST || terrainR(R, C + 1) === T.FOREST;
+              const kind: TreeSpecies = step >= LANDSCAPE.sequoiaStep ? 'sequoia'
+                : nearForest || (step >= LANDSCAPE.pineStep && hash2i(c, r, 74) > 0.45) ? 'pine' : 'oak';
+              drawSpeciesTree(ctx, sx, sy, 6 * zoom, hash2i(c, r, 75), zoom, kind);
+            } else if (hash2i(c, r, 80) > LANDSCAPE.bushChance) {
+              // arbusto sparso sul prato
+              drawBush(ctx, sx + (hash2i(c, r, 81) - 0.5) * ha * 0.6, sy + (hash2i(c, r, 82) - 0.5) * hb * 0.5, 4.2 * zoom);
+            }
+          }
         } else if (t === T.ROCK) {
           ctx.strokeStyle = 'rgba(78, 74, 68, 0.35)';
           ctx.lineWidth = Math.max(1, 1.3 * zoom);
@@ -924,6 +966,21 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.fillStyle = 'rgba(255, 250, 238, 0.14)';
             diamond(ctx, sx, sy - hb * 0.15, ha * 0.5, hb * 0.4);
             ctx.fill();
+          }
+          // sassi sparsi sulla roccia: luce in alto e bordo in ombra sotto
+          if (hash2i(c, r, 91) > 0.55) {
+            const px = sx + (hash2i(c, r, 92) - 0.5) * ha * 0.6;
+            const py = sy + (hash2i(c, r, 93) - 0.5) * hb * 0.6;
+            const pw = Math.max(1, 1.8 * zoom), ph = Math.max(0.6, 1.1 * zoom);
+            ctx.fillStyle = LANDSCAPE.pebbleLight;
+            ctx.beginPath();
+            ctx.ellipse(px, py, pw, ph, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = LANDSCAPE.pebbleShade;
+            ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
+            ctx.beginPath();
+            ctx.ellipse(px, py, pw, ph, 0, 0.15, Math.PI - 0.15);
+            ctx.stroke();
           }
         } else if (t === T.SAND) {
           ctx.fillStyle = 'rgba(160, 138, 96, 0.4)';
@@ -940,6 +997,25 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.moveTo(rx - ha * 0.26, ry);
             ctx.quadraticCurveTo(rx, ry - hb * 0.3, rx + ha * 0.26, ry);
             ctx.stroke();
+          }
+          // sabbia bagnata lungo la riva (acqua accanto alla sabbia)
+          const wet = [
+            terrainR(R - 1, C), terrainR(R, C + 1), terrainR(R + 1, C), terrainR(R, C - 1),
+          ].map((nt) => nt === T.WATER || nt === T.RIVER);
+          if (wet.some(Boolean)) {
+            const corners: [number, number][] = [[sx, sy - hb], [sx + ha, sy], [sx, sy + hb], [sx - ha, sy]];
+            ctx.strokeStyle = LANDSCAPE.wetSand;
+            ctx.lineWidth = Math.max(1.6, 2.6 * zoom);
+            for (let k = 0; k < 4; k++) {
+              if (!wet[k]) continue;
+              const a = corners[k], b = corners[(k + 1) % 4];
+              line(ctx, sx + (a[0] - sx) * 0.9, sy + (a[1] - sy) * 0.9, sx + (b[0] - sx) * 0.9, sy + (b[1] - sy) * 0.9);
+            }
+          }
+          // palme sulle spiagge e sulle rive sabbiose
+          if (showFlora && hash2i(c, r, 83) > LANDSCAPE.palmChance) {
+            drawSpeciesTree(ctx, sx + (hash2i(c, r, 84) - 0.5) * ha * 0.4, sy + (hash2i(c, r, 85) - 0.5) * hb * 0.3,
+              6.2 * zoom, hash2i(c, r, 86), zoom, 'palm');
           }
         } else if (showTransport && t === T.HIGHWAY) {
           // autostrada regionale a 3 tile: due carreggiate, spartitraffico verde e guard-rail
@@ -1114,21 +1190,50 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         } else if (showFlora && (t === T.FOREST || t === T.TREES)) {
           const tx = sx + (hash2i(c, r, 51) - 0.5) * ha * 0.7;
           const ty = sy + (hash2i(c, r, 53) - 0.5) * hb * 0.5;
-          drawSpeciesTree(ctx, tx, ty, 7.5 * zoom, hash2i(c, r, 57), zoom);
-          if (t === T.FOREST || hash2i(c, r, 59) > 0.35) {
-            drawSpeciesTree(ctx, tx + ha * 0.34, ty + hb * 0.16, 5.6 * zoom, hash2i(c, r, 59), zoom);
+          // specie per ambiente: pino e sequoia nel bosco (sequoia sulle quote alte),
+          // quercia o pino sugli alberi sparsi
+          const forest = t === T.FOREST;
+          const tall = forest
+            ? hash2i(c, r, 56) > 0.78 || step >= LANDSCAPE.sequoiaStep
+            : step >= LANDSCAPE.sequoiaStep;
+          const kind: TreeSpecies = forest
+            ? (tall ? 'sequoia' : 'pine')
+            : tall ? 'sequoia' : step >= LANDSCAPE.pineStep && hash2i(c, r, 56) > 0.45 ? 'pine' : 'oak';
+          drawSpeciesTree(ctx, tx, ty, 7.5 * zoom, hash2i(c, r, 57), zoom, kind);
+          if (forest || hash2i(c, r, 59) > 0.35) {
+            const kind2: TreeSpecies = forest ? kind : kind === 'sequoia' ? 'pine' : kind;
+            drawSpeciesTree(ctx, tx + ha * 0.34, ty + hb * 0.16, 5.6 * zoom, hash2i(c, r, 59), zoom, kind2);
           }
-          if (t === T.FOREST && hash2i(c, r, 69) > 0.5) {
-            drawSpeciesTree(ctx, tx - ha * 0.36, ty + hb * 0.28, 5 * zoom, hash2i(c, r, 71), zoom);
+          if (forest && hash2i(c, r, 69) > 0.5) {
+            drawSpeciesTree(ctx, tx - ha * 0.36, ty + hb * 0.28, 5 * zoom, hash2i(c, r, 71), zoom, 'pine');
           }
-        } else if (showFlora && t === T.GRASS && hash2i(c, r, 73) > 0.975) {
-          drawSpeciesTree(ctx, sx, sy, 6 * zoom, hash2i(c, r, 75), zoom);
-        } else if (t === T.SNOW && hash2i(c, r, 77) > 0.8) {
-          // scintillio della neve
-          ctx.fillStyle = 'rgba(250, 254, 255, 0.85)';
-          ctx.beginPath();
-          ctx.arc(sx + (hash2i(c, r, 78) - 0.5) * ha * 0.7, sy + (hash2i(c, r, 79) - 0.5) * hb * 0.7, Math.max(0.7, 0.95 * zoom), 0, Math.PI * 2);
-          ctx.fill();
+        } else if (t === T.SNOW) {
+          // dune di neve: crosta chiara sul lato illuminato e in ombra su quello opposto
+          if (hash2i(c, r, 88) > LANDSCAPE.driftChance) {
+            ctx.strokeStyle = LANDSCAPE.driftLight;
+            ctx.lineWidth = Math.max(1, 1.4 * zoom);
+            ctx.beginPath();
+            ctx.moveTo(sx - ha * 0.4, sy - hb * 0.08);
+            ctx.quadraticCurveTo(sx - ha * 0.04, sy - hb * 0.42, sx + ha * 0.34, sy - hb * 0.1);
+            ctx.stroke();
+            ctx.strokeStyle = LANDSCAPE.driftShade;
+            ctx.beginPath();
+            ctx.moveTo(sx - ha * 0.28, sy + hb * 0.18);
+            ctx.quadraticCurveTo(sx + ha * 0.04, sy + hb * 0.42, sx + ha * 0.4, sy + hb * 0.12);
+            ctx.stroke();
+          }
+          // abeti innevati sparsi sulla neve
+          if (showFlora && hash2i(c, r, 89) > LANDSCAPE.firChance) {
+            drawSpeciesTree(ctx, sx + (hash2i(c, r, 90) - 0.5) * ha * 0.5, sy + (hash2i(c, r, 91) - 0.5) * hb * 0.4,
+              6.4 * zoom, hash2i(c, r, 92), zoom, 'fir');
+          }
+          if (hash2i(c, r, 77) > 0.8) {
+            // scintillio della neve
+            ctx.fillStyle = 'rgba(250, 254, 255, 0.85)';
+            ctx.beginPath();
+            ctx.arc(sx + (hash2i(c, r, 78) - 0.5) * ha * 0.7, sy + (hash2i(c, r, 79) - 0.5) * hb * 0.7, Math.max(0.7, 0.95 * zoom), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
@@ -2735,16 +2840,24 @@ function drawConnectionSign(
   ctx.restore();
 }
 
-/** Alberello stilizzato per le tile di bosco. */
-function drawLeafTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, h: number) {
-  ctx.fillStyle = 'rgba(10, 24, 36, 0.2)';
+/** Specie di albero del paesaggio, scelta per ambiente nel passaggio del terreno. */
+type TreeSpecies = 'oak' | 'pine' | 'fir' | 'sequoia' | 'palm';
+
+/** Ombra a terra comune a tutti gli alberi. */
+function drawTreeShadow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.fillStyle = LANDSCAPE.treeShadow;
   ctx.beginPath();
   ctx.ellipse(x + r * 0.7, y + r * 0.15, r * 0.9, r * 0.36, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#5f452c';
+}
+
+/** Quercia: chioma a lobi con luce in alto a sinistra (prato e pianura). */
+function drawLeafTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, h: number) {
+  drawTreeShadow(ctx, x, y, r);
+  ctx.fillStyle = LANDSCAPE.trunk;
   ctx.fillRect(x - r * 0.13, y - r * 0.7, r * 0.26, r * 0.75);
-  const g1: RGB = h > 0.5 ? [58, 116, 64] : [70, 128, 70];
-  const g2: RGB = h > 0.5 ? [82, 142, 78] : [98, 156, 86];
+  const g1: RGB = h > 0.5 ? LANDSCAPE.oakDark : LANDSCAPE.oakMid;
+  const g2: RGB = h > 0.5 ? LANDSCAPE.oakLight : LANDSCAPE.oakRim;
   ctx.fillStyle = css(g1);
   ctx.beginPath();
   ctx.arc(x, y - r * 1.15, r * 0.82, 0, Math.PI * 2);
@@ -2754,13 +2867,29 @@ function drawLeafTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: nu
   ctx.arc(x - r * 0.36, y - r * 0.95, r * 0.58, 0, Math.PI * 2);
   ctx.arc(x + r * 0.4, y - r * 0.9, r * 0.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(224, 246, 196, 0.34)';
+  ctx.fillStyle = LANDSCAPE.oakGlint;
   ctx.beginPath();
   ctx.arc(x - r * 0.2, y - r * 1.4, r * 0.28, 0, Math.PI * 2);
   ctx.fill();
 }
 
-/** Alberi di specie diverse: quercia, pino, sequoia, palma. */
+/** Arbusto: due lobi bassi sul prato. */
+function drawBush(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.fillStyle = LANDSCAPE.treeShadow;
+  ctx.beginPath();
+  ctx.ellipse(x + r * 0.5, y + r * 0.12, r * 0.86, r * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = css(LANDSCAPE.bushDark);
+  ctx.beginPath();
+  ctx.arc(x, y - r * 0.3, r * 0.78, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = css(LANDSCAPE.bushLight);
+  ctx.beginPath();
+  ctx.arc(x - r * 0.3, y - r * 0.52, r * 0.44, 0, Math.PI * 2);
+  ctx.arc(x + r * 0.32, y - r * 0.34, r * 0.36, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 /** Albero gigante: la sequoia cresciuta ricliccando l'albero piantato. */
 function drawGiantTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, hash: number, zoom: number) {
   void zoom;
@@ -2800,22 +2929,18 @@ function drawGiantTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: n
   ctx.fill();
 }
 
-function drawSpeciesTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, hash: number, zoom: number) {
-  const kind = Math.floor(hash * 4);
-  if (kind === 0) {
+/** Alberi di specie diverse: quercia, pino, abete innevato, sequoia, palma. */
+function drawSpeciesTree(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, hash: number, zoom: number, species: TreeSpecies) {
+  if (species === 'oak') {
     drawLeafTree(ctx, x, y, r, hash);
     return;
   }
-  // ombra
-  ctx.fillStyle = 'rgba(10, 24, 36, 0.2)';
-  ctx.beginPath();
-  ctx.ellipse(x + r * 0.7, y + r * 0.15, r * 0.9, r * 0.36, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (kind === 1) {
-    // pino: chioma a cono a tre piani
-    ctx.fillStyle = '#5f452c';
+  drawTreeShadow(ctx, x, y, r);
+  if (species === 'pine') {
+    // pino: tronco corto e chioma a cono a tre piani
+    ctx.fillStyle = LANDSCAPE.trunk;
     ctx.fillRect(x - r * 0.12, y - r * 0.9, r * 0.24, r * 0.95);
-    const greens: RGB[] = [[44, 96, 64], [56, 110, 72], [72, 124, 82]];
+    const greens: RGB[] = [LANDSCAPE.pineDark, LANDSCAPE.pineMid, LANDSCAPE.pineLight];
     for (let k = 0; k < 3; k++) {
       ctx.fillStyle = css(greens[k]);
       const w = r * (0.86 - k * 0.2);
@@ -2830,30 +2955,61 @@ function drawSpeciesTree(ctx: CanvasRenderingContext2D, x: number, y: number, r:
     }
     return;
   }
-  if (kind === 2) {
+  if (species === 'fir') {
+    // abete innevato: cono stretto a tre piani con cappello di neve
+    ctx.fillStyle = LANDSCAPE.trunk;
+    ctx.fillRect(x - r * 0.11, y - r * 0.7, r * 0.22, r * 0.75);
+    const firs: RGB[] = [LANDSCAPE.firDark, LANDSCAPE.firMid, LANDSCAPE.firMid];
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = css(firs[k]);
+      const w = r * (0.72 - k * 0.18);
+      const top = y - r * (1.05 + k * 0.5);
+      const bot = y - r * (0.6 + k * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x + w, bot);
+      ctx.quadraticCurveTo(x, bot + r * 0.16, x - w, bot);
+      ctx.closePath();
+      ctx.fill();
+      // cappello di neve sul lato illuminato e ombra sul lato destro
+      ctx.fillStyle = LANDSCAPE.snowCap;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x - w * 0.62, (top + bot) / 2 + r * 0.06);
+      ctx.quadraticCurveTo(x - w * 0.2, top + r * 0.28, x, top + r * 0.14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = LANDSCAPE.snowCapShade;
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.34, bot - r * 0.06, w * 0.4, r * 0.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  if (species === 'sequoia') {
     // sequoia: tronco altissimo e chioma stretta
-    ctx.fillStyle = '#6e3f2c';
+    ctx.fillStyle = LANDSCAPE.sequoiaTrunk;
     ctx.fillRect(x - r * 0.2, y - r * 2.4, r * 0.4, r * 2.45);
-    ctx.fillStyle = 'rgba(40, 22, 16, 0.4)';
+    ctx.fillStyle = LANDSCAPE.trunkShade;
     ctx.fillRect(x + r * 0.04, y - r * 2.4, r * 0.16, r * 2.45);
-    ctx.fillStyle = '#3a6e44';
+    ctx.fillStyle = css(LANDSCAPE.sequoiaDark);
     ctx.beginPath();
     ctx.ellipse(x, y - r * 2.35, r * 0.7, r * 1.1, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#4f8a56';
+    ctx.fillStyle = css(LANDSCAPE.sequoiaLight);
     ctx.beginPath();
     ctx.ellipse(x - r * 0.22, y - r * 2.6, r * 0.36, r * 0.7, 0, 0, Math.PI * 2);
     ctx.fill();
     return;
   }
   // palma: tronco curvo e foglie a ventaglio
-  ctx.strokeStyle = '#8a6a44';
+  ctx.strokeStyle = LANDSCAPE.palmTrunk;
   ctx.lineWidth = Math.max(1.2, r * 0.22);
   ctx.beginPath();
   ctx.moveTo(x, y);
   ctx.quadraticCurveTo(x + r * 0.35, y - r * 0.9, x + r * 0.2, y - r * 1.8);
   ctx.stroke();
-  ctx.fillStyle = '#3f7f4e';
+  ctx.fillStyle = css(LANDSCAPE.palmLeaf);
   for (let k = 0; k < 6; k++) {
     const a = (k * Math.PI * 2) / 6 + 0.3;
     const ex = x + r * 0.2 + Math.cos(a) * r * 1.05;
@@ -2865,7 +3021,7 @@ function drawSpeciesTree(ctx: CanvasRenderingContext2D, x: number, y: number, r:
     ctx.closePath();
     ctx.fill();
   }
-  ctx.fillStyle = '#5f9e62';
+  ctx.fillStyle = css(LANDSCAPE.palmLeafLight);
   ctx.beginPath();
   ctx.arc(x + r * 0.2, y - r * 1.8, r * 0.2, 0, Math.PI * 2);
   ctx.fill();

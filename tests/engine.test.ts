@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  DETAILS, ISO, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  DETAILS, ISO, LANDSCAPE, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4829,6 +4829,18 @@ async function main() {
       alphaOf(DETAILS.bridgeShadow) === 0.24 && SHADOW.offsetX > 0 && SHADOW.offsetY > 0 &&
       luminance(PALETTE.sidewalk) > luminance(PALETTE.curb),
       DETAILS);
+    check('rendering: paesaggio (specie per ambiente, neve sugli abeti, canne e sabbia bagnata)',
+      alphaOf(LANDSCAPE.treeShadow) === 0.2 && alphaOf(LANDSCAPE.trunkShade) === 0.42 &&
+      alphaOf(LANDSCAPE.snowCap) === 0.92 && alphaOf(LANDSCAPE.snowCapShade) === 0.75 &&
+      luminance(LANDSCAPE.oakMid) > luminance(LANDSCAPE.pineDark) &&
+      luminance(LANDSCAPE.sequoiaLight) > luminance(LANDSCAPE.sequoiaDark) &&
+      luminance(LANDSCAPE.bushLight) > luminance(LANDSCAPE.bushDark) &&
+      luminance(LANDSCAPE.palmLeafLight) > luminance(LANDSCAPE.palmLeaf) &&
+      LANDSCAPE.pineStep < LANDSCAPE.sequoiaStep && LANDSCAPE.firChance > 0.5 && LANDSCAPE.firChance < 1 &&
+      LANDSCAPE.palmChance > LANDSCAPE.firChance && LANDSCAPE.bushChance > LANDSCAPE.palmChance &&
+      LANDSCAPE.reedChance > 0.5 && LANDSCAPE.reedChance < 1 && LANDSCAPE.driftChance > 0 && LANDSCAPE.driftChance < 1 &&
+      alphaOf(LANDSCAPE.wetSand) === 0.45 && alphaOf(LANDSCAPE.reedTip) === 0.85,
+      LANDSCAPE);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&
