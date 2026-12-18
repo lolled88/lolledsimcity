@@ -103,6 +103,19 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   `tests/engine.test.ts` e tre verifiche «commercio: …» in `scenecheck.js`;
   verifica visiva con anteprima di negozi, uffici e torri.
 
+- **Incremento 3 — industria (capannoni, fabbriche e impianti)**: nuovo blocco
+  `DETAILS` per le strisce di sicurezza (`hazardYellow` `#e8c23a`, `hazardDark`
+  `rgba(36, 34, 30, 0.9)`, 4 strisce, alte 2,2 px); `sprites.ts`: helper
+  `hazardStripes` sopra ogni portone di carico e sui portoni grandi delle
+  fabbriche (stile 4 e officina stile 6 dei capannoni), zoccolo su tutti i
+  capannoni, le fabbriche e gli impianti, insegne con bordo luminoso sui
+  capannoni di pregio (stili 0, 1, 3, 6, 7) e sulle fabbriche di pregio (stili
+  0, 1, 4, 6, 7), luce rossa di segnalazione in cima alle ciminiere di
+  fabbriche e impianti (anche su sfere, silos, torri e altoforno dove non c'è
+  una ciminiera). Test: «rendering: strisce di sicurezza industriali» in
+  `tests/engine.test.ts` e tre verifiche «industria: …» in `scenecheck.js`;
+  verifica visiva con anteprima di capannoni, fabbriche e impianti.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -136,9 +149,11 @@ antenna, abbaino, zoccolo), oltre alle verifiche esistenti su strade, sprite,
 zone, lotti, animazioni, disastri, architetto e sostituzione.
 `tests/engine.test.ts` (Fase 2): «rendering: dettagli delle case (gronda, colmo,
 zoccolo, persiane, antenna, abbaino)», «rendering: ingressi e insegne del
-commercio (pensilina, porta, bordo luminoso, ombra)».
+commercio (pensilina, porta, bordo luminoso, ombra)», «rendering: strisce di
+sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)».
 `scenecheck.js` (Fase 2): verifiche «commercio: …» (ingressi in negozi, uffici e
 torri; insegne con bordo luminoso; antenna sugli uffici e sulle torri di
+pregio) e «industria: …» (strisce di sicurezza, luci sulle ciminiere, insegne di
 pregio).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

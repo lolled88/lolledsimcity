@@ -1529,7 +1529,23 @@ function officeTower(g: G, ha: number, hb: number, v: number) {
 //  INDUSTRIALE
 // ============================================================================
 
+/** Strisce di sicurezza gialle e scure sopra un portone o una banchina industriale. */
+function hazardStripes(g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, t0: number, t1: number, v0: number) {
+  const n = DETAILS.hazardStripes;
+  const d = (t1 - t0) / n;
+  const dv = DETAILS.hazardStripeHeight / Math.max(1, h);
+  for (let k = 0; k < n; k++) {
+    g.fillStyle = k % 2 === 0 ? DETAILS.hazardYellow : DETAILS.hazardDark;
+    quad(g, [
+      facePoint(1, cx, cyBase, ha, hb, h, t0 + d * k, v0), facePoint(1, cx, cyBase, ha, hb, h, t0 + d * (k + 1), v0),
+      facePoint(1, cx, cyBase, ha, hb, h, t0 + d * (k + 1), v0 + dv), facePoint(1, cx, cyBase, ha, hb, h, t0 + d * k, v0 + dv),
+    ]);
+    g.fill();
+  }
+}
+
 /** Magazzini e capannoni (livello 1): 8 stili x 2 fasce di pregio. */
+
 function warehouse(g: G, ha: number, hb: number, v: number) {
   const style = v % 8;
   const rich = v >= 8;
@@ -1538,6 +1554,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.14) => ({
     dark: [92, 108, 122] as RGB, lit: [255, 234, 170] as RGB, litChance: 0.3, seed, padT: 0.1, padV,
   });
+  const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
   plinth(g, ha, hb, [190, 182, 162], 0.95);
   const dock = (cx: number, cyBase: number, bha: number, bhb: number, h: number, count = 2) => {
     for (let k = 0; k < count; k++) {
@@ -1548,13 +1565,14 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
         facePoint(1, cx, cyBase, bha, bhb, h, t + 0.2, 1), facePoint(1, cx, cyBase, bha, bhb, h, t, 1),
       ]);
       g.fill();
+      hazardStripes(g, cx, cyBase, bha, bhb, h, t, t + 0.2, 0.34);
     }
   };
   if (style === 0) {
     // capannone con tetto a dente di sega
     const bha = ha * 0.86, bhb = hb * 0.86, h = 14;
     shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     for (let k = 0; k < 2; k++) {
       const ox = -bha * 0.5 + k * bha * 0.55;
       g.fillStyle = css(shade(roof, 1.1 - k * 0.14));
@@ -1565,11 +1583,12 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     windowGrid(g, 0, 0, bha, bhb, h, 4, 1, winOpts(4, 1, v + 6));
     cylinder(g, -bha * 0.62, 0, 5, 12, [172, 176, 180], { cap: [198, 202, 206] });
     smallTruck(g, ha * 0.52, hb * 0.28, v);
+    if (rich) signBoard(g, bha * 0.14, cyTop - 8.5, 18, 5.5, [214, 142, 52]);
   } else if (style === 1) {
     // magazzino con banchina di carico e camion
     const bha = ha * 0.78, bhb = hb * 0.86, h = 17;
     shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, -ha * 0.08, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.08, 0, bha, bhb, h, body, { foundation: baseCol });
     // pensilina di carico
     g.fillStyle = css(shade(roof, 0.9));
     quad(g, [[ha * 0.28, cyTop + hb * 0.4], [ha * 0.9, cyTop + hb * 0.7], [ha * 0.9, cyTop + hb * 0.7 + 3], [ha * 0.28, cyTop + hb * 0.4 + 3]]);
@@ -1583,6 +1602,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     dock(-ha * 0.08, 0, bha, bhb, h, 3);
     windowGrid(g, -ha * 0.08, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 3));
     smallTruck(g, ha * 0.66, hb * 0.4, v + 1);
+    if (rich) signBoard(g, -ha * 0.08, cyTop - 9, 18, 6, [58, 124, 190]);
   } else if (style === 2) {
     // deposito cisterne (tank farm)
     shadowDiamond(g, 6, 2, ha * 0.84, hb * 0.84);
@@ -1604,7 +1624,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     // magazzino con silo
     const bha = ha * 0.62, bhb = hb * 0.8, h = 13;
     shadowDiamond(g, h * 0.4, h * 0.1, ha * 0.88, hb * 0.88);
-    const cyTop = drawBox(g, -ha * 0.2, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.2, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.2, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 5));
     gableRoof(g, -ha * 0.2, cyTop, bha * 1.04, bhb * 1.04, 7, roof, false);
     const sx = ha * 0.42, sy = hb * 0.16;
@@ -1612,6 +1632,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     g.fillStyle = css(shade(body, 0.9));
     g.fillRect(sx - 2, sy - 14, 4, 14);
     cylinder(g, sx + 12, sy + 4, 7, 18, [176, 182, 186], { cap: [110, 116, 122] });
+    if (rich) signBoard(g, -ha * 0.2, cyTop - 8, 16, 5.5, [58, 152, 104]);
   } else if (style === 4) {
     // deposito rottami con gru e container
     fillDiamond(g, 0, 0, ha * 0.9, hb * 0.9, 'rgba(160, 152, 134, 0.95)');
@@ -1638,7 +1659,7 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
     // piccola officina con porta a soffietto
     const bha = ha * 0.7, bhb = hb * 0.7, h = 12;
     shadowDiamond(g, 5, 1.4, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.06, 0, bha, bhb, h, body, { foundation: baseCol });
     gableRoof(g, -ha * 0.06, cyTop, bha * 1.05, bhb * 1.05, 6, roof, true);
     g.fillStyle = 'rgba(60, 66, 74, 0.9)';
     quad(g, [
@@ -1646,16 +1667,19 @@ function warehouse(g: G, ha: number, hb: number, v: number) {
       facePoint(1, -ha * 0.06, 0, bha, hb * 0.7, h, 0.7, 1), facePoint(1, -ha * 0.06, 0, bha, hb * 0.7, h, 0.3, 1),
     ]);
     g.fill();
+    hazardStripes(g, -ha * 0.06, 0, bha, hb * 0.7, h, 0.3, 0.7, 0.28);
     smallTruck(g, ha * 0.5, hb * 0.34, v + 3);
+    if (rich) signBoard(g, -ha * 0.06, cyTop - 8, 16, 5.5, [214, 74, 62]);
   } else {
     // cella frigorifera con unità sul tetto
     const bha = ha * 0.8, bhb = hb * 0.76, h = 18;
     shadowDiamond(g, h * 0.4, h * 0.1, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, mixc(body, [226, 230, 234], 0.35));
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, mixc(body, [226, 230, 234], 0.35), { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 1, winOpts(4, 1, v + 8));
     // unità refrigeranti sul tetto
     for (const ox of [-bha * 0.4, 0, bha * 0.4]) drawBox(g, ox, cyTop + 2, 6, 4, 4, [176, 190, 200], { top: [140, 154, 164] });
     dock(0, 0, bha, bhb, h);
+    if (rich) signBoard(g, 0, cyTop - 9, 18, 6, [182, 116, 58]);
   }
 }
 
@@ -1675,6 +1699,7 @@ function factory(g: G, ha: number, hb: number, v: number) {
   const body = bodies[style];
   const roofList: RGB[] = [[104, 104, 100], [92, 100, 108], [116, 100, 88], [96, 112, 104], [110, 104, 96], [88, 104, 112], [118, 108, 96], [100, 110, 102]];
   const roof = roofList[(style + (rich ? 2 : 0)) % 8];
+  const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
   plinth(g, ha, hb, [184, 176, 156], 0.95);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.1) => ({
     dark: [70, 92, 112] as RGB, lit: [255, 226, 150] as RGB, litChance: 0.38, seed, padT: 0.08, padV,
@@ -1682,22 +1707,26 @@ function factory(g: G, ha: number, hb: number, v: number) {
   const stack = (x: number, yBase: number, rx: number, hh: number) => {
     cylinder(g, x, yBase, rx, hh, [136, 92, 80], { bands: true, cap: [60, 50, 48] });
     smoke(g, x, yBase - hh - 4, rx * 1.4);
+    // luce di segnalazione in cima alla ciminiera
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(x, yBase - hh - 1.2, 1.5, 0, Math.PI * 2); g.fill();
   };
   if (style === 0) {
     // opificio in mattoni con due ciminiere
     const bha = ha * 0.86, bhb = hb * 0.86, h = 22;
     shadowDiamond(g, 20, 6, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof });
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { top: roof, foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 3, winOpts(4, 3, v + 8));
     gableRoof(g, 0, cyTop, bha * 1.02, bhb * 1.02, 8, roof, v % 2 === 0);
     stack(bha * 0.5, cyTop + 2, 5, 30);
     stack(bha * 0.18, cyTop + 4, 4, 22);
     cylinder(g, -bha * 0.52, 0, 8, 16, [190, 196, 200], { cap: [214, 220, 224] });
+    if (rich) signBoard(g, -bha * 0.1, cyTop - 10, 20, 6, [214, 142, 52]);
   } else if (style === 1) {
     // stabilimento in metallo con denti di sega
     const bha = ha * 0.88, bhb = hb * 0.82, h = 18;
     shadowDiamond(g, 18, 5, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     for (let k = 0; k < 3; k++) {
       const ox = -bha * 0.62 + k * bha * 0.42;
       g.fillStyle = css(shade(roof, 1.12 - k * 0.08));
@@ -1706,11 +1735,12 @@ function factory(g: G, ha: number, hb: number, v: number) {
     }
     windowGrid(g, 0, 0, bha, bhb, h, 5, 2, winOpts(5, 2, v + 5));
     stack(-bha * 0.5, cyTop + 4, 4.6, 26);
+    if (rich) signBoard(g, bha * 0.1, cyTop - 8, 18, 5.5, [58, 124, 190]);
   } else if (style === 2) {
     // impianto chimico con serbatoi sferici
     const bha = ha * 0.6, bhb = hb * 0.8, h = 14;
     shadowDiamond(g, 6, 2, ha * 0.84, hb * 0.86);
-    const cyTop = drawBox(g, -ha * 0.22, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.22, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.22, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 6));
     // sfere
     for (const [ox, oy, r] of [[ha * 0.3, -hb * 0.24, 9], [ha * 0.5, hb * 0.16, 7.5], [ha * 0.1, hb * 0.4, 6.5]] as [number, number, number][]) {
@@ -1728,12 +1758,15 @@ function factory(g: G, ha: number, hb: number, v: number) {
     g.lineWidth = 1.8;
     linef(g, [-ha * 0.1, hb * 0.1], [ha * 0.3, -hb * 0.2]);
     linef(g, [ha * 0.3, -hb * 0.2], [ha * 0.5, hb * 0.16]);
+    // luce di segnalazione sulla sfera più alta
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(ha * 0.3, -hb * 0.24 - 10.5, 1.5, 0, Math.PI * 2); g.fill();
     void cyTop;
   } else if (style === 3) {
     // fonderia con bagliore del forno
     const bha = ha * 0.84, bhb = hb * 0.86, h = 24;
     shadowDiamond(g, 22, 6, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, shade(body, 0.92), { top: roof });
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, shade(body, 0.92), { top: roof, foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 2, winOpts(4, 2, v + 9));
     // porta del forno con bagliore
     g.fillStyle = '#1e1a16';
@@ -1749,22 +1782,24 @@ function factory(g: G, ha: number, hb: number, v: number) {
     // stabilimento di montaggio con grande capannone
     const bha = ha * 0.9, bhb = hb * 0.86, h = 20;
     shadowDiamond(g, 20, 6, bha * 1.06, bhb * 1.06);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     g.fillStyle = 'rgba(60, 66, 74, 0.9)';
     quad(g, [
       facePoint(1, 0, 0, bha, bhb, h, 0.3, 0.3), facePoint(1, 0, 0, bha, bhb, h, 0.7, 0.3),
       facePoint(1, 0, 0, bha, bhb, h, 0.7, 1), facePoint(1, 0, 0, bha, bhb, h, 0.3, 1),
     ]);
     g.fill();
+    hazardStripes(g, 0, 0, bha, bhb, h, 0.3, 0.7, 0.26);
     windowGrid(g, 0, 0, bha, bhb, h, 6, 1, winOpts(6, 1, v + 11, 0.12));
     drawBox(g, 0, cyTop, bha * 0.94, bhb * 0.94, 2.2, shade(body, 1.06), { top: roof });
     stack(bha * 0.66, cyTop + 2, 4.4, 26);
     smallTruck(g, ha * 0.5, hb * 0.42, v);
+    if (rich) signBoard(g, -bha * 0.1, cyTop - 9, 20, 6, [214, 74, 62]);
   } else if (style === 5) {
     // segheria con cataste di tronchi
     const bha = ha * 0.64, bhb = hb * 0.8, h = 15;
     shadowDiamond(g, 8, 2, ha * 0.88, hb * 0.88);
-    const cyTop = drawBox(g, -ha * 0.24, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, -ha * 0.24, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, -ha * 0.24, 0, bha, bhb, h, 3, 1, winOpts(3, 1, v + 12));
     gableRoof(g, -ha * 0.24, cyTop, bha * 1.05, bhb * 1.05, 7, roof, false);
     // tronchi impilati
@@ -1780,20 +1815,24 @@ function factory(g: G, ha: number, hb: number, v: number) {
     // stabilimento alimentare con silos e camion
     const bha = ha * 0.7, bhb = hb * 0.84, h = 19;
     shadowDiamond(g, 18, 5, ha * 0.88, hb * 0.88);
-    const cyTop = drawBox(g, -ha * 0.14, 0, bha, bhb, h, body, { top: roof });
+    const cyTop = drawBox(g, -ha * 0.14, 0, bha, bhb, h, body, { top: roof, foundation: baseCol });
     windowGrid(g, -ha * 0.14, 0, bha, bhb, h, 4, 2, winOpts(4, 2, v + 13));
     for (const [ox, oy] of [[ha * 0.4, -hb * 0.2], [ha * 0.56, hb * 0.12]] as [number, number][]) cylinder(g, ox, oy, 7, 22, [206, 210, 214], { cap: [172, 178, 184] });
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(ha * 0.4, -hb * 0.2 - 23.4, 1.5, 0, Math.PI * 2); g.fill();
     smallTruck(g, ha * 0.5, hb * 0.44, v + 2);
+    if (rich) signBoard(g, -ha * 0.14, cyTop - 9, 18, 6, [58, 152, 104]);
     void cyTop;
   } else {
     // tessitura con tetto a due falde e abbaini
     const bha = ha * 0.74, bhb = hb * 0.84, h = 20;
     shadowDiamond(g, 18, 5, ha * 0.88, hb * 0.88);
-    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body);
+    const cyTop = drawBox(g, 0, 0, bha, bhb, h, body, { foundation: baseCol });
     windowGrid(g, 0, 0, bha, bhb, h, 4, 3, winOpts(4, 3, v + 14));
     gableRoof(g, 0, cyTop, bha * 1.04, bhb * 1.04, 9, roof, true);
     for (const ox of [-bha * 0.36, bha * 0.36]) drawBox(g, ox, cyTop - 4, 5, 3.4, 5, shade(body, 1.04), { top: roof });
     stack(bha * 0.2, cyTop + 2, 4, 26);
+    if (rich) signBoard(g, -bha * 0.1, cyTop - 9, 18, 5.5, [182, 116, 58]);
   }
 }
 
@@ -1803,6 +1842,7 @@ function plant(g: G, ha: number, hb: number, v: number) {
   const rich = v >= 8;
   const bodies: RGB[] = [[154, 150, 142], [170, 142, 112], [128, 134, 142], [160, 152, 130], [142, 160, 150], [176, 158, 122], [134, 144, 136], [166, 134, 100]];
   const body = bodies[style];
+  const baseCol = mixc(body, DETAILS.foundationColor, DETAILS.foundationMix);
   plinth(g, ha, hb, [178, 172, 156], 0.95);
   const winOpts = (cols: number, rows: number, seed: number, padV = 0.12) => ({
     dark: [76, 96, 114] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.4, seed, padT: 0.1, padV,
@@ -1810,6 +1850,9 @@ function plant(g: G, ha: number, hb: number, v: number) {
   const stack = (x: number, yBase: number, rx: number, hh: number) => {
     cylinder(g, x, yBase, rx, hh, [140, 96, 84], { bands: true, cap: [56, 50, 48] });
     smoke(g, x, yBase - hh - 6, rx * 1.5);
+    // luce di segnalazione in cima alla ciminiera
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(x, yBase - hh - 1.4, 1.6, 0, Math.PI * 2); g.fill();
   };
   const sawRoof = (x: number, yTop: number, n: number, step: number) => {
     for (let k = 0; k < n; k++) {
@@ -1822,13 +1865,15 @@ function plant(g: G, ha: number, hb: number, v: number) {
   if (style === 0) {
     // raffineria con torri e tubazioni
     shadowDiamond(g, 8, 2.4, ha * 0.86, hb * 0.86);
-    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.62, hb * 0.62, 20, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.62, hb * 0.62, 20, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, -ha * 0.2, 0, ha * 0.62, hb * 0.62, 20, 3, 2, winOpts(3, 2, v + 2));
     if (rich) drawBox(g, -ha * 0.52, -hb * 0.34, ha * 0.3, hb * 0.3, 12, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });
     drawBox(g, ha * 0.46, hb * 0.2, ha * 0.26, hb * 0.26, 11, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });
     for (const [ox, oy, r, hh] of [[ha * 0.3, -hb * 0.3, 7, 34], [ha * 0.56, -hb * 0.06, 6, 26], [ha * 0.08, -hb * 0.46, 5, 22]] as [number, number, number, number][]) {
       cylinder(g, ox, oy, r, hh, [186, 192, 196], { cap: [214, 220, 224], bands: true });
     }
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(ha * 0.3, -hb * 0.3 - 35.4, 1.6, 0, Math.PI * 2); g.fill();
     // tubazioni e torcia
     g.strokeStyle = 'rgba(150, 156, 164, 0.95)';
     g.lineWidth = 2;
@@ -1843,7 +1888,7 @@ function plant(g: G, ha: number, hb: number, v: number) {
   } else if (style === 1) {
     // grande opificio con tre ciminiere
     shadowDiamond(g, 8, 2.4, ha * 0.88, hb * 0.88);
-    const t1 = drawBox(g, 0, 0, ha * 0.84, hb * 0.8, 22, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, 0, 0, ha * 0.84, hb * 0.8, 22, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, 0, 0, ha * 0.84, hb * 0.8, 22, 5, 2, winOpts(5, 2, v + 4));
     sawRoof(0, t1, 3, ha * 0.28);
     stack(-ha * 0.56, t1 + 3, 4.8, 36);
@@ -1852,7 +1897,7 @@ function plant(g: G, ha: number, hb: number, v: number) {
   } else if (style === 2) {
     // impianto chimico con sfere e torri di distillazione
     shadowDiamond(g, 6, 2, ha * 0.86, hb * 0.86);
-    const t1 = drawBox(g, -ha * 0.3, -hb * 0.1, ha * 0.4, hb * 0.5, 18, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, -ha * 0.3, -hb * 0.1, ha * 0.4, hb * 0.5, 18, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, -ha * 0.3, -hb * 0.1, ha * 0.4, hb * 0.5, 18, 2, 2, winOpts(2, 2, v + 6));
     for (const [ox, oy, r] of [[ha * 0.2, -hb * 0.2, 10], [ha * 0.46, hb * 0.14, 8], [ha * 0.04, hb * 0.42, 7]] as [number, number, number][]) {
       const gr = g.createRadialGradient(ox - r * 0.3, oy - r * 0.5, r * 0.2, ox, oy, r);
@@ -1865,13 +1910,15 @@ function plant(g: G, ha: number, hb: number, v: number) {
       g.fillRect(ox - 1.4, oy + r - 1, 2.8, 6);
     }
     cylinder(g, ha * 0.56, -hb * 0.4, 6, 30, [186, 192, 196], { cap: [214, 220, 224], bands: true });
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(ha * 0.56, -hb * 0.4 - 31.5, 1.6, 0, Math.PI * 2); g.fill();
     cylinder(g, -ha * 0.62, hb * 0.1, 4.5, 34, [160, 104, 90], { bands: true, cap: [56, 50, 48] });
     smoke(g, -ha * 0.62, hb * 0.1 - 40, 7);
     void t1;
   } else if (style === 3) {
     // acciaieria con altoforno
     shadowDiamond(g, 8, 2.4, ha * 0.86, hb * 0.86);
-    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.56, hb * 0.62, 18, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.56, hb * 0.62, 18, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, -ha * 0.2, 0, ha * 0.56, hb * 0.62, 18, 3, 2, winOpts(3, 2, v + 8));
     // altoforno a torre con incamiciatura
     cylinder(g, ha * 0.36, hb * 0.2, 11, 40, [150, 104, 90], { bands: true, cap: [70, 60, 56] });
@@ -1880,6 +1927,8 @@ function plant(g: G, ha: number, hb: number, v: number) {
     for (let k = 0; k < 3; k++) linef(g, [ha * 0.12, hb * 0.02 - k * 9], [ha * 0.6, hb * 0.36 - k * 9]);
     g.fillStyle = 'rgba(255, 160, 70, 0.85)';
     g.beginPath(); g.arc(ha * 0.36, hb * 0.2 - 42, 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(ha * 0.36, hb * 0.2 - 46.4, 1.6, 0, Math.PI * 2); g.fill();
     smoke(g, ha * 0.36, hb * 0.2 - 48, 8);
     void t1;
   } else if (style === 4) {
@@ -1896,13 +1945,15 @@ function plant(g: G, ha: number, hb: number, v: number) {
     linef(g, [-ha * 0.36, 0], [-ha * 0.02, hb * 0.22]);
     linef(g, [-ha * 0.02, hb * 0.22], [ha * 0.32, hb * 0.04]);
     // edificio uffici
-    const t1 = drawBox(g, ha * 0.5, -hb * 0.4, ha * 0.22, hb * 0.22, 12, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, ha * 0.5, -hb * 0.4, ha * 0.22, hb * 0.22, 12, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, ha * 0.5, -hb * 0.4, ha * 0.22, hb * 0.22, 12, 2, 2, winOpts(2, 2, v + 10, 0.16));
+    g.fillStyle = DETAILS.antennaTip;
+    g.beginPath(); g.arc(ha * 0.5, t1 - 1.4, 1.5, 0, Math.PI * 2); g.fill();
     void t1;
   } else if (style === 5) {
     // cementificio con silos e nastro
     shadowDiamond(g, 8, 2.4, ha * 0.88, hb * 0.88);
-    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.6, hb * 0.62, 15, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, -ha * 0.2, 0, ha * 0.6, hb * 0.62, 15, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, -ha * 0.2, 0, ha * 0.6, hb * 0.62, 15, 3, 1, winOpts(3, 1, v + 12));
     for (const [ox, oy, r, hh] of [[ha * 0.34, -hb * 0.26, 7, 34], [ha * 0.56, -hb * 0.02, 6, 28], [ha * 0.14, -hb * 0.42, 5.5, 24]] as [number, number, number, number][]) {
       cylinder(g, ox, oy, r, hh, [200, 204, 208], { cap: [170, 176, 182] });
@@ -1914,7 +1965,7 @@ function plant(g: G, ha: number, hb: number, v: number) {
   } else if (style === 6) {
     // centrale con torri di raffreddamento
     shadowDiamond(g, 8, 2.4, ha * 0.86, hb * 0.86);
-    const t1 = drawBox(g, -ha * 0.2, hb * 0.1, ha * 0.6, hb * 0.6, 20, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, -ha * 0.2, hb * 0.1, ha * 0.6, hb * 0.6, 20, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, -ha * 0.2, hb * 0.1, ha * 0.6, hb * 0.6, 20, 3, 2, winOpts(3, 2, v + 14));
     for (const [ox, oy] of [[ha * 0.34, -hb * 0.26], [ha * 0.62, -hb * 0.06]] as [number, number][]) {
       // tronco di cono
@@ -1939,7 +1990,7 @@ function plant(g: G, ha: number, hb: number, v: number) {
   } else {
     // grande stabilimento con capannone e due ciminiere
     shadowDiamond(g, 8, 2.4, ha * 0.9, hb * 0.9);
-    const t1 = drawBox(g, -ha * 0.08, 0, ha * 0.8, hb * 0.8, 22, body, { top: [108, 112, 112] });
+    const t1 = drawBox(g, -ha * 0.08, 0, ha * 0.8, hb * 0.8, 22, body, { top: [108, 112, 112], foundation: baseCol });
     windowGrid(g, -ha * 0.08, 0, ha * 0.8, hb * 0.8, 22, 5, 2, winOpts(5, 2, v + 16));
     sawRoof(-ha * 0.08, t1, 4, ha * 0.26);
     const t2 = drawBox(g, ha * 0.64, hb * 0.22, ha * 0.28, hb * 0.28, 12, mixc(body, [124, 130, 138], 0.5), { top: [100, 106, 112] });

@@ -4818,6 +4818,11 @@ async function main() {
       alphaOf(DETAILS.entranceShadow) === 0.28 && DETAILS.entranceMix > 0 && DETAILS.entranceMix < 1 &&
       alphaOf(DETAILS.signGlow) === 0.9 && alphaOf(DETAILS.signShadow) === 0.32,
       DETAILS);
+    check('rendering: strisce di sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)',
+      hexToRgb(DETAILS.hazardYellow)?.join(',') === '232,194,58' && alphaOf(DETAILS.hazardDark) === 0.9 &&
+      DETAILS.hazardStripes === 4 && DETAILS.hazardStripeHeight > 1 && DETAILS.hazardStripeHeight < 4 &&
+      luminance(hexToRgb(DETAILS.hazardYellow) ?? [0, 0, 0]) > 120,
+      DETAILS);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

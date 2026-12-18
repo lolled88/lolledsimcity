@@ -102,6 +102,11 @@ export const DETAILS = {
   /** insegne: bordo luminoso in alto e ombra sotto il cartellone */
   signGlow: 'rgba(255, 248, 220, 0.9)',
   signShadow: 'rgba(14, 18, 24, 0.32)',
+  /** strisce di sicurezza gialle e scure sopra portoni e banchine industriali */
+  hazardYellow: '#e8c23a',
+  hazardDark: 'rgba(36, 34, 30, 0.9)',
+  hazardStripeHeight: 2.2,
+  hazardStripes: 4,
 } as const;
 
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
