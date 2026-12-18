@@ -15,7 +15,7 @@ import {
   safeOverrideFileName, setOverride, zoneOverrideKey,
 } from '../src/game/assetOverride';
 import type { BuildingKey, ZoneType } from '../src/game/types';
-import { ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
+import { SPRITE_CACHE_BUDGET, ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -4913,6 +4913,14 @@ async function main() {
       variantStyle(15) === 7 && variantRich(15) === true && variantTheme(15) === 0 &&
       variantTheme(160) === 0 && variantRich(0) === false,
       [ZONE_VARIANTS, zoneVariant(3, true, 4), zoneVariant(2, false, 9)]);
+    check('prestazioni: tetto di memoria delle cache degli sprite (pixel)',
+      SPRITE_CACHE_BUDGET.zone > 4 * 1024 * 1024 && SPRITE_CACHE_BUDGET.zone <= 32 * 1024 * 1024 &&
+      SPRITE_CACHE_BUDGET.lot > SPRITE_CACHE_BUDGET.zone && SPRITE_CACHE_BUDGET.lot <= 40 * 1024 * 1024 &&
+      SPRITE_CACHE_BUDGET.building > 0 && SPRITE_CACHE_BUDGET.building <= 16 * 1024 * 1024 &&
+      SPRITE_CACHE_BUDGET.farm > 0 && SPRITE_CACHE_BUDGET.farm <= 4 * 1024 * 1024 &&
+      SPRITE_CACHE_BUDGET.design > 0 && SPRITE_CACHE_BUDGET.design <= 12 * 1024 * 1024 &&
+      Object.values(SPRITE_CACHE_BUDGET).reduce((a, b) => a + b, 0) <= 64 * 1024 * 1024,
+      SPRITE_CACHE_BUDGET);
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&
       alphaOf(FACADE.courseLight) === 0.12 && alphaOf(FACADE.courseShade) === 0.16 &&

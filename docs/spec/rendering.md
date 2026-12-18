@@ -293,6 +293,35 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   fabbriche stile 1. Test: campi `FACADE` nel caso «rendering: edifici» e sei
   verifiche «archetipi: …» in `scenecheck.js`; verifica visiva dell'anteprima.
 
+## Prestazioni (punto 1: memoria e cache degli sprite)
+- **Cache con tetto di pixel** (`src/components/sprites.ts`):
+  `SPRITE_CACHE_BUDGET` = zona 16M, lotti 20M, edifici 8M, fattorie 1,5M,
+  progetti 6M (pixel; ~64 MB di canvas per famiglia, tetto rigido ~197 MB).
+  `pixelCache(maxPixels)` è un elenco LRU (Map: `get` rinnova, `set` scarta
+  i più vecchi, `clear`, `size`, `pixels`); quando si scarta uno sprite si
+  libera subito il canvas (`width = height = 0`). Tutte le cache degli sprite
+  (zona, edifici e personalizzati, lotti, fattorie, progetti) usano
+  `pixelCache`; `clearOverrideSprites` le svuota tutte e `spriteCacheInfo()`
+  riporta sprite e pixel per famiglia (misure e test).
+- **Sprite ritagliati sull'ingombro** (`makeTightSprite`, `trackBounds`):
+  prima passata su un canvas 1×1 con un contesto che misura l'ingombro del
+  disegno (un Proxy che segue `moveTo`/`lineTo`/`rect`/`fillRect`/`strokeRect`/
+  `roundRect`/`arc`/`ellipse`/`quadraticCurveTo`/`bezierCurveTo` e lascia
+  passare le proprietà al contesto vero), seconda passata su un canvas della
+  sola area disegnata più 3 px logici di margine; `makeSprite` restituisce
+  `{canvas, ox, oy, scale}` e lo usa quando `tight` è vero (zone e lotti).
+  Misure: sprite di zona da 80k a 37,1k pixel in media (−53%), lotti da 253k a
+  65k pixel (−74%); l'edificio «coal 2» resta 364×380.
+- **Ombre dentro il canvas**: gli offset dell'ombra a terra sono scesi (da
+  `h * 0.3` a `h * 0.18` e da 14–34 px a 12–13 px): nessun contenuto oltre il
+  bordo del canvas su 384 sprite di zona e un campione di lotti.
+- **Test**: caso «prestazioni: tetto di memoria delle cache degli sprite
+  (pixel)» in `tests/engine.test.ts` (tetti entro i limiti e somma ≤ 64M
+  pixel); in `scenecheck.js` quattro verifiche «prestazioni: …» (sprite
+  ritagliati sull'ingombro del disegno, cache LRU di zona sotto il tetto,
+  sprite recente valido dopo il taglio, cache LRU dei lotti sotto il tetto).
+- Dettagli, misure e punti 2–5 del piano in `docs/piano-performance.md`.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -353,3 +382,7 @@ valida blu, bloccata rossa con croce, neutra gialla, impronta valida con
 tratteggio che scorre e bloccata rossa con croce).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).
+Prestazioni (punto 1 del piano): `tests/engine.test.ts` «prestazioni: tetto di
+memoria delle cache degli sprite (pixel)» e `scenecheck.js` «prestazioni: …»
+(sprite ritagliati sull'ingombro, cache LRU di zona e lotti sotto il tetto,
+sprite recente valido dopo il taglio); dettagli in `docs/piano-performance.md`.

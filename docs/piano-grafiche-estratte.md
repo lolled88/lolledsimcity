@@ -158,3 +158,10 @@ con riflesso e montanti, edifici di zona al 112% con palette più calde e sature
 ombre a terra a due strati e **160 varianti per zona e livello** (8 stili × 2 fasce
 di pregio × 10 temi di colore, `ZONE_VARIANTS` 160); scheda `rendering.md`
 aggiornata, test motore e scenecheck nuovi, anteprime visive.
+
+**Prestazioni e memoria (punto 1 di `docs/piano-performance.md`)**: cache degli
+sprite con tetto di pixel (LRU, canvas liberato subito), sprite di zone e lotti
+ritagliati sull'ingombro del disegno (−53% e −74% di pixel) e ombre non più
+tagliate dal canvas; scheda `rendering.md`, test motore e scenecheck nuovi;
+piani 2–5 (overlay e `drawScene`, budget delle animazioni, più dettagli grafici,
+misure) nel piano di performance.
