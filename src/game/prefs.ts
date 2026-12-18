@@ -26,6 +26,8 @@ export interface Prefs {
   showTips: boolean;
   /** porta la vista sul disastro appena si scatena */
   autoDisaster: boolean;
+  /** Fase 4 (opzionale): usa i PNG di override locali invece degli sprite procedurali */
+  assetOverrides: boolean;
   sound: SoundPrefs;
 }
 
@@ -39,6 +41,7 @@ export const DEFAULT_PREFS: Prefs = {
   animations: true,
   showTips: true,
   autoDisaster: false,
+  assetOverrides: false,
   sound: { music: true, ambient: true, effects: true, volume: 60 },
 };
 
@@ -62,6 +65,7 @@ export function cleanPrefs(raw: unknown, base: Prefs = DEFAULT_PREFS): Prefs {
     animations: typeof r.animations === 'boolean' ? r.animations : base.animations,
     showTips: typeof r.showTips === 'boolean' ? r.showTips : base.showTips,
     autoDisaster: typeof r.autoDisaster === 'boolean' ? r.autoDisaster : base.autoDisaster,
+    assetOverrides: typeof r.assetOverrides === 'boolean' ? r.assetOverrides : base.assetOverrides,
     sound: {
       music: snd && typeof snd.music === 'boolean' ? snd.music : base.sound.music,
       ambient: snd && typeof snd.ambient === 'boolean' ? snd.ambient : base.sound.ambient,

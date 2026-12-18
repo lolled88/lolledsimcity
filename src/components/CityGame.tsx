@@ -19,6 +19,7 @@ import {
   ZOOM_MAX_PREF, ZOOM_MIN_PREF, getPrefs, resetPrefs, savePrefs, type Prefs,
 } from '@/game/prefs';
 import { playEffect, stopAudio, syncAudio } from './audio';
+import { clearOverrideImages, loadOverrideFiles, localOverrideAvailable, overrideCount } from './assetOverrideLoader';
 import Exchange from './Exchange';
 import HelpPanel from './HelpPanel';
 import TutorialGuide from './Tutorial';
@@ -923,6 +924,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [optError, setOptError] = useState<string | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(() => getPrefs());
+  const [overrideNote, setOverrideNote] = useState<string | null>(null);
   const prefsRef = useRef(prefs);
   useEffect(() => { prefsRef.current = prefs; }, [prefs]);
   const disasterSeenRef = useRef(0);
@@ -2206,6 +2208,26 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     setPrefs(saved);
     syncAudio(saved);
     playEffect('click');
+    // spegnendo gli override locali si torna subito agli sprite procedurali
+    if (!saved.assetOverrides && overrideCount() > 0) {
+      clearOverrideImages();
+      setOverrideNote(null);
+      setVersion((v) => v + 1);
+    }
+  };
+  // Fase 4 (opzionale): PNG di override da una cartella locale (solo sviluppo o localhost)
+  const pickOverrideFolder = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const res = await loadOverrideFiles(Array.from(files));
+    setOverrideNote(res.loaded > 0
+      ? `${res.loaded} local PNG override${res.loaded === 1 ? '' : 's'} loaded${res.skipped ? `, ${res.skipped} skipped` : ''}.`
+      : `No matching PNG overrides found${res.skipped ? ` (${res.skipped} skipped)` : ''}.`);
+    setVersion((v) => v + 1);
+  };
+  const clearLocalOverrides = () => {
+    clearOverrideImages();
+    setOverrideNote(null);
+    setVersion((v) => v + 1);
   };
   const projection = city.yearProjection();
   const knobRow = (i: number, label: string, opts: { optimum?: number; suffix?: string } = {}) => {
@@ -4007,6 +4029,35 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   </label>
                   <span className="mt-0.5 block text-[10px] text-[#4a5a84]">Procedural audio: music, air and effects are generated in the browser, no audio files.</span>
                 </div>
+                {localOverrideAvailable() && (
+                  <>
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">Local asset overrides (dev)</div>
+                    <div className="rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                      <label className="flex items-start gap-2">
+                        <input type="checkbox" checked={prefs.assetOverrides} onChange={(e) => changePrefs({ ...prefs, assetOverrides: e.target.checked })} className="mt-0.5 accent-sky-600" />
+                        <span>
+                          <span className="block font-semibold text-[#142040]">Use local PNG overrides</span>
+                          <span className="block text-[10px] text-[#4a5a84]">Only in development or on localhost: your own PNG files replace the procedural sprites for matching keys (zone.r.1.0.png, building.coal.2.png, farm.1.0.png, lot.r.2.2x2.0.png, or a manifest.json). Files stay in this browser; you are responsible for having the right to use them.</span>
+                        </span>
+                      </label>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <label className="cursor-pointer rounded border border-[#7f95d4] bg-white/70 px-2 py-1 text-[10px] font-semibold text-[#17244c] hover:bg-white">
+                          Load folder…
+                          <input
+                            type="file"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => { void pickOverrideFolder(e.target.files); e.target.value = ''; }}
+                            {...{ webkitdirectory: '', directory: '' }}
+                          />
+                        </label>
+                        <button onClick={clearLocalOverrides} className="rounded border border-[#7f95d4] bg-white/70 px-2 py-1 text-[10px] font-semibold text-[#17244c] hover:bg-white">Clear overrides</button>
+                        <span className="text-[10px] text-[#4a5a84]">{overrideCount()} loaded</span>
+                      </div>
+                      {overrideNote && <div className="mt-1 text-[10px] font-semibold text-[#17244c]">{overrideNote}</div>}
+                    </div>
+                  </>
+                )}
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-[#9fb0e0] px-3 py-2">
                 <button onClick={() => changePrefs(resetPrefs())} className="rounded-lg border border-[#7f95d4] bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#17244c] transition hover:bg-white">Reset to defaults</button>

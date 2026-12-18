@@ -111,13 +111,15 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 **Rischi** — legali: l'utente è responsabile di possedere il gioco e di non ridistribuire.
 **D** — documentazione in `README.md` (sezione dev) + commit.
 
+**Stato** — ✅ Fatto (opzionale): `src/game/assetOverride.ts` con chiavi logiche (`zone.*`, `lot.*`, `building.*`, `farm.*`), controllo di nomi e manifest, ambiente ammesso (sviluppo o `localhost`, mai il sito pubblicato) e registro con tetto di 512 immagini; `src/components/assetOverrideLoader.ts` carica i PNG da una cartella locale (file nominati con la chiave o `manifest.json`, limiti 1024 px e 512 KB, tutto nel browser); `sprites.ts` usa gli override per zone, lotti, edifici e fattorie e torna al procedurale se mancano; preferenza `assetOverrides` (spenta) e sezione **Local asset overrides (dev)** nel pannello Preferences; documentazione in `README.md`; test motore e scenecheck nuovi; verifica visiva con una fixture procedurale (nessun asset del gioco).
+
 ### Fase 5 — Verifica finale e documentazione
 
 - `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`, `scenecheck.js`, e2e live;
 - aggiornamento di `docs/sc3000-analysis.md` (stato grafica) e `README.md`;
 - commit e deploy.
 
-**Stato** — ✅ Fatto: verifica finale eseguita (tsc, eslint, 439 test motore di cui 17 di rendering, 142 verifiche `scenecheck.js` tutte verdi, e2e live 12/12), `docs/sc3000-analysis.md` (Revisione 19) e `README.md` aggiornati, commit e deploy Vercel pubblicati. Fase 4 (loader locale "bring your own assets") non fatta perché opzionale.
+**Stato** — ✅ Fatto: verifica finale eseguita (tsc, eslint, 439 test motore di cui 17 di rendering, 142 verifiche `scenecheck.js` tutte verdi, e2e live 12/12), `docs/sc3000-analysis.md` (Revisione 19) e `README.md` aggiornati, commit e deploy Vercel pubblicati. Anche la Fase 4 (loader locale "bring your own assets") è stata fatta: vedi la sua scheda qui sopra.
 
 ## 4. Cosa NON fare
 
@@ -143,8 +145,8 @@ Fase 4 è indipendente e opzionale; va fatta solo dopo Fase 1 e con revisione le
 
 ## 7. Prossimo passo consigliato
 
-Fasi 0, 1, 2 e 3 sono fatte (`docs/spec/assets-reference.md`, `docs/spec/rendering.md`,
-`src/game/renderSpec.ts`). Il passo successivo è la **Fase 5**: verifica finale
-(`tsc`, `eslint`, test motore, `scenecheck.js`, e2e live), aggiornamento di
-`docs/sc3000-analysis.md` e `README.md`, commit e deploy. La Fase 4 (loader locale
-"bring your own assets") resta opzionale.
+Fasi 0, 1, 2, 3, 4 e 5 sono fatte (`docs/spec/assets-reference.md`,
+`docs/spec/rendering.md`, `src/game/renderSpec.ts`, il loader locale in
+`src/game/assetOverride.ts`). Non restano passi del piano: eventuali ritocchi
+grafici possono seguire le regole di `docs/spec/rendering.md`, con
+`scenecheck.js` e verifica visiva.

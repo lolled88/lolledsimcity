@@ -1,5 +1,8 @@
 import { hash2i } from '@/game/rng';
 import { DETAILS, EFFECTS, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
+import {
+  buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
+} from '@/game/assetOverride';
 import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '@/game/design';
 import type { ZoneType } from '@/game/types';
 
@@ -464,6 +467,19 @@ function makeSprite(
 }
 
 const cache = new Map<string, Sprite>();
+
+/**
+ * Fase 4 (opzionale): sprite da un PNG di override scelto dall'utente. Si disegna
+ * 1:1 a zoom 1, con il centro del bordo inferiore sull'ancora del tile (piede a terra).
+ */
+function makeOverrideSprite(bm: OverrideBitmap, hb: number): Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bm.width));
+  canvas.height = Math.max(1, Math.round(bm.height));
+  const g = canvas.getContext('2d');
+  if (g) g.drawImage(bm.source, 0, 0);
+  return { canvas, ox: canvas.width / 2, oy: Math.max(0, canvas.height - hb), scale: 1 };
+}
 
 // ============================================================================
 //  ZONE (residenziale, commerciale, industriale) — 1×1
@@ -2022,8 +2038,13 @@ export function getZoneSprite(zone: ZoneType, level: number, variant: number): S
   const key = `zone:${zone}:${lvl}:${vr}`;
   let sp = cache.get(key);
   if (!sp) {
-    const painter = zonePainters[zone][lvl] ?? zonePainters[zone][1];
-    sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => painter(g, ha, hb, vr), 26, 18, 18, 34);
+    const ov = getOverride(zoneOverrideKey(zone, lvl, vr));
+    if (ov) {
+      sp = makeOverrideSprite(ov, HB);
+    } else {
+      const painter = zonePainters[zone][lvl] ?? zonePainters[zone][1];
+      sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => painter(g, ha, hb, vr), 26, 18, 18, 34);
+    }
     cache.set(key, sp);
   }
   return sp;
@@ -4067,8 +4088,13 @@ export function getBuildingSprite(key: string, size: number): Sprite {
   const ck = `b:${key}:${n}`;
   let sp = cache.get(ck);
   if (!sp) {
-    const spec = buildingSpec(key, n);
-    sp = makeSprite(n * HA, n * HB, spec.rise, spec.paint, 26, 20, 20, 34);
+    const ov = getOverride(buildingOverrideKey(key, n));
+    if (ov) {
+      sp = makeOverrideSprite(ov, n * HB);
+    } else {
+      const spec = buildingSpec(key, n);
+      sp = makeSprite(n * HA, n * HB, spec.rise, spec.paint, 26, 20, 20, 34);
+    }
     cache.set(ck, sp);
   }
   return sp;
@@ -4082,7 +4108,12 @@ export function getFarmSprite(level: number, variant: number): Sprite {
   const key = `farm:${lvl}:${vr}`;
   let sp = farmCache.get(key);
   if (!sp) {
-    sp = makeSprite(HA, HB, lvl === 1 ? 42 : 58, (g, ha, hb) => paintFarm(g, ha, hb, lvl, vr), 26, 18, 18, 30);
+    const ov = getOverride(farmOverrideKey(lvl, vr));
+    if (ov) {
+      sp = makeOverrideSprite(ov, HB);
+    } else {
+      sp = makeSprite(HA, HB, lvl === 1 ? 42 : 58, (g, ha, hb) => paintFarm(g, ha, hb, lvl, vr), 26, 18, 18, 30);
+    }
     farmCache.set(key, sp);
   }
   return sp;
@@ -4981,9 +5012,12 @@ export function getLotSprite(zone: ZoneType, level: number, tiles: number, varia
   const key = `lot:${zone}:${lvl}:${w}x${h}:${vr}`;
   let sp = lotCache.get(key);
   if (!sp) {
+    const ov = getOverride(lotOverrideKey(zone, lvl, w, h, vr));
     const ha = ((w + h) / 2) * HA;
     const hb = ((w + h) / 2) * HB;
-    if (square) {
+    if (ov) {
+      sp = makeOverrideSprite(ov, hb);
+    } else if (square) {
       const painter = LOT_PROJECTS[zone][w] ?? LOT_PROJECTS[zone][2];
       sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g, a, b) => painter(g, a, b, lvl, vr), 30, 24, 24, 44);
     } else {
@@ -4992,5 +5026,12 @@ export function getLotSprite(zone: ZoneType, level: number, tiles: number, varia
     lotCache.set(key, sp);
   }
   return sp;
+}
+
+/** Svuota le cache degli sprite: serve per applicare o togliere gli override locali. */
+export function clearOverrideSprites(): void {
+  cache.clear();
+  farmCache.clear();
+  lotCache.clear();
 }
 

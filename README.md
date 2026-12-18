@@ -44,7 +44,8 @@ La crescita della città parte da sola nel tempo: servono energia, acqua e acces
   - `buildingTypes.ts`: catalogo di etichette, colori e misure; costi, uscite, produzione, raggi, capacità e anni si leggono da `BALANCE`.
   - `codec.ts`: salvataggio `SC3W` v7 — RLE dei tile, 4 array di livelli completi, knob opzionali, terreno modificato, tubi, linee elettriche e metropolitana (bit 5) — compresso con DEFLATE; i blob v2–v6 restano leggibili.
   - `persist.ts`: stato JSON della città (`CityState`, versione 7 con `options`, `loans`, `garbageFills`, `powerStress`, `historical`, `abandoned`, `scenarioRuntime`, `scenarioLibrary`) + encode/decode del blob; gli stati vecchi senza questi campi restano leggibili con i valori di riserva.
-  - `prefs.ts`: preferenze del giocatore in `localStorage` (chiave `m3k-prefs`), non nel database: soglie di zoom per auto e pedoni (50%–220%), animazioni non essenziali, consiglio all'avvio, vista sul disastro, suono (musica, ambiente, effetti, volume); valori rotti riparati con la riserva.
+  - `prefs.ts`: preferenze del giocatore in `localStorage` (chiave `m3k-prefs`), non nel database: soglie di zoom per auto e pedoni (50%–220%), animazioni non essenziali, consiglio all'avvio, vista sul disastro, override locali di asset (spenti), suono (musica, ambiente, effetti, volume); valori rotti riparati con la riserva.
+  - `assetOverride.ts`: loader locale di asset (Fase 4 opzionale) — chiavi logiche (`zone.*`, `lot.*`, `building.*`, `farm.*`), controllo dei nomi e del manifest, ambiente ammesso (sviluppo o `localhost`) e registro degli override; il caricamento dei PNG è in `components/assetOverrideLoader.ts` e `sprites.ts` usa gli override al posto degli sprite procedurali (con ritorno al procedurale se mancano).
 - **Schede di specifica** (`docs/spec/`): una scheda per area (opzioni città, finanze, trasporti, pianificazione, ambiente, sicurezza, salute e istruzione, utilities, interfaccia, architetto, scenari, Exchange) con regole del manuale, numeri nostri, casi limite e test; `docs/spec/rendering.md` è la scheda del rendering procedurale (Fasi 0–3 del piano grafiche: specifica visiva, dettagli delle case, commercio, industria, strade, paesaggio, effetti, veicoli e pedoni, movimento, particelle e feedback di piazzamento, con casi limite e test); `docs/spec/assets-reference.md` è il riferimento delle grafiche estratte da SimCity 3000 (solo studio: conteggi, dimensioni e palette approssimate, nessun asset nel repository; vedi `docs/piano-grafiche-estratte.md` e `tools/`).
 - **API Next.js** (`src/app/api/`): route handlers Node (`pg`, `node:crypto`).
   - `auth`: `register`, `login`, `logout`, `me` (password con `scrypt`, sessione con token casuale hashata in DB, cookie `sc_session` httpOnly, 30 giorni).
@@ -76,6 +77,20 @@ Test del motore (senza browser):
 ```bash
 npm test
 ```
+
+### Loader locale di asset (opzionale, solo sviluppo)
+
+Il gioco disegna tutto con primitive procedurali; in più, **solo in sviluppo o su `localhost`** (mai sul sito pubblicato), si possono usare PNG scelti da chi gioca al posto degli sprite procedurali. Nessun asset è incluso nel repository: i file restano nel browser, non vengono caricati in rete e ognuno usa solo immagini di cui ha il diritto d'uso.
+
+1. Apri una città → **Preferences** → sezione **Local asset overrides (dev)** e accendi **Use local PNG overrides**.
+2. Prepara una cartella con PNG nominati con la **chiave logica** (`chiave.png`), oppure con un `manifest.json` che mappa `chiave` → nome del file:
+   - `zone.r.1.0.png` … `zone.r.1.15.png` (zone `r`/`c`/`i`, livello 1–4, variante 0–15; anche `zone.c.*`, `zone.i.*`);
+   - `lot.r.2.2x2.0.png` (lotti: zona, livello, colonne `1..4`x righe `1..4`, variante 0–15; i lotti 1×1 usano la chiave `zone.*`);
+   - `building.coal.2.png` (edifici: chiave dell'edificio, misura 1–4);
+   - `farm.1.0.png` (fattorie: livello 1–2, variante 0–3).
+3. Premi **Load folder…** e scegli la cartella: le immagini caricate sostituiscono gli sprite corrispondenti; **Clear overrides** torna al procedurale.
+
+Regole: solo `.png`, al massimo 512 file, 1024 px di lato e 512 KB per file; l'immagine si disegna 1:1 a zoom 1 con il centro del bordo inferiore sull'ancora del tile; chiavi o file non validi vengono saltati. Il loader è spento in produzione (su Vercel vale solo su `localhost`), la preferenza è salvata solo nel browser e la cartella si sceglie a ogni sessione.
 
 ## Deploy su Vercel con database gratuito (Neon)
 

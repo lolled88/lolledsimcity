@@ -8,9 +8,12 @@ import {
   MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventedBy, inventionYear,
   lookOf, nextInvention, parseCityOptions,
 } from '../src/game/balance';
+import { DEFAULT_PREFS, PREFS_KEY, ZOOM_MAX_PREF, ZOOM_MIN_PREF, cleanPrefs, getPrefs, resetPrefs, savePrefs, setPrefsStore } from '../src/game/prefs';
 import {
-  DEFAULT_PREFS, PREFS_KEY, ZOOM_MAX_PREF, ZOOM_MIN_PREF, cleanPrefs, getPrefs, resetPrefs, savePrefs, setPrefsStore,
-} from '../src/game/prefs';
+  ASSET_OVERRIDE_LIMITS, buildingOverrideKey, cleanOverrideManifest, clearOverrides, farmOverrideKey,
+  getOverride, isOverrideKey, lotOverrideKey, overrideAllowed, overrideCount, overrideKeyFromFileName,
+  safeOverrideFileName, setOverride, zoneOverrideKey,
+} from '../src/game/assetOverride';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
@@ -4908,6 +4911,69 @@ async function main() {
       luminance(hexToRgb(REFERENCE_AVERAGES.asphalt) ?? [0, 0, 0]) > luminance(PALETTE.asphalt) &&
       luminance(hexToRgb(REFERENCE_AVERAGES.grass) ?? [0, 0, 0]) > luminance(PALETTE.forest),
       REFERENCE_AVERAGES);
+  }
+
+  // Fase 4 (opzionale): loader locale di asset — chiavi logiche, manifest e registro
+  {
+    check('loader locale: chiavi logiche di zona, edificio, fattoria e lotto',
+      zoneOverrideKey('r', 1, 0) === 'zone.r.1.0' && zoneOverrideKey('c', 9, 17) === 'zone.c.4.1' &&
+      buildingOverrideKey('coal', 2) === 'building.coal.2' && buildingOverrideKey('water', 9) === 'building.water.4' &&
+      farmOverrideKey(1, 5) === 'farm.1.1' && lotOverrideKey('r', 2, 2, 3, 2) === 'lot.r.2.2x3.2' &&
+      lotOverrideKey('r', 2, 2, 3, 18) === 'lot.r.2.2x3.2' &&
+      isOverrideKey('zone.i.4.15') && isOverrideKey('building.police.1') && isOverrideKey('lot.c.3.4x2.0') &&
+      isOverrideKey('farm.2.3') &&
+      !isOverrideKey('zone.x.1.0') && !isOverrideKey('zone.r.5.0') && !isOverrideKey('zone.r.1.16') &&
+      !isOverrideKey('building.coal.5') && !isOverrideKey('lot.r.2.5x2.0') && !isOverrideKey('farm.3.0') &&
+      !isOverrideKey('building.BadKey.1') && !isOverrideKey('residential.low.1') && !isOverrideKey(''),
+      [zoneOverrideKey('r', 1, 0), buildingOverrideKey('coal', 2), farmOverrideKey(1, 0), lotOverrideKey('r', 2, 2, 3, 16)]);
+    check('loader locale: nomi di file sicuri e manifest ripulito',
+      safeOverrideFileName('zone.r.1.0.png') === 'zone.r.1.0.png' &&
+      safeOverrideFileName('C:\\my art\\building.coal.2.png') === 'building.coal.2.png' &&
+      safeOverrideFileName('../secret.png') === 'secret.png' &&
+      safeOverrideFileName('notapng.jpg') === null && safeOverrideFileName('a..b.png') === null &&
+      safeOverrideFileName('') === null && safeOverrideFileName(42) === null &&
+      overrideKeyFromFileName('zone.r.1.0.PNG') === 'zone.r.1.0' &&
+      overrideKeyFromFileName('house.png') === null &&
+      Object.keys(cleanOverrideManifest({ 'zone.r.1.0': 'my house.png', 'bad.key': 'x.png', 'building.coal.2': '../evil.png' })).join(',') === 'zone.r.1.0,building.coal.2' &&
+      Object.keys(cleanOverrideManifest({ 'farm.1.0': 'a.gif' })).length === 0 &&
+      cleanOverrideManifest({ 'farm.1.0': 'a.gif', 'farm.1.1': 'ok.png' })['farm.1.1'] === 'ok.png' &&
+      Object.keys(cleanOverrideManifest(['zone.r.1.0.png', 'bad.png', 'building.park.1.png'])).join(',') === 'zone.r.1.0,building.park.1' &&
+      Object.keys(cleanOverrideManifest({ 'building.a.1': 'x.png', 'building.b.1': 'y.png' }, 1)).length === 1 &&
+      Object.keys(cleanOverrideManifest('nope')).length === 0,
+      cleanOverrideManifest({ 'zone.r.1.0': 'my house.png' }));
+    const fake = (w: number, h: number) => ({ source: {} as CanvasImageSource, width: w, height: h });
+    check('loader locale: registro degli override, sostituzione e svuotamento',
+      setOverride('zone.r.1.0', fake(64, 48)) && overrideCount() === 1 &&
+      getOverride('zone.r.1.0')?.width === 64 && getOverride('zone.c.1.0') === null &&
+      setOverride('bad.key', fake(10, 10)) === false &&
+      setOverride('zone.c.1.0', fake(32, 32)) && overrideCount() === 2 &&
+      setOverride('zone.r.1.0', fake(80, 60)) && overrideCount() === 2 && getOverride('zone.r.1.0')?.height === 60 &&
+      setOverride('zone.c.1.0', null) === true && overrideCount() === 1,
+      [overrideCount()]);
+    clearOverrides();
+    let full = true;
+    for (let k = 0; k < ASSET_OVERRIDE_LIMITS.maxEntries; k++) {
+      if (!setOverride(`building.b${k}.1`, fake(8, 8))) full = false;
+    }
+    check('loader locale: il registro si ferma al tetto massimo',
+      full && overrideCount() === ASSET_OVERRIDE_LIMITS.maxEntries &&
+      setOverride('building.extra.1', fake(8, 8)) === false &&
+      setOverride('building.b0.1', fake(9, 9)) === true,
+      [overrideCount()]);
+    clearOverrides();
+    check('loader locale: ammesso solo in sviluppo o su localhost, mai sul sito pubblicato',
+      overrideAllowed({ nodeEnv: 'development', host: 'lolledsimcity.vercel.app' }) === true &&
+      overrideAllowed({ nodeEnv: 'production', host: 'localhost' }) === true &&
+      overrideAllowed({ nodeEnv: 'production', host: '127.0.0.1' }) === true &&
+      overrideAllowed({ nodeEnv: 'production', host: 'app.localhost' }) === true &&
+      overrideAllowed({ nodeEnv: 'production', host: 'lolledsimcity.vercel.app' }) === false &&
+      overrideAllowed({}) === true && overrideCount() === 0,
+      [overrideAllowed({ nodeEnv: 'production', host: 'lolledsimcity.vercel.app' })]);
+    check('loader locale: preferenza spenta di riserva',
+      DEFAULT_PREFS.assetOverrides === false && cleanPrefs({}).assetOverrides === false &&
+      cleanPrefs({ assetOverrides: true }).assetOverrides === true &&
+      cleanPrefs({ assetOverrides: 'yes' }).assetOverrides === false,
+      cleanPrefs({ assetOverrides: true }));
   }
 
   if (failures) {

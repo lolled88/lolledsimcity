@@ -221,6 +221,28 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   verifiche «feedback: …» in `scenecheck.js`; verifica visiva con anteprima di
   trascinamento valido, bloccato, neutro e impronta valida e bloccata.
 
+## Fase 4 (opzionale) — loader locale di asset
+- **Chiavi logiche** (`src/game/assetOverride.ts`): `zone.<r|c|i>.<1..4>.<0..15>`
+  (zone), `lot.<r|c|i>.<1..4>.<colonne 1..4>x<righe 1..4>.<0..15>` (lotti; i 1×1
+  usano la chiave di zona), `building.<chiave>.<1..4>` (edifici) e
+  `farm.<1..2>.<0..3>` (fattorie). Limiti: 512 immagini, lato 1024 px, 512 KB,
+  solo `.png`.
+- **Regole**: nomi di file sicuri (solo nome, niente cartelle o `..`),
+  `manifest.json` opzionale (chiave → file) ripulito con `cleanOverrideManifest`
+  (anche elenco di nomi), ambiente ammesso con `overrideAllowed` (sempre in
+  sviluppo, in produzione solo su `localhost`, mai sul sito pubblicato), registro
+  `setOverride`/`getOverride`/`clearOverrides`/`overrideCount`.
+- **Rendering**: `sprites.ts` disegna gli override con `makeOverrideSprite` (1 px
+  logico per pixel, ancora in basso al centro, `scale` 1) per zone, lotti, edifici
+  e fattorie; `clearOverrideSprites` svuota le cache e senza override torna il
+  procedurale. Caricamento nel browser in `components/assetOverrideLoader.ts`
+  (cartella locale, nulla in rete), preferenza `assetOverrides` spenta di
+  riserva, sezione **Local asset overrides (dev)** in Preferences.
+- **Test**: «loader locale: …» in `tests/engine.test.ts` (chiavi, nomi e
+  manifest, registro e tetto massimo, ambiente ammesso, preferenza) e due
+  verifiche «loader locale: …» in `scenecheck.js` (override usati per zona,
+  edificio, lotto e fattoria; ritorno al procedurale).
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
