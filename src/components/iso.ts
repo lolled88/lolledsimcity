@@ -1,6 +1,6 @@
 import {
   CODE_BUILDING, ROAD_CODES, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadKindOf, specialOfCode, zoneOfCode,
-  type City, type SpecialKind,
+  type City, type CustomBuilding, type SpecialKind,
 } from '@/game/city';
 import { buildingType } from '@/game/buildingTypes';
 import { MAP_W, MAP_H } from '@/game/constants';
@@ -13,7 +13,7 @@ import { hash2i } from '@/game/rng';
 import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
-import { getBuildingSprite, getCustomBuildingSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
+import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -111,6 +111,15 @@ export interface DrawInput extends PreviewInput {
   skipPreview?: boolean;
   /** layer visibili (View City Layers); assente = tutti visibili */
   viewLayers?: ViewLayers;
+  /** Peek-a-boo (WP-08): true = disegna gli edifici originali ignorando le sostituzioni */
+  peekReplacements?: boolean;
+}
+
+/** Sprite di un edificio dell'architetto: progetto a blocchi (WP-08) o progetto semplice. */
+function customSprite(cb: CustomBuilding): Sprite {
+  return cb.design
+    ? getDesignSprite(cb.design, cb.color, cb.accent, cb.height, cb.size, cb.id)
+    : getCustomBuildingSprite(cb.color, cb.accent, cb.height, cb.size, cb.id);
 }
 
 type RGB = [number, number, number];
@@ -1921,20 +1930,26 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     } else if (st.kind === 'building' && st.key) {
       const n = st.size ?? 1;
       const cb = st.customId !== undefined ? city.customBuildings[st.customId] : undefined;
+      // sostituzione (WP-08): un progetto dell'architetto della stessa misura
+      // prende il posto dell'edificio; Peek-a-boo mostra gli originali
+      const rep = !cb && st.key !== 'custom' && !input.peekReplacements
+        ? city.replacementFor(st.key as Exclude<BuildingKey, ZoneType>) ?? undefined
+        : undefined;
+      const custom = cb ?? rep;
       const builtAt = city.ages.get(st.r * MAP_W + st.c);
       const totalDays = 8 + n * 4;
       const prog = builtAt !== undefined && city.generated - builtAt < totalDays
         ? Math.max(0.05, (city.generated - builtAt) / totalDays) : 1;
       if (prog < 1) {
         const btKey = st.key === 'custom' ? null : buildingType(st.key as BuildingKey);
-        const wallHex = cb ? cb.color : (btKey?.color ?? '#c8c0b0');
-        const accHex = cb ? cb.accent : (btKey?.accent ?? '#5a6a7a');
-        const maxH = cb ? cb.height : buildingRise(st.key, n);
+        const wallHex = custom ? custom.color : (btKey?.color ?? '#c8c0b0');
+        const accHex = custom ? custom.accent : (btKey?.accent ?? '#5a6a7a');
+        const maxH = custom ? Math.max(28, Math.min(130, custom.height)) : buildingRise(st.key, n);
         const cx = sx;
         const cy = sy + (n - 1) * hb;
         drawConstruction(ctx, cx, cy, n * ha * 0.66, n * hb * 0.66, maxH, prog, wallHex, accHex, zoom);
-      } else if (cb) {
-        blit(ctx, getCustomBuildingSprite(cb.color, cb.accent, cb.height, cb.size, cb.id), sx, sy + (n - 1) * hb, zoom);
+      } else if (custom) {
+        blit(ctx, customSprite(custom), sx, sy + (n - 1) * hb, zoom);
       } else {
         blit(ctx, getBuildingSprite(st.key, n), sx, sy + (n - 1) * hb, zoom);
       }
@@ -2566,7 +2581,7 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
     let spr: Sprite | null = null;
     if (fp.customId !== undefined) {
       const cb = city.customBuildings[fp.customId];
-      if (cb) spr = getCustomBuildingSprite(cb.color, cb.accent, cb.height, cb.size, cb.id);
+      if (cb) spr = customSprite(cb);
     } else if (fp.key) {
       spr = getBuildingSprite(fp.key, n);
     }

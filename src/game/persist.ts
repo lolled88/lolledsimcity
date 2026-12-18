@@ -11,6 +11,8 @@ import {
   type DialogKind,
 } from './city';
 import { decodeCity, deflate, encodeCity, inflate } from './codec';
+import { cleanDesign } from './design';
+import { BUILDINGS } from './buildingTypes';
 import type { ScenarioDef, ScenarioGoal } from './scenarios';
 import { SECTOR_W, SECTOR_H, setCitySize } from './constants';
 import { generateTerrainArea } from './terrain';
@@ -40,8 +42,12 @@ export interface CityState {
   connections?: CityConnection[];
   /** contratti commerciali con i vicini (cap. 25) */
   contracts?: CityDeal[];
-  /** progetti dell'architetto (cap. 34), fino a 10 */
+  /** progetti dell'architetto (cap. 34), fino a 10; in WP-08 con progetto a blocchi */
   customBuildings?: CustomBuilding[];
+  /** sostituzioni (WP-08): chiave dell'edificio → id del progetto personalizzato */
+  replacements?: Record<string, number>;
+  /** lista attiva dei progetti della città (null = tutti attivi) */
+  activeCustom?: number[] | null;
   /** prestiti attivi (cap. 88-89), fino a 3 */
   loans?: CityLoan[];
   /** rifiuti stoccati nelle discariche (indice dell'edificio → unità) */
@@ -85,6 +91,8 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     connections: [],
     contracts: [],
     customBuildings: [],
+    replacements: {},
+    activeCustom: null,
     loans: [],
     garbageFills: {},
     powerStress: 0,
@@ -120,6 +128,8 @@ export function stateOf(city: City): CityState {
     connections: city.connections.map((c) => ({ ...c, tiles: c.tiles.map((t) => ({ ...t })) })),
     contracts: city.contracts.map((d) => ({ ...d })),
     customBuildings: city.customBuildings.map((b) => ({ ...b })),
+    replacements: Object.fromEntries(city.replacements),
+    activeCustom: city.activeCustom ? city.activeCustom.slice() : null,
     loans: city.loans.map((l) => ({ ...l })),
     garbageFills: Object.fromEntries(city.garbageFills),
     powerStress: city.powerStress,
@@ -261,10 +271,12 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
       if (!Number.isFinite(cb.id)) continue;
       const id = Math.round(cb.id as number);
       if (id < 0 || id >= 10 || city.customBuildings.some((b) => b.id === id)) continue;
+      // WP-08: progetto a blocchi (misura 1..4) o progetto semplice (1..3)
+      const design = cb.design ? cleanDesign(cb.design, finite(cb.size, 1)) : undefined;
       city.customBuildings.push({
         id,
         name: cb.name.trim().slice(0, 30),
-        size: Math.max(1, Math.min(3, Math.round(finite(cb.size, 1)))),
+        size: Math.max(1, Math.min(design ? 4 : 3, Math.round(finite(cb.size, design ? design.size : 1)))),
         height: Math.max(28, Math.min(130, Math.round(finite(cb.height, 60)))),
         color: typeof cb.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(cb.color) ? cb.color : '#c8c0b0',
         accent: typeof cb.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(cb.accent) ? cb.accent : '#5a6a7a',
@@ -275,11 +287,31 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
         water: Math.max(-500, Math.min(1000, Math.round(finite(cb.water, 0)))),
         pollution: Math.max(0, Math.min(0.9, finite(cb.pollution, 0))),
         landmark: cb.landmark === true,
+        ...(typeof cb.architect === 'string' && cb.architect.trim() ? { architect: cb.architect.trim().slice(0, 30) } : {}),
+        ...(typeof cb.desc === 'string' && cb.desc.trim() ? { desc: cb.desc.trim().slice(0, 120) } : {}),
+        ...(design ? { design, size: design.size } : {}),
       });
       rebuilt = true;
     }
     city.customBuildings.sort((a, b) => a.id - b.id);
     if (rebuilt) city.rebuild();
+  }
+  // WP-08: lista attiva dei progetti (null o assente = tutti) e sostituzioni (stessa misura)
+  city.activeCustom = null;
+  if (Array.isArray(state.activeCustom)) {
+    const valid = new Set(city.customBuildings.map((b) => b.id));
+    city.setActiveCustom(state.activeCustom.filter((v): v is number => typeof v === 'number' && valid.has(Math.round(v))).map((v) => Math.round(v)));
+  }
+  city.replacements = new Map();
+  if (state.replacements && typeof state.replacements === 'object') {
+    for (const [key, v] of Object.entries(state.replacements)) {
+      if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= 10) continue;
+      const cb = city.customBuildings.find((b) => b.id === v);
+      if (!cb) continue;
+      const bt = (BUILDINGS as Record<string, { size: number } | undefined>)[key];
+      if (!bt || bt.size !== cb.size) continue;
+      city.replacements.set(key as Exclude<BuildingKey, ZoneType>, v);
+    }
   }
   city.loans = [];
   if (Array.isArray(state.loans)) {

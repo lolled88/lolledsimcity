@@ -28,7 +28,7 @@ Regole comuni:
 | [hea.md](hea.md) | Salute, istruzione, EQ per età, aspettativa di vita, forza lavoro, aura, approvazione | WP-05 | Fatto |
 | [utilities.md](utilities.md) | Energia, acqua, tubi, pompe, trattamento, dissalazione, centrali e usura | WP-04 | Fatto |
 | [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot | WP-06 | Fatto |
-| [architect.md](architect.md) | Edifici personalizzati, editor a blocchi, sostituzione | WP-08 | Parziale |
+| [architect.md](architect.md) | Edifici personalizzati, editor a blocchi, sostituzione, Peek-a-boo | WP-08 | Fatto |
 | [scenario-script.md](scenario-script.md) | Scenari, obiettivi, script a comandi, contenuti | WP-10 | Parziale |
 
 ## Come si verifica

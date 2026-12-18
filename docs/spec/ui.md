@@ -89,6 +89,19 @@ pp. 63-65; View Data pp. 65-67.
   **sciopero** di polizia o pompieri (budget sotto il 20%); il pannello Budget
   ripete l'avviso di sciopero sotto i budget di servizio; l'advisor Safety
   parla di scioperi, incendi, carceri e polizia.
+- **Building Architect Plus** (WP-08): il modale 🏗️ Architect ospita
+  `<Architect>` con anteprima 2.5D, piani Bottom/Left/Right, livelli 1–6,
+  strumenti Single / Line / Plane / Paint / Detail / Props / Erase, palette
+  dei 14 materiali × 4 rotazioni, riempi o pennello, decal, props, Undo,
+  Rotate 90°, Copy/Paste, New, Load, Save, Save as new, Copy design code e
+  lista dei progetti salvati (Edit, Copy, Place, Remove); sotto restano i
+  **Community share codes** (`M3K1-B2-…`).
+- **Sostituzione** (WP-08): dalla Query il pulsante **Replace…** apre la
+  finestra `🔄 Replace · <edificio> (n×n)` con i progetti della stessa
+  misura (Replace, All n×n, stato attivo), **Revert**, **Peek-a-boo** che
+  mostra gli originali in mappa; la Query riporta `Replaced by: nome (#id)`;
+  City Options ha la sezione **User-Made Buildings** con le caselle della
+  lista attiva e **Use all**.
 - Overlay disponibili: `none`, `net`, `lv`, `pol` (inquinamento), `tr` (traffico),
   `rci`, `rciR`, `rciC`, `rciI`, `aura`, `crime`, `dens` (densità), `power`
   (corrente), `flam` (infiammabilità), `water` (inquinamento acqua), `zones`.
@@ -218,3 +231,6 @@ giorni rimasti sul tile», «sirena: onde sonore gialle che si allargano dal
 centro città», «disastri nuovi: nube tossica verde, vortice a spirale, locuste
 con aereo irroratore e detriti con scia»; in e2e: «pubblica sicurezza:
 disastro in corso, dialoghi nuovi e contatori restano nel salvataggio».
+In WP-08: «architetto a blocchi» in `scenecheck.js` per sprite del progetto e
+sostituzione con Peek-a-boo; in e2e: «Building Architect Plus: progetto a
+blocchi, lista attiva e sostituzione restano nel salvataggio».

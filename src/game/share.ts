@@ -4,8 +4,10 @@ import type { ScenarioDef } from './scenarios';
 // ---------------------------------------------------------------------------
 // Comunità (cap. 35 della guida Prima): codici di condivisione per scambiare
 // progetti dell'architetto e scenari tra sindaci, senza server né account.
-// Formato: M3K1-B-<base64 JSON> per un edificio, M3K1-S-<base64 JSON> per uno
-// scenario. I dati vengono sempre rivalidati da City al momento dell'import.
+// Formato: M3K1-B-<base64 JSON> per un edificio semplice, M3K1-B2-<base64 JSON>
+// per un progetto a blocchi (Building Architect Plus, WP-08), M3K1-S-<base64
+// JSON> per uno scenario. I dati vengono sempre rivalidati da City al momento
+// dell'import.
 // ---------------------------------------------------------------------------
 
 export const SHARE_PREFIX = 'M3K1-';
@@ -26,7 +28,8 @@ function b64decode(text: string): string {
 
 /** Codice di condivisione per un progetto di edificio (Building Architect Plus). */
 export function encodeBuildingShare(b: Omit<CustomBuilding, 'id'>): string {
-  return `${SHARE_PREFIX}B-${b64encode(JSON.stringify(b))}`;
+  const prefix = b.design ? `${SHARE_PREFIX}B2-` : `${SHARE_PREFIX}B-`;
+  return prefix + b64encode(JSON.stringify(b));
 }
 
 /** Codice di condivisione per uno scenario (anche personalizzato). */
@@ -43,10 +46,14 @@ export function decodeShare(code: string): SharedItem | null {
   const text = code.trim().replace(/\s+/g, '');
   if (!text.startsWith(SHARE_PREFIX)) return null;
   const rest = text.slice(SHARE_PREFIX.length);
-  const kind = rest[0] === 'B' ? 'building' : rest[0] === 'S' ? 'scenario' : null;
-  if (!kind || rest[1] !== '-') return null;
+  let kind: 'building' | 'scenario' | null = null;
+  let body = '';
+  if (rest.startsWith('B2-')) { kind = 'building'; body = rest.slice(3); }
+  else if (rest.startsWith('B-')) { kind = 'building'; body = rest.slice(2); }
+  else if (rest.startsWith('S-')) { kind = 'scenario'; body = rest.slice(2); }
+  else return null;
   try {
-    const parsed = JSON.parse(b64decode(rest.slice(2))) as unknown;
+    const parsed = JSON.parse(b64decode(body)) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     if (kind === 'building') return { kind, data: parsed as Partial<CustomBuilding> };
     return { kind, data: parsed as Partial<ScenarioDef> };

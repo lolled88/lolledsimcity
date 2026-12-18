@@ -1,4 +1,5 @@
 import { hash2i } from '@/game/rng';
+import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '@/game/design';
 import type { ZoneType } from '@/game/types';
 
 // ---------------------------------------------------------------------------
@@ -3667,6 +3668,177 @@ export function getCustomBuildingSprite(color: string, accent: string, heightPx:
       door(g, 0, 0, bha, bhb, bodyH, acc, 0.44);
     }, 28, 22, 22, 36);
     cache.set(ck, sp);
+  }
+  return sp;
+}
+
+// ---------------------------------------------------------------------------
+//  Progetti a blocchi (WP-08, Building Architect Plus)
+// ---------------------------------------------------------------------------
+
+const designCache = new Map<string, Sprite>();
+
+/** Posizione isometrica (ancora del blocco) di una cella del progetto. */
+function designPos(p: number, r: number, c: number, l: number, bh: number): { x: number; y: number } {
+  const off = p === 1 ? -1 : p === 2 ? 1 : 0;
+  return {
+    x: (c - r) * HA + off * HA * 0.26,
+    y: (c + r) * HB - off * HB * 0.26 - l * bh,
+  };
+}
+
+/**
+ * Sprite di un progetto a blocchi: ogni blocco è una scatola isometrica con il
+ * materiale scelto (4 texture di rotazione), i decal stanno sulle pareti, gli
+ * arredi a terra; senza blocchi si disegna la torre semplice del progetto.
+ */
+export function getDesignSprite(
+  design: BuildingDesign, color: string, accent: string, heightPx: number, size: number, variant: number,
+): Sprite {
+  const n = Math.max(1, Math.min(4, Math.round(design.size || size)));
+  const h = Math.max(28, Math.min(130, Math.round(heightPx)));
+  const ck = `design:${n}:${h}:${variant % 16}:${designKey(design)}`;
+  let sp = designCache.get(ck);
+  if (!sp) {
+    if (designCache.size > 80) designCache.clear();
+    const fallbackWall = hex(color);
+    const fallbackAcc = hex(accent);
+    sp = makeSprite(n * HA, n * HB, h + 24, (g, ha, hb) => {
+      plinth(g, ha, hb, [196, 190, 176], Math.min(0.97, 0.78 + n * 0.05));
+      const levels = Math.max(1, designLevelsUsed(design));
+      const bh = Math.max(7, (h * 0.82) / levels);
+      const u = HA * 0.72;
+      const t = HB * 0.72;
+      if (design.blocks.length === 0) {
+        // progetto senza blocchi: torre semplice del colore del progetto
+        const bha = ha * 0.6, bhb = hb * 0.6;
+        const bodyH = Math.max(18, h * 0.82);
+        g.fillStyle = 'rgba(8, 18, 32, 0.28)';
+        diamond(g, Math.min(bha * 0.5, bodyH * 0.22), bodyH * 0.08, bha * 1.1, bhb * 1.1);
+        g.fill();
+        const top = drawBox(g, 0, 0, bha, bhb, bodyH, fallbackWall, { top: shade(fallbackWall, 1.06) });
+        const floors = Math.max(2, Math.round(bodyH / 10));
+        const cols = Math.max(2, Math.round(bha / 9));
+        windowGrid(g, 0, 0, bha, bhb, bodyH, cols, floors, {
+          dark: [76, 104, 132], lit: [255, 232, 160], litChance: 0.48, seed: (variant % 16) + 3, padT: 0.12, padV: 0.14,
+        });
+        const crownH = Math.max(3, h * 0.08);
+        drawBox(g, 0, top, bha * 1.05, bhb * 1.05, crownH, fallbackAcc, { top: shade(fallbackAcc, 1.12) });
+        door(g, 0, 0, bha, bhb, bodyH, fallbackAcc, 0.44);
+      } else {
+        // blocchi: dal livello più basso e dalla cella più lontana alla più vicina
+        const sorted = [...design.blocks].sort((a, b) =>
+          a.l - b.l || (b.r + b.c) - (a.r + a.c) || a.p - b.p || (a.c - a.r) - (b.c - b.r));
+        for (const b of sorted) {
+          const mat = DESIGN_MATERIALS[Math.max(0, Math.min(DESIGN_MATERIALS.length - 1, b.m))] ?? DESIGN_MATERIALS[0];
+          const body = hex(mat.color);
+          const acc = hex(mat.accent);
+          const pos = designPos(b.p, b.r, b.c, b.l, bh);
+          const top = drawBox(g, pos.x, pos.y, u, t, bh, body, { top: mixc(body, acc, 0.3) });
+          // texture della rotazione: 1 a fasce, 2 a strisce verticali, 3 a cornice
+          if (b.rot === 1 && bh >= 6) {
+            g.fillStyle = css(acc, 0.55);
+            for (const side of [0, 1] as const) {
+              quad(g, [
+                facePoint(side, pos.x, pos.y, u, t, bh, 0.06, 0.42), facePoint(side, pos.x, pos.y, u, t, bh, 0.94, 0.42),
+                facePoint(side, pos.x, pos.y, u, t, bh, 0.94, 0.6), facePoint(side, pos.x, pos.y, u, t, bh, 0.06, 0.6),
+              ]);
+              g.fill();
+            }
+          } else if (b.rot === 2 && bh >= 6) {
+            g.strokeStyle = css(acc, 0.6);
+            g.lineWidth = 1;
+            for (const s of [0.25, 0.5, 0.75] as const) {
+              linef(g, facePoint(0, pos.x, pos.y, u, t, bh, s, 0.08), facePoint(0, pos.x, pos.y, u, t, bh, s, 0.92));
+              linef(g, facePoint(1, pos.x, pos.y, u, t, bh, s, 0.08), facePoint(1, pos.x, pos.y, u, t, bh, s, 0.92));
+            }
+          } else if (b.rot === 3) {
+            g.strokeStyle = css(acc, 0.75);
+            g.lineWidth = 1.2;
+            diamond(g, pos.x, top, u * 0.72, t * 0.72);
+            g.stroke();
+          }
+        }
+      }
+      // decal (Detail): finestre, porte, tende, insegne, sfiati e cornici
+      for (const d of design.decals) {
+        const pos = designPos(d.p, d.r, d.c, d.l, bh);
+        const kind = DESIGN_DECALS[Math.max(0, Math.min(DESIGN_DECALS.length - 1, d.d))];
+        if (kind === 'windows') {
+          windowGrid(g, pos.x, pos.y, u, t, bh, d.rot % 2 === 0 ? 2 : 3, 1, {
+            dark: [62, 86, 112], lit: [255, 232, 160], litChance: 0.55, seed: 7 + d.r * 11 + d.c * 5 + d.l * 3, padT: 0.2, padV: 0.24,
+          });
+        } else if (kind === 'door') {
+          g.fillStyle = 'rgba(30, 38, 48, 0.85)';
+          quad(g, [
+            facePoint(1, pos.x, pos.y, u, t, bh, 0.34, 0.35), facePoint(1, pos.x, pos.y, u, t, bh, 0.66, 0.35),
+            facePoint(1, pos.x, pos.y, u, t, bh, 0.66, 1), facePoint(1, pos.x, pos.y, u, t, bh, 0.34, 1),
+          ]);
+          g.fill();
+        } else if (kind === 'awning') {
+          g.fillStyle = css(fallbackAcc, 0.9);
+          quad(g, [
+            facePoint(0, pos.x, pos.y, u, t, bh, 0.1, 0.2), facePoint(0, pos.x, pos.y, u, t, bh, 0.9, 0.2),
+            facePoint(0, pos.x, pos.y, u, t, bh, 0.9, 0.34), facePoint(0, pos.x, pos.y, u, t, bh, 0.1, 0.34),
+          ]);
+          g.fill();
+        } else if (kind === 'sign') {
+          g.fillStyle = '#f6e6b0';
+          quad(g, [
+            facePoint(0, pos.x, pos.y, u, t, bh, 0.24, 0.5), facePoint(0, pos.x, pos.y, u, t, bh, 0.76, 0.5),
+            facePoint(0, pos.x, pos.y, u, t, bh, 0.76, 0.74), facePoint(0, pos.x, pos.y, u, t, bh, 0.24, 0.74),
+          ]);
+          g.fill();
+          g.strokeStyle = css(fallbackAcc);
+          g.lineWidth = 1;
+          g.stroke();
+        } else if (kind === 'vent') {
+          g.fillStyle = 'rgba(40, 48, 58, 0.85)';
+          g.beginPath();
+          g.arc(pos.x, pos.y - bh - t * 0.2, Math.max(1.6, u * 0.14), 0, Math.PI * 2);
+          g.fill();
+        } else {
+          // frame: cornice del blocco
+          g.strokeStyle = css(fallbackAcc, 0.85);
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.moveTo(pos.x - u, pos.y - bh);
+          g.lineTo(pos.x, pos.y - bh + t);
+          g.lineTo(pos.x + u, pos.y - bh);
+          g.stroke();
+        }
+      }
+      // props (arredi a terra)
+      for (const pr of design.props) {
+        const kind = DESIGN_PROPS[Math.max(0, Math.min(DESIGN_PROPS.length - 1, pr.k))] ?? 'tree';
+        const cx = (pr.c - pr.r) * HA + (pr.rot % 2 ? HA * 0.34 : -HA * 0.34);
+        const cy = (pr.c + pr.r) * HB + (pr.rot % 2 ? HB * 0.28 : -HB * 0.28);
+        if (kind === 'tree') {
+          g.strokeStyle = '#6a4a2a';
+          g.lineWidth = 1.6;
+          linef(g, [cx, cy], [cx, cy - 8]);
+          g.fillStyle = '#4f8a44';
+          g.beginPath();
+          g.arc(cx, cy - 11, 5, 0, Math.PI * 2);
+          g.fill();
+        } else if (kind === 'lamp') {
+          g.strokeStyle = '#9aa2ac';
+          g.lineWidth = 1.3;
+          linef(g, [cx, cy], [cx, cy - 12]);
+          g.fillStyle = '#ffe6a0';
+          g.beginPath();
+          g.arc(cx, cy - 13, 2, 0, Math.PI * 2);
+          g.fill();
+        } else if (kind === 'bench') {
+          drawBox(g, cx, cy, 4, 2, 2.5, [150, 110, 70], { top: [176, 134, 90] });
+        } else if (kind === 'car') {
+          drawBox(g, cx, cy, 5, 2.6, 3.4, [196, 76, 62], { top: [226, 116, 98] });
+        } else {
+          flagpole(g, cx, cy, 14, [46, 96, 200]);
+        }
+      }
+    }, 28, 22, 22, 36);
+    designCache.set(ck, sp);
   }
   return sp;
 }

@@ -1,6 +1,6 @@
 import {
   City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SPECIAL_CODES, SUBWAY_INFO, borderDir,
-  capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadKindOf, specialOfCode, type Op,
+  capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadKindOf, specialOfCode, type CustomBuilding, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
@@ -24,6 +24,10 @@ import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/g
 import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf } from '../src/game/persist';
 import { SCENARIOS, scenarioById, scenarioProgress } from '../src/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
+import {
+  DESIGN_MATERIALS, blockAt, cleanDesign, designKey, designLevelsUsed, emptyDesign, paintBlocks, resizeDesign,
+  rotateDesign, withBlock, withBlockLine, withDecal, withProp,
+} from '../src/game/design';
 import { carShare, localActivity, pedShare } from '../src/game/traffic';
 import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wallFace } from '../src/game/roadPaint';
 import { lotCandidates } from '../src/game/lots';
@@ -3864,6 +3868,182 @@ async function main() {
       back7.activeDisaster?.kind === 'disaster_locusts' && back7.activeDisaster.days === 5 &&
       back7.stats.fires === 3 && back7.stats.criminals === 12,
       [back7.dialogs, back7.activeDisaster, back7.stats.fires, back7.stats.criminals]);
+  }
+
+  // ------------------------------------------- WP-08: Building Architect Plus a blocchi e sostituzione
+  {
+    let dg = emptyDesign(2);
+    dg = withBlock(dg, { p: 0, r: 0, c: 0, l: 1 }, { m: 1, rot: 0 });
+    dg = withBlock(dg, { p: 0, r: 0, c: 1, l: 1 }, { m: 1, rot: 0 });
+    const k1 = designKey(dg);
+    dg = withBlockLine(dg, [{ p: 0, r: 1, c: 0, l: 1 }, { p: 0, r: 1, c: 1, l: 1 }], { m: 3, rot: 2 });
+    dg = paintBlocks(dg, [{ p: 0, r: 0, c: 0, l: 1 }], 5);
+    dg = withBlock(dg, { p: 0, r: 0, c: 0, l: 1 }, { m: 5, rot: 1 });
+    dg = withDecal(dg, { p: 0, r: 0, c: 1, l: 1 }, { d: 1, rot: 0 });
+    dg = withProp(dg, 0, 1, { k: 0, rot: 0 });
+    const levels = designLevelsUsed(dg);
+    const edited = dg.blocks.length === 4 && blockAt(dg, 0, 0, 0, 1)?.m === 5 && blockAt(dg, 0, 0, 0, 1)?.rot === 1 &&
+      blockAt(dg, 0, 1, 1, 1)?.m === 3 && blockAt(dg, 0, 0, 1, 1)?.rot === 0 && dg.decals.length === 1 && dg.props.length === 1 &&
+      levels === 2 && designKey(dg) !== k1;
+    const erased = withBlock(dg, { p: 0, r: 0, c: 0, l: 1 }, null);
+    const rot90 = rotateDesign(dg, 1);
+    const rotBack = rotateDesign(rot90, -1);
+    const shrunk = resizeDesign(dg, 1);
+    const rotOk = rotBack.size === dg.size && rotBack.blocks.length === dg.blocks.length &&
+      rotBack.blocks.every((b) => blockAt(dg, b.p, b.r, b.c, b.l)?.m === b.m) &&
+      rot90.blocks.some((b) => b.r === 1 && b.c === 0) &&
+      erased.blocks.length === 3 && !blockAt(erased, 0, 0, 0, 1) &&
+      shrunk.size === 1 && shrunk.blocks.every((b) => b.r < 1 && b.c < 1) && shrunk.props.every((p) => p.r < 1 && p.c < 1);
+    const raw8 = cleanDesign({
+      size: 9,
+      blocks: [
+        { p: 7, r: 99, c: -3, l: 99, m: 99, rot: 9 },
+        { p: 2, r: 3, c: 3, l: 5, m: 1, rot: 0 },
+        { p: 2, r: 3, c: 3, l: 5, m: 4, rot: 1 },
+        { p: 1, r: 'x', c: null, l: 1, m: 14, rot: -2 },
+      ],
+      decals: [{ p: 0, r: 0, c: 0, l: 0, d: 9, rot: 2 }, { p: 0, r: 0, c: 0, l: 0, d: 1, rot: 0 }],
+      props: [{ r: 5, c: 5, k: 9, rot: 1 }, { r: 1, c: 1, k: 0, rot: 0 }, { r: 1, c: 1, k: 2, rot: 0 }],
+    });
+    const cleanOk = raw8.size === 4 && raw8.blocks.length === 3 &&
+      raw8.blocks.every((b) => b.p <= 2 && b.r < 4 && b.c < 4 && b.l < 6 && b.m < DESIGN_MATERIALS.length) &&
+      raw8.blocks.some((b) => b.p === 2 && b.r === 3 && b.c === 3 && b.l === 5 && b.m === 1) &&
+      raw8.blocks.some((b) => b.p === 1 && b.r === 0 && b.c === 0 && b.m === 13) &&
+      raw8.decals.length === 1 && raw8.decals[0].d === 5 && raw8.props.length === 2;
+    check('architetto a blocchi: modello con 3 piani, 6 livelli, 14 materiali × 4 rotazioni, decal, props, undo e rotazione',
+      edited && rotOk && cleanOk,
+      [edited, rotOk, cleanOk, dg.blocks.length, levels, raw8.blocks.length]);
+
+    // progetto a blocchi: misura 1..4 con design, 1..3 senza; colori dal materiale principale
+    const ac8 = new City('regione-test', 28, 1);
+    ac8.funds = 500000;
+    const mkDef = (extra: Partial<Omit<CustomBuilding, 'id'>> = {}): Omit<CustomBuilding, 'id'> => ({
+      name: 'Block Tower', size: 2, height: 80, color: '#f0e0c0', accent: '#3f7fb0',
+      cost: 2500, upkeep: 30, jobs: 90, power: -20, water: -15, pollution: 0.05, landmark: false,
+      ...extra,
+    });
+    let bigBlocks = emptyDesign(4);
+    bigBlocks = withBlock(bigBlocks, { p: 0, r: 0, c: 0, l: 0 }, { m: 0, rot: 1 });
+    bigBlocks = withBlock(bigBlocks, { p: 0, r: 3, c: 3, l: 2 }, { m: 0, rot: 1 });
+    const addBig = ac8.addCustomBuilding(mkDef({ name: 'Brick Block', size: 4, design: bigBlocks, architect: 'Ada', desc: 'A brick block' }));
+    const addLegacy = ac8.addCustomBuilding(mkDef({ name: 'Plain Tower', size: 9 }));
+    const cbBig = ac8.customBuildings.find((b) => b.id === addBig.id);
+    const cbLegacy = ac8.customBuildings.find((b) => b.id === addLegacy.id);
+    check('architetto a blocchi: progetto 4×4 con design, colori dal materiale, architetto e descrizione; senza design resta 1..3',
+      addBig.ok && addLegacy.ok && !!cbBig && cbBig.size === 4 && cbBig.design?.blocks.length === 2 &&
+      cbBig.color === DESIGN_MATERIALS[0].color && cbBig.accent === DESIGN_MATERIALS[0].accent &&
+      cbBig.architect === 'Ada' && cbBig.desc === 'A brick block' &&
+      !!cbLegacy && cbLegacy.size === 3 && cbLegacy.design === undefined,
+      [addBig, addLegacy, cbBig?.size, cbBig?.color, cbLegacy?.size]);
+
+    // Load + Save sovrascrive il progetto con lo stesso id
+    const updDesign = withBlock(bigBlocks, { p: 1, r: 0, c: 0, l: 1 }, { m: 4, rot: 2 });
+    const upd8 = ac8.replaceCustomBuilding(addBig.id as number, mkDef({ name: 'Steel Block', size: 4, design: updDesign }));
+    const cbUpd = ac8.customBuildings.find((b) => b.id === addBig.id);
+    const updNo = ac8.replaceCustomBuilding(99, mkDef());
+    check('architetto a blocchi: Load + Save sovrascrive il progetto con lo stesso id',
+      addBig.ok && upd8.ok && !updNo.ok && !!cbUpd && cbUpd.name === 'Steel Block' && cbUpd.design?.blocks.length === 3 &&
+      ac8.customBuildings.filter((b) => b.name === 'Steel Block').length === 1,
+      [addBig, upd8, updNo, cbUpd?.name, cbUpd?.design?.blocks.length]);
+
+    // piazzamento di un edificio 4×4
+    const pl8 = new City('regione-test', 28, 2);
+    pl8.funds = 500000;
+    const PB = findBuildable(pl8, 12, 12);
+    const pr8 = snap(PB.r, 4) + 4, pc8 = snap(PB.c, 4) + 4;
+    const p8add = pl8.addCustomBuilding(mkDef({ name: 'Block Plaza', size: 4, design: bigBlocks, cost: 3000, jobs: 100 }));
+    const p8res = pl8.placeCustomBuilding(p8add.id as number, pr8, pc8);
+    const p8o = Math.floor(pr8 / 4) * 4 * MAP_W + Math.floor(pc8 / 4) * 4;
+    const p8b = pl8.buildings.get(p8o);
+    check('architetto a blocchi: l\'edificio 4×4 si piazza con la sua impronta e entra nella simulazione',
+      p8add.ok && p8res.changed && !!p8b && p8b.customId === p8add.id && p8b.bt.size === 4 &&
+      pl8.types[p8o] === 100 + (p8add.id as number) && pl8.funds === 500000 - 3000,
+      [p8add, p8res, p8b?.customId, pl8.funds, p8o]);
+
+    // condivisione M3K1-B2-… (progetto a blocchi) e vecchio M3K1-B-… (progetto semplice)
+    const def8 = mkDef({ name: 'Share Blocks', size: 4, design: updDesign, architect: 'Ada', desc: 'Shared block tower' });
+    const code8 = encodeBuildingShare(def8);
+    const dec8 = decodeShare(code8);
+    const codeLegacy = encodeBuildingShare(mkDef({ name: 'Legacy Tower', size: 2 }));
+    const decLegacy = decodeShare(codeLegacy);
+    const imp8 = new City('regione-test', 28, 3);
+    imp8.funds = 50000;
+    let impOk = false;
+    if (dec8?.kind === 'building') {
+      const r = imp8.addCustomBuilding({
+        name: String(dec8.data.name), size: Number(dec8.data.size), height: Number(dec8.data.height),
+        color: String(dec8.data.color), accent: String(dec8.data.accent), cost: Number(dec8.data.cost),
+        upkeep: Number(dec8.data.upkeep), jobs: Number(dec8.data.jobs), power: Number(dec8.data.power),
+        water: Number(dec8.data.water), pollution: Number(dec8.data.pollution), landmark: dec8.data.landmark === true,
+        ...(typeof dec8.data.architect === 'string' ? { architect: dec8.data.architect } : {}),
+        ...(typeof dec8.data.desc === 'string' ? { desc: dec8.data.desc } : {}),
+        ...(dec8.data.design ? { design: dec8.data.design } : {}),
+      });
+      impOk = r.ok && imp8.customBuildings[0]?.design?.blocks.length === 3 && imp8.customBuildings[0]?.size === 4 &&
+        imp8.customBuildings[0]?.architect === 'Ada';
+    }
+    check('comunità: codice M3K1-B2-… porta il progetto a blocchi; il vecchio M3K1-B-… resta leggibile',
+      code8.startsWith('M3K1-B2-') && codeLegacy.startsWith('M3K1-B-') &&
+      !!dec8 && dec8.kind === 'building' && !!dec8.data.design && dec8.data.design.size === 4 &&
+      !!decLegacy && decLegacy.kind === 'building' && decLegacy.data.design === undefined && decLegacy.data.name === 'Legacy Tower' &&
+      impOk,
+      [code8.slice(0, 12), codeLegacy.slice(0, 12), dec8?.data.name, impOk]);
+
+    // sostituzione: stessa misura, Replace/Revert, All n×n, Peek-a-boo e lista attiva
+    const rp = new City('regione-test', 28, 4);
+    rp.funds = 500000;
+    const RB = findBuildable(rp, 16, 16);
+    const rr8 = snap(RB.r, 3) + 3, rc8 = snap(RB.c, 3) + 3;
+    let d3 = emptyDesign(3);
+    d3 = withBlock(d3, { p: 0, r: 1, c: 1, l: 1 }, { m: 2, rot: 1 });
+    const hAdd = rp.addCustomBuilding(mkDef({ name: 'Block Hospital', size: 3, design: d3, cost: 4000, jobs: 40 }));
+    const bigAdd = rp.addCustomBuilding(mkDef({ name: 'Block Plaza', size: 4, design: bigBlocks, cost: 3000 }));
+    const hId = hAdd.id as number;
+    const bId = bigAdd.id as number;
+    const hospRes = rp.apply([{ type: 'hospital', row: rr8, col: rc8 }]);
+    const hospB = rp.findBuildings('hospital')[0];
+    const wrongSize = rp.replaceBuilding('hospital', bId);
+    const repOk = rp.replaceBuilding('hospital', hId);
+    const curRep = rp.replacementFor('hospital');
+    const qRep = hospB ? rp.queryDetails(Math.floor(hospB.o / MAP_W), hospB.o % MAP_W).building?.replacement : undefined;
+    rp.setActiveCustom([bId]);
+    const inactive = !rp.customActive(hId) && rp.customActive(bId);
+    const repInactive = rp.replaceBuilding('hospital', hId);
+    rp.activateAllCustom();
+    const all4 = rp.replaceAllOfSize(bId);
+    const all4ok = all4 > 0 && rp.replacementFor('stadium')?.id === bId && rp.replacementFor('hospital')?.id === hId;
+    const revOne = rp.revertReplacement('hospital');
+    const revAll = rp.revertAllReplacements();
+    const revOk = revOne && rp.replacementFor('hospital') === null && rp.replacements.size === 0 && revAll > 0;
+    check('sostituzione: progetto della stessa misura, Replace/Revert, All n×n e lista attiva "User-Made Buildings"',
+      hospRes.changed && !!hospB && hAdd.ok && bigAdd.ok &&
+      !wrongSize.ok && /only 4×4/.test(wrongSize.message ?? '') && repOk.ok &&
+      curRep?.id === hId && qRep?.id === hId && inactive &&
+      !repInactive.ok && repInactive.message === 'Design is not in the active user-made buildings list' &&
+      all4ok && revOk,
+      [wrongSize, repOk, curRep?.id, qRep, inactive, repInactive, all4, all4ok, revOk]);
+
+    // salvataggio: progetto a blocchi, lista attiva e sostituzioni restano; sostituzioni rotte scartate
+    const sv8 = new City('regione-test', 28, 5);
+    sv8.funds = 500000;
+    const svAdd = sv8.addCustomBuilding(mkDef({ name: 'Saved Blocks', size: 4, design: bigBlocks, architect: 'Ada' }));
+    const svId = svAdd.id as number;
+    const svRep = sv8.replaceBuilding('stadium', svId);
+    sv8.setActiveCustom([svId]);
+    const st8 = JSON.parse(JSON.stringify(stateOf(sv8)));
+    const back8 = new City('regione-test', 28, 5);
+    applyState(back8, st8);
+    const bCb = back8.customBuildings[0];
+    const badSt = JSON.parse(JSON.stringify(st8));
+    badSt.replacements = { hospital: svId, stadium: svId };
+    const backBad = new City('regione-test', 28, 5);
+    applyState(backBad, badSt);
+    check('salvataggio: progetto a blocchi, architetto, lista attiva e sostituzioni restano dopo il reload',
+      svAdd.ok && svRep.ok && !!bCb && bCb.design?.blocks.length === 2 && bCb.architect === 'Ada' && bCb.size === 4 &&
+      back8.replacements.get('stadium') === svId && back8.activeCustom?.includes(svId) === true &&
+      back8.replacementFor('stadium')?.id === svId &&
+      backBad.replacements.get('stadium') === svId && !backBad.replacements.has('hospital'),
+      [svAdd, svRep, bCb?.design?.blocks.length, bCb?.architect, back8.replacements.size, back8.activeCustom, backBad.replacements.size]);
   }
 
   if (failures) {

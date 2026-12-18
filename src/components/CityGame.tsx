@@ -22,7 +22,8 @@ import { playEffect, stopAudio, syncAudio } from './audio';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
-import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '@/game/share';
+import { decodeShare, encodeScenarioShare } from '@/game/share';
+import Architect from './Architect';
 import GameIcon from './GameIcon';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
@@ -439,6 +440,7 @@ function describeTile(city: City, row: number, col: number): { title: string; li
     if (use.length) lines.push(`Use: ${use.join(' · ')}`);
     if (bd.historical) lines.push('Historical: protected from the bulldozer');
     if (bd.abandoned) lines.push(`Abandoned: ${bd.abandonReason ?? 'neglected'}`);
+    if (bd.replacement) lines.push(`Replaced by: ${bd.replacement.name} (#${bd.replacement.id})`);
   }
   if (q.wires) lines.push(`Power line (overhead layer)${q.wireLive ? ' · live' : ' · not energized'}`);
   if (q.pipes) lines.push(`Water pipe (underground layer)${q.wetPipe ? ' · wet' : ' · dry'}`);
@@ -845,18 +847,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     uiRef.current = { ...uiRef.current, hover, tool, architectPlace, showPipes };
   }, [hover, tool, architectPlace, showPipes]);
   const cheatBufRef = useRef('');
-  const [cbName, setCbName] = useState('My Tower');
-  const [cbSize, setCbSize] = useState(1);
-  const [cbHeight, setCbHeight] = useState(60);
-  const [cbColor, setCbColor] = useState('#c8d6e2');
-  const [cbAccent, setCbAccent] = useState('#3f7fb0');
-  const [cbCost, setCbCost] = useState(500);
-  const [cbUpkeep, setCbUpkeep] = useState(10);
-  const [cbJobs, setCbJobs] = useState(0);
-  const [cbPower, setCbPower] = useState(0);
-  const [cbWater, setCbWater] = useState(0);
-  const [cbPollution, setCbPollution] = useState(0);
-  const [cbLandmark, setCbLandmark] = useState(false);
+  // sostituzione (WP-08): finestra Replace aperta dalla Query e Peek-a-boo
+  const [replaceKey, setReplaceKey] = useState<Exclude<BuildingKey, ZoneType> | null>(null);
+  const [peekReplace, setPeekReplace] = useState(false);
   const [shareCode, setShareCode] = useState('');
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
@@ -1289,6 +1282,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         setArchitectPlace(null);
         setOptionsOpen(false); setPrefsOpen(false);
         setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
+        setReplaceKey(null); setPeekReplace(false);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
       }
@@ -1474,6 +1468,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         water: Number(d.water ?? 0),
         pollution: Number(d.pollution ?? 0),
         landmark: d.landmark === true,
+        ...(typeof d.architect === 'string' ? { architect: d.architect } : {}),
+        ...(typeof d.desc === 'string' ? { desc: d.desc } : {}),
+        ...(d.design ? { design: d.design } : {}),
       });
       if (!res.ok) { showNotice(res.message ?? 'Could not import the building.'); return; }
       dirtyRef.current = true;
@@ -1576,9 +1573,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const sctx = sc.getContext('2d');
     if (!sctx) return;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawScene(sctx, {
+      drawScene(sctx, {
       city, cam, width: size.w, height: size.h, hover: null, overlay, grid: gridData, overlayMax: overlayMaxData,
-      gridLines, ghost: null, rot, showPipes, neighbors, skipPreview: true, viewLayers,
+      gridLines, ghost: null, rot, showPipes, neighbors, skipPreview: true, viewLayers, peekReplacements: peekReplace,
     });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -1586,7 +1583,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
-  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData, viewLayers]);
+  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData, viewLayers, peekReplace]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -1958,6 +1955,19 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     }
     return null;
   })();
+
+  // dati della finestra Replace (WP-08): tipo, misura, sostituzione attuale e progetti della stessa misura
+  const replaceInfo = (() => {
+    if (!replaceKey) return null;
+    const bt = buildingType(replaceKey);
+    const n = bt.size;
+    return { bt, n, cur: city.replacementFor(replaceKey), same: city.customBuildings.filter((cb) => cb.size === n) };
+  })();
+  const replaceBt = replaceInfo?.bt ?? null;
+  const replaceN = replaceInfo?.n ?? 1;
+  const replaceCur = replaceInfo?.cur ?? null;
+  const replaceSame = replaceInfo?.same ?? [];
+  const closeReplace = () => { setReplaceKey(null); setPeekReplace(false); };
 
   const zoomBy = (dir: number) => setCam((c) => {
     let idx = 0;
@@ -2751,21 +2761,120 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       Make Historical
                     </button>
                   )}
-                  <button
-                    onClick={() => {
-                      setCbName(b.label.slice(0, 30));
-                      setCbSize(Math.max(1, Math.min(3, b.size)));
-                      setArchitectOpen(true);
-                      showNotice('Replace: customize the building in the Architect panel (WP-08 completes the swap).');
-                    }}
-                    className="rounded border border-[#5f78b8]/50 bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
-                  >
-                    Replace…
-                  </button>
+                  {b.key !== 'custom' && (
+                    <button
+                      onClick={() => {
+                        setReplaceKey(b.key as Exclude<BuildingKey, ZoneType>);
+                        setPeekReplace(false);
+                        showNotice('Replace: pick a design of the same tile size, Revert or Peek-a-boo.');
+                      }}
+                      className="rounded border border-[#5f78b8]/50 bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
+                    >
+                      Replace…
+                    </button>
+                  )}
                 </div>
               );
             })()}
           </div>
+        )}
+
+        {/* Sostituzione (WP-08): progetti della stessa misura, Revert e Peek-a-boo */}
+        {replaceKey && replaceBt && !hideUi && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4" onClick={closeReplace}>
+              <div className="flex max-h-[80%] w-[min(94%,27rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                  <span className="text-sm font-bold text-white">🔄 Replace · {replaceBt.label} ({replaceN}×{replaceN})</span>
+                  <button onClick={closeReplace} aria-label="Close replace" className="text-[#cfe4f6] hover:text-white">✕</button>
+                </div>
+                <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-[11px]">
+                  <p className="text-[10px] leading-snug text-[#4a5a84]">
+                    A design replaces only buildings of the same tile size: a {replaceN}×{replaceN} design takes the place of every {replaceN}×{replaceN} building of this type in this city.
+                    The replacement changes the look only: capacity, jobs, power, water and pollution stay those of the original building.
+                  </p>
+                  {replaceCur && (
+                    <div className="flex items-center justify-between gap-2 rounded border border-[#9fb0e0] bg-white/70 px-2 py-1.5">
+                      <span className="min-w-0 flex-1 truncate text-[10px] font-semibold text-[#23305a]">Now replaced by: {replaceCur.name} (#{replaceCur.id})</span>
+                      <button
+                        onClick={() => {
+                          const c = cityRef.current;
+                          if (!c) return;
+                          const ok = c.revertReplacement(replaceKey);
+                          dirtyRef.current = true;
+                          bump();
+                          showNotice(ok ? `${replaceBt.label} is back to its original look.` : 'Nothing to revert.');
+                        }}
+                        className="shrink-0 rounded border border-[#c08a8a] bg-white/70 px-1.5 py-1 text-[10px] font-semibold text-[#6a2a2a] transition hover:bg-white"
+                      >
+                        Revert
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    onClick={() => setPeekReplace((v) => !v)}
+                    aria-pressed={peekReplace}
+                    className={`w-full rounded-lg border px-2 py-1.5 text-left text-[11px] font-semibold transition ${peekReplace ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]' : 'border-[#7f95d4] bg-white/70 text-[#1b2852] hover:bg-white'}`}
+                  >
+                    👀 Peek-a-boo: {peekReplace ? 'showing the original buildings' : 'show the original buildings'}
+                  </button>
+                  {replaceSame.length === 0 ? (
+                    <p className="text-[10px] leading-snug text-[#4a5a84]">
+                      No {replaceN}×{replaceN} designs yet: make one in 🏗️ Architect with tile size {replaceN}×{replaceN}, then come back here.
+                    </p>
+                  ) : replaceSame.map((cb) => {
+                    const active = city.customActive(cb.id);
+                    const chosen = replaceCur?.id === cb.id;
+                    return (
+                      <div key={cb.id} className={`flex items-center gap-2 rounded border px-2 py-1.5 ${chosen ? 'border-[#5f78b8] bg-white/85' : 'border-[#9fb0e0] bg-white/60'}`}>
+                        <span className="inline-block h-5 w-5 shrink-0 rounded border border-white/40" style={{ background: `linear-gradient(135deg, ${cb.color} 55%, ${cb.accent} 55%)` }} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[11px] font-bold text-[#23305a]">
+                            {cb.name} <span className="font-normal text-[#5a6890]">#{cb.id}</span>{chosen ? ' · current' : ''}
+                          </div>
+                          <div className="truncate text-[9px] text-[#5a6890]">
+                            {cb.size}×{cb.size}{cb.architect ? ` · ${cb.architect}` : ''}{active ? '' : ' · not active (City options)'}
+                          </div>
+                        </div>
+                        <button
+                          disabled={!active}
+                          onClick={() => {
+                            const c = cityRef.current;
+                            if (!c) return;
+                            const res = c.replaceBuilding(replaceKey, cb.id);
+                            if (!res.ok) { showNotice(res.message ?? 'Could not replace the building.'); return; }
+                            dirtyRef.current = true;
+                            bump();
+                            showNotice(`${replaceBt.label} now looks like ${cb.name}.`);
+                          }}
+                          className={`shrink-0 rounded border px-2 py-1 text-[10px] font-bold transition ${active ? 'border-[#7f95d4] bg-gradient-to-b from-[#dfe8ff] to-[#a9bbf2] text-[#1b2852] hover:from-[#eef3ff]' : 'cursor-not-allowed border-[#a0a8b8] bg-white/40 text-[#6a7488]'}`}
+                        >
+                          Replace
+                        </button>
+                        <button
+                          disabled={!active}
+                          onClick={() => {
+                            const c = cityRef.current;
+                            if (!c) return;
+                            const count = c.replaceAllOfSize(cb.id);
+                            if (!count) { showNotice('Not available: the design is not active.'); return; }
+                            dirtyRef.current = true;
+                            bump();
+                            showNotice(`${cb.name} now replaces ${count} building types of ${cb.size}×${cb.size}.`);
+                          }}
+                          title={`Replace every ${cb.size}×${cb.size} building type with this design`}
+                          className={`shrink-0 rounded border px-1.5 py-1 text-[10px] font-semibold transition ${active ? 'border-[#7f95d4] bg-white/70 text-[#1b2852] hover:bg-white' : 'cursor-not-allowed border-[#a0a8b8] bg-white/40 text-[#6a7488]'}`}
+                        >
+                          All {cb.size}×{cb.size}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <p className="text-[10px] leading-snug text-[#4a5a84]">
+                    Revert restores the original look; Peek-a-boo shows the originals on the map while it is on; “All n×n” swaps every building type of that size at once.
+                  </p>
+                </div>
+              </div>
+            </div>
         )}
 
         {/* Pannello dati / bilancio (nascosto mentre e' aperta una sottopalette) */}
@@ -3423,6 +3532,58 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <p className="text-[10px] leading-snug text-[#4a5a84]">
                   A new city at this difficulty starts with § {optFunds.toLocaleString('en-US')}. Difficulty changes demand, approval and random events from the next simulated day; look, disasters and auto budget apply right away. Save the city to keep the new options.
                 </p>
+                <div className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                  <div className="mb-1 flex items-center justify-between border-b border-[#9fb0e0] pb-0.5">
+                    <span className="text-xs font-bold text-[#142040]">User-Made Buildings</span>
+                    {city.activeCustom !== null && (
+                      <button
+                        onClick={() => {
+                          city.activateAllCustom();
+                          dirtyRef.current = true;
+                          bump();
+                        }}
+                        className="rounded border border-[#7f95d4] bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
+                      >
+                        Use all
+                      </button>
+                    )}
+                  </div>
+                  {city.customBuildings.length === 0 ? (
+                    <p className="text-[10px] leading-snug text-[#4a5a84]">
+                      No user-made buildings yet: design them in 🏗️ Architect, then choose here which ones this city can use.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="grid gap-1 sm:grid-cols-2">
+                        {city.customBuildings.map((cb) => {
+                          const on = city.customActive(cb.id);
+                          return (
+                            <label key={cb.id} className="flex items-center gap-2 rounded border border-[#9fb0e0] bg-white/60 px-1.5 py-1 text-[10px] text-[#23305a]">
+                              <input
+                                type="checkbox"
+                                checked={on}
+                                onChange={(e) => {
+                                  const cur = city.customBuildings.filter((b) => city.customActive(b.id)).map((b) => b.id);
+                                  const next = e.target.checked ? [...cur, cb.id] : cur.filter((id) => id !== cb.id);
+                                  city.setActiveCustom(next);
+                                  dirtyRef.current = true;
+                                  bump();
+                                }}
+                                className="accent-sky-500"
+                              />
+                              <span className="inline-block h-4 w-4 rounded border border-white/50" style={{ background: `linear-gradient(135deg, ${cb.color} 55%, ${cb.accent} 55%)` }} />
+                              <span className="min-w-0 flex-1 truncate font-semibold">{cb.name}</span>
+                              <span className="text-[9px] text-[#5a6890]">{cb.size}×{cb.size}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
+                        Active designs can be placed and can replace existing buildings of the same tile size (Query → Replace); unticked designs stay saved but are not offered in this city.
+                      </p>
+                    </>
+                  )}
+                </div>
                 {optError && (
                   <div className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700">{optError}</div>
                 )}
@@ -3513,111 +3674,29 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {architectOpen && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setArchitectOpen(false)}>
-            <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex max-h-[90%] w-[min(96%,48rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🏗️ Building Architect Plus</span>
                 <button onClick={() => setArchitectOpen(false)} aria-label="Close architect" className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <div className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
-                  <div className="text-xs font-bold text-[#142040]">Design a building</div>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
-                    <label className="col-span-2 block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Name</span>
-                      <input value={cbName} onChange={(e) => setCbName(e.target.value)} maxLength={30} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Size</span>
-                      <select value={cbSize} onChange={(e) => setCbSize(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-1.5 py-1 text-[#17244c] outline-none focus:border-sky-500">
-                        <option value={1}>1 × 1</option>
-                        <option value={2}>2 × 2</option>
-                        <option value={3}>3 × 3</option>
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Height (px)</span>
-                      <input type="number" min={28} max={130} value={cbHeight} onChange={(e) => setCbHeight(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Wall colour</span>
-                      <input type="color" value={cbColor} onChange={(e) => setCbColor(e.target.value)} className="h-7 w-full rounded border border-[#7f95d4] bg-white/80 px-1" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Roof / accent colour</span>
-                      <input type="color" value={cbAccent} onChange={(e) => setCbAccent(e.target.value)} className="h-7 w-full rounded border border-[#7f95d4] bg-white/80 px-1" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Cost (§)</span>
-                      <input type="number" min={0} max={100000} value={cbCost} onChange={(e) => setCbCost(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Upkeep (§/day)</span>
-                      <input type="number" min={0} max={2000} value={cbUpkeep} onChange={(e) => setCbUpkeep(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Jobs</span>
-                      <input type="number" min={0} max={1000} value={cbJobs} onChange={(e) => setCbJobs(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Power (+ makes, − uses)</span>
-                      <input type="number" min={-500} max={1000} value={cbPower} onChange={(e) => setCbPower(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Water (+ makes, − uses)</span>
-                      <input type="number" min={-500} max={1000} value={cbWater} onChange={(e) => setCbWater(Number(e.target.value))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="block">
-                      <span className="mb-0.5 block text-[10px] text-[#3a4a78]">Pollution (0–100%)</span>
-                      <input type="number" min={0} max={100} value={Math.round(cbPollution * 100)} onChange={(e) => setCbPollution(Math.max(0, Math.min(1, Number(e.target.value) / 100)))} className="w-full rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[#17244c] outline-none focus:border-sky-500" />
-                    </label>
-                    <label className="col-span-2 flex items-center gap-2 text-[11px] text-[#2c3a60]">
-                      <input type="checkbox" checked={cbLandmark} onChange={(e) => setCbLandmark(e.target.checked)} className="accent-sky-500" />
-                      Landmark: raises land value and aura, counts toward the 10 landmark limit
-                    </label>
-                  </div>
-                  <button
-                    onClick={() => {
-                      const c = cityRef.current;
-                      if (!c) return;
-                      const res = c.addCustomBuilding({
-                        name: cbName, size: cbSize, height: cbHeight, color: cbColor, accent: cbAccent,
-                        cost: cbCost, upkeep: cbUpkeep, jobs: cbJobs, power: cbPower, water: cbWater,
-                        pollution: cbPollution, landmark: cbLandmark,
-                      });
-                      if (!res.ok) {
-                        showNotice(res.message ?? 'Could not save the design.');
-                        return;
-                      }
-                      dirtyRef.current = true;
-                      setVersion((v) => v + 1);
-                      showNotice(`Design saved: ${cbName} (${cbSize}×${cbSize}).`);
-                    }}
-                    className="mt-2 w-full rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] py-1.5 text-[11px] font-bold text-[#3a2808] transition hover:from-[#ffec9e]"
-                  >
-                    Save design
-                  </button>
-                  <button
-                    onClick={() => copyShare(encodeBuildingShare({
-                      name: cbName, size: cbSize, height: cbHeight, color: cbColor, accent: cbAccent,
-                      cost: cbCost, upkeep: cbUpkeep, jobs: cbJobs, power: cbPower, water: cbWater,
-                      pollution: cbPollution, landmark: cbLandmark,
-                    }), 'Building')}
-                    className="mt-1 w-full rounded border border-[#7f95d4] bg-white/70 py-1 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
-                  >
-                    🔗 Copy design code
-                  </button>
-                </div>
-
-                <div className="mt-3 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
+                <Architect
+                  city={city}
+                  onNotice={showNotice}
+                  onPlace={(id) => { setArchitectOpen(false); setArchitectPlace(id); }}
+                  onShare={copyShare}
+                  onChange={() => { dirtyRef.current = true; setVersion((v) => v + 1); }}
+                />
+                <div className="mt-2 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
                   <div className="mb-1 text-xs font-bold text-[#142040]">Community share codes</div>
                   <p className="text-[10px] leading-snug text-[#4a5a84]">
-                    Share a building design or a scenario with other mayors: copy a code and send it, then paste it here to import it.
+                    Share a building design (M3K1-B2-… for block designs, M3K1-B-… for simple ones) or a scenario (M3K1-S-…) with other mayors: copy a code and send it, then paste it here to import it.
                   </p>
                   <div className="mt-1.5 flex gap-1.5">
                     <input
                       value={shareCode}
                       onChange={(e) => setShareCode(e.target.value)}
-                      placeholder="M3K1-B-… or M3K1-S-…"
+                      placeholder="M3K1-B2-…, M3K1-B-… or M3K1-S-…"
                       className="min-w-0 flex-1 rounded border border-[#7f95d4] bg-white/80 px-2 py-1 text-[11px] text-[#17244c] outline-none focus:border-sky-500"
                     />
                     <button
@@ -3628,61 +3707,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </button>
                   </div>
                 </div>
-
-                <div className="mt-3 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
-                  <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 text-xs font-bold text-[#142040]">Saved designs ({city.customBuildings.length}/10)</div>
-                  {city.customBuildings.length === 0 ? (
-                    <p className="text-[11px] text-[#4a5a84]">No designs yet: build one above, then place it on the map like any other building.</p>
-                  ) : (
-                    city.customBuildings.map((cb) => (
-                      <div key={cb.id} className="mb-1.5 flex items-center gap-2 rounded border border-[#9fb0e0] bg-white/60 p-1.5 last:mb-0">
-                        <span className="inline-block h-5 w-5 shrink-0 rounded border border-white/40" style={{ background: `linear-gradient(135deg, ${cb.color} 55%, ${cb.accent} 55%)` }} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[11px] font-bold text-[#23305a]">{cb.name} {cb.landmark ? '· landmark' : ''}</div>
-                          <div className="truncate text-[9px] text-[#5a6890]">
-                            {cb.size}×{cb.size} · § {cb.cost} · jobs {cb.jobs} · power {cb.power} · water {cb.water} · pollution {Math.round(cb.pollution * 100)}%
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => copyShare(encodeBuildingShare(cb), 'Building')}
-                          className="rounded border border-[#7f95d4] bg-white/70 px-1.5 py-1 text-[10px] text-[#1b2852] transition hover:bg-white"
-                        >
-                          Copy
-                        </button>
-                        <button
-                          onClick={() => { setArchitectOpen(false); setArchitectPlace(cb.id); }}
-                          className="rounded border border-[#7f95d4] bg-gradient-to-b from-[#dfe8ff] to-[#a9bbf2] px-2 py-1 text-[10px] font-bold text-[#1b2852] transition hover:from-[#eef3ff]"
-                        >
-                          Place
-                        </button>
-                        <button
-                          onClick={() => {
-                            const c = cityRef.current;
-                            if (!c) return;
-                            if (!c.removeCustomBuilding(cb.id)) {
-                              showNotice('Bulldoze its buildings before removing the design.');
-                              return;
-                            }
-                            dirtyRef.current = true;
-                            setVersion((v) => v + 1);
-                            showNotice(`Design removed: ${cb.name}.`);
-                          }}
-                          className="rounded border border-[#c08a8a] bg-white/60 px-1.5 py-1 text-[10px] text-[#6a2a2a] transition hover:bg-white"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ))
-                  )}
-                  <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
-                    Placing a building needs empty tiles on buildable land; its upkeep, jobs, power, water and pollution join the city simulation.
-                    Power or water producers feed the networks from custom buildings; demolition works with the bulldozer.
-                  </p>
-                </div>
               </div>
             </div>
           </div>
         )}
+
 
         {/* Scenari (cap. 32): obiettivi a tempo con medaglia e premio */}
         {scenarioOpen && (

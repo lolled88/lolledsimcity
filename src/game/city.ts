@@ -5,6 +5,7 @@ import {
 import { T, generateTerrainArea, isSeaWater, isWater, tileElevation, type Terrain } from './terrain';
 import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
+import { cleanDesign, designMainMaterial, type BuildingDesign } from './design';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { hash2i, makeRng } from './rng';
 import {
@@ -268,6 +269,12 @@ export interface CustomBuilding {
   water: number;
   pollution: number;
   landmark: boolean;
+  /** architetto del progetto (WP-08, facoltativo) */
+  architect?: string;
+  /** descrizione del progetto (WP-08, facoltativa) */
+  desc?: string;
+  /** progetto a blocchi (WP-08): assente nei progetti semplici */
+  design?: BuildingDesign;
 }
 export const CUSTOM_CODE_BASE = 100;
 export const MAX_CUSTOM = 10;
@@ -392,6 +399,10 @@ export class City {
   contracts: CityDeal[] = [];
   /** progetti personalizzati dell'architetto (cap. 34), fino a 10 */
   customBuildings: CustomBuilding[] = [];
+  /** sostituzione (WP-08): tipo di edificio → id del progetto personalizzato (stessa misura) */
+  replacements: Map<Exclude<BuildingKey, ZoneType>, number> = new Map();
+  /** lista attiva dei progetti della città (null = tutti i progetti sono attivi) */
+  activeCustom: number[] | null = null;
   /** prestiti attivi (cap. 88-89), fino a 3 */
   loans: CityLoan[] = [];
   /** rifiuti stoccati in ogni discarica (indice dell'edificio → unità) */
@@ -680,16 +691,22 @@ export class City {
     };
   }
 
-  /** Salva un progetto dell'architetto: nome, misure, colori, costi e parametri. */
-  addCustomBuilding(def: Omit<CustomBuilding, 'id'>): { ok: boolean; id?: number; message?: string } {
+  /** Normalizza i campi di un progetto dell'architetto (usata da add e replace). */
+  private cleanCustom(def: Omit<CustomBuilding, 'id'>):
+    { ok: boolean; message?: string; value?: Omit<CustomBuilding, 'id'> } {
     const name = (def.name ?? '').trim();
     if (name.length < 2 || name.length > 30) return { ok: false, message: 'Building name must be 2-30 characters' };
+    // un progetto a blocchi può arrivare a 4×4; un progetto semplice resta 1..3
+    const design = def.design ? cleanDesign(def.design, Number.isFinite(def.size) ? def.size : 1) : undefined;
+    const maxSize = design ? 4 : 3;
+    const color = /^#[0-9a-fA-F]{6}$/.test(def.color) ? def.color : '#c8c0b0';
+    const accent = /^#[0-9a-fA-F]{6}$/.test(def.accent) ? def.accent : '#5a6a7a';
     const clean: Omit<CustomBuilding, 'id'> = {
       name,
-      size: Math.max(1, Math.min(3, Math.round(Number.isFinite(def.size) ? def.size : 1))),
+      size: Math.max(1, Math.min(maxSize, Math.round(Number.isFinite(def.size) ? def.size : 1))),
       height: Math.max(28, Math.min(130, Math.round(Number.isFinite(def.height) ? def.height : 60))),
-      color: /^#[0-9a-fA-F]{6}$/.test(def.color) ? def.color : '#c8c0b0',
-      accent: /^#[0-9a-fA-F]{6}$/.test(def.accent) ? def.accent : '#5a6a7a',
+      color,
+      accent,
       cost: Math.max(0, Math.min(100000, Math.round(Number.isFinite(def.cost) ? def.cost : 500))),
       upkeep: Math.max(0, Math.min(2000, Math.round(Number.isFinite(def.upkeep) ? def.upkeep : 10))),
       jobs: Math.max(0, Math.min(1000, Math.round(Number.isFinite(def.jobs) ? def.jobs : 0))),
@@ -698,14 +715,49 @@ export class City {
       pollution: Math.max(0, Math.min(0.9, Number.isFinite(def.pollution) ? def.pollution : 0)),
       landmark: !!def.landmark,
     };
+    const architect = typeof def.architect === 'string' ? def.architect.trim().slice(0, 30) : '';
+    const desc = typeof def.desc === 'string' ? def.desc.trim().slice(0, 120) : '';
+    if (architect) clean.architect = architect;
+    if (desc) clean.desc = desc;
+    if (design) {
+      clean.design = design;
+      clean.size = design.size;
+      // i colori del progetto a blocchi seguono il materiale principale
+      const mat = designMainMaterial(design);
+      if (mat) { clean.color = mat.color; clean.accent = mat.accent; }
+    }
+    return { ok: true, value: clean };
+  }
+
+  /** Salva un progetto dell'architetto: nome, misure, colori, costi, parametri e design a blocchi. */
+  addCustomBuilding(def: Omit<CustomBuilding, 'id'>): { ok: boolean; id?: number; message?: string } {
+    const clean = this.cleanCustom(def);
+    if (!clean.ok || !clean.value) return { ok: false, message: clean.message };
     let id = -1;
     for (let k = 0; k < MAX_CUSTOM; k++) {
       if (!this.customBuildings.some((b) => b.id === k)) { id = k; break; }
     }
     if (id < 0) return { ok: false, message: 'At most 10 custom buildings' };
-    this.customBuildings.push({ ...clean, id });
+    this.customBuildings.push({ ...clean.value, id });
     this.customBuildings.sort((a, b) => a.id - b.id);
     return { ok: true, id };
+  }
+
+  /** Sovrascrive un progetto esistente (Load + Save nell'editor): stesso id, edifici invariati. */
+  replaceCustomBuilding(id: number, def: Omit<CustomBuilding, 'id'>): { ok: boolean; message?: string } {
+    const idx = this.customBuildings.findIndex((b) => b.id === id);
+    if (idx < 0) return { ok: false, message: 'Custom building not found' };
+    const clean = this.cleanCustom(def);
+    if (!clean.ok || !clean.value) return { ok: false, message: clean.message };
+    const sizeBefore = this.customBuildings[idx].size;
+    this.customBuildings[idx] = { ...clean.value, id };
+    // se la misura cambia, le sostituzioni con la vecchia misura non valgono più
+    if (clean.value.size !== sizeBefore) {
+      for (const key of [...this.replacements.keys()]) {
+        if (this.replacements.get(key) === id && buildingType(key).size !== clean.value.size) this.replacements.delete(key);
+      }
+    }
+    return { ok: true };
   }
 
   /** Elimina un progetto personalizzato se non ci sono suoi edifici in città. */
@@ -714,7 +766,77 @@ export class City {
     for (let i = 0; i < TILE; i++) if (this.types[i] === code) return false;
     const before = this.customBuildings.length;
     this.customBuildings = this.customBuildings.filter((b) => b.id !== id);
+    if (this.activeCustom) this.activeCustom = this.activeCustom.filter((x) => x !== id);
+    for (const key of [...this.replacements.keys()]) if (this.replacements.get(key) === id) this.replacements.delete(key);
     return this.customBuildings.length < before;
+  }
+
+  /** Vero se il progetto è nella lista attiva della città (null = tutti attivi). */
+  customActive(id: number): boolean {
+    if (!this.customBuildings.some((b) => b.id === id)) return false;
+    return this.activeCustom === null || this.activeCustom.includes(id);
+  }
+
+  /** Imposta la lista attiva dei progetti ("User-Made Buildings" di City Options). */
+  setActiveCustom(ids: number[]): void {
+    const valid = new Set(this.customBuildings.map((b) => b.id));
+    this.activeCustom = [...new Set(ids.filter((id) => Number.isInteger(id) && valid.has(id)))].sort((a, b) => a - b);
+  }
+
+  /** Ripristina "tutti i progetti attivi". */
+  activateAllCustom(): void {
+    this.activeCustom = null;
+  }
+
+  /** Progetto che sostituisce un tipo di edificio (null se nessuno o non più valido). */
+  replacementFor(key: Exclude<BuildingKey, ZoneType>): CustomBuilding | null {
+    const id = this.replacements.get(key);
+    if (id === undefined) return null;
+    const cb = this.customBuildings.find((b) => b.id === id);
+    if (!cb || cb.size !== buildingType(key).size) return null;
+    return cb;
+  }
+
+  /**
+   * Sostituzione singola (WP-08): un progetto rimpiazza tutti gli edifici di un
+   * tipo con la stessa misura (4×4 solo con progetti 4×4); null ripristina.
+   */
+  replaceBuilding(key: Exclude<BuildingKey, ZoneType>, id: number | null): { ok: boolean; message?: string } {
+    if (id === null) { this.replacements.delete(key); return { ok: true }; }
+    const cb = this.customBuildings.find((b) => b.id === id);
+    if (!cb) return { ok: false, message: 'Custom building not found' };
+    if (!this.customActive(id)) return { ok: false, message: 'Design is not in the active user-made buildings list' };
+    const size = buildingType(key).size;
+    if (cb.size !== size) {
+      return { ok: false, message: `A ${cb.size}×${cb.size} design replaces only ${cb.size}×${cb.size} buildings` };
+    }
+    this.replacements.set(key, id);
+    return { ok: true };
+  }
+
+  /** Ripristina l'aspetto originale di un tipo di edificio (Revert). */
+  revertReplacement(key: Exclude<BuildingKey, ZoneType>): boolean {
+    return this.replacements.delete(key);
+  }
+
+  /** Sostituzione multipla: tutti i tipi di edificio del catalogo della stessa misura. */
+  replaceAllOfSize(id: number): number {
+    const cb = this.customBuildings.find((b) => b.id === id);
+    if (!cb || !this.customActive(id)) return 0;
+    let count = 0;
+    for (const key of Object.keys(BUILDING_CODE) as Exclude<BuildingKey, ZoneType>[]) {
+      if (buildingType(key).size !== cb.size) continue;
+      this.replacements.set(key, id);
+      count++;
+    }
+    return count;
+  }
+
+  /** Toglie tutte le sostituzioni (Revert di tutti i tipi). */
+  revertAllReplacements(): number {
+    const n = this.replacements.size;
+    this.replacements.clear();
+    return n;
   }
 
   /**
@@ -3540,6 +3662,7 @@ export class City {
         const ageYears = Math.floor(days / daysPerYear);
         const ab = this.abandoned.get(b.o);
         const bt = b.bt;
+        const rep = this.replacementFor(b.key);
         q.building = {
           key: b.key, label: bt.label, custom: b.customId !== undefined, size: bt.size,
           ...(bt.capacity !== undefined ? { capacity: bt.capacity } : {}),
@@ -3549,6 +3672,7 @@ export class City {
           ageYears, builtYear: Math.max(0, this.year - ageYears),
           historical: this.historical.has(b.o), abandoned: !!ab,
           ...(ab ? { abandonReason: ab.reason } : {}),
+          ...(rep ? { replacement: { id: rep.id, name: rep.name } } : {}),
         };
       }
     }
@@ -3625,6 +3749,8 @@ export interface TileQuery {
     historical: boolean;
     abandoned: boolean;
     abandonReason?: string;
+    /** progetto dell'architetto che sostituisce l'aspetto (WP-08) */
+    replacement?: { id: number; name: string };
   };
   wires: boolean;
   wireLive: boolean;

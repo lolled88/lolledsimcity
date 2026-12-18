@@ -614,3 +614,57 @@ test('pubblica sicurezza: disastro in corso, dialoghi nuovi e contatori restano 
   assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });
+
+test('Building Architect Plus: progetto a blocchi, lista attiva e sostituzione restano nel salvataggio', async () => {
+  const c = new Client();
+  const email = `e2e-architect-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Architect E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Architect E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const lot = geom.json.lots[0];
+  const created = await c.post(`/api/regions/${regionId}/cities`, { name: 'Blockville', sector_x: lot.x, sector_y: lot.y });
+  assert.equal(created.status, 200);
+  const cityId = created.json.city.id;
+  const data = Buffer.from('mappa con progetto a blocchi').toString('base64');
+  const design = {
+    size: 3,
+    blocks: [
+      { p: 0, r: 0, c: 0, l: 0, m: 0, rot: 1 },
+      { p: 0, r: 1, c: 1, l: 1, m: 3, rot: 2 },
+      { p: 2, r: 2, c: 2, l: 2, m: 8, rot: 3 },
+    ],
+    decals: [{ p: 0, r: 0, c: 0, l: 0, d: 1, rot: 0 }],
+    props: [{ r: 2, c: 0, k: 0, rot: 0 }],
+  };
+  const state = {
+    ...baseFlow,
+    version: 7,
+    customBuildings: [{
+      id: 0, name: 'Block Clinic', size: 3, height: 60, color: '#a4553e', accent: '#7a3a28',
+      cost: 4000, upkeep: 100, jobs: 20, power: -20, water: -20, pollution: 0, landmark: false,
+      architect: 'Ada', desc: 'A block clinic', design,
+    }],
+    replacements: { hospital: 0 },
+    activeCustom: [0],
+  };
+  const saved = await c.put(`/api/cities/${cityId}`, { data, state });
+  assert.equal(saved.status, 200);
+  const reloaded = await c.get(`/api/cities/${cityId}`);
+  assert.equal(reloaded.status, 200);
+  const st = reloaded.json.state;
+  assert.equal(st.customBuildings.length, 1);
+  assert.equal(st.customBuildings[0].design.size, 3);
+  assert.equal(st.customBuildings[0].design.blocks.length, 3);
+  assert.equal(st.customBuildings[0].design.decals.length, 1);
+  assert.equal(st.customBuildings[0].design.props.length, 1);
+  assert.equal(st.customBuildings[0].architect, 'Ada');
+  assert.equal(st.replacements.hospital, 0);
+  assert.deepEqual(st.activeCustom, [0]);
+  // un altro utente non vede la città
+  const other = new Client();
+  assert.equal((await other.post('/api/auth/register', { name: 'Altro architect', email: `e2e-architect-alt-${uid}@example.com`, password: 'password123' })).status, 200);
+  assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});
