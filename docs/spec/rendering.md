@@ -193,6 +193,21 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   (auto, pedoni, treni, barche); verifica visiva con anteprima di un quartiere con
   case finite, auto e pedoni.
 
+- **Incremento 2 — particelle dei disastri e fine cantiere**: nuovo blocco
+  `PARTICLES` in `renderSpec.ts` (tornado: imbuto `[92, 98, 110]` in ombra e
+  `[176, 182, 194]` chiaro, detriti `[122, 104, 78]` in 10 pezzi; meltdown: alone
+  `rgba(255, 196, 80, 0.35)`, nucleo `rgba(255, 244, 200, 0.9)`, vapore
+  `[232, 236, 240]` e 8 scintille; rivolta: folla `[196, 188, 172]`, cartelli
+  `[232, 206, 120]`, torce `rgba(255, 150, 60, 0.85)` in 9 punti; incendio: fumo
+  `[60, 58, 56]`, braci `[255, 168, 72]` in 10 punti; fine cantiere: polvere
+  `[216, 204, 178]` alpha 0,3 in 4 sbuffi per 2 giorni); `anim.ts`: disegno sulla
+  mappa di tornado, meltdown, rivolta e incendio quando `city.activeDisaster` è
+  attivo (prima solo nube tossica, vortice, locuste e detriti spaziali erano
+  disegnati), polvere di fine cantiere per edifici e lotti nei 2 giorni dopo la
+  fine. Test: «rendering: particelle (tornado, meltdown, rivolta, incendio, fine
+  cantiere)» in `tests/engine.test.ts` e cinque verifiche «particelle: …» in
+  `scenecheck.js`; verifica visiva con anteprima a quattro riquadri.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -242,8 +257,11 @@ sassi), «effetti: …» (fumo dei camini, fiamme e brace, cantiere, scia delle
 barche, bandiera) e «veicoli/pedoni/semafori: …» (vernici, vetri e fari; furgoni e
 camion; vestiti e accessori dei pedoni; luci degli incroci).
 `tests/engine.test.ts` (Fase 3): «rendering: movimento (dissolvenze morbide ai capi
-delle rotte)».
+delle rotte)», «rendering: particelle (tornado, meltdown, rivolta, incendio, fine
+cantiere)».
 `scenecheck.js` (Fase 3): verifiche «interpolazione: …» (auto, pedoni, treni e
-barche con dissolvenza morbida ai capi delle rotte).
+barche con dissolvenza morbida ai capi delle rotte) e «particelle: …» (tornado con
+imbuto e detriti, meltdown con alone e vapore, rivolta con folla e cartelli,
+incendio con fumo e braci, polvere di fine cantiere).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

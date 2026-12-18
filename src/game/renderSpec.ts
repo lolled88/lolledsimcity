@@ -261,6 +261,34 @@ export const MOTION = {
   fadeCutoff: 0.04,
 } as const;
 
+/** Particelle (Fase 3): disastri sulla mappa e polvere di fine cantiere. */
+export const PARTICLES = {
+  /** tornado: imbuto grigio scuro a destra e chiaro a sinistra, detriti in giro */
+  funnelDark: [92, 98, 110] as Rgb,
+  funnelLight: [176, 182, 194] as Rgb,
+  debris: [122, 104, 78] as Rgb,
+  tornadoDebris: 10,
+  /** meltdown: alone caldo, nucleo chiaro, vapore e scintille */
+  meltGlow: 'rgba(255, 196, 80, 0.35)',
+  meltCore: 'rgba(255, 244, 200, 0.9)',
+  meltSteam: [232, 236, 240] as Rgb,
+  meltSparks: 8,
+  /** rivolta: folla, cartelli e torce */
+  riotCrowd: [196, 188, 172] as Rgb,
+  riotSign: [232, 206, 120] as Rgb,
+  riotFire: 'rgba(255, 150, 60, 0.85)',
+  riotParticles: 9,
+  /** incendio: fumo del disastro e braci che salgono */
+  blazeSmoke: [60, 58, 56] as Rgb,
+  blazeEmber: [255, 168, 72] as Rgb,
+  blazeParticles: 10,
+  /** fine cantiere: polvere leggera che si alza e si dirada in pochi giorni */
+  doneDust: [216, 204, 178] as Rgb,
+  doneAlpha: 0.3,
+  donePuffs: 4,
+  doneDays: 2,
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */

@@ -5,10 +5,10 @@ import { hash2i } from '@/game/rng';
 import { buildingRise, HA, HB } from './sprites';
 import { roadElevationPx, tileElevationPx, type Camera } from './iso';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
-import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
+import { blockOrigin, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
 import { BALANCE } from '@/game/balance';
-import { ACTORS, EFFECTS, LOD, MOTION, type Rgb } from '@/game/renderSpec';
+import { ACTORS, EFFECTS, LOD, MOTION, PARTICLES, type Rgb } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -106,6 +106,11 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const [R0, C0] = blockOrigin(rot, r, c, n);
     const [ar, ac] = unrotateTile(rot, R0, C0);
     return projRC(R0, C0, ar, ac);
+  };
+  // proiezione di un tile del mondo (per disastri e particelle sulla mappa)
+  const worldScreen = (r: number, c: number): P => {
+    const [R, C] = rotateTile(rot, r, c);
+    return projRC(R, C, r, c);
   };
   const worldR = (R: number, C: number): number => {
     if (R < 0 || C < 0 || R >= rotR || C >= rotC) return -1;
@@ -562,15 +567,22 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const builtAt = city.ages.get(b.o);
     const n = b.bt.size;
     const totalDays = 8 + n * 4;
-    if (builtAt === undefined || city.generated - builtAt >= totalDays) continue;
-    const prog = Math.max(0.05, Math.min(1, (city.generated - builtAt) / totalDays));
+    if (builtAt === undefined) continue;
+    const age = city.generated - builtAt;
+    if (age >= totalDays + PARTICLES.doneDays) continue;
     const [sx, sy] = anchor(r, c, n);
     const cyBase = sy + (n - 1) * hb;
     const bw = n * ha * 0.66;
     const bh = n * hb * 0.66;
-    const cb = b.customId !== undefined ? city.customBuildings[b.customId] : undefined;
-    const maxH = cb ? cb.height : buildingRise(b.key, n);
-    constructionFx(ctx, sx, cyBase, bw, bh, maxH * prog, maxH, zoom, time, hash2i(c, r, 401));
+    if (age < totalDays) {
+      const prog = Math.max(0.05, Math.min(1, age / totalDays));
+      const cb = b.customId !== undefined ? city.customBuildings[b.customId] : undefined;
+      const maxH = cb ? cb.height : buildingRise(b.key, n);
+      constructionFx(ctx, sx, cyBase, bw, bh, maxH * prog, maxH, zoom, time, hash2i(c, r, 401));
+    } else {
+      // polvere di fine cantiere che si dirada in pochi giorni
+      doneFx(ctx, sx, cyBase, bw, zoom, time, hash2i(c, r, 405), (age - totalDays) / PARTICLES.doneDays);
+    }
   }
   // cantieri delle zone (lotti in crescita)
   if (fx && zoom >= LOD.constructionZoom) for (const [o, stamp] of city.zoneStamps) {
@@ -579,11 +591,28 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     if (!inView(r, c)) continue;
     const lvl = city.levelOf(o);
     const totalDays = 4 + lvl * 2;
-    if (city.generated - stamp >= totalDays) continue;
-    const prog = Math.max(0.05, Math.min(1, (city.generated - stamp) / totalDays));
-    const maxH = lvl >= 4 ? 60 : lvl === 3 ? 44 : lvl === 2 ? 28 : 18;
+    const age = city.generated - stamp;
+    if (age >= totalDays + PARTICLES.doneDays) continue;
     const [sx, sy] = anchor(r, c, 1);
-    constructionFx(ctx, sx, sy, ha * 0.55, hb * 0.55, maxH * prog, maxH, zoom, time, hash2i(c, r, 409));
+    if (age < totalDays) {
+      const prog = Math.max(0.05, Math.min(1, age / totalDays));
+      const maxH = lvl >= 4 ? 60 : lvl === 3 ? 44 : lvl === 2 ? 28 : 18;
+      constructionFx(ctx, sx, sy, ha * 0.55, hb * 0.55, maxH * prog, maxH, zoom, time, hash2i(c, r, 409));
+    } else {
+      doneFx(ctx, sx, sy, ha * 0.55, zoom, time, hash2i(c, r, 413), (age - totalDays) / PARTICLES.doneDays);
+    }
+  }
+
+  // ============================================================== particelle dei disastri
+  const adFx = city.activeDisaster;
+  if (adFx && fx) {
+    const [px, py] = worldScreen(adFx.r, adFx.c);
+    if (px > -160 * zoom && px < w + 160 * zoom && py > -220 * zoom && py < h + 140 * zoom) {
+      if (adFx.kind === 'disaster_tornado') drawTornadoFx(ctx, px, py, zoom, time);
+      else if (adFx.kind === 'disaster_meltdown') drawMeltdownFx(ctx, px, py, zoom, time);
+      else if (adFx.kind === 'disaster_riot') drawRiotFx(ctx, px, py, zoom, time);
+      else if (adFx.kind === 'disaster_fire') drawBlazeFx(ctx, px, py, zoom, time);
+    }
   }
 
   // ============================================================== fontane e getti
@@ -785,6 +814,139 @@ function constructionFx(
     ctx.beginPath();
     ctx.arc(lx + ph * 8 * zoom, craneTop - 8 * k - ph * 12 * zoom, (1.6 + ph * 2.4) * zoom, 0, Math.PI * 2);
     ctx.fill();
+  }
+}
+
+/** Polvere leggera che si alza e si dirada quando il cantiere è finito. */
+function doneFx(
+  ctx: CanvasRenderingContext2D, cx: number, cy: number, bw: number,
+  zoom: number, time: number, seed: number, progress: number,
+) {
+  const p = Math.max(0, Math.min(1, progress));
+  for (let k = 0; k < PARTICLES.donePuffs; k++) {
+    const ph = fract(time * 0.5 + seed * 0.4 + k / PARTICLES.donePuffs);
+    const a = (1 - p) * (1 - ph) * PARTICLES.doneAlpha;
+    if (a < 0.012) continue;
+    const dx = (k - (PARTICLES.donePuffs - 1) / 2) * bw * 0.36 + Math.sin(time * 1.1 + k * 1.7 + seed * 5) * bw * 0.2;
+    const dy = -(4 + ph * 14 + p * 10) * zoom;
+    ctx.fillStyle = rgba(PARTICLES.doneDust, a);
+    ctx.beginPath();
+    ctx.ellipse(cx + dx, cy + dy, (2.2 + ph * 3) * zoom, (1.5 + ph * 1.6) * zoom, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Tornado: imbuto a spirale con detriti che girano attorno. */
+function drawTornadoFx(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, time: number) {
+  const k = Math.max(0.6, Math.min(1.5, zoom));
+  for (let j = 0; j < 6; j++) {
+    const w = (4 + j * 2.6) * k;
+    const wob = Math.sin(time * 2.2 + j * 0.8) * 2.2 * k;
+    const h = (14 + j * 9) * k;
+    const a = 0.34 - j * 0.035;
+    ctx.fillStyle = rgba(PARTICLES.funnelDark, a);
+    ctx.beginPath();
+    ctx.ellipse(x + wob + w * 0.26, y - h, w, w * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(PARTICLES.funnelLight, a);
+    ctx.beginPath();
+    ctx.ellipse(x + wob - w * 0.2, y - h, w * 0.74, w * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let j = 0; j < PARTICLES.tornadoDebris; j++) {
+    const ph = fract(time * 0.85 + j * 0.37);
+    const ang = time * 4.2 + j * 1.7;
+    const rad = (8 + j * 1.4 + ph * 6) * k;
+    const dx = Math.cos(ang) * rad;
+    const dy = Math.sin(ang) * rad * 0.4 - (10 + ph * 42) * k;
+    ctx.fillStyle = rgba(PARTICLES.debris, 0.72 * (1 - ph * 0.5));
+    ctx.fillRect(x + dx - 1.2 * k, y + dy - 1.2 * k, 2.4 * k, 2.4 * k);
+  }
+}
+
+/** Meltdown: alone caldo, nucleo chiaro, vapore che sale e scintille. */
+function drawMeltdownFx(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, time: number) {
+  const k = Math.max(0.6, Math.min(1.5, zoom));
+  const pulse = 0.5 + 0.5 * Math.sin(time * 3.1);
+  ctx.fillStyle = PARTICLES.meltGlow;
+  ctx.beginPath();
+  ctx.ellipse(x, y - 8 * k, (34 + pulse * 6) * k, (17 + pulse * 3) * k, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PARTICLES.meltCore;
+  ctx.beginPath();
+  ctx.arc(x, y - 10 * k, (5 + pulse * 2) * k, 0, Math.PI * 2);
+  ctx.fill();
+  for (let j = 0; j < PARTICLES.meltSparks; j++) {
+    const ph = fract(time * 0.7 + j * 0.23);
+    const ang = j * 2.1 + time * 1.4;
+    const rad = (6 + (j % 4) * 5) * k;
+    const px = x + Math.cos(ang) * rad;
+    const py = y - (6 + ph * 40) * k;
+    ctx.fillStyle = rgba(PARTICLES.meltSteam, (1 - ph) * 0.24);
+    ctx.beginPath();
+    ctx.arc(px, py, (2.4 + ph * 4) * k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let j = 0; j < 4; j++) {
+    const ph = fract(time * 1.1 + j * 0.27);
+    const px = x + Math.sin(j * 2.6 + time) * 9 * k;
+    const py = y - 6 * k - ph * 30 * k;
+    ctx.fillStyle = rgba(PARTICLES.blazeEmber, (1 - ph) * 0.85);
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(0.9, 1.3 * k), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Rivolta: folla che si muove con cartelli e torce. */
+function drawRiotFx(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, time: number) {
+  const k = Math.max(0.6, Math.min(1.5, zoom));
+  for (let j = 0; j < PARTICLES.riotParticles; j++) {
+    const a = j * 0.7 + Math.sin(time * 1.2 + j) * 0.3;
+    const rad = (6 + (j % 4) * 5) * k;
+    const px = x + Math.cos(a) * rad;
+    const py = y + Math.sin(a) * rad * 0.5;
+    const bob = Math.abs(Math.sin(time * 5 + j)) * 2 * k;
+    ctx.fillStyle = rgba(PARTICLES.riotCrowd, 0.92);
+    ctx.fillRect(px - 1.2 * k, py - 5 * k - bob, 2.4 * k, 4 * k);
+    ctx.beginPath();
+    ctx.arc(px, py - 6.2 * k - bob, 1.2 * k, 0, Math.PI * 2);
+    ctx.fill();
+    if (j % 3 === 0) {
+      ctx.fillStyle = rgba(PARTICLES.riotSign, 0.92);
+      ctx.fillRect(px - 2.6 * k, py - 11 * k - bob, 5.2 * k, 3.4 * k);
+    }
+    if (j % 4 === 1) {
+      ctx.fillStyle = PARTICLES.riotFire;
+      ctx.beginPath();
+      ctx.arc(px + 2.4 * k, py - 7 * k - bob, 1.5 * k, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/** Incendio: fumo del disastro e braci che salgono in cerchio. */
+function drawBlazeFx(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, time: number) {
+  const k = Math.max(0.6, Math.min(1.5, zoom));
+  for (let j = 0; j < PARTICLES.blazeParticles; j++) {
+    const ph = fract(time * 0.5 + j * 0.29);
+    const ang = j * 2.3;
+    const rad = (4 + (j % 5) * 6) * k;
+    const px = x + Math.cos(ang) * rad + Math.sin(time * 1.6 + j) * 2 * k;
+    const py = y + Math.sin(ang) * rad * 0.5 - ph * 28 * k;
+    const a = (1 - ph) * 0.55;
+    if (a < 0.02) continue;
+    if (j % 3 === 0) {
+      ctx.fillStyle = rgba(PARTICLES.blazeEmber, a * 0.9);
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(1, 1.6 * k * (1 - ph * 0.5)), 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = rgba(PARTICLES.blazeSmoke, a * 0.6);
+      ctx.beginPath();
+      ctx.arc(px, py - 6 * k, (2 + ph * 4) * k, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 

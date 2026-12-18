@@ -93,7 +93,7 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 **T** — scenecheck + verifica visiva.
 **D** — commit.
 
-**Stato** — 🟡 In corso (incremento 1): **movimento**: `MOTION` in `renderSpec.ts` con le frazioni di dissolvenza ai capi delle rotte (auto 0,14, pedoni 0,16, barche 0,14, treni 0,18, taglio 0,04) e helper `ease`/`endFade` in `anim.ts` per comparsa e uscita morbide di auto, pedoni, barche e treni; scheda `rendering.md` aggiornata, 1 test motore e 4 verifiche scenecheck nuove, anteprima visiva. Prossimi incrementi: particelle per disastri e crescita lotti, feedback di piazzamento.
+**Stato** — 🟡 In corso (incrementi 1–2): **movimento**: `MOTION` in `renderSpec.ts` con le frazioni di dissolvenza ai capi delle rotte (auto 0,14, pedoni 0,16, barche 0,14, treni 0,18, taglio 0,04) e helper `ease`/`endFade` in `anim.ts` per comparsa e uscita morbide di auto, pedoni, barche e treni; **particelle**: `PARTICLES` in `renderSpec.ts` e disegno sulla mappa di tornado (imbuto e detriti), meltdown (alone, nucleo, vapore, scintille), rivolta (folla, cartelli, torce) e incendio (fumo e braci) quando `city.activeDisaster` è attivo, più polvere leggera di fine cantiere per edifici e lotti per 2 giorni; scheda `rendering.md` aggiornata, 2 test motore e 9 verifiche scenecheck nuove, anteprime visive. Prossimo incremento: feedback di piazzamento.
 
 ### Fase 4 (opzionale, avanzato) — Loader locale "bring your own assets"
 

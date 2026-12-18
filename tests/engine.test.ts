@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4877,6 +4877,16 @@ async function main() {
       MOTION.fadeCutoff < MOTION.carFade && MOTION.fadeCutoff < MOTION.pedFade &&
       MOTION.fadeCutoff < MOTION.boatFade && MOTION.fadeCutoff < MOTION.trainFade,
       MOTION);
+    check('rendering: particelle (tornado, meltdown, rivolta, incendio, fine cantiere)',
+      PARTICLES.tornadoDebris >= 6 && PARTICLES.meltSparks >= 4 &&
+      PARTICLES.riotParticles >= 6 && PARTICLES.blazeParticles >= 6 && PARTICLES.donePuffs >= 3 &&
+      alphaOf(PARTICLES.meltGlow) === 0.35 && alphaOf(PARTICLES.meltCore) === 0.9 &&
+      alphaOf(PARTICLES.riotFire) === 0.85 &&
+      PARTICLES.doneAlpha > 0 && PARTICLES.doneAlpha < 0.6 &&
+      PARTICLES.doneDays >= 1 && PARTICLES.doneDays <= 3 &&
+      luminance(PARTICLES.funnelLight) > luminance(PARTICLES.funnelDark) &&
+      luminance(PARTICLES.meltSteam) > luminance(PARTICLES.debris),
+      PARTICLES);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&
