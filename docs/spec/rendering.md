@@ -147,6 +147,23 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   e sabbia bagnata, canne, querce, arbusti e sassi); verifica visiva con anteprima
   di prato, bosco, spiaggia con lago, roccia e neve.
 
+- **Incremento 6 — effetti (fumo, fuoco, polvere, scia, bandiere)**: nuovo blocco
+  `EFFECTS` in `renderSpec.ts` (fumo `[196, 204, 214]` in ombra, `[244, 248, 252]`
+  chiaro, alpha 0,46, 4 sbuffi, salita 24 px, deriva 16 px; fuoco `[220, 48, 24]`,
+  `[249, 115, 22]`, `[253, 224, 71]` con alpha 0,92, brace `rgba(255, 240, 200, 0.92)`
+  e 3 lingue; polvere `[202, 186, 158]` alpha 0,22 e 5 sbuffi; scintille, vapore,
+  luce di ingombro `rgba(255, 176, 88, 0.95)`; scia `rgba(236, 246, 255, 0.42)`
+  e ombra sull'acqua `rgba(6, 20, 34, 0.3)`; bandiera `[46, 96, 200]`, piega
+  `rgba(14, 28, 64, 0.35)` e asta `rgba(216, 220, 224, 0.95)`); `anim.ts`:
+  fumo dei camini, polvere, scintille, vapore e luce di ingombro dei cantieri,
+  scia e ombra delle barche usano il blocco; `iso.ts`: fiamme, brace e fumo degli
+  incendi usano il blocco; `sprites.ts`: asta, piega e stoffa delle bandiere
+  usano il blocco. Test: «rendering: effetti (fumo, fuoco, polvere, scintille,
+  vapore, scia, bandiere)» in `tests/engine.test.ts` e cinque verifiche
+  «effetti: …» in `scenecheck.js` (fumo dei camini, fiamme e brace, cantiere,
+  scia delle barche, bandiera); verifica visiva con anteprima di fumo, incendio,
+  cantiere e lago con barche.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -184,13 +201,15 @@ commercio (pensilina, porta, bordo luminoso, ombra)», «rendering: strisce di
 sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)», «rendering:
 marciapiedi e ombra dei ponti (cordolo, giunti dei lastroni, impalcato)»,
 «rendering: paesaggio (specie per ambiente, neve sugli abeti, canne e sabbia
-bagnata)».
+bagnata)», «rendering: effetti (fumo, fuoco, polvere, scintille, vapore, scia,
+bandiere)».
 `scenecheck.js` (Fase 2): verifiche «commercio: …» (ingressi in negozi, uffici e
 torri; insegne con bordo luminoso; antenna sugli uffici e sulle torri di
 pregio), «industria: …» (strisce di sicurezza, luci sulle ciminiere, insegne di
 pregio), «strade: …» (giunti e cordolo negli angoli esposti, ombra
-dell'impalcato sull'acqua) e «paesaggio: …» (pini e sequoie nel bosco, abeti
+dell'impalcato sull'acqua), «paesaggio: …» (pini e sequoie nel bosco, abeti
 innevati e dune, palme e sabbia bagnata, canne sulla riva, querce, arbusti e
-sassi).
+sassi) e «effetti: …» (fumo dei camini, fiamme e brace, cantiere, scia delle
+barche, bandiera).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

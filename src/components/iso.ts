@@ -14,7 +14,7 @@ import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
-import { DETAILS, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
+import { DETAILS, EFFECTS, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -2135,19 +2135,23 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     if (p.x < -80 * zoom || p.x > w + 80 * zoom || p.y < -90 * zoom || p.y > h + 60 * zoom) continue;
     const flick = Math.sin(now / 170 + fi * 1.7) * 0.5 + 0.5;
     // fumo grigio che sale
-    ctx.fillStyle = 'rgba(70, 68, 66, 0.34)';
+    ctx.fillStyle = css(EFFECTS.fireSmoke, 0.34);
     for (let k = 0; k < 3; k++) {
       ctx.beginPath();
       ctx.arc(p.x + (k - 1) * 5 * zoom, p.y - (16 + k * 12 + flick * 6) * zoom, Math.max(1.5, (5 - k) * zoom), 0, Math.PI * 2);
       ctx.fill();
     }
     // fiamme: rosso, arancio e giallo
-    const flameCols = ['rgba(220, 48, 24, 0.92)', 'rgba(249, 115, 22, 0.95)', 'rgba(253, 224, 71, 0.96)'];
-    for (let k = 0; k < 3; k++) {
-      const fx = p.x + (k - 1) * 7 * zoom;
+    const flameCols = [
+      css(EFFECTS.fireRed, EFFECTS.fireAlpha),
+      css(EFFECTS.fireOrange, EFFECTS.fireAlpha),
+      css(EFFECTS.fireYellow, 0.96),
+    ];
+    for (let k = 0; k < EFFECTS.fireTongues; k++) {
+      const fx = p.x + (k - (EFFECTS.fireTongues - 1) / 2) * 7 * zoom;
       const fh = (18 + (k % 2) * 8 + flick * 8) * zoom;
       const fw = 8 * zoom;
-      ctx.fillStyle = flameCols[k];
+      ctx.fillStyle = flameCols[k % flameCols.length];
       ctx.beginPath();
       ctx.moveTo(fx - fw, p.y);
       ctx.quadraticCurveTo(fx - fw * 0.6, p.y - fh * 0.55, fx, p.y - fh);
@@ -2156,7 +2160,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       ctx.fill();
     }
     if (zoom >= 1.3) {
-      ctx.fillStyle = 'rgba(255, 240, 200, 0.92)';
+      ctx.fillStyle = EFFECTS.fireCore;
       ctx.font = `${Math.max(8, 9 * zoom)}px sans-serif`;
       ctx.fillText(`${days}`, p.x + 9 * zoom, p.y - 36 * zoom);
     }

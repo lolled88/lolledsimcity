@@ -1,5 +1,5 @@
 import { hash2i } from '@/game/rng';
-import { DETAILS, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
+import { DETAILS, EFFECTS, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
 import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '@/game/design';
 import type { ZoneType } from '@/game/types';
 
@@ -2243,7 +2243,7 @@ function civicBox(g: G, ha: number, hb: number, body: RGB, accent: RGB, h: numbe
 }
 
 function flagpole(g: G, x: number, y: number, h: number, flag: RGB) {
-  g.strokeStyle = '#d8dce0'; g.lineWidth = 1.3;
+  g.strokeStyle = EFFECTS.flagPole; g.lineWidth = 1.3;
   g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - h); g.stroke();
   g.fillStyle = css(flag);
   g.beginPath();
@@ -2252,6 +2252,9 @@ function flagpole(g: G, x: number, y: number, h: number, flag: RGB) {
   g.lineTo(x, y - h + 7);
   g.closePath();
   g.fill();
+  // piega della stoffa in ombra
+  g.strokeStyle = EFFECTS.flagShade; g.lineWidth = 0.9;
+  g.beginPath(); g.moveTo(x + 0.6, y - h + 3.4); g.lineTo(x + 7.4, y - h + 2.6); g.stroke();
 }
 
 function drawPolice(g: G, ha: number, hb: number) {
@@ -2268,7 +2271,7 @@ function drawPolice(g: G, ha: number, hb: number) {
   ]);
   g.fill();
   drawBox(g, -ha * 0.1, t, 8, 4, 5, [188, 192, 198], { top: [150, 154, 160] });
-  flagpole(g, ha * 0.62, hb * 0.1, 26, [46, 96, 200]);
+  flagpole(g, ha * 0.62, hb * 0.1, 26, EFFECTS.flagCloth);
   // stella bianca stilizzata
   g.fillStyle = 'rgba(255,255,255,0.9)';
   g.beginPath(); g.arc(0, t - 1, 2.4, 0, Math.PI * 2); g.fill();
@@ -4050,7 +4053,7 @@ export function getDesignSprite(
         } else if (kind === 'car') {
           drawBox(g, cx, cy, 5, 2.6, 3.4, [196, 76, 62], { top: [226, 116, 98] });
         } else {
-          flagpole(g, cx, cy, 14, [46, 96, 200]);
+          flagpole(g, cx, cy, 14, EFFECTS.flagCloth);
         }
       }
     }, 28, 22, 22, 36);

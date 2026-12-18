@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  DETAILS, ISO, LANDSCAPE, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4841,6 +4841,20 @@ async function main() {
       LANDSCAPE.reedChance > 0.5 && LANDSCAPE.reedChance < 1 && LANDSCAPE.driftChance > 0 && LANDSCAPE.driftChance < 1 &&
       alphaOf(LANDSCAPE.wetSand) === 0.45 && alphaOf(LANDSCAPE.reedTip) === 0.85,
       LANDSCAPE);
+    check('rendering: effetti (fumo, fuoco, polvere, scintille, vapore, scia, bandiere)',
+      alphaOf(EFFECTS.fireCore) === 0.92 && alphaOf(EFFECTS.spark) === 0.65 &&
+      alphaOf(EFFECTS.beacon) === 0.95 && alphaOf(EFFECTS.beaconHalo) === 0.26 &&
+      alphaOf(EFFECTS.wake) === 0.42 && alphaOf(EFFECTS.wakeShade) === 0.3 &&
+      alphaOf(EFFECTS.flagShade) === 0.35 && alphaOf(EFFECTS.flagPole) === 0.95 &&
+      luminance(EFFECTS.smokeLight) > luminance(EFFECTS.smokeShade) &&
+      luminance(EFFECTS.fireYellow) > luminance(EFFECTS.fireOrange) &&
+      luminance(EFFECTS.fireOrange) > luminance(EFFECTS.fireRed) &&
+      EFFECTS.smokeAlpha > 0.2 && EFFECTS.smokeAlpha < 0.8 && EFFECTS.smokePuffs >= 3 &&
+      EFFECTS.smokeLift > 0 && EFFECTS.smokeDrift > 0 && EFFECTS.smokeSpread > 0 &&
+      EFFECTS.fireTongues === 3 && EFFECTS.fireAlpha >= 0.8 &&
+      EFFECTS.dustPuffs >= 3 && EFFECTS.dustAlpha > 0 && EFFECTS.dustAlpha < 0.5 &&
+      EFFECTS.steamAlpha > 0 && EFFECTS.steamAlpha < 0.4,
+      EFFECTS);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

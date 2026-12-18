@@ -171,6 +171,46 @@ export const LANDSCAPE = {
   driftChance: 0.55,
 } as const;
 
+/** Effetti (Fase 2): fumo, fuoco, polvere, scintille, vapore, scia delle barche e bandiere. */
+export const EFFECTS = {
+  /** fumo dei camini: grigio azzurro in ombra e chiaro sul lato illuminato */
+  smokeShade: [196, 204, 214] as Rgb,
+  smokeLight: [244, 248, 252] as Rgb,
+  smokeAlpha: 0.46,
+  smokePuffs: 4,
+  smokeLift: 24,
+  smokeDrift: 16,
+  smokeSpread: 9.5,
+  /** fuoco: rosso, arancio e giallo delle fiamme, fumo scuro e brace chiara */
+  fireRed: [220, 48, 24] as Rgb,
+  fireOrange: [249, 115, 22] as Rgb,
+  fireYellow: [253, 224, 71] as Rgb,
+  fireSmoke: [70, 68, 66] as Rgb,
+  fireCore: 'rgba(255, 240, 200, 0.92)',
+  fireAlpha: 0.92,
+  fireTongues: 3,
+  /** polvere dei cantieri: beige, nuvola chiara in basso e salita dei sbuffi */
+  dust: [202, 186, 158] as Rgb,
+  dustAlpha: 0.22,
+  dustPuffs: 5,
+  dustLift: 14,
+  dustRise: 8,
+  /** scintille di saldatura, vapore della gru e luce di ingombro */
+  spark: 'rgba(255, 214, 120, 0.65)',
+  sparkCore: [255, 238, 170] as Rgb,
+  steam: [230, 234, 240] as Rgb,
+  steamAlpha: 0.14,
+  beacon: 'rgba(255, 176, 88, 0.95)',
+  beaconHalo: 'rgba(255, 150, 60, 0.26)',
+  /** scia e schiuma delle barche: solco chiaro e ombra sull'acqua */
+  wake: 'rgba(236, 246, 255, 0.42)',
+  wakeShade: 'rgba(6, 20, 34, 0.3)',
+  /** bandiere degli arredi: stoffa, piega in ombra e asta chiara */
+  flagCloth: [46, 96, 200] as Rgb,
+  flagShade: 'rgba(14, 28, 64, 0.35)',
+  flagPole: 'rgba(216, 220, 224, 0.95)',
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */

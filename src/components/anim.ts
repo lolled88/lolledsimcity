@@ -8,7 +8,7 @@ import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
 import { BALANCE } from '@/game/balance';
-import { LOD } from '@/game/renderSpec';
+import { EFFECTS, LOD, type Rgb } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -47,6 +47,11 @@ const CAR_COLORS = ['#d94f43', '#e8b24a', '#4f86c6', '#e6e8ea', '#5a9c6a', '#7a6
 
 function fract(v: number) {
   return v - Math.floor(v);
+}
+
+/** Colore RGB della specifica come stringa `rgba(...)` con il canale alpha dato. */
+function rgba(c: Rgb, a: number): string {
+  return `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${a.toFixed(3)})`;
 }
 
 // cache dell'attività locale tra un frame e l'altro (si azzera a ogni giorno simulato)
@@ -693,13 +698,13 @@ function constructionFx(
   hBuilt: number, maxH: number, zoom: number, time: number, seed: number,
 ) {
   // polvere sollevata dal cantiere
-  for (let k = 0; k < 5; k++) {
-    const ph = fract(time * 0.22 + seed * 0.61 + k / 5);
-    const a = (1 - ph) * 0.22;
+  for (let k = 0; k < EFFECTS.dustPuffs; k++) {
+    const ph = fract(time * 0.22 + seed * 0.61 + k / EFFECTS.dustPuffs);
+    const a = (1 - ph) * EFFECTS.dustAlpha;
     if (a < 0.012) continue;
     const dx = Math.sin(time * 0.8 + k * 1.9 + seed * 6) * bw * 0.55 + (k - 2) * bw * 0.28;
-    const dy = -ph * (14 + 8 * hash2i(k + 1, Math.floor(seed * 997), 403)) * zoom;
-    ctx.fillStyle = `rgba(202, 186, 158, ${a.toFixed(3)})`;
+    const dy = -ph * (EFFECTS.dustLift + EFFECTS.dustRise * hash2i(k + 1, Math.floor(seed * 997), 403)) * zoom;
+    ctx.fillStyle = rgba(EFFECTS.dust, a);
     ctx.beginPath();
     ctx.ellipse(cx + dx, cy + dy, (2.4 + ph * 3.2) * zoom, (1.6 + ph * 1.8) * zoom, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -710,14 +715,14 @@ function constructionFx(
   if (blink > 0.55) {
     const sx = cx + Math.sin(seed * 31 + time * 2.1) * bw * 0.5;
     const sy = topY + Math.cos(seed * 17 + time * 1.3) * bh * 0.3;
-    ctx.fillStyle = `rgba(255, 238, 170, ${(0.55 + 0.4 * blink).toFixed(3)})`;
+    ctx.fillStyle = rgba(EFFECTS.sparkCore, 0.55 + 0.4 * blink);
     ctx.beginPath();
     ctx.arc(sx, sy, Math.max(1.1, 1.7 * zoom), 0, Math.PI * 2);
     ctx.fill();
     if (blink > 0.85) {
       for (let j = 0; j < 3; j++) {
         const ang = seed * 20 + j * 2.1 + time * 5;
-        ctx.strokeStyle = 'rgba(255, 214, 120, 0.65)';
+        ctx.strokeStyle = EFFECTS.spark;
         ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
         ctx.beginPath();
         ctx.moveTo(sx, sy);
@@ -733,11 +738,11 @@ function constructionFx(
   const lx = cx + bw * 1.55;
   const on = Math.sin(time * 3.4 + seed * 8) > 0.3;
   if (on) {
-    ctx.fillStyle = 'rgba(255, 150, 60, 0.26)';
+    ctx.fillStyle = EFFECTS.beaconHalo;
     ctx.beginPath();
     ctx.arc(lx, craneTop - 4 * k, Math.max(3, 6 * k), 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255, 176, 88, 0.95)';
+    ctx.fillStyle = EFFECTS.beacon;
     ctx.beginPath();
     ctx.arc(lx, craneTop - 4 * k, Math.max(1.2, 2 * k), 0, Math.PI * 2);
     ctx.fill();
@@ -745,9 +750,9 @@ function constructionFx(
   // nuvoletta di vapore della gru
   for (let j = 0; j < 2; j++) {
     const ph = fract(time * 0.3 + seed * 0.7 + j / 2);
-    const a = (1 - ph) * 0.14;
+    const a = (1 - ph) * EFFECTS.steamAlpha;
     if (a < 0.015) continue;
-    ctx.fillStyle = `rgba(230, 234, 240, ${a.toFixed(3)})`;
+    ctx.fillStyle = rgba(EFFECTS.steam, a);
     ctx.beginPath();
     ctx.arc(lx + ph * 8 * zoom, craneTop - 8 * k - ph * 12 * zoom, (1.6 + ph * 2.4) * zoom, 0, Math.PI * 2);
     ctx.fill();
@@ -889,18 +894,18 @@ function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
 }
 
 function smokeStack(ctx: CanvasRenderingContext2D, x: number, yTop: number, zoom: number, time: number, phase: number) {
-  for (let k = 0; k < 4; k++) {
-    const ph = fract(time * 0.42 + phase * 0.37 + k / 4);
-    const alpha = (1 - ph) * 0.46 * Math.min(1, ph * 5 + 0.2);
+  for (let k = 0; k < EFFECTS.smokePuffs; k++) {
+    const ph = fract(time * 0.42 + phase * 0.37 + k / EFFECTS.smokePuffs);
+    const alpha = (1 - ph) * EFFECTS.smokeAlpha * Math.min(1, ph * 5 + 0.2);
     if (alpha < 0.015) continue;
-    const r = (3.6 + ph * 9.5) * zoom;
-    const px = x + (ph * 16 + Math.sin(time * 1.4 + k + phase) * 2.5) * zoom;
-    const py = yTop - ph * 24 * zoom;
-    ctx.fillStyle = `rgba(212, 218, 226, ${(alpha * 0.6).toFixed(3)})`;
+    const r = (3.6 + ph * EFFECTS.smokeSpread) * zoom;
+    const px = x + (ph * EFFECTS.smokeDrift + Math.sin(time * 1.4 + k + phase) * 2.5) * zoom;
+    const py = yTop - ph * EFFECTS.smokeLift * zoom;
+    ctx.fillStyle = rgba(EFFECTS.smokeShade, alpha * 0.6);
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = `rgba(242, 246, 250, ${(alpha * 0.75).toFixed(3)})`;
+    ctx.fillStyle = rgba(EFFECTS.smokeLight, alpha * 0.75);
     ctx.beginPath();
     ctx.arc(px - r * 0.22, py - r * 0.22, r * 0.62, 0, Math.PI * 2);
     ctx.fill();
@@ -1012,13 +1017,13 @@ function drawBoat(ctx: CanvasRenderingContext2D, x: number, y: number, angle: nu
     // nave mercantile: scafo, container, ponte di comando e fumaiolo
     const len = Math.max(10, 30 * zoom);
     const wid = Math.max(3.5, 9 * zoom);
-    ctx.strokeStyle = 'rgba(236, 246, 255, 0.42)';
+    ctx.strokeStyle = EFFECTS.wake;
     ctx.lineWidth = Math.max(1, 1.5 * zoom);
     ctx.beginPath();
     ctx.moveTo(-len * 0.5, -wid * 0.32); ctx.lineTo(-len * 1.06, -wid * 0.74);
     ctx.moveTo(-len * 0.5, wid * 0.32); ctx.lineTo(-len * 1.06, wid * 0.74);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(6, 20, 34, 0.3)';
+    ctx.fillStyle = EFFECTS.wakeShade;
     ctx.beginPath(); ctx.ellipse(0, 2 * zoom, len * 0.55, wid * 0.55, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = seed > 0.5 ? '#8a3a2e' : '#2f4a66';
     ctx.beginPath();
@@ -1050,13 +1055,13 @@ function drawBoat(ctx: CanvasRenderingContext2D, x: number, y: number, angle: nu
     // barca a vela: scafo, albero e vele
     const len = Math.max(6, 15 * zoom);
     const wid = Math.max(2.2, 4.6 * zoom);
-    ctx.strokeStyle = 'rgba(236, 246, 255, 0.38)';
+    ctx.strokeStyle = EFFECTS.wake;
     ctx.lineWidth = Math.max(0.8, 1.2 * zoom);
     ctx.beginPath();
     ctx.moveTo(-len * 0.45, -wid * 0.3); ctx.lineTo(-len * 0.95, -wid * 0.6);
     ctx.moveTo(-len * 0.45, wid * 0.3); ctx.lineTo(-len * 0.95, wid * 0.6);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(6, 20, 34, 0.26)';
+    ctx.fillStyle = EFFECTS.wakeShade;
     ctx.beginPath(); ctx.ellipse(0, 1.4 * zoom, len * 0.5, wid * 0.5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = seed > 0.5 ? '#f2f4f6' : '#3f6f96';
     ctx.beginPath();
