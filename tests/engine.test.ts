@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4868,6 +4868,15 @@ async function main() {
       luminance(ACTORS.trafficGreen) > luminance(ACTORS.trafficRed) &&
       luminance(ACTORS.trafficAmber) > luminance(ACTORS.trafficRed),
       ACTORS);
+    check('rendering: movimento (dissolvenze morbide ai capi delle rotte)',
+      MOTION.carFade > 0.05 && MOTION.carFade < 0.3 &&
+      MOTION.pedFade >= MOTION.carFade && MOTION.pedFade < 0.4 &&
+      MOTION.boatFade > 0.05 && MOTION.boatFade < 0.3 &&
+      MOTION.trainFade > MOTION.carFade && MOTION.trainFade < 0.4 &&
+      MOTION.fadeCutoff > 0 && MOTION.fadeCutoff < 0.1 &&
+      MOTION.fadeCutoff < MOTION.carFade && MOTION.fadeCutoff < MOTION.pedFade &&
+      MOTION.fadeCutoff < MOTION.boatFade && MOTION.fadeCutoff < MOTION.trainFade,
+      MOTION);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

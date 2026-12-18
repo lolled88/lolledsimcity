@@ -182,6 +182,17 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   «pedoni: …», «semafori: …» in `scenecheck.js`; verifica visiva con anteprima di
   un quartiere con strade, fermate dei bus, auto, pedoni e incroci.
 
+## Fase 3 — incrementi (animazioni e feedback visivo)
+- **Incremento 1 — movimento (dissolvenze morbide ai capi delle rotte)**: nuovo blocco
+  `MOTION` in `renderSpec.ts` (dissolvenza ai capi per auto 0,14, pedoni 0,16, barche
+  0,14, treni 0,18; sotto 0,04 l'elemento non si disegna); `anim.ts`: helper `ease`
+  (smoothstep) e `endFade`, usati per comparsa e uscita morbide di auto, pedoni,
+  barche e treni ai capi di ogni rotta (prima comparivano e sparivano di colpo).
+  Test: «rendering: movimento (dissolvenze morbide ai capi delle rotte)» in
+  `tests/engine.test.ts` e quattro verifiche «interpolazione: …» in `scenecheck.js`
+  (auto, pedoni, treni, barche); verifica visiva con anteprima di un quartiere con
+  case finite, auto e pedoni.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -230,5 +241,9 @@ innevati e dune, palme e sabbia bagnata, canne sulla riva, querce, arbusti e
 sassi), «effetti: …» (fumo dei camini, fiamme e brace, cantiere, scia delle
 barche, bandiera) e «veicoli/pedoni/semafori: …» (vernici, vetri e fari; furgoni e
 camion; vestiti e accessori dei pedoni; luci degli incroci).
+`tests/engine.test.ts` (Fase 3): «rendering: movimento (dissolvenze morbide ai capi
+delle rotte)».
+`scenecheck.js` (Fase 3): verifiche «interpolazione: …» (auto, pedoni, treni e
+barche con dissolvenza morbida ai capi delle rotte).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

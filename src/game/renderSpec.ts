@@ -250,6 +250,17 @@ export const ACTORS = {
   trafficLit: 0.98,
 } as const;
 
+/** Movimento e dissolvenze (Fase 3): tratti di dissolvenza ai capi delle rotte. */
+export const MOTION = {
+  /** dissolvenza ai capi delle rotte (frazione della rotta, con curva morbida) */
+  carFade: 0.14,
+  pedFade: 0.16,
+  boatFade: 0.14,
+  trainFade: 0.18,
+  /** sotto questa opacità l'elemento non si disegna */
+  fadeCutoff: 0.04,
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */

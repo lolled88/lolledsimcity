@@ -8,7 +8,7 @@ import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
 import { BALANCE } from '@/game/balance';
-import { ACTORS, EFFECTS, LOD, type Rgb } from '@/game/renderSpec';
+import { ACTORS, EFFECTS, LOD, MOTION, type Rgb } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -47,6 +47,17 @@ const CAR_COLORS = ACTORS.paints;
 
 function fract(v: number) {
   return v - Math.floor(v);
+}
+
+/** Curva morbida (smoothstep) per dissolvenze e variazioni senza scatti. */
+function ease(v: number) {
+  const t = Math.max(0, Math.min(1, v));
+  return t * t * (3 - 2 * t);
+}
+
+/** Dissolvenza ai capi di una rotta: 0 agli estremi, 1 al centro (curva morbida). */
+function endFade(along: number, margin: number) {
+  return ease(Math.min(along, 1 - along) / margin);
 }
 
 /** Colore RGB della specifica come stringa `rgba(...)` con il canale alpha dato. */
@@ -273,7 +284,12 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const kr = hash2i(c + k * 13, r + 3, 239);
           const isBus = busShare > 0 && hash2i(c + k * 19, r + 7, 241) < busShare;
           const kind = isBus ? 2 : kr > 0.93 ? 2 : kr > 0.82 ? 1 : 0;
+          // comparsa e uscita morbide ai capi della rotta
+          const fade = endFade(along, MOTION.carFade);
+          if (fade <= MOTION.fadeCutoff) continue;
+          ctx.globalAlpha = fade;
           drawCar(ctx, x, y, angle, zoom, Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length), kind);
+          ctx.globalAlpha = 1;
         }
       }
     }
@@ -347,7 +363,12 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const off = side * 0.4;
         const x = pt.x - ha * off;
         const y = pt.y + (dir[0] === 0 ? hb : -hb) * off;
+        // comparsa e uscita morbide ai capi del tratto di marciapiede
+        const fade = endFade(along, MOTION.pedFade);
+        if (fade <= MOTION.fadeCutoff) continue;
+        ctx.globalAlpha = fade;
         drawPed(ctx, x, y, zoom, seed, time);
+        ctx.globalAlpha = 1;
       }
     }
   }
@@ -381,7 +402,11 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         for (let k = 0; k < 3; k++) {
           const along = forward ? t0 - k * 0.05 : 1 - t0 + k * 0.05;
           if (along < -0.05 || along > 1.05) continue;
+          const fade = endFade(Math.min(1, Math.max(0, along)), MOTION.trainFade);
+          if (fade <= MOTION.fadeCutoff) continue;
+          ctx.globalAlpha = fade;
           drawTrainCar(ctx, ax + dx * along, ay + dy * along, angle, zoom, k === 0 ? 0 : 1);
+          ctx.globalAlpha = 1;
         }
       }
     }
@@ -419,7 +444,11 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         for (let k = 0; k < 3; k++) {
           const along = forward ? t0 - k * 0.06 : 1 - t0 + k * 0.06;
           if (along < -0.05 || along > 1.05) continue;
+          const fade = endFade(Math.min(1, Math.max(0, along)), MOTION.trainFade);
+          if (fade <= MOTION.fadeCutoff) continue;
+          ctx.globalAlpha = fade;
           drawTrainCar(ctx, ax + dx * along, ay + dy * along, angle, zoom, k === 0 ? 0 : 1);
+          ctx.globalAlpha = 1;
         }
       }
     }
@@ -477,7 +506,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const [bx, by] = projRC(R + dir[0] * ROUTE, C + dir[1] * ROUTE);
         const x = ax + (bx - ax) * ph;
         const y = ay + (by - ay) * ph;
-        const fade = Math.min(1, Math.min(ph, 1 - ph) * 7);
+        const fade = endFade(ph, MOTION.boatFade);
         if (fade <= 0.02) continue;
         ctx.globalAlpha = Math.min(1, fade);
         drawBoat(ctx, x, y, Math.atan2(by - ay, bx - ax), zoom, seed, port && seed > 0.35);
