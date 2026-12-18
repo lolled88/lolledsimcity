@@ -461,9 +461,10 @@ export const LOD = {
  * soglia degli sprite e tetti di chiamate di disegno per frame a zoom 1.
  * I tetti di accettazione partono dalla base misurata (scena 60.130,
  * animazioni 18.223 chiamate) e si abbassano a ogni punto del piano (scena
- * scesa a 30.000 dopo il punto 2: misurato 1.699 con le strade in sprite);
- * gli obiettivi sono i traguardi dei punti 1–5 (30.000 chiamate di scena
- * raggiunte con le strade in sprite).
+ * scesa a 30.000 dopo il punto 2: misurato 1.699 con le strade in sprite;
+ * animazioni scese a 6.000 dopo il punto 3: misurato 2.726 con attori e
+ * sbuffi di fumo in sprite); gli obiettivi sono i traguardi dei punti 1–5
+ * (30.000 chiamate di scena e 6.000 di animazioni, raggiunte).
  */
 export const RENDER_BUDGET = {
   /** zoom massimo per gli sprite di terreno e strade (sopra: vettoriale nitido) */
@@ -479,8 +480,11 @@ export const RENDER_BUDGET = {
    *  (scena 30.000 dopo il punto 2: base 60.130, 44.355 dopo il punto 1,
    *  1.699 con le strade in sprite) */
   sceneCalls: 30_000,
-  animCalls: 20_000,
-  /** obiettivi di chiamate dopo i punti 1–5 (scena 30.000 raggiunto al punto 2) */
+  /** animazioni 6.000 dopo il punto 3: base 18.223, 2.726 con attori e
+   *  sbuffi di fumo in sprite */
+  animCalls: 6_000,
+  /** obiettivi di chiamate dopo i punti 1–5 (scena 30.000 raggiunto al
+   *  punto 2, animazioni 6.000 raggiunto al punto 3) */
   sceneCallsTarget: 30_000,
   animCallsTarget: 6_000,
 } as const;

@@ -22,6 +22,12 @@ import { groundSpriteKey, groundSpritesFor, treeSpriteVariant } from '../src/com
 import {
   clearRoadSprites, roadSpriteInfo, roadSpriteKey, roadSpritesFor, roadSpriteVariant, roadWearBucket,
 } from '../src/components/roadSprites';
+import {
+  ACTOR_LOD_SCALES, BOAT_SIZES, BOAT_TYPES, CAR_ANGLES, PED_COATS, PED_DIRECTIONS, PED_FRAMES, PED_LOOKS, PED_SKINS,
+  TRAIN_TYPES, actorAngleIndex, actorAngleOfIndex, actorSpriteInfo, actorSpriteLod, actorSpriteScale, blimpSpriteKey,
+  boatSpriteKey, carSpriteKey, clearActorSprites, pedDirectionIndex, pedLook, pedSpriteKey, pedWalkFrame, planeSpriteKey,
+  trainSpriteKey,
+} from '../src/components/actorSprites';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -5231,6 +5237,46 @@ async function main() {
         ROAD.wearFull > ROAD.wearLight && ROAD.wearLight > ROAD.wearHeavy && ROAD.wearHeavy > 0 &&
         ROAD.variants === 4,
         ROAD);
+      // sprite degli attori: chiavi stabili, LOD, angoli e direzioni, tetto di pixel
+      const ca = actorAngleIndex(Math.atan2(16, 32));
+      const ck = carSpriteKey(0, 3, 1, 0);
+      check('prestazioni: sprite degli attori (tetto di pixel, LRU, chiave stabile)',
+        RENDER_BUDGET.actorPx === 3 * 1024 * 1024 && RENDER_BUDGET.animCalls === 6_000 &&
+        RENDER_BUDGET.animCalls >= RENDER_BUDGET.animCallsTarget &&
+        actorSpriteLod(0.65) === 0 && actorSpriteLod(1) === 0 && actorSpriteLod(RENDER_BUDGET.spriteMaxZoom) === 0 &&
+        actorSpriteLod(RENDER_BUDGET.spriteMaxZoom + 0.001) === 1 && actorSpriteLod(2.2) === 1 &&
+        actorSpriteScale(0) === 2 && actorSpriteScale(1) === 3 &&
+        ck === carSpriteKey(0, 3, 1, 0) && ck !== carSpriteKey(1, 3, 1, 0) && ck !== carSpriteKey(0, 4, 1, 0) &&
+        ck !== carSpriteKey(0, 3, 2, 0) && ck !== carSpriteKey(0, 3, 1, 1) &&
+        carSpriteKey(9, 99, 33, 7) === carSpriteKey(1, 3, 1, 1) &&
+        pedSpriteKey(0, 1, 2, 0) !== pedSpriteKey(1, 1, 2, 0) && pedSpriteKey(0, 1, 2, 0) !== pedSpriteKey(0, 2, 2, 0) &&
+        pedSpriteKey(0, 1, 2, 0) !== pedSpriteKey(0, 1, 3, 0) && pedSpriteKey(0, 1, 2, 0) !== pedSpriteKey(0, 1, 2, 1) &&
+        pedSpriteKey(15, 11, 7, 3) === pedSpriteKey(3, 3, 3, 1) &&
+        trainSpriteKey(0, 1, 0) !== trainSpriteKey(1, 1, 0) && trainSpriteKey(4, 17, 2) === trainSpriteKey(1, 1, 0) &&
+        boatSpriteKey(0, 1, 0, 0) !== boatSpriteKey(0, 1, 1, 0) && boatSpriteKey(0, 1, 0, 0) !== boatSpriteKey(2, 1, 0, 0) &&
+        boatSpriteKey(7, 20, 5, 3) === boatSpriteKey(3, 4, 1, 1) &&
+        planeSpriteKey(1, 0) !== planeSpriteKey(2, 0) && planeSpriteKey(17, 2) === planeSpriteKey(1, 0) &&
+        blimpSpriteKey(1, 0) !== blimpSpriteKey(1, 1) &&
+        actorSpriteInfo().maxPixels === RENDER_BUDGET.actorPx && actorSpriteInfo().size === 0 &&
+        actorSpriteInfo().pixels === 0,
+        [ck, ca, actorSpriteLod(2.2), actorSpriteInfo()]);
+      clearActorSprites();
+      check('rendering: attori avanzati (angoli, direzioni, passi, mezzi e barche)',
+        CAR_ANGLES === 16 && PED_DIRECTIONS === 8 && PED_FRAMES === 4 && PED_COATS === 6 && PED_SKINS === 2 &&
+        PED_LOOKS === 12 && TRAIN_TYPES === 3 && BOAT_TYPES === 4 && BOAT_SIZES === 2 &&
+        ACTOR_LOD_SCALES[0] === 2 && ACTOR_LOD_SCALES[1] === 3 &&
+        actorAngleIndex(0) === 0 && actorAngleIndex(Math.PI / 8) === 1 && actorAngleIndex(-Math.PI / 8) === 15 &&
+        actorAngleIndex(Math.PI * 2) === 0 && Math.abs(actorAngleOfIndex(15) - (15 * Math.PI) / 8) < 1e-9 &&
+        Math.abs(actorAngleOfIndex(1) - Math.PI / 8) < 1e-9 &&
+        pedDirectionIndex(1, 0) === 0 && pedDirectionIndex(0, 1) === 2 && pedDirectionIndex(-1, 0) === 4 &&
+        pedDirectionIndex(0, -1) === 6 && pedDirectionIndex(1, 1) === 1 &&
+        pedLook(0) === 0 && pedLook(0.999) >= 0 && pedLook(0.999) < PED_LOOKS &&
+        pedLook(0.42) >= 0 && pedLook(0.42) < PED_LOOKS && pedLook(Number.NaN) === 0 &&
+        pedWalkFrame(1.25, 0.4) === pedWalkFrame(1.25, 0.4) && pedWalkFrame(1.25, 0.4) >= 0 &&
+        pedWalkFrame(1.25, 0.4) < PED_FRAMES &&
+        pedWalkFrame(0, 0) === 0 && pedWalkFrame(0.25, 0) === 1 &&
+        ACTORS.coats.length === 8 && ACTORS.paints.length === 8,
+        [CAR_ANGLES, PED_LOOKS, pedLook(0.42), pedLook(0.999), pedWalkFrame(0, 0), pedWalkFrame(0.25, 0)]);
     }
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&

@@ -106,9 +106,9 @@ test; nessun effetto grafico da solo):
 | `waterPx` | 2.000.000 | cache dei frame di acqua e battigia |
 | `totalPx` | 25.000.000 | tetto complessivo delle cache nuove (~100 MB) |
 | `sceneCalls` | 65.000 → **30.000** | tetto di accettazione delle chiamate a zoom 1 (base 60.130; dopo il punto 1, misurato 44.355, tetto a 50.000; dopo il punto 2, misurato 1.699, tetto a 30.000) |
-| `animCalls` | 20.000 | tetto di accettazione delle animazioni (base 18.223, +10%) |
+| `animCalls` | 20.000 → **6.000** | tetto di accettazione delle animazioni (base 18.223; dopo il punto 3, misurato 2.726, tetto a 6.000) |
 | `sceneCallsTarget` | 30.000 | obiettivo di chiamate di scena dopo il punto 2 (dopo il punto 1: 44.355; raggiunto al punto 2: 1.699) |
-| `animCallsTarget` | 6.000 | obiettivo di chiamate delle animazioni dopo i punti 3 e 5 |
+| `animCallsTarget` | 6.000 | obiettivo di chiamate delle animazioni dopo i punti 3 e 5 (raggiunto al punto 3: 2.726) |
 
 I tetti di pixel sono binari (`12 * 1024 * 1024`). I tetti di chiamate sono
 di **accettazione** (non si accetta un punto che li supera) e si abbassano
@@ -327,38 +327,106 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 - **Fatto quando**: sprite sotto 1,55×, vettoriale sopra, nessuna
   regressione, test e verifica visiva verdi — ✅.
 
-### Punto 3 — Auto, pedoni, treni, barche e aerei in sprite — ⬜
+### Punto 3 — Auto, pedoni, treni, barche e aerei in sprite — ✅ Fatto
 
 - **Cosa**: togliere da `drawAnimations` il disegno vettoriale per attore
-  (auto con 3.805 `arc` e 5.016 `fill` per frame, pedoni, semafori, treni,
-  barche, aerei) e usare sprite pre-renderizzati per angolo e frame.
-- **Come**: nuovo modulo `src/components/actorSprites.ts`: auto (4 tipi × 8
-  colori × 16 angoli), pedoni (6 colori × 2 pelli × 8 direzioni × 4 frame di
-  camminata), treni (3 tipi di carrozza × 16 angoli), barche (4 tipi × 16
-  angoli × 2 taglie), aerei e dirigibile (16 angoli); niente `rotate` a ogni
-  frame: ogni angolo è un frame pronto, si fa solo `drawImage` con l'ancora
-  al suolo. Palette e sorteggi restano quelli di `ACTORS`/`anim.ts`, quindi
-  posizioni, colori e attività non cambiano. Budget `actorPx` 3M pixel.
-- **Grafica nuova**: auto con carrozzeria a due toni, finestrini, fari e
-  fanali, ruote visibili, ombra a terra; furgoni, camion e mezzi pubblici
-  dedicati; pedoni con cappotti, cappelli, borse, passo a 4 frame; treni con
-  carrozze, finestrini e fanali; barche con scafo, cabina e scia ferma;
-  aerei e dirigibile più definiti; semafori e lampioni restano vettoriali
-  (pochi).
-- **Perché non peggiora**: da decine di chiamate per attore a una sola
-  `drawImage`; il budget adattivo `ANIM_BUDGET` resta attivo e i livelli 1–2
-  saltano gli effetti non essenziali come oggi; la cache è piccola e stabile.
-- **Misure e test**: obiettivo chiamate `drawAnimations` zoom 1 ≤ 6.000 e
-  costo ≤ 2,5 ms, zoom 2,2 ≤ 1,2 ms; casi motore «prestazioni: sprite
-  degli attori (budget, LRU)»; `scenecheck.js`: «attori: auto in sprite»,
-  «attori: pedoni in sprite», «attori: budget rispettato»; verifica visiva
-  di giorno e in inverno, su strada, ponte, incrocio, treno e porto; e2e
-  invariati (le API non cambiano).
-- **Rischi e rimedi**: orientamento sbagliato degli angoli: un caso
-  `scenecheck` misura l'angolo dello sprite rispetto alla direzione della
-  strada; memoria: 3M pixel bastano per ~500 frame; se il budget viene
-  superato si riduce il numero di colori o di angoli (8 invece di 16 per i
-  veicoli lontani, con LOD).
+  (auto, pedoni, treni, barche, aerei) e gli sbuffi di fumo degli impianti
+  (3.602 `arc` e 3.602 `fill` per frame nella città densa), usando sprite
+  pre-renderizzati per angolo e frame.
+- **Come**: nuovo modulo
+  [actorSprites.ts](freemilk://file?path=src/components/actorSprites.ts):
+  `getCarSprite(kind, colorIdx, angleIdx, lod)` (4 tipi: auto, furgone,
+  camion, mezzo pubblico × 8 colori × 16 angoli), `getPedSprite(look, dir,
+  frame, lod)` (12 aspetti = 6 colori × 2 pelli × 8 direzioni × 4 frame di
+  cammino), `getTrainSprite(type, angleIdx, lod)` (3 tipi di carrozza × 16
+  angoli), `getBoatSprite(type, angleIdx, size, lod)` (4 tipi × 16 angoli ×
+  2 taglie: piccola sotto 1×, piena da 1×), `getPlaneSprite(angleIdx, lod)`
+  e `getBlimpSprite(angleIdx, lod)` (16 angoli); chiavi stabili
+  (`carSpriteKey`, `pedSpriteKey`, …), `actorAngleIndex` (fasce di 22,5°),
+  `actorAngleOfIndex`, `pedDirectionIndex` (fasce di 45°), `pedLook`,
+  `pedWalkFrame`, `actorSpriteLod(zoom)` (0 sotto 1,55×, 1 sopra),
+  `actorSpriteScale(lod)` (2× e 3× a risoluzione piena), `actorSpriteInfo`,
+  `clearActorSprites`. Niente `rotate` a ogni frame: ogni angolo è un frame
+  già cotto e si fa solo `blit`/`drawImage` con l'ancora al suolo; il
+  canvas è ritagliato sull'ingombro ruotato noto (nessuna prima passata).
+  `blit` è ora esportato da [iso.ts](freemilk://file?path=src/components/iso.ts).
+  Lo sbuffo di fumo è un canvas unico (96×96, creato una volta) disegnato
+  con `globalAlpha` al posto di due cerchi per sbuffo: `smokeStack` in
+  [anim.ts](freemilk://file?path=src/components/anim.ts) fa un `drawImage`
+  per sbuffo (resta il vettoriale di riserva senza canvas). Palette e
+  sorteggi restano quelli di `ACTORS`/`anim.ts`: posizioni, attività,
+  quote, dissolvenze e sorteggi non cambiano; il mezzo pubblico ha il suo
+  tipo dedicato (prima era disegnato come camion) e la terza carrozza del
+  treno è un carro merci. Semafori e lampioni restano vettoriali.
+- **Grafica nuova (dentro gli sprite, quindi a costo per frame zero)**:
+  auto con carrozzeria a due toni (tetto chiaro, fianchi in ombra), parabrezza
+  e lunotto con riflesso, ruote visibili con mozzo chiaro, fari, fanali e
+  alone; furgoni con porta scorrevole e portapacchi con traverse; camion con
+  cassone chiaro, assi, bordo e cabina a due toni; mezzi pubblici con tetto
+  chiaro, lucernari, presa d'aria, parabrezza grande e cartello di linea
+  ambra; pedoni con cappotto a due toni, testa e capelli spostati nella
+  direzione di marcia, occhi quando guarda in basso, cappello a visiera
+  (2 aspetti) e borsa/zaino sul lato opposto (3 aspetti), passo a 4 frame;
+  treni con tetto chiaro, fanali rossi, ruote, muso giallo e fari della
+  locomotiva, finestrini del vagone passeggeri, porte e assi del carro merci;
+  barche con scafo a due toni, ponte, container con coperchi, lattice di
+  poppa, cabina con finestrini, fumaiolo a fascia scura, luci di testa e
+  poppa, vela con cuciture e fiocco, luce in cima all'albero; aereo con
+  pancia in ombra, linea azzurra, finestrini, bordo chiaro delle ali, luci
+  di testa e coda; dirigibile con riflesso chiaro, gondola con finestrini,
+  luce calda e luci di testa e coda.
+- **Misure dopo il punto 3** (stesso banco del punto 0, città di 900 zone,
+  1280×800, misure accoppiate con la sessione del punto 2 per la scena e
+  base registrata per le animazioni):
+
+| Voce | Prima (vettoriale) | Dopo il punto 3 (sprite) |
+| --- | --- | --- |
+| chiamate `drawAnimations` zoom 1 | 18.223 | **2.726** (−85%; `drawImage` 1.962) |
+| chiamate `drawAnimations` zoom 2,2 | — | 1.229 (`drawImage` 894) |
+| `drawAnimations` zoom 1, DPR 1× / 2× | 4,50–4,80 ms | **1,33 / 1,17 ms** (−70%) |
+| `drawAnimations` zoom 2,2, DPR 1× / 2× | 2,15–2,20 ms | **0,63 / 0,50 ms** |
+| frame di pan (scena + copia + animazioni) | 9,00 ms (punto 2, vettoriale) | **3,75 ms** |
+| primo frame a freddo (cache attori vuota) | — | 3,0 ms (una volta sola) |
+| cache attori nella città densa | — | 119 sprite / 182.313 px su 3M (5,8%) |
+| cache attori a zoom 2,2 (LOD pieno 3×) | — | 65 sprite / 223.635 px su 3M |
+
+  **Esito**: obiettivi raggiunti — chiamate `drawAnimations` ≤ 6.000
+  (2.726), costo zoom 1 ≤ 2,5 ms (1,33 ms), zoom 2,2 ≤ 1,2 ms (0,63 ms),
+  pan ≤ 5 ms (3,75 ms); la cache degli attori resta al 6% del tetto di 3M
+  pixel. Il tetto di accettazione `animCalls` è sceso da 20.000 a 6.000
+  (pari all'obiettivo). Lo sbuffo di fumo in sprite era necessario: da solo
+  gli sbuffi vettoriali degli impianti industriali valgono 10.806 chiamate
+  per frame (3.602 `arc` + 3.602 `fill` + 3.602 `beginPath`) e avrebbero
+  tenuto le animazioni sopra 11.000 chiamate.
+- **Test**: casi motore «prestazioni: sprite degli attori (tetto di pixel,
+  LRU, chiave stabile)» e «rendering: attori avanzati (angoli, direzioni,
+  passi, mezzi e barche)» in `tests/engine.test.ts` (470 test); verifiche
+  `scenecheck.js` «sprite: budget degli attori rispettato», «attori: angoli
+  delle auto sulla direzione della strada» (fasce 1, 7, 9, 15 con errore
+  ≤ 11,25° e corrispondenza dei canvas blittati, anche a vista ruotata),
+  «attori: auto, furgoni, camion e mezzi pubblici in sprite», «attori:
+  pedoni in sprite con 8 direzioni e 4 frame di cammino», «attori: treni,
+  barche, aereo e dirigibile in sprite», «attori: gli sprite contengono
+  tutto il disegno (niente tagli)» (tutte le 16 rotazioni di auto, treni,
+  barche, aereo e dirigibile, le 8 direzioni dei pedoni) e «sprite: budget
+  degli attori rispettato (LRU, pixel)» (197 verifiche; `flatCalls` legge i
+  fill/stroke e i `drawImage` dentro gli sprite); verifica visiva di giorno
+  e in inverno, a zoom 1×, 0,65× e 2,2× (LOD pieno), su strada, incrocio,
+  ponte, treno, porto con navi, aerei e dirigibile
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/attori-in-sprite-con-sbuffi-di-fumo-in-sprite-giorno-inverno.jpg));
+  `run_app` ed e2e live 12/12.
+- **Rischi e rimedi**: orientamento degli angoli: quantizzazione a 22,5°
+  con errore massimo 11,25° misurato (`actorAngleIndex`), caso `scenecheck`
+  che verifica i canvas blittati sulle quattro direzioni iso anche con la
+  vista ruotata; tagli ai bordi: ingombro ruotato calcolato e caso
+  `scenecheck` che controlla tutte le primitive dentro il canvas; memoria:
+  3M pixel bastano per la città densa (119 sprite, 6%) e il LOD a
+  risoluzione piena (65 sprite a zoom 2,2); budget adattivo `ANIM_BUDGET`
+  invariato (i livelli 1–2 saltano ancora effetti e decorazioni); semafori,
+  lampioni, onde, battigia, nuvole, uccelli, cantieri e disastri restano
+  vettoriali (punto 5 per l'acqua animata).
+- **Fatto quando**: attori in sprite a ogni zoom (LOD pieno sopra 1,55×),
+  obiettivi di chiamate e tempo raggiunti, test e verifica visiva verdi — ✅.
 
 ### Punto 4 — Edifici, zone e lotti: più dettagli nel bake — ⬜
 
@@ -465,7 +533,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 1. Punto 0 — banco, budget, misure — ✅ Fatto
 2. Punto 1 — terreno e alberi in sprite — ✅ Fatto
 3. Punto 2 — strade in sprite — ✅ Fatto
-4. Punto 3 — attori in sprite.
+4. Punto 3 — attori e sbuffi di fumo in sprite — ✅ Fatto
 5. Punto 4 — dettagli di edifici, zone e lotti nel bake.
 6. Punto 5 — acqua in sprite animati.
 7. Punto 6 — qualità adattiva e atmosfera.

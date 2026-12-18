@@ -3,7 +3,11 @@ import { MAP_W, MAP_H } from '@/game/constants';
 import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
 import { buildingRise, HA, HB } from './sprites';
-import { roadElevationPx, tileElevationPx, type Camera } from './iso';
+import { blit, roadElevationPx, tileElevationPx, type Camera } from './iso';
+import {
+  actorAngleIndex, actorSpriteLod, getBlimpSprite, getBoatSprite, getCarSprite, getPedSprite, getPlaneSprite,
+  getTrainSprite, pedDirectionIndex, pedLook, pedWalkFrame,
+} from './actorSprites';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
@@ -125,6 +129,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const { city, cam, width: w, height: h } = input;
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;
   const zoom = cam.zoom;
+  const actorLod = actorSpriteLod(zoom);
   // preferenze (pp. 35-36): soglie di zoom per auto e pedoni, animazioni non essenziali
   const prefs = getPrefs();
   const level = animState.level;
@@ -360,12 +365,13 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const angle = Math.atan2(pt.gy, pt.gx) + (forward ? 0 : Math.PI);
           const kr = hash2i(c + k * 13, r + 3, 239);
           const isBus = busShare > 0 && hash2i(c + k * 19, r + 7, 241) < busShare;
-          const kind = isBus ? 2 : kr > 0.93 ? 2 : kr > 0.82 ? 1 : 0;
+          const kind = isBus ? 3 : kr > 0.93 ? 2 : kr > 0.82 ? 1 : 0;
           // comparsa e uscita morbide ai capi della rotta
           const fade = endFade(along, MOTION.carFade);
           if (fade <= MOTION.fadeCutoff) continue;
+          const colorIdx = Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length);
           ctx.globalAlpha = fade;
-          drawCar(ctx, x, y, angle, zoom, Math.floor(hash2i(c + k, r, 233) * CAR_COLORS.length), kind);
+          blit(ctx, getCarSprite(kind, colorIdx, actorAngleIndex(angle), actorLod), x, y, zoom);
           ctx.globalAlpha = 1;
         }
       }
@@ -449,8 +455,10 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         // comparsa e uscita morbide ai capi del tratto di marciapiede
         const fade = endFade(along, MOTION.pedFade);
         if (fade <= MOTION.fadeCutoff) continue;
+        const dirSign = seed < 0.5 ? 1 : -1;
+        const dirIdx = pedDirectionIndex(pt.gx * dirSign, pt.gy * dirSign);
         ctx.globalAlpha = fade;
-        drawPed(ctx, x, y, zoom, seed, time);
+        blit(ctx, getPedSprite(pedLook(seed), dirIdx, pedWalkFrame(time, seed), actorLod), x, y, zoom);
         ctx.globalAlpha = 1;
       }
     }
@@ -490,8 +498,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           if (along < -0.05 || along > 1.05) continue;
           const fade = endFade(Math.min(1, Math.max(0, along)), MOTION.trainFade);
           if (fade <= MOTION.fadeCutoff) continue;
+          const carType = k === 0 ? 0 : k === 2 ? 2 : 1;
           ctx.globalAlpha = fade;
-          drawTrainCar(ctx, ax + dx * along, ay + dy * along, angle, zoom, k === 0 ? 0 : 1);
+          blit(ctx, getTrainSprite(carType, actorAngleIndex(angle), actorLod), ax + dx * along, ay + dy * along, zoom);
           ctx.globalAlpha = 1;
         }
       }
@@ -535,8 +544,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           if (along < -0.05 || along > 1.05) continue;
           const fade = endFade(Math.min(1, Math.max(0, along)), MOTION.trainFade);
           if (fade <= MOTION.fadeCutoff) continue;
+          const carType = k === 0 ? 0 : k === 2 ? 2 : 1;
           ctx.globalAlpha = fade;
-          drawTrainCar(ctx, ax + dx * along, ay + dy * along, angle, zoom, k === 0 ? 0 : 1);
+          blit(ctx, getTrainSprite(carType, actorAngleIndex(angle), actorLod), ax + dx * along, ay + dy * along, zoom);
           ctx.globalAlpha = 1;
         }
       }
@@ -599,8 +609,11 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const y = ay + (by - ay) * ph;
         const fade = endFade(ph, MOTION.boatFade);
         if (fade <= 0.02) continue;
+        const ship = port && seed > 0.35;
+        const boatType = ship ? (seed > 0.5 ? 1 : 0) : (seed > 0.5 ? 2 : 3);
+        const boatSize = zoom >= 1 ? 1 : 0;
         ctx.globalAlpha = Math.min(1, fade);
-        drawBoat(ctx, x, y, Math.atan2(by - ay, bx - ax), zoom, seed, port && seed > 0.35);
+        blit(ctx, getBoatSprite(boatType, actorAngleIndex(Math.atan2(by - ay, bx - ax)), boatSize, actorLod), x, y, zoom);
         ctx.globalAlpha = 1;
       }
     }
@@ -811,14 +824,15 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const rad = ha * 1.25;
     const px = cx + Math.cos(ang) * rad;
     const py = cy + Math.sin(ang) * rad * 0.5;
-    drawPlane(ctx, px, py, ang + Math.PI / 2, zoom, 1.3);
+    blit(ctx, getPlaneSprite(actorAngleIndex(ang + Math.PI / 2), actorLod), px, py, zoom);
   }
 
   // ============================================================== dirigibile
   if (fx) {
     const blimpX = w * (0.12 + 0.76 * fract(time * 0.011 + 0.3));
     const blimpY = h * 0.13 + Math.sin(time * 0.35) * 4;
-    drawBlimp(ctx, blimpX, blimpY, zoom * 0.9, time);
+    const blimpZoom = zoom * 0.9;
+    blit(ctx, getBlimpSprite(0, actorSpriteLod(blimpZoom)), blimpX, blimpY, blimpZoom);
   }
 
   // ============================================================== uccelli
@@ -1064,152 +1078,32 @@ function drawBlazeFx(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: 
   }
 }
 
-function drawPed(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, seed: number, time: number) {
-  const k = Math.max(0.55, Math.min(1.4, zoom));
-  const step = Math.sin(time * 7 + seed * 31);
-  const bob = Math.abs(step) * 0.9 * k;
-  // ombra
-  ctx.fillStyle = ACTORS.pedShadow;
-  ctx.beginPath();
-  ctx.ellipse(x + 1.2 * k, y + 0.9 * k, 2.1 * k, 0.85 * k, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // gambe
-  ctx.strokeStyle = seed > 0.5 ? ACTORS.legsDark : ACTORS.legsLight;
-  ctx.lineWidth = Math.max(0.8, 1.1 * k);
-  ctx.beginPath();
-  ctx.moveTo(x - 0.5 * k, y - 2.4 * k - bob);
-  ctx.lineTo(x - 0.5 * k - step * 1.2 * k, y - 0.15 * k);
-  ctx.moveTo(x + 0.5 * k, y - 2.4 * k - bob);
-  ctx.lineTo(x + 0.5 * k + step * 1.2 * k, y - 0.15 * k);
-  ctx.stroke();
-  // busto / cappotto
-  const coat = ACTORS.coats[Math.floor(seed * ACTORS.coats.length) % ACTORS.coats.length];
-  ctx.fillStyle = coat;
-  ctx.beginPath();
-  ctx.roundRect(x - 1.15 * k, y - 5.5 * k - bob, 2.3 * k, 3.5 * k, 0.8 * k);
-  ctx.fill();
-  // braccia
-  ctx.strokeStyle = coat;
-  ctx.lineWidth = Math.max(0.7, 0.9 * k);
-  ctx.beginPath();
-  ctx.moveTo(x - 1.1 * k, y - 4.6 * k - bob);
-  ctx.lineTo(x - 1.6 * k - step * 0.8 * k, y - 3 * k - bob);
-  ctx.moveTo(x + 1.1 * k, y - 4.6 * k - bob);
-  ctx.lineTo(x + 1.6 * k + step * 0.8 * k, y - 3 * k - bob);
-  ctx.stroke();
-  // testa e capelli
-  ctx.fillStyle = ACTORS.skins[Math.floor(seed * 17 * ACTORS.skins.length) % ACTORS.skins.length];
-  ctx.beginPath();
-  ctx.arc(x, y - 6.6 * k - bob, 1.25 * k, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = ACTORS.hairs[Math.floor(seed * 29 * ACTORS.hairs.length) % ACTORS.hairs.length];
-  ctx.beginPath();
-  ctx.arc(x, y - 7.15 * k - bob, 1.05 * k, Math.PI, Math.PI * 2);
-  ctx.fill();
-  if (seed > ACTORS.capChance) {
-    // berretto a visiera
-    ctx.fillStyle = ACTORS.cap;
-    ctx.beginPath();
-    ctx.roundRect(x - 1.4 * k, y - 8.2 * k - bob, 2.8 * k, 0.9 * k, 0.5 * k);
-    ctx.fill();
-    ctx.fillRect(x + 0.9 * k, y - 7.7 * k - bob, 1.1 * k, 0.5 * k);
-  }
-  if (seed > ACTORS.bagChance) {
-    // borsa o zaino
-    ctx.fillStyle = ACTORS.bag;
-    ctx.fillRect(x + 1.3 * k, y - 3.7 * k - bob, 1.2 * k, 1.6 * k);
-  }
-}
-
-function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, colorIdx: number, kind = 0) {
-  const k = Math.max(0.55, Math.min(1.5, zoom));
-  const len = Math.max(2.4, (kind === 2 ? 11 : kind === 1 ? 8.4 : 6.2) * zoom);
-  const wid = Math.max(1.5, (kind === 2 ? 4.2 : kind === 1 ? 3.5 : 3.1) * zoom);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = ACTORS.shadow;
-  ctx.beginPath();
-  ctx.ellipse(-1 * zoom, 1.4 * zoom, len * 0.62, wid * 0.62, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (kind === 2) {
-    // camion: cassone chiaro dietro e cabina colorata davanti
-    ctx.fillStyle = ACTORS.cargo;
-    ctx.beginPath();
-    ctx.roundRect(-len * 0.48, -wid * 0.52, len * 0.62, wid * 1.04, Math.max(0.5, 0.7 * zoom));
-    ctx.fill();
-    ctx.strokeStyle = ACTORS.cargoRib;
-    ctx.lineWidth = Math.max(0.5, 0.6 * k);
-    for (let i = 0; i < 3; i++) {
-      const px = -len * 0.42 + i * len * 0.17;
-      ctx.beginPath(); ctx.moveTo(px, -wid * 0.5); ctx.lineTo(px, wid * 0.5); ctx.stroke();
-    }
-    ctx.fillStyle = CAR_COLORS[colorIdx % CAR_COLORS.length];
-    ctx.beginPath();
-    ctx.roundRect(len * 0.16, -wid * 0.5, len * 0.32, wid, Math.max(0.6, 1 * zoom));
-    ctx.fill();
-    ctx.fillStyle = ACTORS.glassTruck;
-    ctx.beginPath();
-    ctx.roundRect(len * 0.27, -wid * 0.36, len * 0.15, wid * 0.72, Math.max(0.4, 0.5 * zoom));
-    ctx.fill();
-  } else {
-    // auto o furgone: carrozzeria, parabrezza e lunotto
-    ctx.fillStyle = CAR_COLORS[colorIdx % CAR_COLORS.length];
-    ctx.beginPath();
-    ctx.roundRect(-len / 2, -wid / 2, len, wid, Math.max(1, 1.4 * zoom));
-    ctx.fill();
-    ctx.fillStyle = kind === 1 ? ACTORS.glassVan : ACTORS.glass;
-    ctx.beginPath();
-    ctx.roundRect(-len * 0.16, -wid * 0.38, kind === 1 ? len * 0.5 : len * 0.34, wid * 0.76, Math.max(0.6, 0.8 * zoom));
-    ctx.fill();
-    ctx.fillStyle = 'rgba(20, 30, 40, 0.55)';
-    ctx.beginPath();
-    ctx.roundRect(len * 0.22, -wid * 0.34, len * 0.2, wid * 0.68, Math.max(0.5, 0.6 * zoom));
-    ctx.fill();
-    if (kind === 1) {
-      ctx.strokeStyle = 'rgba(80, 86, 94, 0.5)';
-      ctx.lineWidth = Math.max(0.5, 0.6 * zoom);
-      ctx.beginPath(); ctx.moveTo(-len * 0.08, -wid * 0.42); ctx.lineTo(-len * 0.08, wid * 0.42); ctx.stroke();
-      // portapacchi sul tetto del furgone
-      ctx.strokeStyle = ACTORS.rack;
-      ctx.lineWidth = Math.max(0.6, 0.8 * zoom);
-      ctx.beginPath();
-      ctx.moveTo(-len * 0.44, -wid * 0.56); ctx.lineTo(-len * 0.04, -wid * 0.56);
-      ctx.moveTo(-len * 0.44, wid * 0.56); ctx.lineTo(-len * 0.04, wid * 0.56);
-      ctx.stroke();
-    }
-  }
-  // ruote
-  ctx.fillStyle = ACTORS.tyre;
-  for (const wx of [-len * 0.3, len * 0.28]) {
-    ctx.beginPath();
-    ctx.roundRect(wx, -wid * 0.62, len * 0.15, wid * 0.24, Math.max(0.4, 0.5 * zoom));
-    ctx.roundRect(wx, wid * 0.38, len * 0.15, wid * 0.24, Math.max(0.4, 0.5 * zoom));
-    ctx.fill();
-  }
-  // fari e luci posteriori
-  ctx.fillStyle = ACTORS.headlight;
-  ctx.beginPath();
-  ctx.roundRect(len * 0.42, -wid * 0.38, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));
-  ctx.roundRect(len * 0.42, wid * 0.12, len * 0.08, wid * 0.28, Math.max(0.3, 0.4 * zoom));
-  ctx.fill();
-  ctx.fillStyle = ACTORS.taillight;
-  ctx.beginPath();
-  ctx.roundRect(-len * 0.48, -wid * 0.36, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
-  ctx.roundRect(-len * 0.48, wid * 0.1, len * 0.07, wid * 0.26, Math.max(0.3, 0.4 * zoom));
-  ctx.fill();
-  // alone dei fari
-  const head = ctx.createRadialGradient(len * 0.55, 0, 0.3, len * 0.55, 0, len * 0.95);
-  head.addColorStop(0, ACTORS.lightCone);
-  head.addColorStop(1, 'rgba(255, 246, 200, 0)');
-  ctx.fillStyle = head;
-  ctx.beginPath();
-  ctx.ellipse(len * 0.64, 0, len * 0.52, wid * 0.82, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+// Sprite dello sbuffo di fumo (creato una volta e riusato): ombra azzurra in
+// basso e luce chiara spostata in alto a sinistra, come il disegno vettoriale.
+let smokePuffCanvas: HTMLCanvasElement | null = null;
+function smokePuff(): HTMLCanvasElement | null {
+  if (smokePuffCanvas) return smokePuffCanvas;
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 96;
+  cv.height = 96;
+  const g = cv.getContext('2d');
+  if (!g) return null;
+  const r = 44;
+  g.fillStyle = rgba(EFFECTS.smokeShade, 0.6);
+  g.beginPath();
+  g.arc(48, 48, r, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = rgba(EFFECTS.smokeLight, 0.75);
+  g.beginPath();
+  g.arc(48 - r * 0.22, 48 - r * 0.22, r * 0.62, 0, Math.PI * 2);
+  g.fill();
+  smokePuffCanvas = cv;
+  return cv;
 }
 
 function smokeStack(ctx: CanvasRenderingContext2D, x: number, yTop: number, zoom: number, time: number, phase: number) {
+  const puff = smokePuff();
   for (let k = 0; k < EFFECTS.smokePuffs; k++) {
     const ph = fract(time * 0.42 + phase * 0.37 + k / EFFECTS.smokePuffs);
     const alpha = (1 - ph) * EFFECTS.smokeAlpha * Math.min(1, ph * 5 + 0.2);
@@ -1217,200 +1111,21 @@ function smokeStack(ctx: CanvasRenderingContext2D, x: number, yTop: number, zoom
     const r = (3.6 + ph * EFFECTS.smokeSpread) * zoom;
     const px = x + (ph * EFFECTS.smokeDrift + Math.sin(time * 1.4 + k + phase) * 2.5) * zoom;
     const py = yTop - ph * EFFECTS.smokeLift * zoom;
-    ctx.fillStyle = rgba(EFFECTS.smokeShade, alpha * 0.6);
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = rgba(EFFECTS.smokeLight, alpha * 0.75);
-    ctx.beginPath();
-    ctx.arc(px - r * 0.22, py - r * 0.22, r * 0.62, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function drawPlane(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, scale: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = 'rgba(8, 18, 30, 0.18)';
-  ctx.beginPath(); ctx.ellipse(4 * zoom, 9 * zoom, 11 * zoom, 3 * zoom, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f2f4f6';
-  ctx.beginPath(); ctx.ellipse(0, 0, 12 * zoom, 2.3 * zoom, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#d7dde3';
-  ctx.beginPath();
-  ctx.moveTo(-1 * zoom, 0); ctx.lineTo(-9 * zoom, 9 * zoom); ctx.lineTo(-4 * zoom, 0); ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(-1 * zoom, 0); ctx.lineTo(-9 * zoom, -9 * zoom); ctx.lineTo(-4 * zoom, 0); ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(4 * zoom, 0); ctx.lineTo(9 * zoom, 4 * zoom); ctx.lineTo(7 * zoom, 0); ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(4 * zoom, 0); ctx.lineTo(9 * zoom, -4 * zoom); ctx.lineTo(7 * zoom, 0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#c43c32';
-  ctx.beginPath(); ctx.arc(0, -1.4 * zoom, 1.3 * zoom, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-}
-
-function drawBlimp(ctx: CanvasRenderingContext2D, x: number, y: number, zoom: number, time: number) {
-  const bob = Math.sin(time * 0.8) * 2;
-  const yy = y + bob;
-  ctx.save();
-  ctx.translate(x, yy);
-  // corpo
-  const gr = ctx.createLinearGradient(0, -11 * zoom, 0, 11 * zoom);
-  gr.addColorStop(0, '#f4f6f8');
-  gr.addColorStop(0.5, '#d3dbe2');
-  gr.addColorStop(1, '#8e9dab');
-  ctx.fillStyle = gr;
-  ctx.beginPath(); ctx.ellipse(0, 0, 31 * zoom, 10 * zoom, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(80, 100, 120, 0.45)';
-  ctx.lineWidth = Math.max(0.8, 1 * zoom);
-  ctx.stroke();
-  // fascia blu
-  ctx.save();
-  ctx.beginPath(); ctx.ellipse(0, 0, 31 * zoom, 10 * zoom, 0, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = 'rgba(56, 110, 164, 0.75)';
-  ctx.fillRect(-31 * zoom, -1.4 * zoom, 62 * zoom, 3.2 * zoom);
-  ctx.restore();
-  // pinne
-  ctx.fillStyle = '#8fa2b2';
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(-26 * zoom, side * 4 * zoom);
-    ctx.lineTo(-42 * zoom, side * 15 * zoom);
-    ctx.lineTo(-38 * zoom, side * 3 * zoom);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(27 * zoom, side * 3 * zoom);
-    ctx.lineTo(37 * zoom, side * 8 * zoom);
-    ctx.lineTo(33 * zoom, side * 1 * zoom);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // gondola
-  ctx.fillStyle = '#3f4b57';
-  ctx.beginPath(); ctx.roundRect(-8 * zoom, 7.5 * zoom, 17 * zoom, 5.2 * zoom, 2 * zoom); ctx.fill();
-  ctx.fillStyle = 'rgba(255, 232, 150, 0.9)';
-  ctx.beginPath(); ctx.ellipse(0, 9.8 * zoom, 6 * zoom, 1 * zoom, 0, 0, Math.PI * 2); ctx.fill();
-  // emblema
-  ctx.fillStyle = 'rgba(56, 110, 164, 0.9)';
-  ctx.beginPath(); ctx.arc(11 * zoom, -0.6 * zoom, 3.8 * zoom, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f4f8fb';
-  ctx.beginPath(); ctx.arc(11 * zoom, -0.6 * zoom, 1.6 * zoom, 0, Math.PI * 2); ctx.fill();
-  // luce di coda
-  ctx.fillStyle = 'rgba(255, 90, 70, 0.85)';
-  ctx.beginPath(); ctx.arc(-29 * zoom, 0, 1.5 * zoom, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-}
-
-function drawTrainCar(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, kind: number) {
-  const len = Math.max(3, 9 * zoom);
-  const wid = Math.max(1.8, 4 * zoom);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = 'rgba(8, 16, 28, 0.32)';
-  ctx.beginPath(); ctx.ellipse(-1 * zoom, 1.6 * zoom, len * 0.62, wid * 0.6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = kind === 0 ? '#9c3f36' : '#5d6b62';
-  ctx.beginPath(); ctx.roundRect(-len / 2, -wid / 2, len, wid, Math.max(1, 1.2 * zoom)); ctx.fill();
-  if (kind === 0) {
-    ctx.fillStyle = '#e8c860';
-    ctx.beginPath(); ctx.roundRect(len * 0.26, -wid * 0.42, len * 0.2, wid * 0.84, Math.max(0.6, 0.8 * zoom)); ctx.fill();
-  }
-  ctx.fillStyle = 'rgba(210, 232, 248, 0.8)';
-  for (const ox of [-len * 0.24, 0, len * 0.24]) {
-    ctx.beginPath(); ctx.roundRect(ox - len * 0.07, -wid * 0.3, len * 0.14, wid * 0.6, Math.max(0.4, 0.5 * zoom)); ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawBoat(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, zoom: number, seed: number, ship: boolean) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  if (ship) {
-    // nave mercantile: scafo, container, ponte di comando e fumaiolo
-    const len = Math.max(10, 30 * zoom);
-    const wid = Math.max(3.5, 9 * zoom);
-    ctx.strokeStyle = EFFECTS.wake;
-    ctx.lineWidth = Math.max(1, 1.5 * zoom);
-    ctx.beginPath();
-    ctx.moveTo(-len * 0.5, -wid * 0.32); ctx.lineTo(-len * 1.06, -wid * 0.74);
-    ctx.moveTo(-len * 0.5, wid * 0.32); ctx.lineTo(-len * 1.06, wid * 0.74);
-    ctx.stroke();
-    ctx.fillStyle = EFFECTS.wakeShade;
-    ctx.beginPath(); ctx.ellipse(0, 2 * zoom, len * 0.55, wid * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = seed > 0.5 ? '#8a3a2e' : '#2f4a66';
-    ctx.beginPath();
-    ctx.moveTo(len * 0.5, 0);
-    ctx.lineTo(len * 0.32, -wid * 0.5);
-    ctx.lineTo(-len * 0.46, -wid * 0.5);
-    ctx.lineTo(-len * 0.5, 0);
-    ctx.lineTo(-len * 0.46, wid * 0.5);
-    ctx.lineTo(len * 0.32, wid * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(20, 20, 24, 0.5)';
-    ctx.lineWidth = Math.max(0.7, 0.8 * zoom);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(236, 238, 240, 0.85)';
-    ctx.fillRect(-len * 0.44, -wid * 0.5, len * 0.84, Math.max(1, 1.2 * zoom));
-    const cols = ['#c8503c', '#e2a83c', '#3f7ab0', '#4f9a64', '#d8d8d0'];
-    for (let k = 0; k < 4; k++) {
-      ctx.fillStyle = cols[(k + Math.floor(seed * 7)) % cols.length];
-      ctx.fillRect(-len * 0.3 + k * len * 0.13, -wid * 0.32, len * 0.11, wid * 0.5);
+    if (puff) {
+      // uno drawImage per sbuffo al posto di due cerchi vettoriali
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(puff, px - r, py - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = rgba(EFFECTS.smokeShade, alpha * 0.6);
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(EFFECTS.smokeLight, alpha * 0.75);
+      ctx.beginPath();
+      ctx.arc(px - r * 0.22, py - r * 0.22, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = '#eef0f2';
-    ctx.beginPath(); ctx.roundRect(-len * 0.46, -wid * 0.42, len * 0.16, wid * 0.84, Math.max(0.6, 1 * zoom)); ctx.fill();
-    ctx.fillStyle = 'rgba(90, 140, 176, 0.85)';
-    ctx.fillRect(-len * 0.43, -wid * 0.28, len * 0.1, wid * 0.3);
-    ctx.fillStyle = '#d8483a';
-    ctx.fillRect(-len * 0.4, -wid * 0.5 - 3 * zoom, Math.max(1.2, 2.4 * zoom), 3.4 * zoom);
-  } else {
-    // barca a vela: scafo, albero e vele
-    const len = Math.max(6, 15 * zoom);
-    const wid = Math.max(2.2, 4.6 * zoom);
-    ctx.strokeStyle = EFFECTS.wake;
-    ctx.lineWidth = Math.max(0.8, 1.2 * zoom);
-    ctx.beginPath();
-    ctx.moveTo(-len * 0.45, -wid * 0.3); ctx.lineTo(-len * 0.95, -wid * 0.6);
-    ctx.moveTo(-len * 0.45, wid * 0.3); ctx.lineTo(-len * 0.95, wid * 0.6);
-    ctx.stroke();
-    ctx.fillStyle = EFFECTS.wakeShade;
-    ctx.beginPath(); ctx.ellipse(0, 1.4 * zoom, len * 0.5, wid * 0.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = seed > 0.5 ? '#f2f4f6' : '#3f6f96';
-    ctx.beginPath();
-    ctx.moveTo(len * 0.5, 0);
-    ctx.lineTo(len * 0.25, -wid * 0.5);
-    ctx.lineTo(-len * 0.42, -wid * 0.42);
-    ctx.lineTo(-len * 0.45, 0);
-    ctx.lineTo(-len * 0.42, wid * 0.42);
-    ctx.lineTo(len * 0.25, wid * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = seed > 0.5 ? '#c0483c' : '#e8e4dc';
-    ctx.fillRect(-len * 0.42, -wid * 0.4, len * 0.8, Math.max(1, 1.1 * zoom));
-    ctx.strokeStyle = '#7a5a3a';
-    ctx.lineWidth = Math.max(0.8, 1 * zoom);
-    ctx.beginPath();
-    ctx.moveTo(len * 0.05, -wid * 0.2);
-    ctx.lineTo(len * 0.05, -len * 0.55);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(248, 246, 236, 0.95)';
-    ctx.beginPath();
-    ctx.moveTo(len * 0.07, -len * 0.52);
-    ctx.lineTo(len * 0.42, -wid * 0.35);
-    ctx.lineTo(len * 0.07, -wid * 0.25);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(232, 228, 214, 0.9)';
-    ctx.beginPath();
-    ctx.moveTo(len * 0.03, -len * 0.46);
-    ctx.lineTo(-len * 0.22, -wid * 0.3);
-    ctx.lineTo(len * 0.03, -wid * 0.2);
-    ctx.closePath();
-    ctx.fill();
   }
-  ctx.restore();
 }
+

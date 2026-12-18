@@ -508,9 +508,9 @@ vettoriale nitido), tetti di pixel delle cache nuove `groundPx` 12M,
 `roadPx` 8M, `actorPx` 3M, `waterPx` 2M e `totalPx` 25M (binari, come
 `SPRITE_CACHE_BUDGET`), tetti di accettazione delle chiamate per frame a
 zoom 1 `sceneCalls` 65.000 (sceso a 50.000 dopo il punto 1 e a 30.000 dopo
-il punto 2) e `animCalls`
-20.000, obiettivi `sceneCallsTarget` 30.000 (raggiunto al punto 2) e
-`animCallsTarget` 6.000. Lo store delle cache è
+il punto 2) e `animCalls` 20.000 (sceso a 6.000 dopo il punto 3),
+obiettivi `sceneCallsTarget` 30.000 (raggiunto al punto 2) e
+`animCallsTarget` 6.000 (raggiunto al punto 3). Lo store delle cache è
 ora condiviso in `src/components/spriteStore.ts` (`pixelCache`,
 `BoundedCache`, `CacheInfo`, `info()` con `maxPixels`) e usato da
 `sprites.ts` per zona, lotti, edifici, fattorie e progetti; `get` rinnova
@@ -663,3 +663,66 @@ visiva a zoom 0,65×, 1×, 1,55× (sprite) e 2,2× (vettoriale) su strada,
 strada stretta, viale con alberi, superstrada, incroci a T e a croce,
 strisce pedonali, ponte sul lago, rampa, ferrovia, zone ed edifici
 (anteprima `screenshots/strade-in-sprite-zoom-0-65x-1x-1-55x-sprite-e-2-2x-vettorial.jpg`).
+
+
+## Grafica avanzata, punto 3 — attori e sbuffi di fumo in sprite
+
+Modulo `src/components/actorSprites.ts` (cache LRU condivisa `actorCache` su
+`RENDER_BUDGET.actorPx` 3M pixel): `getCarSprite(kind, colorIdx, angleIdx,
+lod)` (4 tipi: auto, furgone, camion, mezzo pubblico × 8 colori × 16 angoli),
+`getPedSprite(look, dir, frame, lod)` (12 aspetti = 6 colori × 2 pelli × 8
+direzioni × 4 frame di cammino), `getTrainSprite(type, angleIdx, lod)` (3
+tipi di carrozza × 16 angoli), `getBoatSprite(type, angleIdx, size, lod)` (4
+tipi × 16 angoli × 2 taglie: piccola sotto 1×, piena da 1×),
+`getPlaneSprite(angleIdx, lod)` e `getBlimpSprite(angleIdx, lod)` (16
+angoli); chiavi stabili (`carSpriteKey`, `pedSpriteKey`, `trainSpriteKey`,
+`boatSpriteKey`, `planeSpriteKey`, `blimpSpriteKey`), `actorAngleIndex`
+(fasce di 22,5°), `actorAngleOfIndex`, `pedDirectionIndex` (fasce di 45°),
+`pedLook`, `pedWalkFrame`, `actorSpriteLod(zoom)` (0 sotto 1,55×, 1 sopra),
+`actorSpriteScale(lod)` (2× e 3× a risoluzione piena), `actorSpriteInfo()`,
+`clearActorSprites()`. Ogni angolo o direzione è un frame già cotto: in
+`drawAnimations` (`anim.ts`) si fa solo `blit` (`drawImage` con l'ancora al
+suolo, esportato da `iso.ts`), senza `rotate`, `arc` o `roundRect` per attore
+a ogni frame. Il canvas è ritagliato sull'ingombro ruotato noto (niente
+prima passata); posizioni, quote, attività, sorteggi e dissolvenze restano
+quelli di prima. Palette e disegni vengono da `ACTORS`: il mezzo pubblico ha
+un tipo dedicato (prima era disegnato come camion), la terza carrozza del
+treno è un carro merci; pedoni con cappello a visiera (2 aspetti) e borsa (3
+aspetti), occhi e capelli orientati nella direzione di marcia. Semafori e
+lampioni restano vettoriali.
+
+Sbuffi di fumo: in `anim.ts` (`smokeStack`) un canvas unico 96×96 (creato una
+volta, ombra azzurra `EFFECTS.smokeShade` e luce `EFFECTS.smokeLight` con
+gli stessi alfa 0,6 e 0,75) si disegna con `globalAlpha` al posto di due
+cerchi per sbuffo: da 6 chiamate a 1 `drawImage` per sbuffo (resta il
+vettoriale di riserva senza canvas). Senza questo, i soli sbuffi degli
+impianti industriali valgono 10.806 chiamate per frame nella città densa.
+
+Misure (stesso banco del punto 0, città di 900 zone, 1280×800; scena
+accoppiata nella sessione del punto 2, animazioni contro la base
+registrata):
+
+| Voce | Prima (vettoriale) | Dopo il punto 3 (sprite) |
+| --- | --- | --- |
+| chiamate `drawAnimations` zoom 1 | 18.223 | **2.726** (−85%; `drawImage` 1.962) |
+| chiamate `drawAnimations` zoom 2,2 | — | 1.229 (`drawImage` 894) |
+| `drawAnimations` zoom 1, DPR 1× / 2× | 4,50–4,80 ms | **1,33 / 1,17 ms** |
+| `drawAnimations` zoom 2,2, DPR 1× / 2× | 2,15–2,20 ms | **0,63 / 0,50 ms** |
+| frame di pan (scena + copia + animazioni) | 9,00 ms | **3,75 ms** |
+| primo frame a freddo (cache attori vuota) | — | 3,0 ms (una volta sola) |
+| cache attori nella città densa | — | 119 sprite / 182.313 px su 3M |
+| cache attori a zoom 2,2 (LOD pieno 3×) | — | 65 sprite / 223.635 px su 3M |
+
+Tetto di accettazione `animCalls` abbassato da 20.000 a 6.000 (obiettivo
+6.000 raggiunto: 2.726). Test: `tests/engine.test.ts` «prestazioni: sprite
+degli attori (tetto di pixel, LRU, chiave stabile)» e «rendering: attori
+avanzati (angoli, direzioni, passi, mezzi e barche)» (470 test);
+`scenecheck.js` «sprite: budget degli attori rispettato», «attori: angoli
+delle auto sulla direzione della strada», «attori: auto, furgoni, camion e
+mezzi pubblici in sprite», «attori: pedoni in sprite con 8 direzioni e 4
+frame di cammino», «attori: treni, barche, aereo e dirigibile in sprite»,
+«attori: gli sprite contengono tutto il disegno (niente tagli)» e «sprite:
+budget degli attori rispettato (LRU, pixel)» (197 verifiche); verifica
+visiva di giorno e in inverno a zoom 1×, 0,65× e 2,2× (LOD pieno) su
+strada, incrocio, ponte, treno, porto con navi, aerei e dirigibile
+(anteprima `screenshots/attori-in-sprite-con-sbuffi-di-fumo-in-sprite-giorno-inverno.jpg`).

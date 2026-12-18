@@ -244,7 +244,7 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, ha: number
   ctx.closePath();
 }
 
-function blit(ctx: CanvasRenderingContext2D, sp: Sprite, x: number, y: number, zoom: number) {
+export function blit(ctx: CanvasRenderingContext2D, sp: Sprite, x: number, y: number, zoom: number) {
   const k = zoom / sp.scale;
   const dw = sp.canvas.width * k;
   const dh = sp.canvas.height * k;
