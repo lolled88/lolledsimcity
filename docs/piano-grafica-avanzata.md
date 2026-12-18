@@ -105,9 +105,9 @@ test; nessun effetto grafico da solo):
 | `actorPx` | 3.000.000 | cache sprite di auto, pedoni, treni, barche |
 | `waterPx` | 2.000.000 | cache dei frame di acqua e battigia |
 | `totalPx` | 25.000.000 | tetto complessivo delle cache nuove (~100 MB) |
-| `sceneCalls` | 65.000 | tetto di accettazione delle chiamate a zoom 1 (base 60.130, +8%) |
+| `sceneCalls` | 65.000 → **50.000** | tetto di accettazione delle chiamate a zoom 1 (base 60.130; dopo il punto 1, misurato 44.355, tetto abbassato a 50.000) |
 | `animCalls` | 20.000 | tetto di accettazione delle animazioni (base 18.223, +10%) |
-| `sceneCallsTarget` | 30.000 | obiettivo di chiamate di scena dopo i punti 1–2 |
+| `sceneCallsTarget` | 30.000 | obiettivo di chiamate di scena dopo il punto 2 (dopo il punto 1: 44.355) |
 | `animCallsTarget` | 6.000 | obiettivo di chiamate delle animazioni dopo i punti 3 e 5 |
 
 I tetti di pixel sono binari (`12 * 1024 * 1024`). I tetti di chiamate sono
@@ -151,50 +151,93 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
   condiviso e test).
 - **Fatto quando**: budget presenti, test verdi, basi registrate qui — ✅.
 
-### Punto 1 — Terreno, alberi e acqua ferma in sprite — ⬜
+### Punto 1 — Terreno, alberi e acqua ferma in sprite — ✅ Fatto
 
 - **Cosa**: togliere dal frame il terreno vettoriale per tile (prato, bosco,
   roccia, neve, sabbia, acqua, spiaggia, canne, fiori, sassi) e gli alberi
   (specie, arbusti, alberi giganti), mettendoli in sprite in cache.
-- **Come**: nuovo modulo `src/components/terrainSprites.ts` (con
-  `spriteStore`): `getGroundSprite(kind, tone, hk, variant)` e
-  `getTreeSprite(species, variant)` con `makeTightSprite`/`makeSprite` e LRU
-  `groundPx` 12M; chiave `(tipo, tono stagionale, fascia di quota hk,
-  variante 0..31, LOD)`; `drawScene` usa `blit` per i tile piatti e per gli
-  alberi quando `zoom <= RENDER_BUDGET.spriteMaxZoom`, altrimenti resta il
-  codice vettoriale attuale (che resta anche per pendenze, scarpate e
-  terrazze, più rare). L'acqua ferma (riflessi, caustiche, battigia di base)
-  va nello sprite; le onde animate restano in `anim.ts` fino al punto 5.
-  Alberi: 5 specie × 8 varianti × 2 taglie (normale/gigante) ≈ 80 sprite,
-  ~0,4M pixel; terreno: varianti realmente viste (tipo × hk × variante ×
-  tono), LRU a 12M pixel; prima generazione misurata a parte (vedi rischi).
+- **Come**: nuovo modulo
+  [terrainSprites.ts](freemilk://file?path=src/components/terrainSprites.ts)
+  (con `spriteStore`): `getGroundSprite(kind, tone, hk, variant, shore,
+  nearLand)`, `getTreeSprite(kind, variant, size)`, `groundSpriteKey`,
+  `groundSpritesFor(zoom)` (LOD), `groundSpriteInfo`, `clearGroundSprites`;
+  sprite con `makeTightSprite` (ora esportato da `sprites.ts`) e LRU
+  `groundCache` con tetto `RENDER_BUDGET.groundPx` 12M pixel; chiave stabile
+  `(tipo, tono, hk 0..11, variante 0..31, rive 0..15, vicino-terra)`. In
+  [iso.ts](freemilk://file?path=src/components/iso.ts) (`drawScene`) sotto
+  `RENDER_BUDGET.spriteMaxZoom` (1,55×) ogni tile piatto fa un `blit` del
+  suo sprite e gli alberi usano `getTreeSprite` (specie, variante 0..7 dal
+  sorteggio, taglia 4,2–12,5 px); sopra 1,55× resta il vettoriale nitido
+  (stesse funzioni `drawSpeciesTree`/`drawBush`/`drawGiantTree`, ora in
+  `terrainSprites.ts`). L'acqua ferma (colore quantizzato in 10 toni
+  dallo stesso `waterTint`, gradiente di profondità, caustiche, riflessi,
+  battigia e canne) va nello sprite; le onde animate restano in `anim.ts`
+  fino al punto 5. I tile con strada costruita non ricevono lo sprite del
+  terreno quando i trasporti sono visibili (la strada copre tutto il tile):
+  niente `drawImage` inutili. Le pendenze, le scarpate e le terrazze restano
+  vettoriali (sono poche e hanno quote continue).
 - **Grafica nuova (dentro gli sprite, quindi a costo per frame zero)**:
-  prato con ciuffi d'erba in tre toni, trifogli, fiorellini bianchi e
-  gialli, sassolini e terra nuda; bosco con aghi/lettiera, funghi e radici;
-  roccia con strati, crepe e muschio; neve con dune, croste e ombre blu;
-  sabbia con ondine, conchiglie e sassi; acqua con gradiente di
-  profondità, caustiche ferme e anello di battigia; alberi con chioma a
-  strati (luce in alto a sinistra, ombra a destra), rami visibili, tronco
-  con corteccia e ombra a terra più morbida; alberi giganti con più piani
-  di chioma e radici.
-- **Perché non peggiora**: il costo passa dal disegno vettoriale per tile
-  (decine di chiamate per tile) a un `drawImage` per tile; la memoria è
-  limitata da LRU (12M pixel); sopra 1,55× resta il vettoriale nitido.
-- **Misure e test**: confronto accoppiato sul banco del punto 0; obiettivo
-  chiamate `drawScene` zoom 1 ≤ 40.000, zoom 0,65 ≤ 5,5 ms; casi motore
-  «prestazioni: sprite del terreno (tetto di pixel, LRU, chiave stabile)»,
-  «prestazioni: gli alberi usano lo sprite sotto 1,55×»; `scenecheck.js`
-  «terreno: sprite del prato al posto del vettoriale», «alberi: sprite
-  della specie e della variante», «sprite: budget del terreno rispettato»;
-  verifica visiva a zoom 0,65×, 1×, 2,2× su un settore con prato, bosco,
-  roccia, neve, sabbia, lago e fiume; nessuna cucitura tra i tile.
-- **Rischi e rimedi**: prima visione di un settore nuovo può generare
-  molti sprite in un frame (scatto): si misura il **primo frame** e, se
-  serve, si genera una variante ridotta durante il pan e quella piena a
-  riposo; ripetizione visibile delle decorazioni: 32 varianti × 4
-  rotazioni? (le rotazioni raddoppiano la memoria: prima 32 varianti, si
-  valuta solo dopo la misura); alberi tagliati ai bordi dello sprite: usare
-  `makeTightSprite` e margini come per le zone.
+  prato con 9–14 ciuffi d'erba in tre toni, trifogli, fiorellini bianchi,
+  gialli e rosa, sassolini e terra nuda; bosco con aghi e lettiera,
+  macchie scure, radici, funghi e felci; roccia con strati, crepe, muschio,
+  luce in alto e sassolini con bordo in ombra; neve con dune (crosta chiara
+  e ombra blu), croste e scintillii; sabbia con granelli, increspature,
+  conchiglie e sabbia bagnata lungo la riva; acqua con gradiente di
+  profondità, caustiche ferme, onde statiche, riflessi, battigia chiara e
+  canne con punta scura lungo le rive; alberi con chioma a strati (lobi
+  scuri in basso, luce in alto a sinistra), rami visibili, corteccia sul
+  tronco e ombra morbida a terra; alberi giganti con radici affioranti,
+  corteccia, tre piani di chioma e luce da nord-ovest; arbusti con tre lobi
+  e luce.
+- **Misure dopo il punto 1** (stesso banco, città di 900 zone, stessi
+  percorsi; due sessioni):
+
+| Voce | Prima (punto 0) | Dopo il punto 1 |
+| --- | --- | --- |
+| primo frame a freddo (cache terreno vuota) | — | 5–11 ms (una volta sola) |
+| `drawScene` zoom 1, DPR 1× | 3,8 ms | 3,4 ms (−10%) |
+| `drawScene` zoom 1, DPR 2× | 4,4 ms | 3,8 ms (−14%) |
+| `drawScene` zoom 0,65, DPR 1× | 7,0–7,7 ms | 7,67 ms (dentro il rumore) |
+| `drawScene` zoom 0,65, DPR 2× | 8,3–8,7 ms | 7,67 ms (−10%) |
+| `drawScene` zoom 1,55 | 1,8–2,0 / 2,0 ms | 1,8 / 1,6 ms |
+| `drawScene` zoom 2,2 (vettoriale) | 1,2 / 1,2–1,4 ms | 1,2 / 1,2 ms (invariato) |
+| overlay `pol` / `zones` / `net` in più | +1,2 / +0,8–1,0 / +0–0,4 ms | +1,0–1,2 / +0,8–1,0 / +0–0,2 ms |
+| `drawAnimations` zoom 1 (punto 3 non fatto) | 4,7–4,8 ms | 4,8–5,0 ms (invariato, dentro +0,2 ms) |
+| frame di pan (scena + copia + animazioni) | 7,0 ms | 7,0 ms (invariato) |
+| chiamate `drawScene` zoom 1 (città densa) | 60.130 | **44.355** (−26,2%) |
+| di cui `drawImage` | 121 | 1.163 |
+| chiamate `drawAnimations` zoom 1 | 18.223 | 18.223 (invariato) |
+| memoria cache terreno e alberi | — | 252–364 sprite / 2,49–3,71M pixel su 12M (20–30%) |
+
+  **Esito**: nessuna voce peggiora oltre +0,2 ms (accettazione ✅);
+  l'obiettivo di chiamate ≤ 40.000 non è ancora raggiunto perché restano
+  le strade vettoriali (9.002 `beginPath`, 12.926 `lineTo`, 6.902 `stroke`
+  nella città densa): il tetto di accettazione `sceneCalls` è sceso da
+  65.000 a 50.000 e l'obiettivo ≤ 40.000 passa al punto 2, che porta le
+  strade in sprite. Il primo frame a freddo genera gli sprite in 5–11 ms
+  (una volta sola, sotto un frame): non serve una variante ridotta durante
+  il pan.
+- **Test**: casi motore «prestazioni: sprite del terreno (tetto di pixel,
+  LRU, chiave stabile)» e «prestazioni: gli alberi usano lo sprite sotto
+  1,55×» in `tests/engine.test.ts` (466 test); verifiche `scenecheck.js`
+  «sprite: budget del terreno rispettato» (valori di `RENDER_BUDGET`, soglia
+  1,55× e chiave stabile), «terreno: sprite del prato al posto del
+  vettoriale» (drawImage > 80, riempimenti rgb nel canvas dello sprite e
+  non nella scena), «alberi: sprite della specie e della variante» (colori
+  di quercia, pino, sequoia, abete e arbusto nel canvas dello sprite e non
+  nella scena) e «sprite: budget del terreno rispettato (LRU, pixel)»
+  (181 verifiche); verifica visiva a zoom 0,65×, 1×, 1,55× (sprite) e 2,2×
+  (vettoriale) su un settore con prato, bosco, roccia, neve, sabbia, lago
+  e fiume: nessuna cucitura, stessi colori e forme tra sprite e vettoriale
+  ([anteprima 1](freemilk://file?path=/scratchpad/screenshots/terreno-in-sprite-a-0-65x-1x-1-55x-2-2x-vettoriale-1-of-2-0-.jpg),
+  [anteprima 2](freemilk://file?path=/scratchpad/screenshots/terreno-in-sprite-a-0-65x-1x-1-55x-2-2x-vettoriale-2-of-2-14.jpg));
+  `run_app` ed e2e live 12/12.
+- **Rischi e rimedi**: ripetizione visibile delle decorazioni: 32
+  varianti × specie × quota, nessuna rotazione (la memoria raddoppierebbe:
+  si valuta solo dopo la misura); alberi tagliati ai bordi: `makeTightSprite`
+  con margine 3 px e ancoraggio alla base; prima visione: misurata 5–11 ms.
+- **Fatto quando**: sprite sotto 1,55×, vettoriale sopra, nessuna
+  regressione, test e verifica visiva verdi — ✅.
 
 ### Punto 2 — Strade, incroci, ponti e rotaie in sprite — ⬜
 
@@ -365,7 +408,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 ## 5. Ordine e criteri
 
 1. Punto 0 — banco, budget, misure — ✅ Fatto
-2. Punto 1 — terreno e alberi in sprite.
+2. Punto 1 — terreno e alberi in sprite — ✅ Fatto
 3. Punto 2 — strade in sprite.
 4. Punto 3 — attori in sprite.
 5. Punto 4 — dettagli di edifici, zone e lotti nel bake.

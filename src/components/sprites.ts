@@ -647,7 +647,7 @@ let measureCtx: G | null = null;
  * canvas 1×1 per misurare, poi il canvas vero della sola area disegnata.
  * Risparmia oltre metà della memoria di zona e lotti.
  */
-function makeTightSprite(
+export function makeTightSprite(
   ha: number, hb: number,
   draw: (g: G, ha: number, hb: number) => void,
   yScale = 1,

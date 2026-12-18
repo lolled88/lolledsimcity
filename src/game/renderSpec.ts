@@ -434,8 +434,9 @@ export const RENDER_BUDGET = {
   waterPx: 2 * 1024 * 1024,
   /** tetto totale delle cache nuove: uguale alla somma dei quattro tetti */
   totalPx: 25 * 1024 * 1024,
-  /** tetti di accettazione delle chiamate di disegno per frame a zoom 1 */
-  sceneCalls: 65_000,
+  /** tetti di accettazione delle chiamate di disegno per frame a zoom 1
+   *  (scena 50.000 dopo il punto 1: base 60.130, misurato 44.355) */
+  sceneCalls: 50_000,
   animCalls: 20_000,
   /** obiettivi di chiamate dopo i punti 1–5 */
   sceneCallsTarget: 30_000,

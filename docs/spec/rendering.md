@@ -507,8 +507,8 @@ Piano: `docs/piano-grafica-avanzata.md`. Blocco `RENDER_BUDGET` in
 vettoriale nitido), tetti di pixel delle cache nuove `groundPx` 12M,
 `roadPx` 8M, `actorPx` 3M, `waterPx` 2M e `totalPx` 25M (binari, come
 `SPRITE_CACHE_BUDGET`), tetti di accettazione delle chiamate per frame a
-zoom 1 `sceneCalls` 65.000 e `animCalls` 20.000, obiettivi
-`sceneCallsTarget` 30.000 e `animCallsTarget` 6.000. Lo store delle cache è
+zoom 1 `sceneCalls` 65.000 (sceso a 50.000 dopo il punto 1) e `animCalls`
+20.000, obiettivi `sceneCallsTarget` 30.000 e `animCallsTarget` 6.000. Lo store delle cache è
 ora condiviso in `src/components/spriteStore.ts` (`pixelCache`,
 `BoundedCache`, `CacheInfo`, `info()` con `maxPixels`) e usato da
 `sprites.ts` per zona, lotti, edifici, fattorie e progetti; `get` rinnova
@@ -551,3 +551,49 @@ grafica (soglia sprite, tetti di pixel)» e «rendering: store delle cache
 RENDER_BUDGET e store pixelCache (LRU, tetti di pixel)» e «budget: chiamate
 di disegno sotto il tetto a zoom 1 (città densa)» (60.130 chiamate di scena
 e 18.223 di animazioni, uguali alla base).
+
+
+## Grafica avanzata, punto 1 — terreno, alberi e acqua ferma in sprite
+
+Modulo `src/components/terrainSprites.ts` (con `spriteStore`): `getGroundSprite`
+(kind, tone, hk, variant, shore, nearLand) e `getTreeSprite` (kind, variant,
+size) creano sprite stretti con `makeTightSprite` (esportato da `sprites.ts`) e
+li tengono in una cache LRU condivisa (`groundCache`) con tetto
+`RENDER_BUDGET.groundPx` 12M pixel; `groundSpriteKey` dà la chiave stabile
+`(tipo, tono, hk 0..11, variante 0..31, rive 0..15, vicino-terra)`,
+`groundSpritesFor(zoom)` è il LOD (sprite sotto `spriteMaxZoom` 1,55×, sopra
+vettoriale nitido), `groundSpriteInfo()`/`clearGroundSprites()` servono a
+misure e test. `drawScene` sotto 1,55× fa un `blit` per tile piatto (prato,
+bosco, roccia, neve, sabbia, acque e fiumi, asfalto, massicciata) e per albero
+(querce, pini, abeti, sequoie, palme, arbusti, alberi giganti); le stesse
+funzioni vettoriali (`drawSpeciesTree`, `drawBush`, `drawGiantTree`) restano per
+zoom > 1,55×, per pendenze, scarpate e terrazze. I tile con strada costruita
+non ricevono lo sprite del terreno quando i trasporti sono visibili (la strada
+copre tutto il tile); acqua ferma (colore quantizzato in 10 toni da `waterTint`,
+gradiente di profondità, caustiche, riflessi, battigia e canne) è nello sprite,
+le onde animate restano in `anim.ts` (punto 5). Dettagli nuovi cotti nello
+sprite: ciuffi d'erba, trifogli, fiori, sassolini e terra nuda; aghi, lettiera,
+radici e funghi nel bosco; strati, crepe, muschio e sassi sulla roccia; dune,
+croste e scintillii sulla neve; granelli, increspature, conchiglie e sabbia
+bagnata; chioma a strati, rami e corteccia sugli alberi; radici e tre piani
+sugli alberi giganti.
+
+Misure (stesso banco del punto 0, città di 900 zone, due sessioni): primo frame
+a freddo 5–11 ms una volta sola; `drawScene` zoom 1 3,4 ms (DPR 1×, prima 3,8)
+e 3,8 ms (DPR 2×, prima 4,4); zoom 0,65 7,67 ms (DPR 1×, prima 7,0–7,7) e
+7,67 ms (DPR 2×, prima 8,3–8,7); zoom 1,55 1,8/1,6 ms; zoom 2,2 1,2 ms
+(vettoriale, invariato); pan 7,0 ms (invariato); `drawAnimations` invariato
+(4,8–5,0 ms); chiamate `drawScene` a zoom 1 sulla città densa 60.130 → 44.355
+(−26,2%; `drawImage` 121 → 1.163; restano le strade vettoriali: 9.002
+`beginPath`, 12.926 `lineTo`, 6.902 `stroke`); cache terreno 252–364 sprite /
+2,49–3,71M pixel su 12M. Tetto di accettazione `sceneCalls` abbassato da
+65.000 a 50.000; obiettivo ≤ 40.000 rimandato al punto 2 (strade in sprite).
+Test: `tests/engine.test.ts` «prestazioni: sprite del terreno (tetto di pixel,
+LRU, chiave stabile)» e «prestazioni: gli alberi usano lo sprite sotto 1,55×»
+(466 test); `scenecheck.js` «sprite: budget del terreno rispettato», «terreno:
+sprite del prato al posto del vettoriale», «alberi: sprite della specie e
+della variante» e «sprite: budget del terreno rispettato (LRU, pixel)» (181
+verifiche, con `flatCalls` per leggere i fill/stroke dentro gli sprite
+blittati); verifica visiva a zoom 0,65×, 1×, 1,55× e 2,2× su prato, bosco,
+roccia, neve, sabbia, lago e fiume (nessuna cucitura; stessi colori tra sprite
+e vettoriale).

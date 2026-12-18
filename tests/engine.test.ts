@@ -18,6 +18,7 @@ import {
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { SPRITE_CACHE_BUDGET, ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
 import { pixelCache } from '../src/components/spriteStore';
+import { groundSpriteKey, groundSpritesFor, treeSpriteVariant } from '../src/components/terrainSprites';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -5167,6 +5168,27 @@ async function main() {
         evictedB && keptA && infoAfter.size === 2 && infoAfter.pixels === 7200 &&
         sc.size() === 0 && sc.pixels() === 0 && sc.maxPixels() === 8000 && a.canvas.width === 0 && d.canvas.width === 0,
         [infoFull, evictedB, keptA, infoAfter]);
+    }
+    {
+      // sprite del terreno e degli alberi: chiave stabile, LOD e tetti di pixel
+      const gk = groundSpriteKey('grass', 'rgb(96, 156, 84)', 5, 7);
+      check('prestazioni: sprite del terreno (tetto di pixel, LRU, chiave stabile)',
+        RENDER_BUDGET.groundPx === 12 * 1024 * 1024 &&
+        gk === groundSpriteKey('grass', 'rgb(96, 156, 84)', 5, 7) &&
+        gk !== groundSpriteKey('grass', 'rgb(96, 156, 84)', 5, 8) &&
+        gk !== groundSpriteKey('grass', 'rgb(120, 170, 100)', 5, 7) &&
+        gk !== groundSpriteKey('forest', 'rgb(96, 156, 84)', 5, 7) &&
+        groundSpriteKey('water', 'w3', 0, 2, 1, true) !== groundSpriteKey('water', 'w3', 0, 2, 2, true) &&
+        groundSpriteKey('water', 'w3', 0, 2, 0, false) !== groundSpriteKey('water', 'w3', 0, 2, 0, true) &&
+        groundSpriteKey('sand', 'rgb(224, 206, 160)', 0, 4, 4) !== groundSpriteKey('sand', 'rgb(224, 206, 160)', 0, 4, 2) &&
+        groundSpriteKey('grass', 'rgb(96, 156, 84)', 99, 40) === groundSpriteKey('grass', 'rgb(96, 156, 84)', 11, 8),
+        [gk, RENDER_BUDGET.groundPx]);
+      check('prestazioni: gli alberi usano lo sprite sotto 1,55×',
+        groundSpritesFor(0.65) && groundSpritesFor(1) && groundSpritesFor(RENDER_BUDGET.spriteMaxZoom) &&
+        !groundSpritesFor(RENDER_BUDGET.spriteMaxZoom + 0.001) &&
+        treeSpriteVariant(0) === 0 && treeSpriteVariant(0.999) === 7 && treeSpriteVariant(0.5) === 4 &&
+        treeSpriteVariant(-1) === 0 && treeSpriteVariant(3) === 7,
+        [groundSpritesFor(RENDER_BUDGET.spriteMaxZoom), groundSpritesFor(RENDER_BUDGET.spriteMaxZoom + 0.001), treeSpriteVariant(0.5)]);
     }
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&
