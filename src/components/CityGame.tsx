@@ -19,6 +19,11 @@ import {
   ZOOM_MAX_PREF, ZOOM_MIN_PREF, getPrefs, resetPrefs, savePrefs, type Prefs,
 } from '@/game/prefs';
 import { playEffect, stopAudio, syncAudio } from './audio';
+import Exchange from './Exchange';
+import HelpPanel from './HelpPanel';
+import TutorialGuide from './Tutorial';
+import { readTutorial } from '@/game/tutorial';
+import { advisorQaFor } from '@/game/glossary';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
@@ -564,43 +569,6 @@ function overlaySwatch(kind: OverlayKind, grid: GridSnapshot, gi: number, mx: Ov
   return null;
 }
 
-const CONTROLS: [string, string][] = [
-  ['Right toolbar', 'Tool palettes: View, Landscape, Zones, Transport, Utilities, Civic, Specials, Emergency'],
-  ['Landscape', 'Raise / lower / level the terrain · create water (ponds, lakes, canals) · plant trees, click again for a giant tree (Demolish clears them and drains dug water)'],
-  ['Zones', 'Residential, Commercial, Industrial: low / medium / high density · Special zones: Landfill (2×2+), Airport (5×3+, 1915), Seaport (6×2+, shoreline to the map edge) · De-zone'],
-  ['Q / W / E', 'Residential zone: low / medium / high density'],
-  ['A / S / D', 'Commercial zone: low / medium / high density'],
-  ['Z / X / C', 'Industrial zone: low / medium / high density'],
-  ['R', 'Road · L power line · I water pipe'],
-  ['Transport palette', 'Street, Road, Avenue, Highway, Rail Track, Lay Subway Rail, Train Station, Subway Station, Subway-to-Rail, Bus Stop, On-Ramp, Airport, Seaport'],
-  ['Transit', 'Bus stops need a street, road or avenue beside them; subway stations need a subway rail; subway-to-rail links need a rail track and a subway rail; on-ramps go on a corner between a highway and a road'],
-  ['Networks', 'Power lines and water pipes are layers: they pass under roads, zones and buildings'],
-  ['Drag on the map', 'Hold and release: line (roads, networks, landscape) or rectangle (zones, demolish)'],
-  ['Bridges', 'Drag a road across water: straight bridge deck on pillars, land at both ends'],
-  ['H / F / P', 'Hospital · Fire station · Police station'],
-  ['J / K / T / Y', 'Park · School · Train station · Landfill'],
-  ['Building preview', 'Hover the map: the n×n footprint, the ghost building and whether it can be placed appear before clicking'],
-  ['Structures panel', 'City data → Structures & costs: quantity built, size, cost, upkeep and benefits of every structure'],
-  ['Neighbors', 'Footer → 🤝 Neighbors: connection per resource (power line, water pipe, road), deal terms and contracts with Replace-style Sell/Buy/Terminate; Meet with neighbor opens News Topics, Briefings and Ordinances for each of the 7 advisors'],
-  ['Rewards', 'City data → 🏆 Rewards & opportunities: proposals and gifts with Available / Waiting / Locked; Impact Analysis and Dismiss in the dialog'],
-  ['Population chart', 'Click Pop in the bottom bar (or the Population tile in City data) to see the population trend'],
-  ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
-  ['G', 'Block grid overlay'],
-  ['O', 'Budget & ordinances'],
-  ['M', 'City data (normal, networks, land value, pollution, traffic, RCI maps)'],
-  ['1–5 · + / −', 'Zoom levels'],
-  ['? / ÷ · < / >', 'Pause · game speed'],
-  ['Arrows · Space', 'Pan view · center on cursor'],
-  ['Shift + ← / →', 'Rotate the view by 90°'],
-  ['Query tool · Ctrl + click', 'Inspect terrain, zone, building (capacity, use, age, historical, abandoned) and networks in the Query window; Make Historical protects a building from the bulldozer'],
-  ['View City Layers', 'Toggle above-ground layers (transport, power lines, flora, zoned buildings, other buildings, zones), underground layers (subways, pipes), city data views (aura, crime, density, power, flammability, land value, pollution, traffic, water, zones), terrain grid, use as mini-map, default view'],
-  ['News ticker', 'Orange = information, green underlined = advisor (click to open), yellow = status/pause, red underlined = emergency (click to center the view or open the disaster)'],
-  ['Snapshots', 'Snapshot album: small / medium / large, caption, take snapshot, zoom, delete; saved in the database or in this browser when offline'],
-  ['Hide toolbars', 'Footer → Hide UI hides the bars and panels; Show UI restores them'],
-  ['F2 · Ctrl+S', 'Save city'],
-  ['Esc', 'Close palettes and panels / back to hand'],
-];
-
 function opFor(tool: Tool, row: number, col: number): Op | null {
   if (tool === 'pan' || tool === 'query') return null;
   if (tool in ZONE_TOOLS) {
@@ -854,7 +822,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const pendingHover = useRef<{ h: TileCoord | null } | null>(null);
   const rafCam = useRef<number | null>(null);
   const pendingCam = useRef<Camera | null>(null);
-  const [meta, setMeta] = useState<{ name: string; sx: number; sy: number; region: string; pw: number; ph: number } | null>(null);
+  const [meta, setMeta] = useState<{ name: string; sx: number; sy: number; region: string; regionId?: number; pw: number; ph: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
@@ -920,6 +888,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [architectOpen, setArchitectOpen] = useState(false);
   const [architectPlace, setArchitectPlace] = useState<number | null>(null);
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [exchangeOpen, setExchangeOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   // i valori correnti per il loop di disegno (nessun re-render necessario)
   useEffect(() => {
     uiRef.current = { ...uiRef.current, hover, tool, architectPlace, showPipes };
@@ -977,6 +947,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     }, 600);
     return () => clearTimeout(id);
   }, [city, showNotice]);
+  // tutorial guidato alla prima città (preferenza "Show tips at startup", tutorial non ancora finito)
+  const tutorialShownRef = useRef(false);
+  useEffect(() => {
+    if (!city || tutorialShownRef.current) return;
+    tutorialShownRef.current = true;
+    const id = setTimeout(() => {
+      if (getPrefs().showTips && !readTutorial().done) setTutorialOpen(true);
+    }, 1400);
+    return () => clearTimeout(id);
+  }, [city]);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [connectAsk, setConnectAsk] = useState<{
     dir: ConnectionDir;
@@ -1063,7 +1043,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         cityRef.current = c;
         setMeta({
           name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '',
-          pw: c.plotW, ph: c.plotH,
+          regionId: data.region_id, pw: c.plotW, ph: c.plotH,
         });
         const water = nearestWater(c);
         setCam({ cx: water ? (water.col + c.w / 2) / 2 : c.w / 2, cy: water ? (water.row + c.h / 2) / 2 : c.h / 2, zoom: 1 });
@@ -1374,7 +1354,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
-        setArchitectPlace(null); setCreatorOpen(false);
+        setArchitectPlace(null); setCreatorOpen(false); setExchangeOpen(false); setTutorialOpen(false);
         setOptionsOpen(false); setPrefsOpen(false);
         setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
         setReplaceKey(null); setPeekReplace(false);
@@ -2355,7 +2335,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <MiniRci rci={city.rci} onOpen={cycleDemandOverlay} />
         </div>
         <div className="ml-auto flex items-center gap-1.5">
-          <div className="flex overflow-hidden rounded-lg border border-white/10">
+          <div className="flex overflow-hidden rounded-lg border border-white/10" data-tut="speed">
             {([0, 1, 2, 3] as const).map((sp) => (
               <button
                 key={sp}
@@ -2405,12 +2385,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             🏗️ Architect
           </button>
           <button
+            onClick={() => setExchangeOpen(true)}
+            title="Exchange: share and download cities, scenarios and buildings"
+            className={`rounded border px-2.5 py-1 text-xs transition ${exchangeOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            🌐 Exchange
+          </button>
+          <button
             onClick={() => setScenarioOpen(true)}
             className={`rounded border px-2.5 py-1 text-xs transition ${scenarioOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : city.scenario?.status === 'active' ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
             🎯 Scenario{city.scenario ? (city.scenario.status === 'won' ? ' ✓' : city.scenario.status === 'lost' ? ' ✕' : ' ●') : ''}
           </button>
           <button
+            data-tut="budget"
             onClick={() => setBudgetOpen((v) => !v)}
             className={`rounded border px-2.5 py-1 text-xs transition ${budgetOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
@@ -2431,6 +2419,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             Preferences
           </button>
           <button
+            data-tut="layers"
             onClick={() => { setLayersOpen((v) => !v); setSnapOpen(false); }}
             title="View City Layers: above ground, underground, data views, terrain grid, use as mini-map"
             className={`rounded border px-2.5 py-1 text-xs transition ${layersOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
@@ -2500,7 +2489,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             )}
           </div>
         )}
-        <div ref={wrapRef} className="absolute inset-0">
+        <div ref={wrapRef} className="absolute inset-0" data-tut="map">
           <canvas
             ref={canvasRef}
             onPointerDown={onPointerDown}
@@ -2527,6 +2516,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   onMouseEnter={() => { setHoverGroup(g.id); setHoverTool(null); }}
                   onMouseLeave={() => setHoverGroup((h) => (h === g.id ? null : h))}
                   aria-label={g.label}
+                  data-tut={g.id}
                   className={`flex w-full shrink-0 flex-col items-center rounded-xl px-0.5 py-0.5 transition ${
                     open ? 'bg-[#fff3c4]/80 ring-2 ring-[#ffd35c]'
                       : active ? 'bg-white/45 ring-2 ring-[#ffe88a]'
@@ -3231,7 +3221,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border-2 border-[#4a64a8] border-t-[6px] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 p-3 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
+            <div className="rounded-lg border-2 border-[#4a64a8] border-t-[6px] bg-gradient-to-b from-[#f3f6ff]/97 to-[#cfd9f8]/97 p-3 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]" data-tut="data">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-[#5b3f1c]">City data</span>
                 <select
@@ -3402,22 +3392,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setHelpOpen(false)}>
             <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
-                <span className="text-sm font-semibold text-white">Game controls</span>
-                <button onClick={() => setHelpOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
+                <span className="text-sm font-semibold text-white">Help · controls, glossary and FAQ</span>
+                <button onClick={() => setHelpOpen(false)} aria-label="Close help" className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <dl className="space-y-1.5 text-xs">
-                  {CONTROLS.map(([keys, desc]) => (
-                    <div key={keys} className="flex items-start gap-3 rounded-lg border border-[#c8b58a] bg-[#fbf4e2] px-2.5 py-1.5">
-                      <dt className="w-32 shrink-0 font-mono font-semibold text-[#5b3f1c]">{keys}</dt>
-                      <dd className="text-[#4a3a26]">{desc}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-2 rounded-lg border border-[#c8b58a] bg-[#fbf4e2] px-2.5 py-1.5 text-[11px] leading-snug text-[#4a3a26]">
-                  <b>Secrets (hold Shift and type):</b> goldenkey (+10,000 §) · greencity (green rules, trash cleared, approval) ·
-                  boomtown (RCI subsidies +5,000 §) · calmharbor (no disasters for 480 days).
-                </p>
+              <div className="flex min-h-0 flex-1 flex-col p-3">
+                <HelpPanel
+                  onClose={() => setHelpOpen(false)}
+                  onStartTutorial={() => { setHelpOpen(false); setTutorialOpen(true); }}
+                />
               </div>
             </div>
           </div>
@@ -3801,6 +3783,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#5b3f1c]">{a.name} <span className="font-normal text-[#8a6a3a]">· {a.role}</span></div>
                       <p className="mt-0.5 text-xs leading-snug text-[#4a3a26]">{advisorText(a.role, s, city)}</p>
+                      {advisorQaFor(a.role).map((qa) => (
+                        <details key={qa.question} className="mt-1 rounded border border-[#c8b58a]/70 bg-white/40 px-2 py-1">
+                          <summary className="cursor-pointer text-[11px] font-semibold text-[#5b3f1c]">{qa.question}</summary>
+                          <p className="mt-0.5 text-[11px] leading-snug text-[#4a3a26]">{qa.answer}</p>
+                        </details>
+                      ))}
                     </div>
                   </div>
                 ))}
@@ -4387,6 +4375,28 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </div>
         )}
 
+        {/* Exchange (cap. 30, WP-11): condivisione di città, scenari ed edifici */}
+        {exchangeOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setExchangeOpen(false)}>
+            <div className="flex max-h-[90%] w-[min(96%,46rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">🌐 Exchange</span>
+                <button onClick={() => setExchangeOpen(false)} aria-label="Close exchange" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <Exchange
+                  onClose={() => setExchangeOpen(false)}
+                  onNotice={showNotice}
+                  city={city}
+                  cityName={meta?.name}
+                  regionId={meta?.regionId}
+                  onChanged={() => { dirtyRef.current = true; bump(); }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Collegamento alla città vicina al confine */}
         {architectPlace !== null && (() => {
           const cb = city.customBuildings.find((b) => b.id === architectPlace);
@@ -4604,6 +4614,23 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               </div>
             </div>
           </div>
+        )}
+
+        {/* Tutorial guidato (WP-11): undici passi che evidenziano i controlli veri */}
+        {tutorialOpen && (
+          <TutorialGuide
+            onClose={() => setTutorialOpen(false)}
+            onStartScenario={(id) => {
+              const c = cityRef.current;
+              if (!c) return;
+              const def = id;
+              if (!c.startScenario(def)) { showNotice('Scenario not found.'); return; }
+              dirtyRef.current = true;
+              bump();
+              setScenarioOpen(true);
+              showNotice(`Scenario started: ${def === 'firststeps' ? 'First Steps' : def}`);
+            }}
+          />
         )}
 
         {/* Dialogo advisor / evento */}

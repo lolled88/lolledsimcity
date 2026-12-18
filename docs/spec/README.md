@@ -28,9 +28,10 @@ Regole comuni:
 | [neighbors.md](neighbors.md) | Vicini, Meet, petizioni, Impact Analysis, Rewards & Opportunities | WP-09 | Fatto |
 | [hea.md](hea.md) | Salute, istruzione, EQ per età, aspettativa di vita, forza lavoro, aura, approvazione | WP-05 | Fatto |
 | [utilities.md](utilities.md) | Energia, acqua, tubi, pompe, trattamento, dissalazione, centrali e usura | WP-04 | Fatto |
-| [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot | WP-06 | Fatto |
+| [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot, Help, tutorial, Exchange | WP-06, WP-11 | Fatto |
 | [architect.md](architect.md) | Edifici personalizzati, editor a blocchi, sostituzione, Peek-a-boo | WP-08 | Fatto |
 | [scenario-script.md](scenario-script.md) | Scenari, obiettivi, script a comandi, libreria, contenuti | WP-10 | Fatto |
+| [exchange.md](exchange.md) | Exchange, tutorial guidato, glossario, FAQ, advisor Q&A | WP-11 | Fatto |
 
 ## Come si verifica
 

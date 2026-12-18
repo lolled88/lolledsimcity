@@ -81,6 +81,30 @@ export const SCENARIOS: ScenarioDef[] = [
     brief: 'Make the neighborhoods charming: reach 60 aura.',
     goal: 'aura', target: 60, months: 60, reward: 18000, medal: 'gold',
   },
+  // --- WP-11: scenario guidato del tutorial (script originale)
+  {
+    id: 'firststeps', name: 'First Steps',
+    brief: 'A guided start: lay roads, zone land, add services and keep approval at 50% while 250 residents move in.',
+    goal: 'population', target: 250, months: 36, reward: 3000, medal: 'bronze', presenter: 'Advisor',
+    resultsText: 'The first steps are done: your city is on its way.',
+    script: withGoals(
+      [
+        { op: 'goalAdd', id: 'approval', text: 'Keep approval at 50% or more', target: 50 },
+        { op: 'goalAdd', id: 'growth', text: 'Reach 250 residents', target: 250 },
+      ],
+      [{ op: 'rankAdd', name: 'New Mayor', text: 'Completed the guided start' }],
+      [
+        { op: 'get', v: 'ap', src: 'approval' },
+        { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: 50 }, ops: [{ op: 'goalDone', id: 'approval' }], elseOps: [{ op: 'goalDone', id: 'approval', ok: false }] },
+        { op: 'get', v: 'p', src: 'population' },
+        { op: 'if', cond: { a: { v: 'p' }, cmp: 'ge', b: 250 }, ops: [{ op: 'goalDone', id: 'growth' }], elseOps: [{ op: 'goalDone', id: 'growth', ok: false }] },
+        { op: 'if', cond: { allGoals: true }, ops: [{ op: 'reward', amount: 500 }, { op: 'end', won: true, text: 'First steps done: the city is on its way!' }] },
+        { op: 'after', days: 1, ops: [{ op: 'dialog', text: 'Welcome, mayor! Lay a road with R, then zone land next to it.', presenter: 'Advisor' }] },
+        { op: 'after', days: 15, ops: [{ op: 'ticker', text: 'Add a power plant and a water tower near your zones', priority: 'notable', max: 1 }] },
+        { op: 'after', days: 35, ops: [{ op: 'ticker', text: 'Open the Budget to set taxes and check your services', priority: 'trivial', max: 1 }] },
+      ],
+    ),
+  },
   // --- WP-10: scenari con script a comandi (originali, dalla libreria)
   {
     id: 'floodalert', name: 'Flood Alert',

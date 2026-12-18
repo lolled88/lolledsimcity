@@ -38,6 +38,14 @@ pp. 63-65; View Data pp. 65-67.
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
   `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
   anteprima dell'impronta con costo e motivo del divieto, notifiche in alto.
+- **Exchange, tutorial e Help** (WP-11): pulsante **🌐 Exchange** nella barra
+  in alto in città e nella pagina delle regioni, con ricerca, pagine, upload,
+  download/import e Delete; **tutorial guidato** con evidenzia del controllo
+  vero (`data-tut` su palette, mappa, velocità, Budget, Layers, City data),
+  Back / Next / Skip tour, **Try First Steps** nell'ultimo passo; pannello
+  **Help** con Controls, Glossary e FAQ e ricerca; **Advisor Q&A** espandibili
+  nel pannello Advisors; pannello delle regioni con ❓ Help e aggiornamento
+  dopo un import.
 - **Scenario Creator** (WP-10): finestra **✎ Scenario Creator** aperta dal
   pannello 🎯 Scenarios, con cinque schede: **Overview** (nome, testo, mesi,
   premio, medaglia, presentatore, testo dei risultati e goal classico usato
@@ -228,11 +236,33 @@ pp. 63-65; View Data pp. 65-67.
   scritta gialla resta 2 giorni.
 - Crop duster: fuori dalle locuste, dopo 3 trattamenti o senza fondi avvisa e
   non spende; l'avviso ricorda il raggio di 12 tile e i trattamenti usati.
-- Condivisione Exchange: WP-11.
+- **Exchange** (WP-11): finestra 🌐 Exchange in città e nella pagina delle
+  regioni (vedi `exchange.md`): senza una città aperta, scaricare uno scenario
+  o un edificio mostra il codice di condivisione da copiare; una città si
+  importa solo in un lotto libero della misura giusta; il caricamento di
+  scenari ed edifici dalla pagina delle regioni chiede prima regione e città.
+- **Tutorial e Help** (WP-11): il tutorial di 11 passi si apre da solo alla
+  prima città se «Show tips at startup» è attivo e il tutorial non è finito
+  (localStorage `m3k-tutorial-v1`, non nel salvataggio); i passi senza
+  controllo visibile mostrano solo la scheda; Help ha tre schede (Controls,
+  Glossary, FAQ) con ricerca; le domande degli advisor si aprono nel pannello
+  Advisors.
 
 ## Test
-`tests/engine.test.ts`: «RCI: la griglia distingue residenziale, commerciale e
-industriale», «RCI: i valori delle tre aree restano dentro il totale», «aura:
+`tests/engine.test.ts`: «glossario: voci complete, uniche e ricerca per
+parola», «FAQ: domande uniche, ricerca e advisor Q&A per ruolo», «tutorial:
+undici passi con id unici, testi e controlli da evidenziare», «tutorial: stato
+salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: scenario
+guidato First Steps con goal, rank e presentatore», «tutorial: il dialogo
+guidato arriva il secondo giorno (evento After)», «Exchange: parametri di
+ricerca e pagina ripuliti», «Exchange: scenario caricato con codice M3K1-S2- e
+riepilogo», «Exchange: caricamenti non validi rifiutati con un messaggio»,
+«Exchange: edificio semplice e a blocchi validati», «Exchange: città condivisa
+con mappa decodificata e lotto combaciante», «Exchange: città malformate
+rifiutate (lotto, mappa, stato e dimensione)», «Exchange: lo stato importato
+azzera i legami con i vicini della regione di origine», «Exchange: progetto
+dell'architetto ripulito (misura, altezza, colore e costo)», «RCI: la griglia
+distingue residenziale, commerciale e industriale», «RCI: i valori delle tre aree restano dentro il totale», «aura:
 griglia dati con valori di aura», «popolazione: lo storico giornaliero cresce e
 resta negli ultimi 48 giorni», «prestazioni: tick sotto i 15ms» (overlay e
 pannelli non rallentano il motore).

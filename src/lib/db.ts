@@ -81,6 +81,20 @@ CREATE TABLE IF NOT EXISTS snapshots (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS snapshots_city_idx ON snapshots(city_id);
+CREATE TABLE IF NOT EXISTS exchange (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('city', 'scenario', 'building')),
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  payload jsonb NOT NULL,
+  summary jsonb NOT NULL DEFAULT '{}'::jsonb,
+  downloads integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS exchange_kind_idx ON exchange(kind, created_at DESC);
+CREATE INDEX IF NOT EXISTS exchange_user_idx ON exchange(user_id);
+CREATE INDEX IF NOT EXISTS exchange_created_idx ON exchange(created_at DESC);
 DO $$
 BEGIN
   ALTER TABLE cities ADD COLUMN IF NOT EXISTS plot_w smallint NOT NULL DEFAULT 1;

@@ -5,7 +5,8 @@ import {
 import { T, generateTerrainArea, isSeaWater, isWater, tileElevation, type Terrain } from './terrain';
 import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
-import { cleanDesign, designMainMaterial, type BuildingDesign } from './design';
+import { type BuildingDesign } from './design';
+import { cleanCustomBuilding } from './customBuilding';
 import { dealTermsFrom, hasConnection, type DealTerms, type FlowLike, type NeighborRef } from './neighbors';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { hash2i, makeRng } from './rng';
@@ -908,39 +909,7 @@ export class City {
   /** Normalizza i campi di un progetto dell'architetto (usata da add e replace). */
   private cleanCustom(def: Omit<CustomBuilding, 'id'>):
     { ok: boolean; message?: string; value?: Omit<CustomBuilding, 'id'> } {
-    const name = (def.name ?? '').trim();
-    if (name.length < 2 || name.length > 30) return { ok: false, message: 'Building name must be 2-30 characters' };
-    // un progetto a blocchi può arrivare a 4×4; un progetto semplice resta 1..3
-    const design = def.design ? cleanDesign(def.design, Number.isFinite(def.size) ? def.size : 1) : undefined;
-    const maxSize = design ? 4 : 3;
-    const color = /^#[0-9a-fA-F]{6}$/.test(def.color) ? def.color : '#c8c0b0';
-    const accent = /^#[0-9a-fA-F]{6}$/.test(def.accent) ? def.accent : '#5a6a7a';
-    const clean: Omit<CustomBuilding, 'id'> = {
-      name,
-      size: Math.max(1, Math.min(maxSize, Math.round(Number.isFinite(def.size) ? def.size : 1))),
-      height: Math.max(28, Math.min(130, Math.round(Number.isFinite(def.height) ? def.height : 60))),
-      color,
-      accent,
-      cost: Math.max(0, Math.min(100000, Math.round(Number.isFinite(def.cost) ? def.cost : 500))),
-      upkeep: Math.max(0, Math.min(2000, Math.round(Number.isFinite(def.upkeep) ? def.upkeep : 10))),
-      jobs: Math.max(0, Math.min(1000, Math.round(Number.isFinite(def.jobs) ? def.jobs : 0))),
-      power: Math.max(-500, Math.min(1000, Math.round(Number.isFinite(def.power) ? def.power : 0))),
-      water: Math.max(-500, Math.min(1000, Math.round(Number.isFinite(def.water) ? def.water : 0))),
-      pollution: Math.max(0, Math.min(0.9, Number.isFinite(def.pollution) ? def.pollution : 0)),
-      landmark: !!def.landmark,
-    };
-    const architect = typeof def.architect === 'string' ? def.architect.trim().slice(0, 30) : '';
-    const desc = typeof def.desc === 'string' ? def.desc.trim().slice(0, 120) : '';
-    if (architect) clean.architect = architect;
-    if (desc) clean.desc = desc;
-    if (design) {
-      clean.design = design;
-      clean.size = design.size;
-      // i colori del progetto a blocchi seguono il materiale principale
-      const mat = designMainMaterial(design);
-      if (mat) { clean.color = mat.color; clean.accent = mat.accent; }
-    }
-    return { ok: true, value: clean };
+    return cleanCustomBuilding(def);
   }
 
   /** Salva un progetto dell'architetto: nome, misure, colori, costi, parametri e design a blocchi. */

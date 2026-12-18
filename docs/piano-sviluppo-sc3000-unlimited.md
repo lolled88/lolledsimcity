@@ -33,7 +33,7 @@ Regole di progetto da rispettare sempre:
 
 | # | Sezione manuale (pagine) | Cosa descrive | Stato oggi | WP |
 |---|---|---|---|---|
-| 1 | Tutorial pp. 9-23; Scenario tutorials pp. 24-26 | 11 passi guidati + tutorial scenari | ⬜ | WP-11 |
+| 1 | Tutorial pp. 9-23; Scenario tutorials pp. 24-26 | 11 passi guidati + tutorial scenari | ✅ | WP-11 |
 | 2 | Opening menu pp. 28-30; City options pp. 68-71 | Start New City: nome città, nome sindaco, difficoltà, anno iniziale, dimensione, disastri on/off, auto budget, grafica (paesaggio/alberi/edifici), edifici utente | 🟡 (solo nome e lotto da regione) | WP-01 |
 | 3 | Terrain Editor pp. 30-32 | bordo mappa terra/costa, centro (fiumi/montagna/pianura/lago), rotazione, slider montagne/acqua/alberi, rigenera; micro-editing (alza/abbassa/livella/alberi/acqua superficiale/demolisci); Accept | ⬜ (solo alza/abbassa/livella/alberi in gioco) | WP-02 |
 | 4 | Starter Town p. 32; Real City Terrain p. 33; Load City pp. 33, 68-71 | città pronte, terreni predefiniti, caricamento/scelta | ⬜ (load da DB una città per lotto) | WP-02 |
@@ -58,12 +58,12 @@ Regole di progetto da rispettare sempre:
 | 23 | Public Safety Dept pp. 106-110 | polizia (distretto/radius/effetto/budget/sciopero), carceri, incendio, copertura, dispatch | ✅ | WP-07 |
 | 24 | HEA Dept pp. 111-113 | salute/aspettativa di vita 59-90, istruzione EQ/decadimento adulti, aura, approvazione | ✅ | WP-05 |
 | 25 | Utilities Dept pp. 114-120 | elettricità a 5 tile, linee a 5 tile, centrali e usura, blackout; acqua a 7 tile, 12 tile tra tubi, pompe, inquinamento | ✅ | WP-04 |
-| 26 | Advisor Q&A pp. 121-126 | consigli strategici, FAQ | 🟡 (testi advisor sintetici) | WP-11 |
+| 26 | Advisor Q&A pp. 121-126 | consigli strategici, FAQ | ✅ | WP-11 |
 | 27 | Building Architect Plus pp. 127-154 | editor a blocchi (Construct/Paint/Detail/Props), 3 piani, 14 blocchi × 4 rotazioni, file/render | ✅ | WP-08 |
 | 28 | Building Replacement pp. 72-84 | sostituzione singola/multipla, stesso tile size, Revert, Peek-a-boo, lista attiva | ✅ | WP-08 |
 | 29 | Scenario Creator pp. 155-197 | script (comandi, goal/variabili/rank/testi/news/presenter), editor, libreria, preparazione | ✅ | WP-10 |
-| 30 | SimCity Exchange pp. 198-200 | condividere città/scenari/edifici (upload/lista/ricerca/download) | ⬜ (solo codici copia/incolla) | WP-11 |
-| 31 | SimLanguage glossary pp. 201-211 | dizionario dei termini | ⬜ | WP-11 |
+| 30 | SimCity Exchange pp. 198-200 | condividere città/scenari/edifici (upload/lista/ricerca/download) | ✅ | WP-11 |
+| 31 | SimLanguage glossary pp. 201-211 | dizionario dei termini | ✅ | WP-11 |
 
 ---
 
@@ -306,6 +306,8 @@ Regole di progetto da rispettare sempre:
 **T** — engine: validazione Exchange payload, import round-trip; e2e: upload/lista/download/delete contenuto Exchange, tutorial flag non rompe salvataggi; verifica accessibilità/hotkey.
 **D** — test verdi, e2e, screenshot Exchange/tutorial/glossario; commit + push.
 **Dip.** — WP-01…WP-10. **Effort** L.
+
+**Stato** — ✅ Fatto: `src/game/exchange.ts` (EXCHANGE_LIMITS, validateExchangeUpload, cleanExchangeQuery, likePattern, cleanSharedCityState, buildCityShare, cityShareSize) e `src/game/customBuilding.ts` (cleanCustomBuilding condiviso con City); tabella `exchange` in `db.ts` (payload, summary, downloads, indici); API `GET/POST /api/exchange`, `GET/DELETE /api/exchange/[id]`, `POST /api/regions/[id]/cities/import`; `src/components/Exchange.tsx` (Città/Scenari/Edifici, ricerca, pagine, upload, download con import o codice, contatore, Delete) in `CityGame.tsx` e `Workspace.tsx`; tutorial: `src/game/tutorial.ts` (11 passi, stato nel browser `m3k-tutorial-v1`, First Steps) e `src/components/Tutorial.tsx` (evidenzia i controlli con `data-tut`, Back/Next/Skip, Try First Steps) con apertura automatica alla prima città; scenario guidato `firststeps` in `scenarios.ts`; `src/game/glossary.ts` (36 termini, 17 FAQ, 14 advisor Q&A con ricerca) e `src/components/HelpPanel.tsx` (Controls/Glossary/FAQ, Start tutorial) con Advisor Q&A nel pannello Advisors e ❓ Help in Workspace; 14 test motore, test e2e dedicato, schede `exchange.md` e `ui.md` aggiornate.
 
 ---
 

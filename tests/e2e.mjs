@@ -2,6 +2,7 @@
 // Uso: BASE_URL=https://lolledsimcity.vercel.app node --test tests/e2e.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { deflateSync } from 'node:zlib';
 
 const BASE = (process.env.BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const uid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -37,6 +38,27 @@ const baseFlow = { funds: 12345, garbage: 5, business: 0, year: 3001, month: 2, 
   lastFlow: { jobsAvail: 0, power: 0, water: 0, rci: [0, 0, 0], pol: 0, lv: 0, tr: 0, pop: 0, jobs: 0 },
   dialogs: [], stats: null,
   deals: { power: 1, water: -1, garbage: 0 }, dealsSince: 7, rebuildQueue: [], ages: {}, activeDisaster: null };
+
+
+// mappa di città minima (SC3W v7, tutti tile di erba) per il test Exchange
+function makeCityBlob(plotW, plotH) {
+  const W = plotW * 256, H = plotH * 256, TILE = W * H;
+  const varint = (v) => {
+    const out = [];
+    let n = v;
+    while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
+    out.push(n);
+    return out;
+  };
+  const head = [0x53, 0x43, 0x33, 0x57, 7, 0, ...varint(W), ...varint(H), ...varint(TILE)];
+  const raw = Buffer.alloc(head.length + TILE * 4 + varint(TILE).length + 1);
+  let p = 0;
+  for (const b of head) raw[p++] = b;
+  p += TILE * 4;
+  for (const b of varint(TILE)) raw[p++] = b;
+  raw[p++] = 0;
+  return deflateSync(raw.subarray(0, p)).toString('base64');
+}
 
 // lotti della regione: coppia adiacente e tile di confine per il collegamento
 function adjPair(lots, skip = []) {
@@ -838,4 +860,174 @@ test('scenario script: script a comandi, runtime e libreria restano nel salvatag
   assert.equal((await other.post('/api/auth/register', { name: 'Altro scenario', email: `e2e-scenario-alt-${uid}@example.com`, password: 'password123' })).status, 200);
   assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});
+
+test('Exchange: carica città, scenari ed edifici, cerca, scarica, importa e cancella', async () => {
+  const anon = new Client();
+  assert.equal((await anon.get('/api/exchange')).status, 401);
+  assert.equal((await anon.post('/api/exchange', { kind: 'scenario' })).status, 401);
+  const c = new Client();
+  const email = `e2e-exchange-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Exchange E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Exchange E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const lot = geom.json.lots.find((l) => l.w === 1 && l.h === 1);
+  assert.ok(lot, 'trovato un lotto 1×1');
+  const created = await c.post(`/api/regions/${regionId}/cities`, { name: 'Shareville', sector_x: lot.x, sector_y: lot.y });
+  assert.equal(created.status, 200);
+  const cityId = created.json.city.id;
+  const blob = makeCityBlob(1, 1);
+  const script = {
+    addGoals: [{ op: 'goalAdd', id: 'ap', text: 'Reach 55 approval', target: 55 }],
+    addRanks: [{ op: 'rankAdd', name: 'Sharer', text: 'Shared a scenario' }],
+    main: [
+      { op: 'get', v: 'ap', src: 'approval' },
+      { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: 55 }, ops: [{ op: 'goalDone', id: 'ap' }] },
+    ],
+  };
+  const scenarioDef = {
+    id: 'custom', name: 'Exchange Script', brief: 'Share the script', goal: 'approval', target: 55,
+    months: 24, reward: 6000, medal: 'silver', presenter: 'Advisor', resultsText: 'Shared done.', script,
+  };
+  const buildingDef = {
+    name: 'Exchange Clinic', size: 2, height: 70, color: '#f0e0c0', accent: '#3f7fb0',
+    cost: 1500, upkeep: 30, jobs: 40, power: -10, water: -10, pollution: 0.05, landmark: false,
+  };
+  const state = {
+    ...baseFlow,
+    version: 7,
+    funds: 30000,
+    year: 3000,
+    month: 4,
+    generated: 120,
+    stats: { population: 320 },
+    customBuildings: [{ id: 0, ...buildingDef }],
+    scenario: { id: 'custom', started: 4, status: 'active', custom: scenarioDef },
+    scenarioLibrary: [{
+      id: 'cs_ex', name: 'Library Share', brief: 'Reach 60 approval', goal: 'approval', target: 60,
+      months: 24, reward: 2000, medal: 'bronze',
+      script: { addGoals: [{ op: 'goalAdd', id: 'ap', text: 'Reach 60 approval', target: 60 }], addRanks: [], main: [] },
+    }],
+  };
+  const saved = await c.put(`/api/cities/${cityId}`, { data: blob, state });
+  assert.equal(saved.status, 200);
+
+  // caricamenti: scenario con script (M3K1-S2-), edificio e città
+  const scenarioCode = 'M3K1-S2-' + Buffer.from(JSON.stringify(scenarioDef)).toString('base64');
+  const buildingCode = 'M3K1-B-' + Buffer.from(JSON.stringify(buildingDef)).toString('base64');
+  const upScenario = await c.post('/api/exchange', {
+    kind: 'scenario', name: 'Exchange Script', description: 'A scripted challenge', payload: { code: scenarioCode },
+  });
+  assert.equal(upScenario.status, 200);
+  assert.equal(upScenario.json.item.kind, 'scenario');
+  assert.equal(upScenario.json.item.summary.script, true);
+  assert.equal(upScenario.json.item.mine, true);
+  assert.ok(upScenario.json.item.payload === undefined);
+  const upBuilding = await c.post('/api/exchange', {
+    kind: 'building', name: 'Exchange Clinic', description: 'A small clinic', payload: { code: buildingCode },
+  });
+  assert.equal(upBuilding.status, 200);
+  assert.equal(upBuilding.json.item.summary.size, 2);
+  const upCity = await c.post('/api/exchange', {
+    kind: 'city', name: 'Shareville', description: 'My town', payload: { blob, state, plotW: 1, plotH: 1 },
+  });
+  assert.equal(upCity.status, 200);
+  assert.equal(upCity.json.item.summary.population, 320);
+  assert.equal(upCity.json.item.summary.plotW, 1);
+  // caricamenti non validi
+  assert.equal((await c.post('/api/exchange', { kind: 'scenario', name: 'X', payload: { code: scenarioCode } })).status, 400);
+  assert.equal((await c.post('/api/exchange', { kind: 'scenario', name: 'Broken code', payload: { code: 'M3K1-X-abc' } })).status, 400);
+  assert.equal((await c.post('/api/exchange', { kind: 'building', name: 'Bad tower', payload: { code: 'M3K1-B-' + Buffer.from(JSON.stringify({ ...buildingDef, name: 'X' })).toString('base64') } })).status, 400);
+  assert.equal((await c.post('/api/exchange', { kind: 'city', name: 'Wrong lot', payload: { blob, state, plotW: 2, plotH: 1 } })).status, 400);
+  assert.equal((await c.post('/api/exchange', { kind: 'road', name: 'Road', payload: {} })).status, 400);
+
+  // elenco, ricerca e pagina
+  const listAll = await c.get('/api/exchange');
+  assert.equal(listAll.status, 200);
+  const mine = listAll.json.items.filter((it) => it.mine);
+  assert.equal(mine.length, 3);
+  const listScenarios = await c.get('/api/exchange?kind=scenario&q=exchange');
+  assert.equal(listScenarios.status, 200);
+  assert.equal(listScenarios.json.items.length, 1);
+  assert.equal(listScenarios.json.items[0].name, 'Exchange Script');
+  assert.equal(listScenarios.json.items[0].author, 'Exchange E2E');
+  const listEmpty = await c.get('/api/exchange?q=zzzz');
+  assert.equal(listEmpty.json.items.length, 0);
+  const listWide = await c.get('/api/exchange?q=%25');
+  assert.equal(listWide.status, 200);
+  assert.equal(listWide.json.items.length, 0);
+
+  // dettaglio con codice e contatore dei download
+  const scenarioId = upScenario.json.item.id;
+  const detail1 = await c.get(`/api/exchange/${scenarioId}?count=1`);
+  assert.equal(detail1.status, 200);
+  assert.equal(detail1.json.item.payload.code, scenarioCode);
+  assert.equal(detail1.json.item.downloads, 1);
+  const detail2 = await c.get(`/api/exchange/${scenarioId}?count=1`);
+  assert.equal(detail2.json.item.downloads, 2);
+  const detailPlain = await c.get(`/api/exchange/${scenarioId}`);
+  assert.equal(detailPlain.json.item.downloads, 2);
+  const buildingDetail = await c.get(`/api/exchange/${upBuilding.json.item.id}`);
+  assert.equal(buildingDetail.json.item.payload.code, buildingCode);
+  assert.equal((await c.get('/api/exchange/00000000-0000-0000-0000-000000000000')).status, 404);
+  assert.equal((await c.get('/api/exchange/not-a-uuid')).status, 400);
+
+  // import di una città condivisa in un'altra regione
+  const region2 = await c.post('/api/regions', { name: `Exchange Import ${uid}` });
+  assert.equal(region2.status, 200);
+  const region2Id = region2.json.region.id;
+  const geom2 = await c.get(`/api/regions/${region2Id}`);
+  const lot2 = geom2.json.lots.find((l) => l.w === 1 && l.h === 1);
+  assert.ok(lot2, 'trovato un lotto 1×1 nella seconda regione');
+  const cityExchangeId = upCity.json.item.id;
+  const imp = await c.post(`/api/regions/${region2Id}/cities/import`, {
+    exchangeId: cityExchangeId, sector_x: lot2.x, sector_y: lot2.y,
+  });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.json.city.name, 'Shareville');
+  assert.equal(imp.json.city.plot_w, 1);
+  const importedId = imp.json.city.id;
+  const imported = await c.get(`/api/cities/${importedId}`);
+  assert.equal(imported.status, 200);
+  assert.equal(imported.json.name, 'Shareville');
+  assert.equal(imported.json.state.funds, 30000);
+  assert.equal(imported.json.state.customBuildings.length, 1);
+  assert.equal(imported.json.state.customBuildings[0].name, 'Exchange Clinic');
+  assert.equal(imported.json.state.scenarioLibrary[0].id, 'cs_ex');
+  assert.deepEqual(imported.json.state.connections, []);
+  assert.deepEqual(imported.json.state.contracts, []);
+  assert.ok(imported.json.data, 'mappa importata');
+  assert.equal((await c.get(`/api/exchange/${cityExchangeId}`)).json.item.downloads, 1);
+  // stesso lotto occupato e città malformate
+  const again = await c.post(`/api/regions/${region2Id}/cities/import`, {
+    exchangeId: cityExchangeId, sector_x: lot2.x, sector_y: lot2.y,
+  });
+  assert.equal(again.status, 409);
+  assert.equal((await c.post(`/api/regions/${region2Id}/cities/import`, { exchangeId: scenarioId, sector_x: lot2.x, sector_y: lot2.y })).status, 404);
+  assert.equal((await c.post(`/api/regions/${region2Id}/cities/import`, { exchangeId: 'bad', sector_x: lot2.x, sector_y: lot2.y })).status, 400);
+
+  // permessi: un altro utente vede gli elementi, non li cancella e può importare la città
+  const other = new Client();
+  assert.equal((await other.post('/api/auth/register', { name: 'Altro exchange', email: `e2e-exchange-alt-${uid}@example.com`, password: 'password123' })).status, 200);
+  const otherList = await other.get('/api/exchange?q=Shareville');
+  assert.equal(otherList.status, 200);
+  assert.equal(otherList.json.items.some((it) => it.id === cityExchangeId && it.mine === false), true);
+  assert.equal((await other.del(`/api/exchange/${cityExchangeId}`)).status, 404);
+  const otherRegion = await other.post('/api/regions', { name: `Altro exchange ${uid}` });
+  const otherRegionId = otherRegion.json.region.id;
+  const otherGeom = await other.get(`/api/regions/${otherRegionId}`);
+  const otherLot = otherGeom.json.lots.find((l) => l.w === 1 && l.h === 1);
+  const otherImp = await other.post(`/api/regions/${otherRegionId}/cities/import`, {
+    exchangeId: cityExchangeId, sector_x: otherLot.x, sector_y: otherLot.y,
+  });
+  assert.equal(otherImp.status, 200);
+  // il proprietario cancella
+  assert.equal((await c.del(`/api/exchange/${scenarioId}`)).status, 200);
+  assert.equal((await c.get(`/api/exchange/${scenarioId}`)).status, 404);
+  assert.equal((await c.del(`/api/exchange/${scenarioId}`)).status, 404);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+  assert.equal((await c.del(`/api/regions/${region2Id}`)).status, 200);
+  assert.equal((await other.del(`/api/regions/${otherRegionId}`)).status, 200);
 });

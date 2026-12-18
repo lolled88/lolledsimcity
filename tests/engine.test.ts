@@ -28,6 +28,17 @@ import {
   scriptDialogs, scriptGoals, scriptRanks, scriptTickers, scriptVariables, validateScenarioScript,
 } from '../src/game/scenarioScript';
 import { ScenarioRuntime, cleanRuntime, freshRuntime, type ScenarioContext } from '../src/game/scenarioRuntime';
+import {
+  ADVISOR_QA, ADVISOR_ROLES, FAQ, GLOSSARY, advisorQaFor, cleanSearch, isAdvisorRole, searchFaq, searchGlossary,
+} from '../src/game/glossary';
+import {
+  TUTORIAL_KEY, TUTORIAL_SCENARIO_ID, TUTORIAL_STEPS, cleanTutorial, freshTutorial, tutorialStep,
+} from '../src/game/tutorial';
+import {
+  EXCHANGE_LIMITS, buildCityShare, cleanExchangeQuery, cleanSharedCityState, isExchangeKind, likePattern,
+  validateExchangeUpload,
+} from '../src/game/exchange';
+import { cleanCustomBuilding } from '../src/game/customBuilding';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import {
   DESIGN_MATERIALS, blockAt, cleanDesign, designKey, designLevelsUsed, emptyDesign, paintBlocks, resizeDesign,
@@ -4576,6 +4587,158 @@ async function main() {
     } as Partial<CityState>);
     check('scenario script: al caricamento restano al massimo 8 scenari in libreria',
       tenLib.scenarioLibrary.length === 8 && tenLib.scenarioRuntime === null && tenLib.scenario === null && tenLib.scenarioInfo() === null);
+  }
+
+
+  // ------------------------------------ Exchange, tutorial, glossario e advisor Q&A (WP-11)
+  {
+    // glossario e FAQ: ricerca, voci uniche, ruoli degli advisor
+    const terms = GLOSSARY.map((g) => g.term);
+    const faqIds = FAQ.map((f) => f.id);
+    check('glossario: voci complete, uniche e ricerca per parola',
+      GLOSSARY.length >= 30 && new Set(terms).size === GLOSSARY.length &&
+      GLOSSARY.every((g) => g.term.length > 1 && g.short.length > 1 && g.text.length > 30) &&
+      searchGlossary('aura').some((g) => g.term === 'Aura') &&
+      searchGlossary('  SIMOLEONS ').some((g) => g.term.startsWith('Simoleons')) &&
+      searchGlossary('zzzz').length === 0 && searchGlossary('').length === GLOSSARY.length &&
+      cleanSearch('  Aura  ') === 'aura' && cleanSearch('x'.repeat(60)).length === 40 && cleanSearch(42) === '',
+      [GLOSSARY.length, searchGlossary('aura').map((g) => g.term)]);
+    check('FAQ: domande uniche, ricerca e advisor Q&A per ruolo',
+      FAQ.length >= 15 && new Set(faqIds).size === FAQ.length &&
+      FAQ.every((f) => f.topic.length > 2 && f.question.endsWith('?') && f.answer.length > 30) &&
+      searchFaq('power').some((f) => f.id === 'power') && searchFaq('zzzz').length === 0 &&
+      searchFaq('').length === FAQ.length &&
+      ADVISOR_ROLES.length === 7 && ADVISOR_ROLES.every((r) => isAdvisorRole(r)) && !isAdvisorRole('Janitor') &&
+      ADVISOR_QA.every((q) => isAdvisorRole(q.role) && q.question.endsWith('?') && q.answer.length > 30) &&
+      ADVISOR_ROLES.every((r) => advisorQaFor(r).length >= 2) &&
+      advisorQaFor('Finance').some((q) => /treasury|money|tax/i.test(q.question)),
+      [FAQ.length, ADVISOR_QA.length, ADVISOR_ROLES.map((r) => advisorQaFor(r).length)]);
+  }
+  {
+    // tutorial: undici passi, stato nel browser e scenario guidato First Steps
+    const targets = TUTORIAL_STEPS.map((s) => s.target ?? '');
+    check('tutorial: undici passi con id unici, testi e controlli da evidenziare',
+      TUTORIAL_STEPS.length === 11 && new Set(TUTORIAL_STEPS.map((s) => s.id)).size === 11 &&
+      TUTORIAL_STEPS.every((s) => s.title.length > 3 && s.text.length > 30) &&
+      ['map', 'view', 'transport', 'zones', 'utilities', 'civic', 'data', 'dispatch', 'budget', 'layers']
+        .every((t) => targets.includes(`[data-tut="${t}"]`)) &&
+      tutorialStep(0).id === 'start' && tutorialStep(99).id === TUTORIAL_STEPS[10].id && tutorialStep(-5).id === 'start' &&
+      TUTORIAL_KEY.length > 5 && TUTORIAL_SCENARIO_ID === 'firststeps',
+      targets);
+    const cleanStep = cleanTutorial({ done: true, step: 4 });
+    const badStep = cleanTutorial({ done: 'yes', step: 99 });
+    const noneStep = cleanTutorial('nope');
+    check('tutorial: stato salvato ripulito (passo fuori intervallo e dati rotti)',
+      cleanStep.done && cleanStep.step === 4 && !badStep.done && badStep.step === 0 &&
+      noneStep.done === false && noneStep.step === 0 && freshTutorial().step === 0,
+      [cleanStep, badStep, noneStep]);
+    const guide = scenarioById('firststeps');
+    const gc = new City('regione-test', 30, 1);
+    const gStart = gc.startScenario('firststeps');
+    check('tutorial: scenario guidato First Steps con goal, rank e presentatore',
+      !!guide && !!guide.script && guide.presenter === 'Advisor' && gStart &&
+      gc.scenarioRuntime?.goals.length === 2 && gc.scenarioRuntime?.ranks[0].name === 'New Mayor' &&
+      gc.scenarioRuntime?.goals.some((g) => g.text.startsWith('Reach 250')),
+      [guide?.name, gc.scenarioRuntime]);
+    gc.simulate([], []);
+    const gDay1 = gc.scenarioRuntime?.timers['main.5'];
+    gc.simulate([], []);
+    check('tutorial: il dialogo guidato arriva il secondo giorno (evento After)',
+      gDay1 === 2 && gc.dialogs.includes('news') && (gc.scenarioRuntime?.dialogText ?? '').startsWith('Welcome, mayor'),
+      [gDay1, gc.dialogs, gc.scenarioRuntime?.dialogText]);
+  }
+  {
+    // Exchange: parametri di ricerca e validazione di scenari, edifici e città
+    const q1 = cleanExchangeQuery({ kind: 'scenario', q: '  shared  ', page: 3 });
+    const q2 = cleanExchangeQuery({ kind: 'nope', q: 'x'.repeat(80), page: 0 });
+    const q3 = cleanExchangeQuery({ q: 'a', page: 9999 });
+    check('Exchange: parametri di ricerca e pagina ripuliti',
+      q1.kind === 'scenario' && q1.q === 'shared' && q1.page === 3 &&
+      q2.kind === null && q2.q.length === EXCHANGE_LIMITS.queryMax && q2.page === 1 &&
+      q3.kind === null && q3.page === 500 && isExchangeKind('building') && !isExchangeKind('road') &&
+      likePattern('50%_a\\b') === '%50\\%\\_a\\\\b%',
+      [q1, q2, q3, likePattern('50%_a\\b')]);
+    const exDef = {
+      id: 'custom', name: 'Exchange Script', brief: 'Share the script', goal: 'approval' as const, target: 55,
+      months: 24, reward: 6000, medal: 'silver' as const, presenter: 'Advisor', resultsText: 'Shared done.',
+      script: validateScenarioScript({
+        addGoals: [{ op: 'goalAdd', id: 'ap', text: 'Reach 55 approval', target: 55 }],
+        addRanks: [{ op: 'rankAdd', name: 'Sharer', text: 'Shared a scenario' }],
+        main: [{ op: 'get', v: 'ap', src: 'approval' }, { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: 55 }, ops: [{ op: 'goalDone', id: 'ap' }] }],
+      }).script,
+    };
+    const exDefClean = cleanScenarioDef(exDef);
+    const exCode = exDefClean.def ? encodeScenarioShare(exDefClean.def) : '';
+    const upScenario = await validateExchangeUpload({ kind: 'scenario', name: 'Exchange Script', description: 'A scripted challenge', payload: { code: exCode } });
+    const upPlain = await validateExchangeUpload({ kind: 'scenario', name: 'Plain Goal', payload: { code: encodeScenarioShare({ ...exDef, script: undefined, name: 'Plain Goal' }) } });
+    const upNoName = await validateExchangeUpload({ kind: 'scenario', name: 'A', payload: { code: exCode } });
+    const upBadCode = await validateExchangeUpload({ kind: 'scenario', name: 'Broken', payload: { code: 'M3K1-X-abc' } });
+    const upNoCode = await validateExchangeUpload({ kind: 'scenario', name: 'Missing', payload: {} });
+    const upBadKind = await validateExchangeUpload({ kind: 'road', name: 'Road', payload: {} });
+    const upNull = await validateExchangeUpload(null);
+    check('Exchange: scenario caricato con codice M3K1-S2- e riepilogo',
+      upScenario.ok && upScenario.item?.kind === 'scenario' && upScenario.item.summary.script === true &&
+      (upScenario.item.payload.code ?? '').startsWith('M3K1-S2-') && upScenario.item.payload.code === exCode &&
+      upScenario.item.name === 'Exchange Script' && upScenario.item.description === 'A scripted challenge' &&
+      (upScenario.item.summary.detail ?? '').includes('reward § 6,000') &&
+      upPlain.ok && upPlain.item?.summary.script === false && (upPlain.item?.payload.code ?? '').startsWith('M3K1-S-'),
+      [upScenario, upPlain]);
+    check('Exchange: caricamenti non validi rifiutati con un messaggio',
+      !upNoName.ok && /Name must be/.test(upNoName.message ?? '') &&
+      !upBadCode.ok && /share code/i.test(upBadCode.message ?? '') &&
+      !upNoCode.ok && /share code/i.test(upNoCode.message ?? '') &&
+      !upBadKind.ok && !upNull.ok,
+      [upNoName.message, upBadCode.message, upNoCode.message, upBadKind.message, upNull.message]);
+    const tower = { name: 'E2E Tower', size: 2, height: 80, color: '#f0e0c0', accent: '#3f7fb0', cost: 2000, upkeep: 40, jobs: 120, power: -30, water: -20, pollution: 0.1, landmark: true };
+    const upBuilding = await validateExchangeUpload({ kind: 'building', name: 'E2E Tower', payload: { code: encodeBuildingShare(tower) } });
+    const blockTower = { ...tower, name: 'Block Tower', size: 2, color: '#c8c0b0', accent: '#5a6a7a', design: withBlock(emptyDesign(2), { p: 0, r: 0, c: 0, l: 0 }, { m: 0, rot: 1 }) };
+    const upBlock = await validateExchangeUpload({ kind: 'building', name: 'Block Tower', payload: { code: encodeBuildingShare(blockTower) } });
+    const upTowerBad = await validateExchangeUpload({ kind: 'building', name: 'Tower', payload: { code: 'M3K1-B-%%%' } });
+    const upTowerName = await validateExchangeUpload({ kind: 'building', name: 'Bad', payload: { code: encodeBuildingShare({ ...tower, name: 'X' }) } });
+    check('Exchange: edificio semplice e a blocchi validati',
+      upBuilding.ok && upBuilding.item?.summary.size === 2 && upBuilding.item.summary.cost === 2000 &&
+      (upBuilding.item.payload.code ?? '').startsWith('M3K1-B-') && upBuilding.item.summary.detail.includes('2×2') &&
+      upBlock.ok && (upBlock.item?.payload.code ?? '').startsWith('M3K1-B2-') &&
+      (upBlock.item?.summary.detail.includes('block design') ?? false) &&
+      !upTowerBad.ok && !upTowerName.ok,
+      [upBuilding, upBlock, upTowerBad.message, upTowerName.message]);
+    const exCity = new City('regione-test', 30, 2);
+    exCity.funds = 42000;
+    exCity.stats.population = 640;
+    const share = await buildCityShare(exCity);
+    const upCity = await validateExchangeUpload({ kind: 'city', name: 'Shared Town', description: 'My town', payload: share });
+    const upCityWrong = await validateExchangeUpload({ kind: 'city', name: 'Shared Town', payload: { ...share, plotW: 2 } });
+    const upCityBlob = await validateExchangeUpload({ kind: 'city', name: 'Shared Town', payload: { blob: 'AAAA', state: share.state, plotW: 1, plotH: 1 } });
+    const upCityNoState = await validateExchangeUpload({ kind: 'city', name: 'Shared Town', payload: { blob: share.blob, plotW: 1, plotH: 1 } });
+    const upCityPlot = await validateExchangeUpload({ kind: 'city', name: 'Shared Town', payload: { ...share, plotW: 0 } });
+    check('Exchange: città condivisa con mappa decodificata e lotto combaciante',
+      upCity.ok && upCity.item?.kind === 'city' && upCity.item.summary.plotW === 1 && upCity.item.summary.plotH === 1 &&
+      upCity.item.summary.population === 640 && upCity.item.summary.year === share.state.year &&
+      upCity.item.summary.detail.includes('1×1 sectors') && upCity.item.summary.detail.includes('640 residents') &&
+      share.state.funds === 42000 && share.plotW === 1 && share.plotH === 1,
+      [upCity, share.state.funds]);
+    check('Exchange: città malformate rifiutate (lotto, mappa, stato e dimensione)',
+      !upCityWrong.ok && /lot size/i.test(upCityWrong.message ?? '') &&
+      !upCityBlob.ok && /map data/i.test(upCityBlob.message ?? '') &&
+      !upCityNoState.ok && /state/i.test(upCityNoState.message ?? '') &&
+      !upCityPlot.ok && /lot size/i.test(upCityPlot.message ?? ''),
+      [upCityWrong.message, upCityBlob.message, upCityNoState.message, upCityPlot.message]);
+    const dirtyState = cleanSharedCityState({
+      funds: 900, connections: [{ dir: 'E', kind: 'road', neighborX: 1, neighborY: 0, tiles: [{ row: 1, col: 255 }] }],
+      contracts: [{ neighborX: 1, neighborY: 0, resource: 'power', mode: 'sell', daysLeft: 30, rate: 1 }],
+      deals: { power: 1, water: 1, garbage: -1 }, dealsSince: 12, activeDisaster: { kind: 'disaster_fire', r: 1, c: 1, days: 3 },
+    });
+    check('Exchange: lo stato importato azzera i legami con i vicini della regione di origine',
+      dirtyState.funds === 900 && Array.isArray(dirtyState.connections) && dirtyState.connections.length === 0 &&
+      Array.isArray(dirtyState.contracts) && dirtyState.contracts.length === 0 &&
+      dirtyState.deals?.power === 0 && dirtyState.deals?.water === 0 && dirtyState.deals?.garbage === 0 &&
+      dirtyState.dealsSince === 0 && dirtyState.activeDisaster === null,
+      dirtyState);
+    const cbClean = cleanCustomBuilding({ ...tower, height: 999, cost: -10, color: 'red', size: 9 });
+    check('Exchange: progetto dell\'architetto ripulito (misura, altezza, colore e costo)',
+      cbClean.ok && cbClean.value?.size === 3 && cbClean.value?.height === 130 && cbClean.value?.cost === 0 &&
+      cbClean.value?.color === '#c8c0b0' && !cleanCustomBuilding({ ...tower, name: 'X' }).ok,
+      cbClean);
   }
 
   if (failures) {
