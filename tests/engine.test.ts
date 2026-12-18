@@ -4823,6 +4823,12 @@ async function main() {
       DETAILS.hazardStripes === 4 && DETAILS.hazardStripeHeight > 1 && DETAILS.hazardStripeHeight < 4 &&
       luminance(hexToRgb(DETAILS.hazardYellow) ?? [0, 0, 0]) > 120,
       DETAILS);
+    check('rendering: marciapiedi e ombra dei ponti (cordolo, giunti dei lastroni, impalcato)',
+      alphaOf(DETAILS.kerbLight) === 0.32 && alphaOf(DETAILS.kerbShade) === 0.28 &&
+      alphaOf(DETAILS.slabJoint) === 0.22 && DETAILS.slabInset > 0.1 && DETAILS.slabInset < 0.5 &&
+      alphaOf(DETAILS.bridgeShadow) === 0.24 && SHADOW.offsetX > 0 && SHADOW.offsetY > 0 &&
+      luminance(PALETTE.sidewalk) > luminance(PALETTE.curb),
+      DETAILS);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

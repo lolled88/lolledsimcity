@@ -14,7 +14,7 @@ import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
-import { ISO, MIX, PALETTE } from '@/game/renderSpec';
+import { DETAILS, ISO, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -1219,6 +1219,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           const drop = (surfaceStep - step) * ELEV_STEP * zoom; // impalcato sopra l'acqua
           const alongC = isRoadR(R, C - 1) || isRoadR(R, C + 1);
           const alongR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
+          // ombra dell'impalcato sull'acqua sottostante (spostata a destra come le altre ombre)
+          if (drop > 0.5 && (alongC || alongR)) {
+            const ox = SHADOW.offsetX * zoom;
+            const oy = drop + SHADOW.offsetY * zoom;
+            const shadowPt = (a: number, b: number) => {
+              const p = sp0(a, b);
+              return { x: p.x + ox, y: p.y + oy };
+            };
+            ctx.fillStyle = DETAILS.bridgeShadow;
+            poly([shadowPt(0, 0), shadowPt(0, 1), shadowPt(1, 1), shadowPt(1, 0)]);
+            ctx.fill();
+          }
           const binfo = city.bridgeInfo(i);
           const suspended = binfo?.kind === 'suspended';
           // piloni sotto l'impalcato (causeway: uno ogni due tile, non sospeso)
@@ -1269,6 +1281,24 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         ctx.fillStyle = pal.sidewalk;
         rect(-0.012, -0.012, 1.012, 1.012);
         ctx.fill();
+        // giunti dei lastroni negli angoli esposti del marciapiede (senza strade adiacenti)
+        if (!bridge) {
+          const slabCorners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+          const inset = DETAILS.slabInset;
+          ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
+          for (let j = 0; j < 4; j++) {
+            if (conn[(j + 3) % 4] || conn[j]) continue;
+            const [ca, cb] = slabCorners[j];
+            const sa = ca === 0 ? 1 : -1;
+            const sb = cb === 0 ? 1 : -1;
+            ctx.strokeStyle = DETAILS.slabJoint;
+            for (const s of [inset, inset * 1.7]) {
+              const p1 = sp(ca + sa * s, cb);
+              const p2 = sp(ca, cb + sb * s);
+              line(ctx, p1.x, p1.y, p2.x, p2.y);
+            }
+          }
+        }
         // ponte sospeso: torri, tiranti e cavi lungo il impalcato
         if (bridge && city.bridgeInfo(i)?.kind === 'suspended') {
           const bi = city.bridgeInfo(i)!;
@@ -1342,6 +1372,21 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             const p2 = sp(c2[0], c2[1]);
             line(ctx, p1.x, p1.y, p2.x, p2.y);
           }
+          // bordo del cordolo negli angoli esposti: lato destro in ombra, sinistro illuminato
+          const inset = DETAILS.slabInset;
+          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
+          const rim = (lit: boolean, a0: number, b0: number, a1: number, b1: number) => {
+            ctx.strokeStyle = lit ? DETAILS.kerbLight : DETAILS.kerbShade;
+            const p1 = sp(a0, b0);
+            const p2 = sp(a1, b1);
+            line(ctx, p1.x, p1.y, p2.x, p2.y);
+          };
+          if (!conn[0] && !conn[1]) rim(false, 0, 1, inset, 1);
+          if (!conn[1] && !conn[2]) {
+            rim(false, 1 - inset, 1, 1, 1);
+            rim(true, 1, 1, 1, 1 - inset);
+          }
+          if (!conn[2] && !conn[3]) rim(true, 1, inset, 1, 0);
         }
 
         const opposite = (conn[0] && conn[2]) || (conn[1] && conn[3]);

@@ -116,6 +116,21 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   `tests/engine.test.ts` e tre verifiche «industria: …» in `scenecheck.js`;
   verifica visiva con anteprima di capannoni, fabbriche e impianti.
 
+- **Incremento 4 — strade (marciapiedi e ponti)**: nuovo blocco `DETAILS` per il
+  bordo del cordolo (`kerbLight` `rgba(255, 250, 240, 0.32)`, `kerbShade`
+  `rgba(20, 24, 30, 0.28)`), i giunti dei lastroni (`slabJoint`
+  `rgba(70, 64, 56, 0.22)`, `slabInset` 0,24) e l'ombra dell'impalcato dei ponti
+  (`bridgeShadow` `rgba(8, 22, 40, 0.24)`); `iso.ts`: negli angoli esposti del
+  marciapiede (due archi senza strada adiacente) due giunti diagonali dei lastroni
+  a 0,24 e 0,41 dal vertice, bordo del cordolo in ombra sul lato destro e
+  illuminato sul lato sinistro; sotto i ponti (impalcato sopra l'acqua, con
+  strada lungo il tratto) ombra dell'impalcato sull'acqua spostata a destra come
+  le altre ombre. Test: «rendering: marciapiedi e ombra dei ponti» in
+  `tests/engine.test.ts` e quattro verifiche «strade: …» in `scenecheck.js`
+  (tratto costruito, giunti dei lastroni, bordo del cordolo, ombra
+  dell'impalcato);
+  verifica visiva con anteprima di strade, vicoli ciechi, incroci e ponte.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -150,10 +165,12 @@ zone, lotti, animazioni, disastri, architetto e sostituzione.
 `tests/engine.test.ts` (Fase 2): «rendering: dettagli delle case (gronda, colmo,
 zoccolo, persiane, antenna, abbaino)», «rendering: ingressi e insegne del
 commercio (pensilina, porta, bordo luminoso, ombra)», «rendering: strisce di
-sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)».
+sicurezza industriali (giallo e scuro, 4 strisce, 2,2 px)», «rendering:
+marciapiedi e ombra dei ponti (cordolo, giunti dei lastroni, impalcato)».
 `scenecheck.js` (Fase 2): verifiche «commercio: …» (ingressi in negozi, uffici e
 torri; insegne con bordo luminoso; antenna sugli uffici e sulle torri di
-pregio) e «industria: …» (strisce di sicurezza, luci sulle ciminiere, insegne di
-pregio).
+pregio), «industria: …» (strisce di sicurezza, luci sulle ciminiere, insegne di
+pregio) e «strade: …» (giunti e cordolo negli angoli esposti, ombra
+dell'impalcato sull'acqua).
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

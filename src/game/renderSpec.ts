@@ -107,6 +107,14 @@ export const DETAILS = {
   hazardDark: 'rgba(36, 34, 30, 0.9)',
   hazardStripeHeight: 2.2,
   hazardStripes: 4,
+  /** strade: bordo luminoso e in ombra del cordolo negli angoli esposti del marciapiede */
+  kerbLight: 'rgba(255, 250, 240, 0.32)',
+  kerbShade: 'rgba(20, 24, 30, 0.28)',
+  /** giunti dei lastroni del marciapiede: riga del giunto e distanza dal bordo */
+  slabJoint: 'rgba(70, 64, 56, 0.22)',
+  slabInset: 0.24,
+  /** ombra dell'impalcato dei ponti sull'acqua sottostante */
+  bridgeShadow: 'rgba(8, 22, 40, 0.24)',
 } as const;
 
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
