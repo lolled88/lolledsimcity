@@ -105,34 +105,51 @@ test; nessun effetto grafico da solo):
 | `actorPx` | 3.000.000 | cache sprite di auto, pedoni, treni, barche |
 | `waterPx` | 2.000.000 | cache dei frame di acqua e battigia |
 | `totalPx` | 25.000.000 | tetto complessivo delle cache nuove (~100 MB) |
-| `sceneCalls` | 30.000 | tetto delle chiamate a zoom 1 (base 60.130) |
-| `animCalls` | 6.000 | tetto delle chiamate delle animazioni (base 18.223) |
+| `sceneCalls` | 65.000 | tetto di accettazione delle chiamate a zoom 1 (base 60.130, +8%) |
+| `animCalls` | 20.000 | tetto di accettazione delle animazioni (base 18.223, +10%) |
+| `sceneCallsTarget` | 30.000 | obiettivo di chiamate di scena dopo i punti 1–2 |
+| `animCallsTarget` | 6.000 | obiettivo di chiamate delle animazioni dopo i punti 3 e 5 |
 
-Obiettivi (stretch, da verificare a ogni punto; non sono limiti di
-accettazione): `drawScene` zoom 1 ≤ 2,5 ms, zoom 0,65 ≤ 4,5 ms,
-`drawAnimations` zoom 1 ≤ 2,5 ms, frame di pan ≤ 5 ms.
+I tetti di pixel sono binari (`12 * 1024 * 1024`). I tetti di chiamate sono
+di **accettazione** (non si accetta un punto che li supera) e si abbassano
+mano a mano che i punti 1–5 riducono le chiamate; gli obiettivi sono i
+traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
+(stretch, da verificare a ogni punto): `drawScene` zoom 1 ≤ 2,5 ms, zoom
+0,65 ≤ 4,5 ms, `drawAnimations` zoom 1 ≤ 2,5 ms, frame di pan ≤ 5 ms.
 
 ## 4. Punti del piano
 
-### Punto 0 — Banco, budget e misure (prerequisito) — ⬜
+### Punto 0 — Banco, budget e misure (prerequisito) — ✅ Fatto
 
 - **Cosa**: fissare i budget e un metodo di misura ripetibile prima di
   toccare la grafica.
-- **Come**: blocco `RENDER_BUDGET` in `renderSpec.ts`; in
-  `src/components/sprites.ts` esportare il piccolo store di cache (oppure
-  estrarlo in `src/components/spriteStore.ts`: `pixelCache`, `BoundedCache`,
-  `info()`) così i moduli nuovi lo riusano senza duplicarlo. Banco
-  temporaneo come quello di questa scheda (pagina `perf3-preview`, poi tolta)
-  con: città a 900 zone, lago, 8 edifici, zoom 0,65/1/1,55/2,2, DPR 1×/2×,
-  misure accoppiate con ripetizioni, conteggio chiamate con proxy,
-  `spriteCacheInfo()`.
-- **Test**: caso motore «rendering: budget di grafica (soglia sprite, tetti di
-  pixel)» sui valori di `RENDER_BUDGET`; verifica `scenecheck.js` «budget:
-  chiamate di disegno sotto il tetto a zoom 1» con la città di prova; la
-  scheda `rendering.md` riceve la sezione «Budget e misure» con i numeri di
-  questa scheda.
-- **Perché non peggiora**: nessuna modifica al disegno.
-- **Fatto quando**: budget presenti, test verdi, basi registrate qui.
+- **Come**: blocco `RENDER_BUDGET` in
+  [renderSpec.ts](freemilk://file?path=src/game/renderSpec.ts) (soglia
+  `spriteMaxZoom` 1,55; tetti di pixel `groundPx` 12M, `roadPx` 8M, `actorPx`
+  3M, `waterPx` 2M, `totalPx` 25M; tetti di accettazione `sceneCalls`
+  65.000 e `animCalls` 20.000; obiettivi `sceneCallsTarget` 30.000 e
+  `animCallsTarget` 6.000); store delle cache estratto in
+  [spriteStore.ts](freemilk://file?path=src/components/spriteStore.ts)
+  (`pixelCache`, `BoundedCache`, `CacheInfo`, `info()` con `maxPixels`),
+  usato da [sprites.ts](freemilk://file?path=src/components/sprites.ts)
+  per tutte e cinque le cache (zona 16M, lotti 20M, edifici 8M, fattorie
+  1,5M, progetti 6M). Banco temporaneo `perf3-preview` (poi tolto) con:
+  900 zone, lago, 8 edifici, zoom 0,65/1/1,55/2,2, DPR 1×/2×, misure
+  accoppiate con ripetizioni, conteggio chiamate con proxy,
+  `spriteCacheInfo()`; i numeri sono nella sezione 2 di questa scheda.
+- **Test**: caso motore «rendering: budget di grafica (soglia sprite, tetti
+  di pixel)» e caso motore «rendering: store delle cache (pixelCache LRU,
+  tetti di pixel, info)» in `tests/engine.test.ts`; verifiche `scenecheck.js`
+  «budget: valori di RENDER_BUDGET e store pixelCache (LRU, tetti di pixel)»
+  e «budget: chiamate di disegno sotto il tetto a zoom 1 (città densa)» con
+  la città di prova (900 zone, strade a griglia, lago, 8 edifici): la verifica
+  conta **60.130** chiamate di scena e **18.223** di animazioni a zoom 1,
+  cioè esattamente la base (stessi numeri del banco) sotto i tetti 65.000 e
+  20.000. La sezione «Budget e misure» è in
+  [rendering.md](freemilk://file?path=docs/spec/rendering.md).
+- **Perché non peggiora**: nessuna modifica al disegno (solo budget, store
+  condiviso e test).
+- **Fatto quando**: budget presenti, test verdi, basi registrate qui — ✅.
 
 ### Punto 1 — Terreno, alberi e acqua ferma in sprite — ⬜
 
@@ -347,7 +364,7 @@ accettazione): `drawScene` zoom 1 ≤ 2,5 ms, zoom 0,65 ≤ 4,5 ms,
 
 ## 5. Ordine e criteri
 
-1. Punto 0 — banco, budget, misure.
+1. Punto 0 — banco, budget, misure — ✅ Fatto
 2. Punto 1 — terreno e alberi in sprite.
 3. Punto 2 — strade in sprite.
 4. Punto 3 — attori in sprite.

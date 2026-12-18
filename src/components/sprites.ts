@@ -5,6 +5,7 @@ import {
 } from '../game/assetOverride';
 import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '../game/design';
 import type { ZoneType } from '../game/types';
+import { pixelCache, type BoundedCache } from './spriteStore';
 
 // ---------------------------------------------------------------------------
 // Sprite isometrici 2:1 pre-renderizzati (stile SimCity 3000): ogni edificio,
@@ -728,59 +729,8 @@ export const SPRITE_CACHE_BUDGET = {
   design: 6 * 1024 * 1024,
 } as const;
 
-interface BoundedCache {
-  get(key: string): Sprite | undefined;
-  set(key: string, sp: Sprite): void;
-  clear(): void;
-  size(): number;
-  pixels(): number;
-}
-
-function pixelCache(maxPixels: number): BoundedCache {
-  const map = new Map<string, Sprite>();
-  let total = 0;
-  const px = (sp: Sprite) => sp.canvas.width * sp.canvas.height;
-  const release = (sp: Sprite) => {
-    // libera il buffer del canvas senza aspettare il garbage collector
-    sp.canvas.width = 0;
-    sp.canvas.height = 0;
-  };
-  const drop = (key: string) => {
-    const sp = map.get(key);
-    if (!sp) return;
-    map.delete(key);
-    total -= px(sp);
-    release(sp);
-  };
-  return {
-    get(key) {
-      const sp = map.get(key);
-      if (!sp) return undefined;
-      // rinnova l'ordine: l'ultimo usato resta
-      map.delete(key);
-      map.set(key, sp);
-      return sp;
-    },
-    set(key, sp) {
-      if (map.has(key)) drop(key);
-      map.set(key, sp);
-      total += px(sp);
-      while (total > maxPixels && map.size > 1) {
-        const oldest = map.keys().next().value;
-        if (oldest === undefined) break;
-        drop(oldest);
-      }
-    },
-    clear() {
-      for (const key of [...map.keys()]) drop(key);
-    },
-    size: () => map.size,
-    pixels: () => total,
-  };
-}
-
-const cache = pixelCache(SPRITE_CACHE_BUDGET.zone);
-const buildingCache = pixelCache(SPRITE_CACHE_BUDGET.building);
+const cache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.zone);
+const buildingCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.building);
 
 /**
  * Fase 4 (opzionale): sprite da un PNG di override scelto dall'utente. Si disegna
@@ -4579,7 +4529,7 @@ export function getCustomBuildingSprite(color: string, accent: string, heightPx:
 //  Progetti a blocchi (WP-08, Building Architect Plus)
 // ---------------------------------------------------------------------------
 
-const designCache = pixelCache(SPRITE_CACHE_BUDGET.design);
+const designCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.design);
 
 /** Posizione isometrica (ancora del blocco) di una cella del progetto. */
 function designPos(p: number, r: number, c: number, l: number, bh: number): { x: number; y: number } {
@@ -4763,7 +4713,7 @@ export function getBuildingSprite(key: string, size: number): Sprite {
   return sp;
 }
 
-const farmCache = pixelCache(SPRITE_CACHE_BUDGET.farm);
+const farmCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.farm);
 
 export function getFarmSprite(level: number, variant: number): Sprite {
   const lvl = level <= 1 ? 1 : 2;
@@ -4782,7 +4732,7 @@ export function getFarmSprite(level: number, variant: number): Sprite {
   return sp;
 }
 
-const lotCache = pixelCache(SPRITE_CACHE_BUDGET.lot);
+const lotCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.lot);
 
 /** Unità di un lotto: mezza larghezza di un tile interno (u) e mezza altezza (t). */
 function lotUnits(size: number, ha: number, hb: number): { u: number; t: number; at: (dr: number, dc: number) => P } {

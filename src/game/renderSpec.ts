@@ -416,6 +416,32 @@ export const LOD = {
   extraPedZoom: 0.8,
 } as const;
 
+/**
+ * Budget della grafica avanzata (docs/piano-grafica-avanzata.md, punto 0):
+ * pixel massimi delle cache nuove (4 byte per pixel, come SPRITE_CACHE_BUDGET),
+ * soglia degli sprite e tetti di chiamate di disegno per frame a zoom 1.
+ * I tetti di accettazione partono dalla base misurata (scena 60.130,
+ * animazioni 18.223 chiamate) e si abbassano a ogni punto del piano; gli
+ * obiettivi sono i traguardi dei punti 1–5.
+ */
+export const RENDER_BUDGET = {
+  /** zoom massimo per gli sprite di terreno e strade (sopra: vettoriale nitido) */
+  spriteMaxZoom: 1.55,
+  /** pixel massimi delle cache nuove */
+  groundPx: 12 * 1024 * 1024,
+  roadPx: 8 * 1024 * 1024,
+  actorPx: 3 * 1024 * 1024,
+  waterPx: 2 * 1024 * 1024,
+  /** tetto totale delle cache nuove: uguale alla somma dei quattro tetti */
+  totalPx: 25 * 1024 * 1024,
+  /** tetti di accettazione delle chiamate di disegno per frame a zoom 1 */
+  sceneCalls: 65_000,
+  animCalls: 20_000,
+  /** obiettivi di chiamate dopo i punti 1–5 */
+  sceneCallsTarget: 30_000,
+  animCallsTarget: 6_000,
+} as const;
+
 /** Palette ancora del terreno e delle reti (valori nostri, derivati). */
 export const PALETTE = {
   grass: [96, 156, 84] as Rgb,

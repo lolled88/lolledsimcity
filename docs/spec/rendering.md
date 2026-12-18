@@ -498,3 +498,56 @@ pregio, villette dei lotti, cortili dei lotti grandi).
 Piano di performance completo (punto 5): batteria finale con 450 test motore,
 172 verifiche `scenecheck.js` e e2e live 12/12, con il quadro delle misure in
 `docs/piano-performance.md`.
+
+
+## Grafica avanzata: budget e misure (punto 0 del piano)
+
+Piano: `docs/piano-grafica-avanzata.md`. Blocco `RENDER_BUDGET` in
+`src/game/renderSpec.ts`: `spriteMaxZoom` 1,55 (sotto: sprite; sopra:
+vettoriale nitido), tetti di pixel delle cache nuove `groundPx` 12M,
+`roadPx` 8M, `actorPx` 3M, `waterPx` 2M e `totalPx` 25M (binari, come
+`SPRITE_CACHE_BUDGET`), tetti di accettazione delle chiamate per frame a
+zoom 1 `sceneCalls` 65.000 e `animCalls` 20.000, obiettivi
+`sceneCallsTarget` 30.000 e `animCallsTarget` 6.000. Lo store delle cache è
+ora condiviso in `src/components/spriteStore.ts` (`pixelCache`,
+`BoundedCache`, `CacheInfo`, `info()` con `maxPixels`) e usato da
+`sprites.ts` per zona, lotti, edifici, fattorie e progetti; `get` rinnova
+l'ordine LRU, `set` scarta i più vecchi e libera il canvas (`width = height
+= 0`), `clear` svuota, `info` riporta sprite, pixel e tetto.
+
+Misure di partenza (banco temporaneo `perf3-preview`, poi tolto; città di
+prova con 900 zone sviluppate, strade a griglia ogni 5 tile, lago 14×10, 8
+edifici in vista, 1280×800, DPR 1× e 2×, mediana di 15 misure con 5–20
+ripetizioni; la risoluzione di `performance.now()` in pagina è ~0,1 ms):
+
+| Voce | DPR 1× | DPR 2× |
+| --- | --- | --- |
+| `drawScene` zoom 0,65 | 7,0–7,7 ms | 8,3–8,7 ms |
+| `drawScene` zoom 1 | 3,8 ms | 4,4 ms |
+| `drawScene` zoom 1,55 | 1,8–2,0 ms | 2,0 ms |
+| `drawScene` zoom 2,2 | 1,2 ms | 1,2–1,4 ms |
+| overlay `pol` in più | +1,2 ms | +1,2 ms |
+| overlay `zones` in più | +0,8 ms | +1,0 ms |
+| `drawAnimations` zoom 1 | 4,7 ms | 4,8 ms |
+| `drawAnimations` zoom 2,2 | 2,15 ms | 2,2 ms |
+| frame di pan (scena + copia + animazioni, zoom 1) | 7,0 ms | 7,0 ms |
+| `drawPreview` (impronta + fantasma) | < 0,1 ms | < 0,1 ms |
+
+Chiamate di disegno per frame a zoom 1 (proxy che conta i metodi):
+`drawScene` senza overlay **60.130** (`lineTo` 18.851, `beginPath` 11.893,
+`stroke` 7.772, `fill` 4.275, `drawImage` 121), con overlay `pol` 70.497,
+`drawAnimations` **18.223** (`beginPath` 5.443, `fill` 5.016, `arc` 3.951,
+`roundRect` 1.033, `stroke` 427). Memoria dopo il riscaldamento
+(`spriteCacheInfo()`): zona 97 sprite / 4,12M pixel, edifici 9 / 1,04M,
+lotti 340 / 20,35M (al tetto di 20M: il LRU scarta), fattorie 0, progetti 0.
+
+Regole: dettaglio cotto una volta (sprite/cache) e solo `drawImage` a ogni
+frame; LOD sotto/sopra `spriteMaxZoom`; chiavi stabili (non `version`, che
+cambia a ogni giorno); tetti di pixel e LRU; accettazione con misure
+accoppiate (nessuna voce oltre +5% o +0,2 ms) e chiamate sotto i tetti;
+niente asset esterni. Test: `tests/engine.test.ts` «rendering: budget di
+grafica (soglia sprite, tetti di pixel)» e «rendering: store delle cache
+(pixelCache LRU, tetti di pixel, info)»; `scenecheck.js` «budget: valori di
+RENDER_BUDGET e store pixelCache (LRU, tetti di pixel)» e «budget: chiamate
+di disegno sotto il tetto a zoom 1 (città densa)» (60.130 chiamate di scena
+e 18.223 di animazioni, uguali alla base).

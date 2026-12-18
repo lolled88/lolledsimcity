@@ -17,6 +17,7 @@ import {
 } from '../src/game/assetOverride';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { SPRITE_CACHE_BUDGET, ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
+import { pixelCache } from '../src/components/spriteStore';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -45,7 +46,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -5135,6 +5136,38 @@ async function main() {
       SPRITE_CACHE_BUDGET.design > 0 && SPRITE_CACHE_BUDGET.design <= 12 * 1024 * 1024 &&
       Object.values(SPRITE_CACHE_BUDGET).reduce((a, b) => a + b, 0) <= 64 * 1024 * 1024,
       SPRITE_CACHE_BUDGET);
+    check('rendering: budget di grafica (soglia sprite, tetti di pixel)',
+      RENDER_BUDGET.spriteMaxZoom > 1 && RENDER_BUDGET.spriteMaxZoom <= 2 &&
+      RENDER_BUDGET.groundPx > 0 && RENDER_BUDGET.groundPx <= 16 * 1024 * 1024 &&
+      RENDER_BUDGET.roadPx > 0 && RENDER_BUDGET.roadPx <= 12 * 1024 * 1024 &&
+      RENDER_BUDGET.actorPx > 0 && RENDER_BUDGET.actorPx <= 6 * 1024 * 1024 &&
+      RENDER_BUDGET.waterPx > 0 && RENDER_BUDGET.waterPx <= 4 * 1024 * 1024 &&
+      RENDER_BUDGET.totalPx === RENDER_BUDGET.groundPx + RENDER_BUDGET.roadPx + RENDER_BUDGET.actorPx + RENDER_BUDGET.waterPx &&
+      RENDER_BUDGET.totalPx <= 32 * 1024 * 1024 &&
+      RENDER_BUDGET.sceneCalls >= RENDER_BUDGET.sceneCallsTarget && RENDER_BUDGET.sceneCalls <= 70000 &&
+      RENDER_BUDGET.animCalls >= RENDER_BUDGET.animCallsTarget && RENDER_BUDGET.animCalls <= 25000 &&
+      RENDER_BUDGET.sceneCallsTarget >= 10000 && RENDER_BUDGET.sceneCallsTarget <= 30000 &&
+      RENDER_BUDGET.animCallsTarget >= 2000 && RENDER_BUDGET.animCallsTarget <= 6000,
+      RENDER_BUDGET);
+    {
+      // store condiviso delle cache (spriteStore): LRU, tetto di pixel, info
+      const mk = (w: number, h: number) => ({ canvas: { width: w, height: h } as HTMLCanvasElement });
+      const sc = pixelCache(8000);
+      const a = mk(60, 60), b = mk(60, 60), d = mk(60, 60);
+      sc.set('a', a); sc.set('b', b);
+      const infoFull = sc.info();
+      sc.get('a'); // rinnova a: b diventa il più vecchio
+      sc.set('d', d);
+      const evictedB = b.canvas.width === 0 && b.canvas.height === 0;
+      const keptA = a.canvas.width === 60 && sc.get('a') === a;
+      const infoAfter = sc.info();
+      sc.clear();
+      check('rendering: store delle cache (pixelCache LRU, tetti di pixel, info)',
+        infoFull.maxPixels === 8000 && infoFull.size === 2 && infoFull.pixels === 7200 &&
+        evictedB && keptA && infoAfter.size === 2 && infoAfter.pixels === 7200 &&
+        sc.size() === 0 && sc.pixels() === 0 && sc.maxPixels() === 8000 && a.canvas.width === 0 && d.canvas.width === 0,
+        [infoFull, evictedB, keptA, infoAfter]);
+    }
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&
       alphaOf(FACADE.courseLight) === 0.12 && alphaOf(FACADE.courseShade) === 0.16 &&
