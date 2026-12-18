@@ -1,5 +1,5 @@
 import { hash2i } from '@/game/rng';
-import { ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
+import { DETAILS, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
 import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '@/game/design';
 import type { ZoneType } from '@/game/types';
 
@@ -69,7 +69,7 @@ function facePoint(side: 0 | 1, cx: number, cyBase: number, ha: number, hb: numb
 /** Scatola isometrica con facce sfumate (sinistra illuminata, destra in ombra). Ritorna cy del tetto. */
 function drawBox(
   g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, body: RGB,
-  opts: { top?: RGB | null; leftMul?: number; rightMul?: number } = {},
+  opts: { top?: RGB | null; leftMul?: number; rightMul?: number; foundation?: RGB } = {},
 ): number {
   const cyTop = cyBase - h;
   const lm = opts.leftMul ?? LIGHT.leftMul;
@@ -86,6 +86,17 @@ function drawBox(
   g.fillStyle = gr;
   quad(g, [[cx + ha, cyBase], [cx + ha, cyTop], [cx, cyTop + hb], [cx, cyBase + hb]]);
   g.fill();
+  // zoccolo: fascia alla base del muro, più scura del corpo
+  if (opts.foundation) {
+    for (const side of [0, 1] as const) {
+      g.fillStyle = css(shade(opts.foundation, side === 0 ? lm : rm * 0.84));
+      quad(g, [
+        facePoint(side, cx, cyBase, ha, hb, h, 0, 0.86), facePoint(side, cx, cyBase, ha, hb, h, 1, 0.86),
+        facePoint(side, cx, cyBase, ha, hb, h, 1, 1), facePoint(side, cx, cyBase, ha, hb, h, 0, 1),
+      ]);
+      g.fill();
+    }
+  }
   // material bands and masonry joints on both walls
   if (h >= 8) {
     for (let k = 1; k <= 3; k++) {
@@ -134,7 +145,7 @@ function shadowDiamond(g: G, dx: number, dy: number, ha: number, hb: number) {
 
 function windowGrid(
   g: G, cx: number, cyBase: number, ha: number, hb: number, h: number, cols: number, rows: number,
-  opts: { dark: RGB; lit?: RGB; litChance?: number; padT?: number; padV?: number; seed?: number },
+  opts: { dark: RGB; lit?: RGB; litChance?: number; padT?: number; padV?: number; seed?: number; shutters?: RGB },
 ) {
   const padT = opts.padT ?? 0.09;
   const padV = opts.padV ?? 0.1;
@@ -172,6 +183,35 @@ function windowGrid(
         linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc + wv / 2 + fv + 0.4), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc + wv / 2 + fv + 0.4));
         g.strokeStyle = LIGHT.windowTopShade;
         linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2));
+        // persiane: due ante ai lati della finestra con stecche orizzontali
+        if (opts.shutters) {
+          const sw = wt * 0.34;
+          g.fillStyle = css(shade(opts.shutters, side === 0 ? 1 : 0.82));
+          for (const sign of [-1, 1] as const) {
+            const t0 = sign < 0 ? tc - wt / 2 - ft - sw : tc + wt / 2 + ft;
+            const t1 = t0 + sw;
+            quad(g, [
+              facePoint(side, cx, cyBase, ha, hb, h, t0, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, t1, vc - wv / 2),
+              facePoint(side, cx, cyBase, ha, hb, h, t1, vc + wv / 2), facePoint(side, cx, cyBase, ha, hb, h, t0, vc + wv / 2),
+            ]);
+            g.fill();
+          }
+          g.strokeStyle = DETAILS.shutterSlat;
+          g.lineWidth = 0.6;
+          for (const sign of [-1, 1] as const) {
+            const t0 = sign < 0 ? tc - wt / 2 - ft - sw : tc + wt / 2 + ft;
+            const t1 = t0 + sw;
+            for (let k = 1; k <= DETAILS.shutterSlats; k++) {
+              const vv = vc - wv / 2 + (wv * k) / (DETAILS.shutterSlats + 1);
+              const a = facePoint(side, cx, cyBase, ha, hb, h, t0 + sw * 0.12, vv);
+              const b = facePoint(side, cx, cyBase, ha, hb, h, t1 - sw * 0.12, vv);
+              g.beginPath();
+              g.moveTo(a[0], a[1]);
+              g.lineTo(b[0], b[1]);
+              g.stroke();
+            }
+          }
+        }
       }
     }
     // floor ledges and vertical pilasters
@@ -289,6 +329,7 @@ function gableRoof(g: G, cx: number, cyTop: number, ha: number, hb: number, rise
     quad(g, [right, bottom, r2]); g.fill();
     roofTiles(g, [top, right, r2, r1], roof, 1.04);
     roofTiles(g, [left, r1, r2, bottom], roof, 0.8);
+    roofEdge(g, [top, right], [left, bottom], r1, r2);
   } else {
     const r1: P = [cx - ha / 2, cyTop + hb / 2 - rise];
     const r2: P = [cx + ha / 2, cyTop - hb / 2 - rise];
@@ -297,7 +338,19 @@ function gableRoof(g: G, cx: number, cyTop: number, ha: number, hb: number, rise
     quad(g, [left, bottom, r1]); g.fill();
     roofTiles(g, [top, left, r1, r2], roof, 1.04);
     roofTiles(g, [right, bottom, r1, r2], roof, 0.8);
+    roofEdge(g, [top, left], [bottom, right], r1, r2);
   }
+}
+
+/** Gronda in ombra lungo i bordi bassi del tetto e luce sul colmo. */
+function roofEdge(g: G, eave1: [P, P], eave2: [P, P], ridgeA: P, ridgeB: P) {
+  g.strokeStyle = DETAILS.eaveShadow;
+  g.lineWidth = 1.3;
+  linef(g, eave1[0], eave1[1]);
+  linef(g, eave2[0], eave2[1]);
+  g.strokeStyle = DETAILS.ridgeLight;
+  g.lineWidth = 0.9;
+  linef(g, ridgeA, ridgeB);
 }
 
 /** Tetto a padiglione (piramidale). */
@@ -314,6 +367,13 @@ function pyramidRoof(g: G, cx: number, cyTop: number, ha: number, hb: number, ri
   g.strokeStyle = 'rgba(30, 20, 14, 0.25)';
   g.lineWidth = 0.8;
   g.beginPath(); g.moveTo(left[0], left[1]); g.lineTo(apex[0], apex[1]); g.lineTo(right[0], right[1]); g.stroke();
+  g.strokeStyle = DETAILS.eaveShadow;
+  g.lineWidth = 1.3;
+  linef(g, left, bottom);
+  linef(g, bottom, right);
+  g.strokeStyle = DETAILS.ridgeLight;
+  g.lineWidth = 0.9;
+  linef(g, apex, top);
 }
 
 function tree(g: G, x: number, y: number, r: number, hue = 0) {
@@ -572,6 +632,37 @@ function roofParts(g: G, top: number, bha: number, bhb: number, seed: number, ma
 //  RESIDENZIALE
 // ============================================================================
 
+/** Antenna TV sul tetto: palo, due traversini e punta rossa. */
+function antenna(g: G, x: number, yTop: number, h: number) {
+  g.strokeStyle = DETAILS.antennaColor;
+  g.lineWidth = 1.1;
+  linef(g, [x, yTop], [x, yTop - h]);
+  for (let k = 0; k < 2; k++) {
+    const yy = yTop - h * (0.62 + k * 0.24);
+    const w = 4.6 - k * 1.5;
+    g.beginPath();
+    g.moveTo(x - w, yy);
+    g.lineTo(x + w, yy);
+    g.stroke();
+  }
+  g.fillStyle = DETAILS.antennaTip;
+  g.beginPath(); g.arc(x, yTop - h, 1.4, 0, Math.PI * 2); g.fill();
+}
+
+/** Abbaino sul tetto: piccolo volume con tetto a falde e vetro acceso. */
+function dormer(g: G, cx: number, cy: number, ha: number, hb: number, roof: RGB, wall: RGB) {
+  const dw = ha * DETAILS.dormerWidth;
+  const dh = Math.max(4.2, hb * DETAILS.dormerWidth * 1.1);
+  const top = drawBox(g, cx, cy, dw, dw * 0.55, dh, wall, { top: roof });
+  gableRoof(g, cx, top, dw * 1.1, dw * 0.62, DETAILS.dormerHeight, roof, true);
+  g.fillStyle = DETAILS.dormerPane;
+  quad(g, [
+    facePoint(1, cx, cy, dw, dw * 0.55, dh, 0.24, 0.3), facePoint(1, cx, cy, dw, dw * 0.55, dh, 0.76, 0.3),
+    facePoint(1, cx, cy, dw, dw * 0.55, dh, 0.76, 0.74), facePoint(1, cx, cy, dw, dw * 0.55, dh, 0.24, 0.74),
+  ]);
+  g.fill();
+}
+
 /** Case unifamiliari (livello 1) e ville a due piani (livello 2): 8 stili x 2 fasce di pregio. */
 function house(g: G, ha: number, hb: number, level: number, v: number) {
   const style = v % 8;
@@ -584,16 +675,20 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
   g.fillStyle = 'rgba(216, 204, 178, 0.95)';
   quad(g, [[ha * 0.08, hb * 0.42], [ha * 0.26, hb * 0.56], [ha * 0.5, hb * 0.42], [ha * 0.32, hb * 0.28]]);
   g.fill();
-  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18 });
+  const baseCol = mixc(wall, DETAILS.foundationColor, DETAILS.foundationMix);
+  const shutters = mixc(roof, DETAILS.shutterColor, DETAILS.shutterMix);
+  const winOpts = (seed: number) => ({ dark: [88, 112, 132] as RGB, lit: [255, 232, 160] as RGB, litChance: 0.44, seed, padT: 0.16, padV: 0.18, shutters });
   if (style === 0) {
     // villetta con tetto a due falde
     const bh = two ? 22 : 13;
     const bha = ha * 0.56, bhb = hb * 0.56;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, two ? 3 : 2, two ? 2 : 1, winOpts(v + level * 5));
     door(g, -ha * 0.1, -hb * 0.08, bha, bhb, bh, roof);
     gableRoof(g, -ha * 0.1, cyTop, bha * 1.04, bhb * 1.04, two ? 12 : 10, roof, true);
+    if (two || rich) antenna(g, -ha * 0.1 + bha * 0.22, cyTop - (two ? 12 : 10), DETAILS.antennaHeight);
+    if (rich) dormer(g, -ha * 0.1 + bha * 0.25, cyTop - bhb * 0.25 - 6, bha, bhb, roof, wall);
     drawBox(g, -ha * 0.1 - bha * 0.42, cyTop - 2, 3, 1.6, 6, [150, 92, 72], { top: [90, 80, 74] });
     if (rich) drawBox(g, -ha * 0.1 + bha * 0.3, cyTop - 2.6, 2.6, 1.6, 5, [150, 92, 72], { top: [90, 80, 74] });
   } else if (style === 1) {
@@ -601,10 +696,11 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const bh = two ? 20 : 12;
     const bha = ha * 0.7, bhb = hb * 0.44;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.06, bhb * 1.06);
-    const cyTop = drawBox(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, 4, two ? 2 : 1, winOpts(v + 3));
     door(g, ha * 0.06, -hb * 0.06, bha, bhb, bh, roof);
     gableRoof(g, ha * 0.06, cyTop, bha * 1.03, bhb * 1.06, 9, roof, false);
+    if (two || rich) antenna(g, ha * 0.06 + bha * 0.3, cyTop - 9, DETAILS.antennaHeight);
     const pTop = drawBox(g, ha * 0.06 + bha * 0.74, hb * 0.16, ha * 0.16, hb * 0.2, 8, mixc(wall, [210, 198, 176], 0.4), { top: roof });
     void pTop;
   } else if (style === 2) {
@@ -612,10 +708,12 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const bh = two ? 22 : 13;
     const bha = ha * 0.5, bhb = hb * 0.5;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, 2, two ? 2 : 1, winOpts(v + 5));
     door(g, -ha * 0.18, -hb * 0.1, bha, bhb, bh, roof);
     gableRoof(g, -ha * 0.18, cyTop, bha * 1.04, bhb * 1.04, 11, roof, true);
+    if (two || rich) antenna(g, -ha * 0.18 + bha * 0.22, cyTop - 11, DETAILS.antennaHeight);
+    if (rich) dormer(g, -ha * 0.18 + bha * 0.25, cyTop - bhb * 0.25 - 5.5, bha, bhb, roof, wall);
     const px = ha * 0.26, py = hb * 0.16;
     const pTop = drawBox(g, px, py, ha * 0.22, hb * 0.22, 8, mixc(wall, [214, 204, 184], 0.45), { top: shade(wall, 0.96) });
     windowGrid(g, px, py, ha * 0.22, hb * 0.22, 8, 2, 1, { ...winOpts(v + 9), litChance: 0.52, padT: 0.12, padV: 0.2 });
@@ -625,10 +723,11 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const bh = two ? 22 : 13;
     const bha = ha * 0.54, bhb = hb * 0.54;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 7));
     door(g, ha * 0.08, -hb * 0.08, bha, bhb, bh, roof);
     gableRoof(g, ha * 0.08, cyTop, bha * 1.04, bhb * 1.04, 10, roof, false);
+    if (two || rich) antenna(g, ha * 0.08 + bha * 0.26, cyTop - 10, DETAILS.antennaHeight);
     const sx = -ha * 0.46, sy = hb * 0.12;
     const sTop = drawBox(g, sx, sy, ha * 0.26, hb * 0.26, 9, mixc(wall, [190, 180, 166], 0.45), { top: roof });
     void sTop;
@@ -643,9 +742,10 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const bh = two ? 24 : 16;
     const bha = ha * 0.42, bhb = hb * 0.42;
     shadowDiamond(g, bh * 0.3, bh * 0.08, ha * 0.72, hb * 0.72);
-    const cyTop = drawBox(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, -ha * 0.26, -hb * 0.1, bha, bhb, bh, 2, 2, winOpts(v + 11));
     gableRoof(g, -ha * 0.26, cyTop, bha * 1.04, bhb * 1.04, 9, roof, true);
+    if (two || rich) antenna(g, -ha * 0.26 + bha * 0.2, cyTop - 9, DETAILS.antennaHeight);
     const wh = two ? 10 : 9;
     drawBox(g, ha * 0.24, hb * 0.16, ha * 0.32, hb * 0.32, wh, mixc(wall, [200, 190, 172], 0.35), { top: roof });
     windowGrid(g, ha * 0.24, hb * 0.16, ha * 0.32, hb * 0.32, wh, 2, 1, winOpts(v + 13));
@@ -659,9 +759,10 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
       const cy = -hb * 0.02 - k * hb * 0.08;
       const bh = bh1 - k * (two ? 3 : 1);
       const w2 = mixc(wall, k === 0 ? [255, 250, 240] : [150, 140, 126], 0.22);
-      const cyTop = drawBox(g, cx, cy, bha, bhb, bh, w2, { top: shade(w2, 0.98) });
+      const cyTop = drawBox(g, cx, cy, bha, bhb, bh, w2, { top: shade(w2, 0.98), foundation: baseCol });
       windowGrid(g, cx, cy, bha, bhb, bh, 1, two ? 2 : 1, { ...winOpts(v + k * 3), litChance: 0.52, padT: 0.24 });
       gableRoof(g, cx, cyTop, bha * 1.04, bhb * 1.04, 10, roof, false);
+      if ((two || rich) && k === 0) antenna(g, cx, cyTop - 10, DETAILS.antennaHeight);
       drawBox(g, cx - bha * 0.3, cyTop - 2, 2.6, 1.4, 5, [150, 92, 72], { top: [90, 80, 74] });
     }
   } else if (style === 6) {
@@ -670,19 +771,22 @@ function house(g: G, ha: number, hb: number, level: number, v: number) {
     const bha = ha * 0.58, bhb = hb * 0.58;
     const cx = -ha * 0.04, cy = -hb * 0.08;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.08, bhb * 1.08);
-    const cyTop = drawBox(g, cx, cy, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, cx, cy, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, cx, cy, bha, bhb, bh, 3, two ? 2 : 1, winOpts(v + 15));
     door(g, cx, cy, bha, bhb, bh, roof);
     pyramidRoof(g, cx, cyTop, bha * 1.06, bhb * 1.06, 11, roof);
+    if (two || rich) antenna(g, cx + bha * 0.24, cyTop - 5, DETAILS.antennaHeight);
+    if (rich) dormer(g, cx + bha * 0.22, cyTop - bhb * 0.3 - 4.5, bha, bhb, roof, wall);
     drawBox(g, cx + bha * 0.24, cyTop - 4, 4.4, 3, 5, shade(wall, 1.04), { top: roof });
   } else {
     // bungalow con tetto ampio
     const bh = two ? 18 : 11;
     const bha = ha * 0.6, bhb = hb * 0.6;
     shadowDiamond(g, bh * 0.3, bh * 0.08, bha * 1.1, bhb * 1.1);
-    const cyTop = drawBox(g, 0, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98) });
+    const cyTop = drawBox(g, 0, -hb * 0.06, bha, bhb, bh, wall, { top: shade(wall, 0.98), foundation: baseCol });
     windowGrid(g, 0, -hb * 0.06, bha, bhb, bh, 3, 1, { ...winOpts(v + 17), padT: 0.12, padV: 0.22 });
     gableRoof(g, 0, cyTop, bha * 1.12, bhb * 1.12, 12, roof, true);
+    if (two || rich) antenna(g, bha * 0.24, cyTop - 12, DETAILS.antennaHeight);
     cylinder(g, bha * 0.4, cyTop - 3, 2.4, 8, [150, 92, 72], { cap: [90, 80, 74] });
   }
   // giardino: nelle case di pregio piscina, siepe e più alberi

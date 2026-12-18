@@ -82,6 +82,8 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 **T** — `scenecheck.js` con controlli nuovi per ogni elemento; `tsc`/`eslint`; verifica visiva.
 **D** — un commit per gruppo, deploy Vercel.
 
+**Stato** — 🟡 In corso (incremento 1): case residenziali livello 1–2 con gronda in ombra e luce sul colmo, zoccolo alla base del muro, persiane con stecche alle finestre, antenna TV su ville a due piani e case di pregio, abbaino con vetro acceso nelle case di pregio (stili 0, 2, 6); `DETAILS` in `renderSpec.ts`, helper `roofEdge`/`antenna`/`dormer` in `sprites.ts`, scheda `rendering.md` aggiornata, 1 test motore e 5 verifiche scenecheck nuove. Prossimi incrementi: commerciale e industriale, strade, paesaggio, effetti, veicoli e pedoni.
+
 ### Fase 3 — Animazioni e feedback visivo
 
 **S** — migliorare `anim.ts`:

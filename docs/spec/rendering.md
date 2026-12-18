@@ -72,6 +72,23 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
 | Tetti e facciate | `#7f7e70`, `#706a5d` | colori del materiale dell'edificio | tetto `shade(body, 1,24)`, faccia sinistra ×1,10, destra ×0,78 |
 | Ombra | (non misurata) | `rgba(8, 18, 32, 0.34)` | in basso a destra, scala 1,08, sempre dentro il canvas dello sprite |
 
+## Fase 2 — incrementi (un tipo per commit)
+- **Incremento 1 — case (residenziale livello 1–2)**: nuovo blocco `DETAILS` in
+  `renderSpec.ts` (gronda `rgba(26, 20, 16, 0.35)`, luce sul colmo
+  `rgba(255, 245, 224, 0.22)`, zoccolo con mescolanza 0,55 su
+  `[92, 84, 72]`, persiane con mescolanza 0,6 su `[74, 60, 46]`, 3 stecche
+  `rgba(30, 22, 16, 0.4)`, antenna con punta `#e34b3f` e altezza 14, abbaino
+  largo 0,26 del tetto, alto 3,2 e vetro `rgba(255, 228, 150, 0.85)`);
+  `sprites.ts`: `drawBox` accetta `foundation` (fascia scura alla base del
+  muro), `windowGrid` accetta `shutters` (due ante con stecche ai lati di ogni
+  finestra), `gableRoof`/`pyramidRoof` disegnano gronda in ombra e luce sul
+  colmo con `roofEdge`, nuovi helper `antenna` e `dormer`; in `house` tutte le
+  case hanno zoccolo e persiane, le ville a due piani e quelle di pregio
+  l'antenna TV, le case di pregio (stili 0, 2, 6) l'abbaino.
+  Test: «rendering: dettagli delle case (…):» in `tests/engine.test.ts` e
+  cinque verifiche «case: …» in `scenecheck.js`; verifica visiva con case di
+  zona dipinte in città.
+
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
   niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
@@ -100,7 +117,10 @@ terra e bosco, colori limitati 0..255», «rendering: medie di riferimento
 leggibili e distinte dagli ancoraggi nostri».
 `scenecheck.js`: 6 verifiche «specifica: …» (griglia/tile/metà tile, zoom e
 livelli ×2, luce e ombra, soglie LOD, sprite con ombra, cornici e davanzale,
-palette ancora), oltre alle verifiche esistenti su strade, sprite, zone, lotti,
-animazioni, disastri, architetto e sostituzione.
+palette ancora), 5 verifiche «case: …» della Fase 2 (gronda e colmo, persiane,
+antenna, abbaino, zoccolo), oltre alle verifiche esistenti su strade, sprite,
+zone, lotti, animazioni, disastri, architetto e sostituzione.
+`tests/engine.test.ts` (Fase 2): «rendering: dettagli delle case (gronda, colmo,
+zoccolo, persiane, antenna, abbaino)».
 Verifica visiva: la scena in città resta identica (stessi colori e forme già
 verificati in `scenecheck.js`).

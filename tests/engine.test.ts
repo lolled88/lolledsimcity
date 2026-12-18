@@ -40,7 +40,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ISO, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  DETAILS, ISO, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -4802,6 +4802,17 @@ async function main() {
       mixRgb([0, 0, 0], [200, 100, 50], 2).join(',') === '200,100,50' &&
       mixRgb([0, 0, 0], [10, 10, 10], -1).join(',') === '0,0,0',
       [sg, sw, clampRgb([-20, 300, 128.6])]);
+    check('rendering: dettagli delle case (gronda, colmo, zoccolo, persiane, antenna, abbaino)',
+      alphaOf(DETAILS.eaveShadow) === 0.35 && alphaOf(DETAILS.ridgeLight) === 0.22 &&
+      DETAILS.foundationMix > 0 && DETAILS.foundationMix < 1 &&
+      DETAILS.foundationColor.every((c) => c >= 0 && c <= 255) &&
+      DETAILS.shutterMix > 0 && DETAILS.shutterMix < 1 && DETAILS.shutterSlats >= 2 && alphaOf(DETAILS.shutterSlat) === 0.4 &&
+      hexToRgb(DETAILS.antennaColor) !== null && hexToRgb(DETAILS.antennaTip) !== null &&
+      DETAILS.antennaHeight >= 8 && DETAILS.antennaHeight <= 24 &&
+      DETAILS.dormerWidth > 0.1 && DETAILS.dormerWidth < 0.5 && DETAILS.dormerHeight > 0 && DETAILS.dormerHeight < 8 &&
+      alphaOf(DETAILS.dormerPane) === 0.85 &&
+      luminance(mixRgb(PALETTE.grass, DETAILS.foundationColor, DETAILS.foundationMix)) < luminance(PALETTE.sidewalk),
+      DETAILS);
     check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
       hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
       hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&

@@ -73,6 +73,29 @@ export const SHADOW = {
   scale: 1.08,
 } as const;
 
+/** Dettagli delle case (Fase 2): gronda, colmo, zoccolo, persiane, antenna e abbaino. */
+export const DETAILS = {
+  /** gronda in ombra lungo il bordo basso del tetto e luce sul colmo */
+  eaveShadow: 'rgba(26, 20, 16, 0.35)',
+  ridgeLight: 'rgba(255, 245, 224, 0.22)',
+  /** zoccolo: fascia scura alla base del muro, mescolata al colore del muro */
+  foundationMix: 0.55,
+  foundationColor: [92, 84, 72] as Rgb,
+  /** persiane: colore mescolato al tetto, righe scure e numero di stecche */
+  shutterMix: 0.6,
+  shutterColor: [74, 60, 46] as Rgb,
+  shutterSlat: 'rgba(30, 22, 16, 0.4)',
+  shutterSlats: 3,
+  /** antenna TV sul tetto: palo, traversini e punta rossa */
+  antennaColor: '#c9d2da',
+  antennaTip: '#e34b3f',
+  antennaHeight: 14,
+  /** abbaino: misura rispetto alla larghezza del tetto, altezza del tetto e vetro acceso */
+  dormerWidth: 0.26,
+  dormerHeight: 3.2,
+  dormerPane: 'rgba(255, 228, 150, 0.85)',
+} as const;
+
 /** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
 export const LOD = {
   /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */
