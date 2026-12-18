@@ -191,4 +191,11 @@ dei lotti), cortili dei lotti grandi con capanno degli attrezzi, stendino o
 orto a sorteggio; ingombri degli sprite uguali a prima (i dettagli stanno
 dentro la sagoma), 5 verifiche scenecheck «dettagli: …» e caso nel motore
 nuovi, verifica visiva con l'anteprima ingrandita; scheda `rendering.md`
-aggiornata; resta il punto 5 (misure e regressione) del piano di performance.
+aggiornata.
+
+**Quadro finale (punto 5 di `docs/piano-performance.md`)**: banco di prova
+completo (drawScene 2,67 ms a zoom 1, overlay «pol» +1,00 ms, zoom 2,2 1,25 ms,
+`drawAnimations` 1,25 ms, `drawPreview` sotto il millisecondo, cache sprite
+4,8M pixel su 51,5M di tetto) e batteria di verifica finale (450 test motore,
+172 verifiche `scenecheck.js`, e2e live 12/12): il piano di performance e
+grafica è completato.

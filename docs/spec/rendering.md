@@ -476,5 +476,7 @@ pedoni, con frame veloci torna al livello 0).
 Prestazioni e dettagli (punto 4 del piano): `tests/engine.test.ts` «rendering:
 dettagli fini (pluviali, fioriere, capanni, stendini e orti)» e
 `scenecheck.js` «dettagli: …» (pluviale in ghisa, fioriere, palazzine di
-pregio, villette dei lotti, cortili dei lotti grandi); dettagli in
+pregio, villette dei lotti, cortili dei lotti grandi).
+Piano di performance completo (punto 5): batteria finale con 450 test motore,
+172 verifiche `scenecheck.js` e e2e live 12/12, con il quadro delle misure in
 `docs/piano-performance.md`.

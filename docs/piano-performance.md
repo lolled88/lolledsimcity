@@ -3,8 +3,8 @@
 Richiesta: aumentare la grafica e migliorare le performance del renderer.
 Il piano parte dalle misure fatte nel browser (1280×800) su una città di prova
 da 510 zone (`perf2`), a zoom 1 salvo dove indicato, e procede per punti: ogni
-punto si chiude con test, verifica visiva, commit e deploy. I punti 1–4 sono
-fatti; resta il punto 5 (misure e regressione).
+punto si chiude con test, verifica visiva, commit e deploy. Il piano è
+completato: punti 1–5 fatti.
 
 ## Misure di partenza (prima del punto 1)
 
@@ -182,18 +182,43 @@ e caso «rendering: dettagli fini (pluviali, fioriere, capanni, stendini e
 orti)» in `tests/engine.test.ts`; verifica visiva con l'anteprima ingrandita
 di case, palazzine e lotti (immagini in `screenshots/`).
 
-## 5. Misure e regressione — da fare
+## 5. Misure e regressione — ✅ Fatto
 
-- Ripristinare una pagina di prova temporanea (in `src/app/…`, da togliere
-  prima del commit) o uno script che misuri `drawScene`, overlay «pol»,
-  `drawAnimations`, `drawPreview` e i pixel in cache; riportare i numeri in
-  questo documento dopo ogni punto.
-- A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
-  `scenecheck.js`, `run_app` e e2e live; riferimenti: punto 1 con 448 test
-  motore e 160 verifiche `scenecheck.js`; punto 2 con 449 test motore e 163
-  verifiche `scenecheck.js`; punto 3 con 449 test motore e 167 verifiche
-  `scenecheck.js`; punto 4 con 450 test motore e 172 verifiche `scenecheck.js`;
-  e2e live 12/12.
+Banco di prova temporaneo (pagina `perf2-preview`, poi tolta; città di prova
+con 430 zone, strade, lago e 6 edifici, 1280×800, misure a coppie e mediane),
+stessa batteria di misure per tutti i punti:
+
+| Voce | Valore finale |
+| --- | --- |
+| `drawScene` zoom 1 (senza overlay) | 2,67 ms |
+| overlay «pol» in più | +1,00 ms (3,67 ms con l'overlay) |
+| overlay «zones» in più | +0,33 ms |
+| `drawScene` zoom 2,2 | 1,25 ms |
+| `overlayData()` griglia 64×64 | 2,50 ms (rifatta solo se la città cambia) |
+| `drawAnimations` zoom 1 | 1,25 ms (budget livello 0, costo medio 1,16 ms) |
+| `drawPreview` (cursore e tracciato) | 0,00 ms (sotto il millisecondo) |
+| cache sprite | zona 16 sprite/0,5M, lotti 107/3,8M, fattorie 8/0,4M = 4,8M pixel su un tetto di 51,5M (~197 MB) |
+
+Ingombri degli sprite (dopo il punto 4): `r1` 156×106, `r2` 171×149, `r3`
+192×168, `r4` 236×262, `c3` 235×290, `i1` 191×130, lotti 2×2 261×178 e 4×4
+509×284 pixel logici.
+
+Riepilogo dei punti:
+
+1. **Memoria e cache degli sprite**: cache LRU con tetto di pixel e canvas
+   liberato, sprite di zone e lotti ritagliati sull'ingombro (−53% e −74% di
+   pixel), ombre dentro il canvas.
+2. **Scena e overlay**: stili dell'overlay preparati per colore e fascia
+   (costo in più circa dimezzato), niente allocazioni per tile, forme dei
+   lotti in cache.
+3. **Animazioni**: budget adattivo (livello 1 e 2), tabella dei tile visibili
+   al posto di `unrotateTile`, gradiente delle nuvole riusato; chiamate di
+   disegno per frame da 1542 a 673 (livello 1) e 501 (livello 2).
+4. **Dettagli fini**: pluviali, fioriere, capanni, stendini e orti, con
+   ingombri degli sprite invariati e sotto il tetto di memoria.
+5. **Misure e regressione**: questo quadro, con la batteria completa: `npx tsc
+   --noEmit`, `npx eslint src tests`, `./tests/run.sh` (450 test motore),
+   `scenecheck.js` (172 verifiche), `run_app` e e2e live (12/12) verdi.
 
 ## Ordine
 
@@ -201,4 +226,4 @@ di case, palazzine e lotti (immagini in `screenshots/`).
 2. Scena: overlay e `drawScene` ✅
 3. Animazioni: budget adattivo ✅
 4. Grafica: più dettagli con la memoria liberata ✅
-5. Misure e regressione
+5. Misure e regressione ✅
