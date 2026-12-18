@@ -293,7 +293,7 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   fabbriche stile 1. Test: campi `FACADE` nel caso «rendering: edifici» e sei
   verifiche «archetipi: …» in `scenecheck.js`; verifica visiva dell'anteprima.
 
-## Prestazioni (punti 1 e 2 del piano di performance)
+## Prestazioni (punti 1, 2 e 3 del piano di performance)
 - **Cache con tetto di pixel** (`src/components/sprites.ts`):
   `SPRITE_CACHE_BUDGET` = zona 16M, lotti 20M, edifici 8M, fattorie 1,5M,
   progetti 6M (pixel; ~64 MB di canvas per famiglia, tetto rigido ~197 MB).
@@ -344,7 +344,38 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   (zona, livello e sorteggio)» in `tests/engine.test.ts`; in `scenecheck.js`
   tre verifiche nuove «overlay polizia: ogni tile usa una delle 8 fasce pronte
   (minimo 0,08)», «overlay zone: tinta 0,55 solo dai colori delle zone» (×2).
-- Dettagli, misure e punti 3–5 del piano in `docs/piano-performance.md`.
+### Punto 3 — Animazioni: budget adattivo
+- **Budget adattivo** (`ANIM_BUDGET`: `slowMs` 6, `fastMs` 3,5, `hold` 6,
+  `maxLevel` 2; `animBudgetInfo()`, `resetAnimBudget()` in `anim.ts`): ogni
+  chiamata di `drawAnimations` misura il proprio tempo (media mobile 0,8 +
+  0,2) e dopo 6 frame lenti di fila sale di livello, dopo 6 veloci scende.
+  Livello 0: tutto. Livello 1: si spengono le animazioni non essenziali
+  (ombre delle nuvole, fumo delle zone e degli edifici, cantieri e polvere di
+  fine cantiere, dirigibile, uccelli) anche con la preferenza accesa; i
+  disastri restano. Livello 2: si saltano anche onde e battigia, semafori,
+  fontane, luci lampeggianti, riflessi sulle vetrate, luci delle torri,
+  aerei e particelle dei disastri. Auto, pedoni, treni e barche restano
+  sempre.
+- **Tabella dei tile visibili** (`worldIndexTable`): un `Int32Array` per
+  rotazione con l'indice del tile del mondo per ogni (R, C); i passaggi di
+  acqua, auto, semafori, pedoni, treni, binari, navi, fumo e luci non
+  chiamano più `unrotateTile` (un array a ogni tile) e `worldR` legge la
+  tabella.
+- **Gradiente delle nuvole riusato**: gradiente unitario creato una volta e
+  usato con `translate`/`scale`, invece di 5 gradienti radiali e 15 fermate
+  a ogni frame.
+- **Misure** (città di prova 900 zone con lago, 1280×800, mediana):
+  `drawAnimations` zoom 1 da 1,40 a 1,20 ms, con effetti spenti (come il
+  livello 1) da 1,00 a 0,80 ms, zoom 2,2 0,60–0,80 ms; chiamate di disegno
+  per frame nel banco di prova di `scenecheck.js`: 1542 (livello 0), 673
+  (livello 1, −56%), 501 (livello 2, −67%), con auto e pedoni sempre
+  disegnati.
+- **Test**: quattro verifiche «budget animazioni: …» in `scenecheck.js`
+  (livello 0 disegna tutto; con frame lenti sale al livello 2; al livello 2
+  restano auto e pedoni ma niente onde, semafori e uccelli; con frame veloci
+  torna al livello 0 con gli effetti di nuovo presenti), con un contesto
+  finto che ritarda ogni chiamata di 0,05 ms.
+- Dettagli, misure e punti 4–5 del piano in `docs/piano-performance.md`.
 
 ## Casi limite
 - Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
@@ -413,5 +444,8 @@ sprite recente valido dopo il taglio).
 Prestazioni (punto 2 del piano): `tests/engine.test.ts` «prestazioni: le forme
 dei lotti si riusano dalla cache (zona, livello e sorteggio)» e `scenecheck.js`
 «overlay polizia: ogni tile usa una delle 8 fasce pronte (minimo 0,08)»,
-«overlay zone: tinta 0,55 solo dai colori delle zone»; dettagli in
+«overlay zone: tinta 0,55 solo dai colori delle zone».
+Prestazioni (punto 3 del piano): `scenecheck.js` «budget animazioni: …» (livello
+0 disegna tutto, con frame lenti sale al livello 2, al livello 2 restano auto e
+pedoni, con frame veloci torna al livello 0); dettagli in
 `docs/piano-performance.md`.

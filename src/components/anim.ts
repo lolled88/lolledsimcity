@@ -68,13 +68,70 @@ function rgba(c: Rgb, a: number): string {
 // cache dell'attività locale tra un frame e l'altro (si azzera a ogni giorno simulato)
 const activityCache = new WeakMap<City, { sig: string; map: Map<number, number> }>();
 
+// Tabella dei tile visibili: indice del tile del mondo (r * MAP_W + c) per ogni
+// posizione ruotata (R, C). Si prepara una volta per rotazione, così i passaggi
+// delle animazioni non allocano array a ogni tile.
+const worldIndexTables: (Int32Array | undefined)[] = [undefined, undefined, undefined, undefined];
+function worldIndexTable(rot: number, rotR: number, rotC: number): Int32Array {
+  let tab = worldIndexTables[rot];
+  if (!tab) {
+    tab = new Int32Array(rotR * rotC);
+    for (let R = 0; R < rotR; R++) {
+      for (let C = 0; C < rotC; C++) {
+        const [wr, wc] = unrotateTile(rot, R, C);
+        tab[R * rotC + C] = wr * MAP_W + wc;
+      }
+    }
+    worldIndexTables[rot] = tab;
+  }
+  return tab;
+}
+
+// Budget adattivo (punto 3 del piano di performance): ogni chiamata misura il
+// proprio tempo in una media mobile; se i frame restano sopra il budget si
+// sale di livello e si saltano le animazioni non essenziali, se tornano veloci
+// si scende.
+export const ANIM_BUDGET = {
+  /** media mobile del costo di un frame oltre la quale il frame è lento (ms) */
+  slowMs: 6,
+  /** media mobile sotto la quale si torna al disegno completo (ms) */
+  fastMs: 3.5,
+  /** frame consecutivi lenti o veloci prima di cambiare livello */
+  hold: 6,
+  /** 0 tutto; 1 senza effetti (fumo, nuvole, cantieri, uccelli, dirigibile); 2 anche luci, semafori, fontane, onde e aerei */
+  maxLevel: 2,
+} as const;
+
+const animState = { level: 0, slow: 0, fast: 0, cost: 0 };
+
+// gradiente unitario delle ombre delle nuvole (creato una volta e riusato)
+let cloudGrad: CanvasGradient | null = null;
+
+/** Livello adattivo e media del costo di un frame di animazioni (misure e test). */
+export function animBudgetInfo() {
+  return { level: animState.level, costMs: animState.cost };
+}
+
+/** Riporta il budget adattivo allo stato iniziale (test e cambio città). */
+export function resetAnimBudget() {
+  animState.level = 0;
+  animState.slow = 0;
+  animState.fast = 0;
+  animState.cost = 0;
+}
+
 export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, time: number) {
+  const animStart = typeof performance !== 'undefined' ? performance.now() : 0;
   const { city, cam, width: w, height: h } = input;
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;
   const zoom = cam.zoom;
   // preferenze (pp. 35-36): soglie di zoom per auto e pedoni, animazioni non essenziali
   const prefs = getPrefs();
-  const fx = prefs.animations;
+  const level = animState.level;
+  // animazioni non essenziali: preferenza del giocatore; con i frame lenti
+  // (livello 1) si spengono da sole, al livello 2 si salta anche il resto
+  const fx = prefs.animations && level < 1;
+  const deco = level < 2;
   const showCars = zoom >= prefs.trafficZoom;
   const showPeds = zoom >= prefs.pedZoom;
   // bus in giro: piu fermate = piu mezzi pubblici (niente bus durante lo sciopero)
@@ -87,6 +144,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
 
   const rotR = viewRows(rot);
   const rotC = viewCols(rot);
+  const idxAt = worldIndexTable(rot, rotR, rotC);
   const s0 = cam.cx + cam.cy;
   const d0 = cam.cx - cam.cy;
   const uMax = (w / 2 + 70 * zoom) / ha;
@@ -114,8 +172,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   };
   const worldR = (R: number, C: number): number => {
     if (R < 0 || C < 0 || R >= rotR || C >= rotC) return -1;
-    const [wr, wc] = unrotateTile(rot, R, C);
-    return wr * MAP_W + wc;
+    return idxAt[R * rotC + C];
   };
   const inView = (r: number, c: number) => r >= -2 && c >= -2 && r < MAP_H + 2 && c < MAP_W + 2;
   const isWaterR = (R: number, C: number) => {
@@ -126,31 +183,43 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   };
 
   // ============================================================== ombre delle nuvole
-  if (fx) for (let k = 0; k < 5; k++) {
-    const seed = hash2i(k * 7 + 1, k * 13 + 3, 501);
-    const cxsh = ((time * (0.008 + seed * 0.006) + seed) % 1.4 - 0.2) * w;
-    const cysh = (0.12 + 0.76 * hash2i(k * 11 + 5, k * 3, 503)) * h + Math.sin(time * 0.07 + k) * h * 0.04;
-    const rx = (0.18 + 0.14 * hash2i(k + 3, k + 9, 505)) * w;
-    const ry = rx * 0.42;
-    const gr = ctx.createRadialGradient(cxsh, cysh, rx * 0.15, cxsh, cysh, rx);
-    gr.addColorStop(0, 'rgba(8, 16, 30, 0.12)');
-    gr.addColorStop(0.6, 'rgba(8, 16, 30, 0.06)');
-    gr.addColorStop(1, 'rgba(8, 16, 30, 0)');
-    ctx.fillStyle = gr;
-    ctx.beginPath();
-    ctx.ellipse(cxsh, cysh, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+  if (fx) {
+    // gradiente unitario delle ombre: si crea una volta e si riusa con una
+    // trasformazione, invece di creare 5 gradienti (e 15 fermate) a ogni frame
+    if (!cloudGrad) {
+      cloudGrad = ctx.createRadialGradient(0, 0, 0.15, 0, 0, 1);
+      cloudGrad.addColorStop(0, 'rgba(8, 16, 30, 0.12)');
+      cloudGrad.addColorStop(0.6, 'rgba(8, 16, 30, 0.06)');
+      cloudGrad.addColorStop(1, 'rgba(8, 16, 30, 0)');
+    }
+    for (let k = 0; k < 5; k++) {
+      const seed = hash2i(k * 7 + 1, k * 13 + 3, 501);
+      const cxsh = ((time * (0.008 + seed * 0.006) + seed) % 1.4 - 0.2) * w;
+      const cysh = (0.12 + 0.76 * hash2i(k * 11 + 5, k * 3, 503)) * h + Math.sin(time * 0.07 + k) * h * 0.04;
+      const rx = (0.18 + 0.14 * hash2i(k + 3, k + 9, 505)) * w;
+      const ry = rx * 0.42;
+      ctx.save();
+      ctx.translate(cxsh, cysh);
+      ctx.scale(rx, ry);
+      ctx.fillStyle = cloudGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 1, 1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // ============================================================== acqua
-  for (let s = sMin; s <= sMax; s++) {
+  if (deco) for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const t = tiles[r * MAP_W + c];
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
+      const t = tiles[i];
       if (t !== T.WATER && t !== T.RIVER) continue;
       const [sx, sy] = projRC(R, C, r, c);
       // onde morbide e lunghe solo su alcuni tile
@@ -258,15 +327,18 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const i = r * MAP_W + c;
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
       if (!isDriveCode(types[i]) || isTunnelAt(r, c)) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
-        const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (!isDriveCode(types[nr * MAP_W + nc]) || isTunnelAt(nr, nc)) continue;
+        const ni = idxAt[Rn * rotC + Cn];
+        const nr = Math.floor(ni / MAP_W);
+        const nc = ni - nr * MAP_W;
+        if (!isDriveCode(types[ni]) || isTunnelAt(nr, nc)) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = carShare(city, act);
         if (share <= 0) continue;
@@ -301,15 +373,16 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== semafori agli incroci
-  if (zoom >= LOD.trafficLightsZoom) {
+  if (deco && zoom >= LOD.trafficLightsZoom) {
     for (let s = sMin; s <= sMax; s++) {
       for (let d = dMax; d >= dMin; d--) {
         if (((s + d) & 1) !== 0) continue;
         const R = (s - d) >> 1;
         const C = (s + d) >> 1;
         if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-        const [r, c] = unrotateTile(rot, R, C);
-        const i = r * MAP_W + c;
+        const i = idxAt[R * rotC + C];
+        const r = Math.floor(i / MAP_W);
+        const c = i - r * MAP_W;
         if (!isDriveCode(types[i]) || isTunnelAt(r, c)) continue;
         if (hash2i(c, r, 331) < 0.45) continue;
         let deg = 0;
@@ -317,8 +390,10 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
           const Rn = R + dR;
           const Cn = C + dC;
           if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
-          const [nr, nc] = unrotateTile(rot, Rn, Cn);
-          if (isDriveCode(types[nr * MAP_W + nc]) && !isTunnelAt(nr, nc)) deg++;
+          const ni = idxAt[Rn * rotC + Cn];
+          const nr = Math.floor(ni / MAP_W);
+          const nc = ni - nr * MAP_W;
+          if (isDriveCode(types[ni]) && !isTunnelAt(nr, nc)) deg++;
         }
         if (deg < 3) continue;
         const [x, y] = projRC(R, C, r, c);
@@ -346,15 +421,18 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const i = r * MAP_W + c;
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
       if (!isDriveCode(types[i]) || isTunnelAt(r, c)) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
-        const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (!isDriveCode(types[nr * MAP_W + nc]) || isTunnelAt(nr, nc)) continue;
+        const ni = idxAt[Rn * rotC + Cn];
+        const nr = Math.floor(ni / MAP_W);
+        const nc = ni - nr * MAP_W;
+        if (!isDriveCode(types[ni]) || isTunnelAt(nr, nc)) continue;
         const act = (activityOf(r, c) + activityOf(nr, nc)) / 2;
         const share = pedShare(city, act);
         if (share <= 0) continue;
@@ -385,15 +463,18 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const i = r * MAP_W + c;
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
       if (tiles[i] !== T.RAIL) continue;
       for (const dir of [[0, 1], [1, 0]] as P[]) {
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
-        const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (tiles[nr * MAP_W + nc] !== T.RAIL) continue;
+        const ni = idxAt[Rn * rotC + Cn];
+        const nr = Math.floor(ni / MAP_W);
+        const nc = ni - nr * MAP_W;
+        if (tiles[ni] !== T.RAIL) continue;
         const roll = hash2i(c, r, 281 + dir[0] * 5 + dir[1] * 11);
         if (roll > 0.32) continue;
         const [ax, ay] = projRC(R, C, r, c);
@@ -424,8 +505,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const i = r * MAP_W + c;
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
       if (types[i] !== ROAD_CODES.railtrack) continue;
       // gallerie ferroviarie: sotto la montagna non si vedono i treni
       if (tiles[i] === T.ROCK || tiles[i] === T.SNOW) continue;
@@ -433,9 +515,11 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         const Rn = R + dir[0];
         const Cn = C + dir[1];
         if (Rn < 0 || Cn < 0 || Rn >= rotR || Cn >= rotC) continue;
-        const [nr, nc] = unrotateTile(rot, Rn, Cn);
-        if (types[nr * MAP_W + nc] !== ROAD_CODES.railtrack) continue;
-        if (tiles[nr * MAP_W + nc] === T.ROCK || tiles[nr * MAP_W + nc] === T.SNOW) continue;
+        const ni = idxAt[Rn * rotC + Cn];
+        const nr = Math.floor(ni / MAP_W);
+        const nc = ni - nr * MAP_W;
+        if (types[ni] !== ROAD_CODES.railtrack) continue;
+        if (tiles[ni] === T.ROCK || tiles[ni] === T.SNOW) continue;
         const roll = hash2i(c, r, 321 + dir[0] * 5 + dir[1] * 11);
         if (roll > 0.2) continue;
         const [ax, ay] = projRail(R, C, r, c);
@@ -485,8 +569,10 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const t = tiles[r * MAP_W + c];
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
+      const t = tiles[i];
       if (t !== T.WATER && t !== T.RIVER) continue;
       if (zoom < LOD.boatsZoom) continue;
       const port = nearPort(r, c);
@@ -527,8 +613,9 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const i = r * MAP_W + c;
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
       if (zoneOfCode(types[i]) !== 'i') continue;
       const lvl = city.levelOf(i);
       if (lvl < 2) continue;
@@ -605,7 +692,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
 
   // ============================================================== particelle dei disastri
   const adFx = city.activeDisaster;
-  if (adFx && fx) {
+  if (adFx && prefs.animations && deco) {
     const [px, py] = worldScreen(adFx.r, adFx.c);
     if (px > -160 * zoom && px < w + 160 * zoom && py > -220 * zoom && py < h + 140 * zoom) {
       if (adFx.kind === 'disaster_tornado') drawTornadoFx(ctx, px, py, zoom, time);
@@ -616,7 +703,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== fontane e getti
-  for (const b of city.buildings.values()) {
+  if (deco) for (const b of city.buildings.values()) {
     if (b.key !== 'park' && b.key !== 'plaza') continue;
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
@@ -638,7 +725,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== luci lampeggianti
-  for (const b of city.buildings.values()) {
+  if (deco) for (const b of city.buildings.values()) {
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
@@ -667,7 +754,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     ctx.fill();
   }
   // riflessi che corrono sulle vetrate dei grattacieli
-  for (const b of city.buildings.values()) {
+  if (deco) for (const b of city.buildings.values()) {
     const key = b.key;
     if (key !== 'tv_tower' && key !== 'hospital' && key !== 'university') continue;
     const r = Math.floor(b.o / MAP_W);
@@ -686,14 +773,15 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     ctx.fill();
   }
   // luci sulle torri residenziali/commerciali alte
-  for (let s = sMin; s <= sMax; s++) {
+  if (deco) for (let s = sMin; s <= sMax; s++) {
     for (let d = dMax; d >= dMin; d--) {
       if (((s + d) & 1) !== 0) continue;
       const R = (s - d) >> 1;
       const C = (s + d) >> 1;
       if (R < 0 || R >= rotR || C < 0 || C >= rotC) continue;
-      const [r, c] = unrotateTile(rot, R, C);
-      const i = r * MAP_W + c;
+      const i = idxAt[R * rotC + C];
+      const r = Math.floor(i / MAP_W);
+      const c = i - r * MAP_W;
       const zone = zoneOfCode(types[i]);
       if (zone !== 'r' && zone !== 'c') continue;
       const lvl = city.levelOf(i);
@@ -710,7 +798,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== aerei
-  for (const b of city.buildings.values()) {
+  if (deco) for (const b of city.buildings.values()) {
     if (b.key !== 'airport') continue;
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
@@ -747,6 +835,32 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     ctx.quadraticCurveTo(bx - s2 * 0.4, by - s2 * 0.2, bx, by);
     ctx.quadraticCurveTo(bx + s2 * 0.4, by - s2 * 0.2, bx + s2, by - s2 * 0.45 * flap);
     ctx.stroke();
+  }
+
+  // Budget adattivo: media mobile del costo del frame e cambio di livello.
+  // Lento per più frame di fila → si sale (meno animazioni); veloce per più
+  // frame di fila → si scende (di nuovo tutto).
+  if (animStart > 0) {
+    const dt = performance.now() - animStart;
+    animState.cost = animState.cost === 0 ? dt : animState.cost * 0.8 + dt * 0.2;
+    if (animState.cost > ANIM_BUDGET.slowMs) {
+      animState.fast = 0;
+      animState.slow++;
+      if (animState.slow >= ANIM_BUDGET.hold && animState.level < ANIM_BUDGET.maxLevel) {
+        animState.level++;
+        animState.slow = 0;
+      }
+    } else if (animState.cost < ANIM_BUDGET.fastMs) {
+      animState.slow = 0;
+      animState.fast++;
+      if (animState.fast >= ANIM_BUDGET.hold && animState.level > 0) {
+        animState.level--;
+        animState.fast = 0;
+      }
+    } else {
+      animState.slow = 0;
+      animState.fast = 0;
+    }
   }
 }
 

@@ -3,8 +3,8 @@
 Richiesta: aumentare la grafica e migliorare le performance del renderer.
 Il piano parte dalle misure fatte nel browser (1280×800) su una città di prova
 da 510 zone (`perf2`), a zoom 1 salvo dove indicato, e procede per punti: ogni
-punto si chiude con test, verifica visiva, commit e deploy. I punti 1 e 2 sono
-fatti; i punti 3–5 restano da fare.
+punto si chiude con test, verifica visiva, commit e deploy. I punti 1, 2 e 3
+sono fatti; i punti 4–5 restano da fare.
 
 ## Misure di partenza (prima del punto 1)
 
@@ -91,14 +91,51 @@ Cosa è cambiato in `src/components/iso.ts`:
 - Non è stato necessario lo sfondo in un canvas fuori schermo: il costo base
   resta sulle percentuali misurate e il margine è nei punti 3–4.
 
-## 3. Animazioni: budget adattivo — da fare
+## 3. Animazioni: budget adattivo — ✅ Fatto
 
-- `drawAnimations` costa 5–8 ms per frame: mantenere un budget di tempo per
-  frame (per esempio 12 ms) e, quando la scena è lenta, saltare le animazioni
-  non essenziali (legato alla preferenza «animazioni non essenziali») o
-  alternare i frame; riusare gradienti e tracciati; mettere un tetto alle
-  particelle attive. Obiettivo: nessun calo di fluibilità a 30 fps in città
-  piene.
+Cosa è cambiato in `src/components/anim.ts`:
+
+- **Budget adattivo** (`ANIM_BUDGET`: `slowMs` 6, `fastMs` 3,5, `hold` 6,
+  `maxLevel` 2; `animBudgetInfo()`, `resetAnimBudget()`): ogni chiamata di
+  `drawAnimations` misura il proprio tempo con una media mobile (0,8 vecchio +
+  0,2 nuovo). Dopo 6 frame lenti di fila si sale di livello; dopo 6 frame
+  veloci di fila si scende. **Livello 0**: tutto. **Livello 1**: si spengono
+  gli effetti non essenziali (ombre delle nuvole, fumo delle zone e degli
+  edifici, cantieri e polvere di fine cantiere, dirigibile, uccelli) anche se
+  la preferenza è accesa; i disastri restano. **Livello 2**: si saltano anche
+  onde e battigia, semafori, fontane, luci lampeggianti, riflessi sulle
+  vetrate, luci delle torri, aerei e particelle dei disastri. Auto, pedoni,
+  treni e barche restano sempre. Sopra i 3,5 ms e sotto i 6 ms il livello
+  resta quello che è (niente oscillazioni).
+- **Tabella dei tile visibili** (`worldIndexTable`): un `Int32Array` per
+  rotazione con l'indice del tile del mondo per ogni (R, C). I passaggi di
+  acqua, auto, semafori, pedoni, treni, binari, navi, fumo e luci non
+  chiamano più `unrotateTile` (un array a ogni tile, ~10.000 per frame);
+  `worldR` legge la tabella.
+- **Gradiente delle nuvole riusato**: un solo gradiente unitario (creato alla
+  prima chiamata) con `translate`/`scale`, invece di 5 gradienti radiali e 15
+  fermate a ogni frame.
+
+**Misure** (città di prova 900 zone con lago, 1280×800, mediana):
+
+| Voce | Prima | Dopo |
+| --- | --- | --- |
+| `drawAnimations` zoom 1 | 1,40 ms | 1,20 ms |
+| `drawAnimations` zoom 1 con effetti spenti (come il livello 1) | 1,00 ms | 0,80 ms |
+| `drawAnimations` zoom 2,2 | 0,80 ms | 0,60–0,80 ms |
+
+Chiamate di disegno per frame nel banco di prova di `scenecheck.js` (città
+con acqua, incroci, semafori, case, parco e centrale): **1542** al livello 0,
+**673** al livello 1 (−56%), **501** al livello 2 (−67%), con auto e pedoni
+sempre disegnati. Il budget adattivo è il vero rimedio per le città piene:
+quando i frame restano lenti, il costo delle animazioni scende circa di due
+terzi in pochi frame e risale appena la scena torna veloce.
+
+**Test**: in `scenecheck.js` quattro verifiche nuove «budget animazioni: …»
+(livello 0 disegna tutto; con frame lenti sale al livello 2; al livello 2
+restano auto e pedoni ma niente onde, semafori e uccelli; con frame veloci
+torna al livello 0 con gli effetti di nuovo presenti), con un contesto finto
+che ritarda ogni chiamata di 0,05 ms per simulare un frame lento.
 
 ## 4. Grafica: più qualità con la memoria liberata — da fare
 
@@ -119,12 +156,13 @@ Cosa è cambiato in `src/components/iso.ts`:
 - A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
   `scenecheck.js`, `run_app` e e2e live; riferimenti: punto 1 con 448 test
   motore e 160 verifiche `scenecheck.js`; punto 2 con 449 test motore e 163
-  verifiche `scenecheck.js`; e2e live 12/12.
+  verifiche `scenecheck.js`; punto 3 con 449 test motore e 167 verifiche
+  `scenecheck.js`; e2e live 12/12.
 
 ## Ordine
 
 1. Memoria e cache degli sprite ✅
 2. Scena: overlay e `drawScene` ✅
-3. Animazioni: budget adattivo
+3. Animazioni: budget adattivo ✅
 4. Grafica: più qualità con la memoria liberata
 5. Misure e regressione

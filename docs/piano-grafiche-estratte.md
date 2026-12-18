@@ -173,3 +173,13 @@ linea, closure fuori dai rami, grado delle strade senza `filter`), forme dei
 lotti (`lotCandidates`) in cache; costo dell'overlay «pol» circa dimezzato
 (~1,8 → ~0,7–1,0 ms), scheda `rendering.md`, test motore e scenecheck nuovi;
 punto 3 (budget delle animazioni) nel piano di performance.
+
+**Budget delle animazioni (punto 3 di `docs/piano-performance.md`)**: budget
+adattivo in `anim.ts` (media mobile del costo per frame; dopo 6 frame lenti si
+spengono prima gli effetti non essenziali e poi anche onde, semafori, fontane,
+luci e aerei, con auto e pedoni sempre presenti), tabella dei tile visibili per
+rotazione al posto di `unrotateTile` nei passaggi e gradiente delle nuvole
+riusato; chiamate di disegno per frame da 1542 a 673 (livello 1) e 501 (livello
+2) nel banco di prova, `drawAnimations` da 1,40 a 1,20 ms (0,80 ms con effetti
+spenti); scheda `rendering.md` e quattro verifiche scenecheck nuove; punto 4
+(più dettagli grafici con la memoria liberata) nel piano di performance.
