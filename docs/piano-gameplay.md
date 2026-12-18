@@ -35,7 +35,7 @@ commit e deploy.
 | Terreno (`terrain.md`) | ok | alza/abbassa/livella, alberi giganti, acque, editor pre-partita |
 | Finanze (`finance.md`) | ok | tasse, uscite, prestiti, ordinanze, accordi e termini come da scheda |
 | Trasporti (`transport.md`) | ok | costi, ponti, gallerie, metro, bus, on-ramp, usura, scioperi |
-| Pianificazione (`planning.md`) | **2 errori + 1 scheda da correggere** | punti 1, 2 e 4 |
+| Pianificazione (`planning.md`) | **2 errori corretti + 1 scheda da correggere** | punti 1 e 2 fatti, punto 4 da fare |
 | Ambiente (`environment.md`) | ok | rifiuti, discarica, riciclaggio, inquinamento acqua |
 | Pubblica sicurezza (`safety.md`) | ok | distretti, carceri, incendi, disastri, soccorsi, crop duster |
 | Vicini (`neighbors.md`) | ok | collegamenti, termini, firma e disdetta con penale |
@@ -70,17 +70,23 @@ problemi.
   e I densa: la strada e la de-zone tolgono le prime due dall'elenco, i loro
   livelli tornano 0, la terza resta; `simulate` non lascia posti fantasma).
 
-### 2. Settore industriale: livello 3 (impianto) — da fare
+### 2. Settore industriale: livello 3 (impianto) — ✅ Fatto
 
-- **Errore**: `promote` limita il contatore industriale a
-  `INDUSTRIAL_LEVELS - 1` (2): le zone industriali non arrivano mai al livello
-  3, quindi capacità 210 (scheda: «I fino a 3») e sprite dell'impianto
-  (livello 3) non si vedono mai; la crescita si ferma alle fabbriche.
+- **Errore**: `promote` limitava il contatore industriale a
+  `INDUSTRIAL_LEVELS - 1` (2): le zone industriali non arrivavano mai al
+  livello 3, quindi capacità 210 (scheda: «I fino a 3») e sprite dell'impianto
+  (livello 3) non si vedevano mai; la crescita si fermava alle fabbriche.
 - **Correzione**: `Math.min(INDUSTRIAL_LEVELS, ...)` nel ramo `code === 3`.
   Con la guardia di crescita attuale: industria a densità bassa e media fino
-  al livello 2, alta fino al livello 3 (impianto).
-- **Test**: caso motore che fa crescere un'area industriale ad alta densità
-  fino al livello 3 e verifica capacità 210.
+  al livello 2 (fabbriche, 85 posti), alta fino al livello 3 (impianto, 210
+  posti).
+- **Test**: caso motore «settore industriale: la densità alta arriva al
+  livello 3 (impianto, capacità 210)» (zona industriale densa con parchi
+  attorno: dopo 240 giorni le zone sono al livello 3, valore del quartiere
+  almeno 50).
+- **Verifica**: sonda delle densità dopo la correzione: R/C 2 (bassa), 3
+  (media), 4 (alta); I 2 (bassa e media), 3 (alta), 24 tile × 210 = 5.040
+  posti.
 
 ### 3. Minimappa: zone a densità media e alta — da fare
 
@@ -111,5 +117,6 @@ problemi.
 ## Verifiche
 
 A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
-`scenecheck.js` (se tocca il rendering), `run_app` e e2e live. Riferimenti
-attuali: 450 test motore, 172 verifiche `scenecheck.js`, e2e live 12/12.
+`scenecheck.js` (se tocca il rendering), `run_app` e e2e live. Riferimenti:
+punto 1 con 451 test motore; punto 2 con 452 test motore; 172 verifiche
+`scenecheck.js`; e2e live 12/12.

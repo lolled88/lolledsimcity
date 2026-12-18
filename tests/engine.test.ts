@@ -3295,6 +3295,29 @@ async function main() {
       dzRes.changed && zonesServed && lvlBefore === 0 && parkRes.changed && lvlAfter > 0 && lowLvl > 0,
       [lvlBefore, lvlAfter, lowLvl, dz.stats.powered, dz.stats.watered, parkRes]);
 
+    // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
+    const iz = new City('regione-test', 24, 17);
+    iz.funds = 800000;
+    const IA = findBuildable(iz, 26, 26);
+    const IR = snap(IA.r, 3) + 3, ICOL = snap(IA.c, 3) + 3;
+    const izOps: Op[] = [];
+    for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 5; dx++) izOps.push({ type: 'zone', zone: 'i', density: 2, row: IR + dy, col: ICOL + dx });
+    for (let dx = 0; dx <= 6; dx++) izOps.push({ type: 'road', row: IR + 2, col: ICOL + dx });
+    izOps.push({ type: 'tower', row: IR - 1, col: ICOL - 1 });
+    for (let dx = 0; dx <= 6; dx++) izOps.push({ type: 'wire', row: IR - 1, col: ICOL + dx });
+    izOps.push({ type: 'water', row: IR, col: ICOL + 6 });
+    for (let dx = 0; dx <= 6; dx++) izOps.push({ type: 'pipe', row: IR, col: ICOL + dx });
+    const izRes = iz.apply(izOps);
+    // parchi attorno: alzano il valore del quartiere (la densità alta vuole almeno 0,50)
+    for (let k = 0; k < 4; k++) iz.apply([{ type: 'large_park', row: snap(IA.r + 4, 2) + (k >> 1) * 4, col: snap(ICOL - 4, 2) + (k & 1) * 4 }]);
+    for (let d = 0; d < 240; d++) iz.simulate([], []);
+    const iLvls = [...iz.zoneTiles].filter((i) => iz.zoneOf(i) === 'i').map((i) => iz.levelOf(i));
+    const iMax = iLvls.length ? Math.max(...iLvls) : 0;
+    check('settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)',
+      izRes.changed && iLvls.length > 0 && iMax === 3 && capacityFor('i', 3) === 210 &&
+      iz.stats.landValue >= 50 && iz.stats.jobs > 0,
+      [iLvls, iz.stats.landValue, iz.stats.powered, iz.stats.watered, iz.stats.jobs]);
+
     // HEA: vita media con ospedale, EQ per età con scuole/college/biblioteche/musei, forza lavoro e attrattiva
     const mkZoneTown = (sx: number, sy: number) => {
       const c = new City('regione-test', sx, sy);

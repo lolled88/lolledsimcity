@@ -3721,7 +3721,8 @@ export class City {
 
   promote(i: number, code: number) {
     const before = this.levelOf(i);
-    if (code === 3) { this.levC[i] = Math.min(INDUSTRIAL_LEVELS - 1, this.levC[i] + 1); this.markZoneGrowth(i, before); return; }
+    // il settore industriale arriva al livello 3 (impianto): INDUSTRIAL_LEVELS è il livello massimo
+    if (code === 3) { this.levC[i] = Math.min(INDUSTRIAL_LEVELS, this.levC[i] + 1); this.markZoneGrowth(i, before); return; }
     if (this.levR[i] < 3) { this.levR[i]++; this.markZoneGrowth(i, before); return; }
     if (code === 1 && this.levC[i] > 0) { if (this.levB[i] < 1) this.levB[i] = 1; this.markZoneGrowth(i, before); return; }
     if (this.levC[i] < 3) { this.levC[i]++; this.markZoneGrowth(i, before); return; }
