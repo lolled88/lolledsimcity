@@ -1,4 +1,5 @@
 import { hash2i } from '@/game/rng';
+import { ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '@/game/renderSpec';
 import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '@/game/design';
 import type { ZoneType } from '@/game/types';
 
@@ -9,8 +10,8 @@ import type { ZoneType } from '@/game/types';
 // Scala base: mezza tile HA=32, HB=16 (tile 64×32).
 // ---------------------------------------------------------------------------
 
-export const HA = 32;
-export const HB = 16;
+export const HA = ISO.halfW;
+export const HB = ISO.halfH;
 
 export interface Sprite {
   canvas: HTMLCanvasElement;
@@ -71,11 +72,11 @@ function drawBox(
   opts: { top?: RGB | null; leftMul?: number; rightMul?: number } = {},
 ): number {
   const cyTop = cyBase - h;
-  const lm = opts.leftMul ?? 1.1;
-  const rm = opts.rightMul ?? 0.78;
+  const lm = opts.leftMul ?? LIGHT.leftMul;
+  const rm = opts.rightMul ?? LIGHT.rightMul;
   const gl = g.createLinearGradient(cx - ha, cyTop, cx, cyBase + hb);
   gl.addColorStop(0, css(shade(body, lm)));
-  gl.addColorStop(1, css(shade(body, lm * 0.84)));
+  gl.addColorStop(1, css(shade(body, lm * LIGHT.leftFalloff)));
   g.fillStyle = gl;
   quad(g, [[cx - ha, cyBase], [cx - ha, cyTop], [cx, cyTop + hb], [cx, cyBase + hb]]);
   g.fill();
@@ -91,26 +92,26 @@ function drawBox(
       const v = k / 4;
       const a = facePoint(0, cx, cyBase, ha, hb, h, 0, v);
       const b = facePoint(0, cx, cyBase, ha, hb, h, 1, v);
-      g.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      g.strokeStyle = `rgba(255, 255, 255, ${LIGHT.masonryLight})`;
       g.lineWidth = 0.8;
       linef(g, a, b);
       const c2 = facePoint(1, cx, cyBase, ha, hb, h, 0, v);
       const d2 = facePoint(1, cx, cyBase, ha, hb, h, 1, v);
-      g.strokeStyle = 'rgba(20, 24, 30, 0.14)';
+      g.strokeStyle = `rgba(20, 24, 30, ${LIGHT.masonryShade})`;
       linef(g, c2, d2);
     }
   }
   // cornice shadow under the roof and ambient occlusion at ground
-  g.strokeStyle = 'rgba(18, 14, 12, 0.32)';
+  g.strokeStyle = `rgba(18, 14, 12, ${LIGHT.corniceAlpha})`;
   g.lineWidth = Math.max(1, 1.8);
   linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, 0.025), facePoint(0, cx, cyBase, ha, hb, h, 1, 0.025));
   linef(g, facePoint(1, cx, cyBase, ha, hb, h, 0, 0.025), facePoint(1, cx, cyBase, ha, hb, h, 1, 0.025));
-  g.strokeStyle = 'rgba(12, 10, 8, 0.22)';
+  g.strokeStyle = `rgba(12, 10, 8, ${LIGHT.aoAlpha})`;
   g.lineWidth = Math.max(1, 1.4);
   linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, 1), facePoint(0, cx, cyBase, ha, hb, h, 1, 1));
   linef(g, facePoint(1, cx, cyBase, ha, hb, h, 0, 1), facePoint(1, cx, cyBase, ha, hb, h, 1, 1));
   if (opts.top !== null) {
-    g.fillStyle = css(opts.top ?? shade(body, 1.24));
+    g.fillStyle = css(opts.top ?? roofShade(body));
     diamond(g, cx, cyTop, ha, hb);
     g.fill();
   }
@@ -125,8 +126,9 @@ function linef(g: G, a: P, b: P) {
 }
 
 function shadowDiamond(g: G, dx: number, dy: number, ha: number, hb: number) {
-  g.fillStyle = 'rgba(8, 18, 32, 0.34)';
-  diamond(g, dx * 2.8, dy * 2.2, ha * 1.08, hb * 1.08);
+  const [ox, oy] = shadowOffset(dx, dy);
+  g.fillStyle = SHADOW.color;
+  diamond(g, ox, oy, ha * SHADOW.scale, hb * SHADOW.scale);
   g.fill();
 }
 
@@ -150,25 +152,25 @@ function windowGrid(
         const p2 = facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2);
         const p3 = facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc + wv / 2);
         const p4 = facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2);
-        const lit = hash2i(c + seed * 7 + side * 31, r * 13 + seed * 3, 73) < (opts.litChance ?? 0.32);
+        const lit = hash2i(c + seed * 7 + side * 31, r * 13 + seed * 3, 73) < (opts.litChance ?? LIGHT.windowLitChance);
         // frame
-        const ft = wt * 0.16, fv = wv * 0.16;
+        const ft = wt * LIGHT.windowFrameInset, fv = wv * LIGHT.windowFrameInset;
         quad(g, [
           facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc - wv / 2 - fv),
           facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc - wv / 2 - fv),
           facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc + wv / 2 + fv),
           facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc + wv / 2 + fv),
         ]);
-        g.fillStyle = side === 0 ? 'rgba(236, 228, 212, 0.55)' : 'rgba(96, 84, 72, 0.55)';
+        g.fillStyle = side === 0 ? LIGHT.windowFrameLight : LIGHT.windowFrameShade;
         g.fill();
         g.fillStyle = css(lit && opts.lit ? opts.lit : opts.dark);
         quad(g, [p1, p2, p3, p4]);
         g.fill();
         // sill and top shadow
-        g.strokeStyle = 'rgba(255, 250, 238, 0.35)';
+        g.strokeStyle = LIGHT.windowSill;
         g.lineWidth = 0.7;
         linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc + wv / 2 + fv + 0.4), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc + wv / 2 + fv + 0.4));
-        g.strokeStyle = 'rgba(20, 16, 14, 0.35)';
+        g.strokeStyle = LIGHT.windowTopShade;
         linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2));
       }
     }
@@ -198,26 +200,26 @@ function glassWall(
   top: RGB, bottom: RGB, floors: number, cols: number, seed = 1,
 ) {
   for (const side of [0, 1] as const) {
-    const mul = side === 0 ? 1 : 0.8;
+    const mul = side === 0 ? LIGHT.glassLeftMul : LIGHT.glassRightMul;
     const p0 = facePoint(side, cx, cyBase, ha, hb, h, 0, 0);
     const p1 = facePoint(side, cx, cyBase, ha, hb, h, 1, 0);
     const p2 = facePoint(side, cx, cyBase, ha, hb, h, 1, 1);
     const p3 = facePoint(side, cx, cyBase, ha, hb, h, 0, 1);
     const gr = g.createLinearGradient(0, cyBase - h, 0, cyBase);
-    gr.addColorStop(0, css(shade(mixc(top, [214, 238, 252], 0.3), mul)));
+    gr.addColorStop(0, css(shade(mixc(top, LIGHT.glassSky, 0.3), mul)));
     gr.addColorStop(0.55, css(shade(mixc(top, bottom, 0.55), mul)));
     gr.addColorStop(1, css(shade(bottom, mul)));
     g.fillStyle = gr;
     quad(g, [p0, p1, p2, p3]);
     g.fill();
     // sky reflection streaks
-    g.fillStyle = side === 0 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(230, 244, 255, 0.07)';
+    g.fillStyle = side === 0 ? LIGHT.glassReflectLeft : LIGHT.glassReflectRight;
     quad(g, [
       facePoint(side, cx, cyBase, ha, hb, h, 0.08, 0.05), facePoint(side, cx, cyBase, ha, hb, h, 0.34, 0.05),
       facePoint(side, cx, cyBase, ha, hb, h, 0.56, 0.46), facePoint(side, cx, cyBase, ha, hb, h, 0.3, 0.46),
     ]);
     g.fill();
-    g.fillStyle = 'rgba(20, 40, 60, 0.14)';
+    g.fillStyle = LIGHT.glassBand;
     quad(g, [
       facePoint(side, cx, cyBase, ha, hb, h, 0.0, 0.48), facePoint(side, cx, cyBase, ha, hb, h, 1.0, 0.48),
       facePoint(side, cx, cyBase, ha, hb, h, 1.0, 0.82), facePoint(side, cx, cyBase, ha, hb, h, 0.0, 0.82),
@@ -242,12 +244,12 @@ function glassWall(
     }
     for (let f = 0; f < floors; f++) {
       for (let c = 0; c < cols; c++) {
-        if (hash2i(c + seed * 5 + side * 17, f * 11 + seed, 61) > 0.14) continue;
+        if (hash2i(c + seed * 5 + side * 17, f * 11 + seed, 61) > LIGHT.glassLitChance) continue;
         const t0 = (c + 0.22) / cols;
         const t1 = (c + 0.78) / cols;
         const v0 = (f + 0.28) / floors;
         const v1 = (f + 0.74) / floors;
-        g.fillStyle = side === 0 ? 'rgba(255, 238, 176, 0.72)' : 'rgba(255, 232, 160, 0.45)';
+        g.fillStyle = side === 0 ? LIGHT.glassLitLeft : LIGHT.glassLitRight;
         quad(g, [
           facePoint(side, cx, cyBase, ha, hb, h, t0, v0), facePoint(side, cx, cyBase, ha, hb, h, t1, v0),
           facePoint(side, cx, cyBase, ha, hb, h, t1, v1), facePoint(side, cx, cyBase, ha, hb, h, t0, v1),
@@ -262,11 +264,11 @@ function roofTiles(g: G, pts: P[], roof: RGB, mul: number) {
   g.fillStyle = css(shade(roof, mul));
   quad(g, pts);
   g.fill();
-  g.strokeStyle = 'rgba(40, 24, 16, 0.18)';
+  g.strokeStyle = `rgba(${LIGHT.roofBandColor[0]}, ${LIGHT.roofBandColor[1]}, ${LIGHT.roofBandColor[2]}, ${LIGHT.roofBandAlpha})`;
   g.lineWidth = 0.7;
   const lerp = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  for (let k = 1; k <= 3; k++) {
-    const t = k / 4;
+  for (let k = 1; k < LIGHT.roofBands; k++) {
+    const t = k / LIGHT.roofBands;
     const a = lerp(pts[0], pts[3], t);
     const b = lerp(pts[1], pts[2], t);
     g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();

@@ -33,6 +33,7 @@ Regole comuni:
 | [scenario-script.md](scenario-script.md) | Scenari, obiettivi, script a comandi, libreria, contenuti | WP-10 | Fatto |
 | [exchange.md](exchange.md) | Exchange, tutorial guidato, glossario, FAQ, advisor Q&A | WP-11 | Fatto |
 | [assets-reference.md](assets-reference.md) | Riferimento delle grafiche estratte da SimCity 3000 (solo studio, nessun asset nel repo) | Fase 0 grafiche | Fatto |
+| [rendering.md](rendering.md) | Specifica visiva: griglia 2:1, luce, ombra, palette, finestre, LOD | Fase 1 grafiche | Fatto |
 
 ## Come si verifica
 

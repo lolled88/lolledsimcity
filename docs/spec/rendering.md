@@ -1,0 +1,106 @@
+# Specifica visiva del rendering procedurale
+
+## R — Riferimento
+`docs/spec/assets-reference.md` (Fase 0: censimento delle grafiche estratte, usato
+solo per proporzioni e toni), manuale SC3000 pp. 37–56 e 63–67 (terreno, zone,
+strade, edifici, vista dati), `docs/spec/ui.md` per l'interfaccia e
+`docs/spec/terrain.md` per il terreno.
+
+## Regole del manuale (riscritte con parole nostre)
+- **Griglia isometrica 2:1**: le tile sono rombi; un edificio occupa n×n tile e si
+  vede da 4 rotazioni. Nella scheda di riferimento i livelli di zoom sono a passi
+  di ×2 (tile larga 8, 16, 32 e 64 px).
+- **Luce da sinistra**: la faccia sinistra è illuminata, la destra in ombra, il
+  tetto è la faccia più chiara; l'ombra portata cade in basso a destra.
+- **Colori per materiale**: asfalto grigio neutro, prato e bosco verdi, acqua blu
+  (più chiara vicino a riva), sabbia e roccia chiare; ogni stagione cambia il
+  verde del prato.
+- **Animazioni**: traffico, pedoni, fumo, luci lampeggianti, bandiere, acqua. A
+  zoom basso i dettagli minuti si nascondono (LOD) e il traffico segue le
+  preferenze del giocatore.
+- **Convenzioni di disegno**: bordi e cornici, finestre con cornice e davanzale e
+  luci accese, tetti a falde o a terrazza, porte e insegne sulla facciata in
+  ombra, vetrate continue con riflessi del cielo per i grattacieli moderni.
+
+## Cosa c'è oggi (Fase 1) — `src/game/renderSpec.ts`
+Tutti i numeri della specifica stanno in un modulo puro (`renderSpec.ts`), usato
+da `sprites.ts`, `iso.ts` e `anim.ts`; `docs/spec/rendering.md` è la scheda di
+riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
+
+- **`ISO`** — `ratio` 2, `tileW` 64, `tileH` 32, `halfW` 32, `halfH` 16,
+  `refZoomWidths` [8, 16, 32, 64] (⅛, ¼, ½, 1 della scheda di riferimento),
+  `minZoom` 0,5, `maxZoom` 2,2, `elevStep` 7, `elevLevels` 10 (70 px di quota
+  massima allo zoom 1). `sprites.ts` esporta `HA`/`HB` da `ISO`; `iso.ts` esporta
+  `TW`/`TH`, `MIN_ZOOM`/`MAX_ZOOM` e i passi di quota da `ISO`.
+- **`LIGHT`** — faccia sinistra ×1,10, destra ×0,78, caduta del gradiente 0,84,
+  tetto ×1,24; muratura 0,08/0,14; cornice 0,32; occlusione a terra 0,22.
+  Finestre: cornice interna 0,16, cornice chiara `rgba(236, 228, 212, 0.55)`,
+  cornice scura `rgba(96, 84, 72, 0.55)`, davanzale `rgba(255, 250, 238, 0.35)`,
+  ombra alta `rgba(20, 16, 14, 0.35)`, luci accese 0,32. Vetrate: sinistra ×1,
+  destra ×0,8, cielo [214, 238, 252], riflessi 0,12/0,07, banda 0,14, luci
+  accese 0,14. Tetti: 4 bande, riga `rgba(40, 24, 16, 0.18)`.
+- **`SHADOW`** — `rgba(8, 18, 32, 0.34)`, offset ×2,8 e ×2,2, scala 1,08; usato da
+  `shadowDiamond` in `sprites.ts` (tutte le ombre portate degli sprite).
+- **`LOD`** — auto 0,5 e pedoni 0,75 (valori di base delle preferenze
+  `trafficZoom`/`pedZoom`), semafori 0,75, barche 0,7, cantieri 0,6, doppio
+  pedone 0,8; `anim.ts` usa queste soglie.
+- **`PALETTE`** (ancore nostre) — prato [96, 156, 84], bosco [42, 92, 56], roccia
+  [150, 146, 138], neve [230, 238, 246], sabbia [224, 206, 160], terra
+  [124, 100, 72], asfalto [74, 78, 84], marciapiede [202, 196, 184], cordolo
+  [158, 152, 140], massicciata [122, 102, 80], roccia scura/chiara
+  [120, 116, 110] / [140, 136, 128], riva [214, 196, 150], acqua profonda/media/
+  bassa [24, 66, 116] / [38, 92, 148] / [60, 124, 174], fiume [44, 104, 162] /
+  [66, 134, 190] / [94, 162, 210]; `iso.ts` (`terrainPalette`) le usa per rampe,
+  acqua, asfalto, marciapiedi, roccia e sabbia.
+- **`MIX`** — stagione sul prato 0,34, bosco sul prato 0,72, terra sul prato 0,62.
+- **`REFERENCE_AVERAGES`** — medie della scheda di riferimento (asfalto
+  `#777672`, prato `#729955`, acqua `#0895a9`, tetti `#7f7e70`, facciate
+  `#706a5d`): solo per confronto, non sono colori da copiare.
+- **Helper puri** — `clampRgb`, `shadeRgb`, `mixRgb`, `faceMul`, `faceShade`,
+  `roofShade`, `seasonGrassRgb`, `shadowOffset`, `hexToRgb`, `alphaOf`,
+  `luminance`.
+
+## Confronto con la scheda di riferimento
+| Elemento | Riferimento (Fase 0) | Nostro ancoraggio | Regola |
+| --- | --- | --- | --- |
+| Griglia e tile | larghezza 64 px ricorrente; zoom 8/16/32/64 px ×2 | tile 64×32, zoom camera 0,5–2,2 | 2:1; a 0,5 la tile è 32×16 (livello ½) |
+| Edifici | h/w mediana 0,75 (p90 1,49) | altezze procedurali (`buildingRise`) | torri più alte che larghe; tetto ×1,24, faccia destra ×0,78 |
+| Asfalto | `#777672` (grigio neutro chiaro) | `#4a4e54` (neutral, R≈G≈B) | più scuro del riferimento per staccare marciapiedi e segnaletica |
+| Prato | `#729955` | `#609c54` | verde più saturo; tinta stagionale mescolata a 0,34 |
+| Bosco | (verde scuro) | `#2a5c38` | mescolato al prato a 0,72 |
+| Acqua | `#0895a9` (ciano chiaro) | `#184274` → `#266094` → `#3c7cae` | blu profondo con riva più chiara; fiume più chiaro |
+| Tetti e facciate | `#7f7e70`, `#706a5d` | colori del materiale dell'edificio | tetto `shade(body, 1,24)`, faccia sinistra ×1,10, destra ×0,78 |
+| Ombra | (non misurata) | `rgba(8, 18, 32, 0.34)` | in basso a destra, scala 1,08, sempre dentro il canvas dello sprite |
+
+## Casi limite
+- Zoom sotto le soglie LOD: niente cantieri (< 0,6), niente barche (< 0,7),
+  niente semafori (< 0,75); auto e pedoni seguono `prefs.trafficZoom`/`pedZoom`;
+  il doppio pedone compare da 0,8 in su.
+- Zoom ai limiti: `clampCamera` tiene 0,5–2,2; a 0,5 la tile effettiva è 32×16,
+  a 2,2 è 140,8×70,4.
+- Colori: `shadeRgb` può superare 255 → `clampRgb`/`css` limitano; `mixRgb`
+  limita `t` a 0..1; con la grafica "classica" `seasonColor()` è [0, 0, 0] e il
+  prato resta quello base.
+- Ombra: gli offset sono in unità sprite (le chiamate passano già frazioni della
+  larghezza/altezza) e restano dentro il margine dello sprite; l'ombra non copre
+  le facciate.
+- Quota: 10 livelli × 7 px = 70 px allo zoom 1; le viste ruotate usano la stessa
+  geometria e gli stessi colori.
+- Nessun asset esterno: ogni pixel nasce da primitive canvas (rettangoli, poligoni,
+  ellissi, gradienti) con colori calcolati dai parametri della specifica.
+
+## Test
+`tests/engine.test.ts`: «rendering: griglia 2:1, tile 64×32, metà tile 32×16 e
+zoom 0,5–2,2», «rendering: luce da sinistra (1,10), ombra a destra (0,78), tetto
+più chiaro (1,24)», «rendering: ombra portata trasparente in basso a destra e
+cornici delle finestre», «rendering: soglie LOD in ordine e preferenze di base
+allineate», «rendering: palette ancora (asfalto neutro, prato e bosco verdi, acqua
+blu, roccia e neve chiare)», «rendering: stagioni mescolate al prato (forza 0,34),
+terra e bosco, colori limitati 0..255», «rendering: medie di riferimento
+leggibili e distinte dagli ancoraggi nostri».
+`scenecheck.js`: 6 verifiche «specifica: …» (griglia/tile/metà tile, zoom e
+livelli ×2, luce e ombra, soglie LOD, sprite con ombra, cornici e davanzale,
+palette ancora), oltre alle verifiche esistenti su strade, sprite, zone, lotti,
+animazioni, disastri, architetto e sostituzione.
+Verifica visiva: la scena in città resta identica (stessi colori e forme già
+verificati in `scenecheck.js`).

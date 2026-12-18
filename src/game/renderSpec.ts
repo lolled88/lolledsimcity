@@ -1,0 +1,195 @@
+// ---------------------------------------------------------------------------
+// Specifica visiva (Fase 1 del piano grafiche, docs/spec/rendering.md): regole
+// originali nostre per il rendering procedurale — griglia isometrica 2:1, tile
+// 64×32, luce e ombra, palette ancora, finestre e tetti, soglie LOD. I numeri di
+// riferimento (medie della scheda assets-reference.md) servono solo a scegliere
+// proporzioni e toni: nessun asset originale viene usato o copiato.
+// ---------------------------------------------------------------------------
+
+export type Rgb = [number, number, number];
+
+/** Geometria isometrica: griglia 2:1, tile 64×32 allo zoom 1. */
+export const ISO = {
+  /** rapporto della griglia (larghezza : altezza = 2 : 1) */
+  ratio: 2,
+  /** tile allo zoom 1 (px logici) */
+  tileW: 64,
+  tileH: 32,
+  /** mezza tile (base dello sprite) */
+  halfW: 32,
+  halfH: 16,
+  /** livelli di zoom della scheda di riferimento (larghezza in px): ⅛, ¼, ½, 1 */
+  refZoomWidths: [8, 16, 32, 64] as const,
+  /** zoom della camera: dal livello ½ (tile 32×16) a 2,2 */
+  minZoom: 0.5,
+  maxZoom: 2.2,
+  /** quota del terreno: un passo per livello (px allo zoom 1) */
+  elevStep: 7,
+  elevLevels: 10,
+} as const;
+
+/** Luce: la faccia sinistra è illuminata, la destra in ombra, il tetto più chiaro di entrambe. */
+export const LIGHT = {
+  leftMul: 1.1,
+  rightMul: 0.78,
+  /** caduta del gradiente della faccia sinistra (stop inferiore = leftMul × caduta) */
+  leftFalloff: 0.84,
+  roofMul: 1.24,
+  /** muratura: righe chiare sulla faccia illuminata, scure sull'ombra */
+  masonryLight: 0.08,
+  masonryShade: 0.14,
+  /** cornice sotto il tetto e occlusione ambientale a terra */
+  corniceAlpha: 0.32,
+  aoAlpha: 0.22,
+  /** finestre: cornice chiara/scura, davanzale, ombra in alto e luci accese */
+  windowFrameLight: 'rgba(236, 228, 212, 0.55)',
+  windowFrameShade: 'rgba(96, 84, 72, 0.55)',
+  windowSill: 'rgba(255, 250, 238, 0.35)',
+  windowTopShade: 'rgba(20, 16, 14, 0.35)',
+  windowFrameInset: 0.16,
+  /** probabilità (da hash deterministico) di una finestra accesa */
+  windowLitChance: 0.32,
+  /** vetrate continue dei grattacieli moderni: riflesso del cielo e luci accese */
+  glassLeftMul: 1,
+  glassRightMul: 0.8,
+  glassSky: [214, 238, 252] as Rgb,
+  glassReflectLeft: 'rgba(255, 255, 255, 0.12)',
+  glassReflectRight: 'rgba(230, 244, 255, 0.07)',
+  glassBand: 'rgba(20, 40, 60, 0.14)',
+  glassLitLeft: 'rgba(255, 238, 176, 0.72)',
+  glassLitRight: 'rgba(255, 232, 160, 0.45)',
+  glassLitChance: 0.14,
+  /** tegole del tetto: bande e riga scura */
+  roofBandAlpha: 0.18,
+  roofBandColor: [40, 24, 16] as Rgb,
+  roofBands: 4,
+} as const;
+
+/** Ombra portata: sempre in basso a destra, azzurro scuro trasparente. */
+export const SHADOW = {
+  color: 'rgba(8, 18, 32, 0.34)',
+  offsetX: 2.8,
+  offsetY: 2.2,
+  scale: 1.08,
+} as const;
+
+/** Soglie LOD (zoom della camera): sotto la soglia l'elemento non si disegna. */
+export const LOD = {
+  /** traffico e pedoni di base (preferenze: trafficZoom, pedZoom) */
+  carsDefault: 0.5,
+  pedsDefault: 0.75,
+  /** semafori agli incroci */
+  trafficLightsZoom: 0.75,
+  /** barche vicino a porti e coste */
+  boatsZoom: 0.7,
+  /** cantieri (edifici e zone in crescita) */
+  constructionZoom: 0.6,
+  /** doppio pedone per fascia di attività */
+  extraPedZoom: 0.8,
+} as const;
+
+/** Palette ancora del terreno e delle reti (valori nostri, derivati). */
+export const PALETTE = {
+  grass: [96, 156, 84] as Rgb,
+  forest: [42, 92, 56] as Rgb,
+  rock: [150, 146, 138] as Rgb,
+  snow: [230, 238, 246] as Rgb,
+  sand: [224, 206, 160] as Rgb,
+  dirt: [124, 100, 72] as Rgb,
+  asphalt: [74, 78, 84] as Rgb,
+  sidewalk: [202, 196, 184] as Rgb,
+  curb: [158, 152, 140] as Rgb,
+  railBallast: [122, 102, 80] as Rgb,
+  rockDark: [120, 116, 110] as Rgb,
+  rockLight: [140, 136, 128] as Rgb,
+  sandBank: [214, 196, 150] as Rgb,
+  waterDeep: [24, 66, 116] as Rgb,
+  waterMid: [38, 92, 148] as Rgb,
+  waterShallow: [60, 124, 174] as Rgb,
+  riverDeep: [44, 104, 162] as Rgb,
+  riverMid: [66, 134, 190] as Rgb,
+  riverShallow: [94, 162, 210] as Rgb,
+} as const;
+
+/** Forza delle mescolanze di palette (0 = colore base, 1 = tinta piena). */
+export const MIX = {
+  /** prato: quanto il colore della stagione entra nel verde base */
+  seasonGrass: 0.34,
+  /** bosco: quanto il verde scuro entra nel prato */
+  forest: 0.72,
+  /** terra: quanto la terra entra nel prato */
+  dirt: 0.62,
+} as const;
+
+/**
+ * Medie della scheda di riferimento (docs/spec/assets-reference.md): solo per
+ * confronto tra i nostri toni e quelli osservati, non sono colori da copiare.
+ */
+export const REFERENCE_AVERAGES = {
+  asphalt: '#777672',
+  grass: '#729955',
+  water: '#0895a9',
+  roofs: '#7f7e70',
+  facades: '#706a5d',
+} as const;
+
+const clamp255 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+
+/** Colore RGB con i canali nei limiti 0..255. */
+export function clampRgb(c: Rgb): Rgb {
+  return [clamp255(c[0]), clamp255(c[1]), clamp255(c[2])];
+}
+
+/** Moltiplica un colore per un fattore di luce (shade). */
+export function shadeRgb(c: Rgb, f: number): Rgb {
+  return [c[0] * f, c[1] * f, c[2] * f];
+}
+
+/** Mescola due colori: t = 0 è `a`, t = 1 è `b`. */
+export function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  const k = Math.max(0, Math.min(1, t));
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+/** Moltiplicatore di luce per faccia: 0 = sinistra (illuminata), 1 = destra (ombra). */
+export function faceMul(side: 0 | 1): number {
+  return side === 0 ? LIGHT.leftMul : LIGHT.rightMul;
+}
+
+export function faceShade(c: Rgb, side: 0 | 1): Rgb {
+  return shadeRgb(c, faceMul(side));
+}
+
+/** Tetto: la faccia superiore è la più chiara. */
+export function roofShade(c: Rgb): Rgb {
+  return shadeRgb(c, LIGHT.roofMul);
+}
+
+/** Verde del prato con la tinta stagionale (forza MIX.seasonGrass). */
+export function seasonGrassRgb(season: Rgb): Rgb {
+  return mixRgb(PALETTE.grass, season, MIX.seasonGrass);
+}
+
+/** Offset dell'ombra portata per uno sprite (dx, dy in unità sprite → px). */
+export function shadowOffset(dx: number, dy: number): [number, number] {
+  return [dx * SHADOW.offsetX, dy * SHADOW.offsetY];
+}
+
+/** Hex #rrggbb → RGB, oppure null se non valido. */
+export function hexToRgb(hex: string): Rgb | null {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Canale alpha di un colore `rgba(r, g, b, a)`; 1 per `rgb(...)`. */
+export function alphaOf(color: string): number {
+  const m = /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)$/.exec(color.trim());
+  return m ? Number(m[1]) : 1;
+}
+
+/** Luminanza percepita 0..255 di un colore RGB. */
+export function luminance(c: Rgb): number {
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}

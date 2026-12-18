@@ -8,6 +8,7 @@ import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
 import { BALANCE } from '@/game/balance';
+import { LOD } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Animazioni sopra il render statico: fumo delle ciminiere, auto sulle strade,
@@ -250,7 +251,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
         if (share <= 0) continue;
         const roll = hash2i(c, r, 211 + dir[0] * 7 + dir[1] * 13);
         if (roll > share) continue;
-        const count = roll < share * 0.24 && zoom >= 0.8 ? 2 : 1;
+        const count = roll < share * 0.24 && zoom >= LOD.extraPedZoom ? 2 : 1;
         for (let k = 0; k < count; k++) {
           const seed = hash2i(c + k * 31, r + k * 17, 223 + dir[0] * 5 + dir[1] * 9);
           const speed = 0.16 + seed * 0.12;
@@ -274,7 +275,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== semafori agli incroci
-  if (zoom >= 0.75) {
+  if (zoom >= LOD.trafficLightsZoom) {
     for (let s = sMin; s <= sMax; s++) {
       for (let d = dMax; d >= dMin; d--) {
         if (((s + d) & 1) !== 0) continue;
@@ -448,7 +449,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const [r, c] = unrotateTile(rot, R, C);
       const t = tiles[r * MAP_W + c];
       if (t !== T.WATER && t !== T.RIVER) continue;
-      if (zoom < 0.7) continue;
+      if (zoom < LOD.boatsZoom) continue;
       const port = nearPort(r, c);
       const coast = !port && t === T.WATER && nearCoast(r, c, 3);
       if (!port && !coast) continue; // niente barche in mezzo al mare aperto
@@ -520,7 +521,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   }
 
   // ============================================================== cantieri in corso
-  if (fx && zoom >= 0.6) for (const b of city.buildings.values()) {
+  if (fx && zoom >= LOD.constructionZoom) for (const b of city.buildings.values()) {
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
@@ -538,7 +539,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     constructionFx(ctx, sx, cyBase, bw, bh, maxH * prog, maxH, zoom, time, hash2i(c, r, 401));
   }
   // cantieri delle zone (lotti in crescita)
-  if (fx && zoom >= 0.6) for (const [o, stamp] of city.zoneStamps) {
+  if (fx && zoom >= LOD.constructionZoom) for (const [o, stamp] of city.zoneStamps) {
     const r = Math.floor(o / MAP_W);
     const c = o % MAP_W;
     if (!inView(r, c)) continue;

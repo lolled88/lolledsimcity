@@ -14,6 +14,7 @@ import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
+import { ISO, MIX, PALETTE } from '@/game/renderSpec';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -21,12 +22,12 @@ import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSpr
 // pre-renderizzati (edifici, zone, reti) ordinati per profondità.
 // ---------------------------------------------------------------------------
 
-export const TW = HA * 2;
-export const TH = HB * 2;
-export const MIN_ZOOM = 0.5;
-export const MAX_ZOOM = 2.2;
-const ELEV_STEP = 7;
-const ELEV_LEVELS = 10;
+export const TW = ISO.tileW;
+export const TH = ISO.tileH;
+export const MIN_ZOOM = ISO.minZoom;
+export const MAX_ZOOM = ISO.maxZoom;
+const ELEV_STEP = ISO.elevStep;
+const ELEV_LEVELS = ISO.elevLevels;
 
 export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'rciR' | 'rciC' | 'rciI' | 'net' | 'aura' | 'crime' | 'dens' | 'power' | 'flam' | 'water' | 'zones';
 
@@ -163,47 +164,47 @@ export function screenToTile(
 
 function terrainPalette(season: [number, number, number]) {
   const s: RGB = [season[0], season[1], season[2]];
-  const grassBase = mix([96, 156, 84], s, 0.34);
-  const dirt = mix(grassBase, [124, 100, 72], 0.62);
+  const grassBase = mix(PALETTE.grass, s, MIX.seasonGrass);
+  const dirt = mix(grassBase, PALETTE.dirt, MIX.dirt);
   const ramp = (base: RGB) => Array.from({ length: 12 }, (_, k) => css(scale(base, 0.93 + k * 0.013)));
   return {
     grassRamp: ramp(grassBase),
-    forestRamp: ramp(mix(grassBase, [42, 92, 56], 0.72)),
-    rockRamp: ramp([150, 146, 138]),
-    snowRamp: ramp([230, 238, 246]),
-    sandRamp: ramp([224, 206, 160]),
+    forestRamp: ramp(mix(grassBase, PALETTE.forest, MIX.forest)),
+    rockRamp: ramp(PALETTE.rock),
+    snowRamp: ramp(PALETTE.snow),
+    sandRamp: ramp(PALETTE.sand),
     /** acqua liscia: colore continuo tra profondo e chiaro, più chiaro vicino alla riva */
     waterStyle: (r: number, c: number, nearLand: boolean, river: boolean): string => {
       // colore continuo su larga scala: niente mosaico di tile, solo onde morbide
       const t = 0.5 + 0.10 * Math.sin(r * 0.045 + c * 0.03) + 0.08 * Math.sin(c * 0.038 - r * 0.026 + 1.7) +
         0.05 * Math.sin((r + c) * 0.021 + 0.6);
-      const deep: RGB = river ? [44, 104, 162] : [24, 66, 116];
-      const mid: RGB = river ? [66, 134, 190] : [38, 92, 148];
-      const shal: RGB = river ? [94, 162, 210] : [60, 124, 174];
+      const deep: RGB = river ? PALETTE.riverDeep : PALETTE.waterDeep;
+      const mid: RGB = river ? PALETTE.riverMid : PALETTE.waterMid;
+      const shal: RGB = river ? PALETTE.riverShallow : PALETTE.waterShallow;
       let col = mix(deep, mid, Math.max(0, Math.min(1, t)));
       if (nearLand) col = mix(col, shal, 0.55);
       return css(col);
     },
-    asphalt: css([74, 78, 84]),
-    asphaltRampL: css(scale([74, 78, 84], 0.92)),
-    asphaltRampR: css(scale([74, 78, 84], 0.78)),
-    sidewalk: css([202, 196, 184]),
-    sidewalkWallL: css(scale([202, 196, 184], 0.84)),
-    sidewalkWallR: css(scale([202, 196, 184], 0.68)),
-    retainL: css(scale([158, 152, 140], 0.88)),
-    retainR: css(scale([158, 152, 140], 0.7)),
-    curb: css([158, 152, 140]),
-    railBallast: css([122, 102, 80]),
+    asphalt: css(PALETTE.asphalt),
+    asphaltRampL: css(scale(PALETTE.asphalt, 0.92)),
+    asphaltRampR: css(scale(PALETTE.asphalt, 0.78)),
+    sidewalk: css(PALETTE.sidewalk),
+    sidewalkWallL: css(scale(PALETTE.sidewalk, 0.84)),
+    sidewalkWallR: css(scale(PALETTE.sidewalk, 0.68)),
+    retainL: css(scale(PALETTE.curb, 0.88)),
+    retainR: css(scale(PALETTE.curb, 0.7)),
+    curb: css(PALETTE.curb),
+    railBallast: css(PALETTE.railBallast),
     dirtLeft: css(scale(dirt, 0.95)),
     grassSlopeL: css(scale(mix(grassBase, [124, 172, 96], 0.4), 0.96)),
     grassSlopeR: css(scale(mix(grassBase, [110, 158, 84], 0.4), 0.78)),
-    rockLeftDark: css(scale([120, 116, 110], 0.86)),
-    rockRightDark: css(scale([120, 116, 110], 0.68)),
+    rockLeftDark: css(scale(PALETTE.rockDark, 0.86)),
+    rockRightDark: css(scale(PALETTE.rockDark, 0.68)),
     dirtRight: css(scale(dirt, 0.74)),
-    rockLeft: css(scale([140, 136, 128], 0.92)),
-    rockRight: css(scale([140, 136, 128], 0.72)),
-    sandLeft: css(scale([214, 196, 150], 0.95)),
-    sandRight: css(scale([214, 196, 150], 0.76)),
+    rockLeft: css(scale(PALETTE.rockLight, 0.92)),
+    rockRight: css(scale(PALETTE.rockLight, 0.72)),
+    sandLeft: css(scale(PALETTE.sandBank, 0.95)),
+    sandRight: css(scale(PALETTE.sandBank, 0.76)),
   };
 }
 

@@ -66,6 +66,8 @@ Non è obiettivo di questo piano spedire asset originali nel repository, nel bun
 **T** — `scenecheck.js` (rendering) + verifica visiva.
 **D** — test verdi, commit.
 
+**Stato** — ✅ Fatto: `src/game/renderSpec.ts` (ISO con griglia 2:1, tile 64×32, metà tile 32×16, livelli di riferimento 8/16/32/64 px, zoom 0,5–2,2, quota 7×10; LIGHT con luce da sinistra ×1,10, destra ×0,78, tetto ×1,24, cornici e finestre; SHADOW con colore, offset e scala; LOD con soglie cantieri/barche/semafori/pedoni; PALETTE con 19 ancore; MIX con stagione 0,34, bosco 0,72, terra 0,62; REFERENCE_AVERAGES per confronto; helper puri) e uso in `sprites.ts` (drawBox, shadowDiamond, windowGrid, glassWall, roofTiles), `iso.ts` (TW/TH, zoom, quota, terrainPalette, acqua, asfalto, marciapiedi, roccia, sabbia) e `anim.ts` (semafori, barche, cantieri, doppio pedone); scheda `docs/spec/rendering.md` con regole, confronto con la scheda di riferimento, casi limite e test; 7 test motore «rendering: …» e 6 verifiche scenecheck «specifica: …»; rendering invariato (scenecheck verde).
+
 ### Fase 2 — Miglioramento procedurale degli edifici e del paesaggio
 
 **R** — Fase 0/1.
@@ -135,8 +137,8 @@ Fase 4 è indipendente e opzionale; va fatta solo dopo Fase 1 e con revisione le
 
 ## 7. Prossimo passo consigliato
 
-La **Fase 0** è fatta (`docs/spec/assets-reference.md`, `tools/analyze_sc3k_manifest.py`).
-Il passo successivo è la **Fase 1**: scrivere `docs/spec/rendering.md` con le regole originali
-nostre (griglia isometrica 2:1, tile base, altezza per livello, ombra, palette procedurale per
-zona/livello, variazioni stagionali, animazioni, LOD) partendo dai numeri della scheda di
-riferimento, senza copiare asset.
+Fase 0 e Fase 1 sono fatte (`docs/spec/assets-reference.md`, `docs/spec/rendering.md`,
+`src/game/renderSpec.ts`). Il passo successivo è la **Fase 2**: migliorare in modo
+incrementale, un tipo per commit e solo con primitive procedurali, edifici di zona per livello,
+strade, paesaggio, effetti, veicoli e pedoni seguendo le regole di `rendering.md`; ogni passo
+con `scenecheck.js` e verifica visiva.

@@ -39,6 +39,10 @@ import {
   validateExchangeUpload,
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
+import {
+  ISO, LIGHT, LOD, MIX, PALETTE, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
+} from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import {
   DESIGN_MATERIALS, blockAt, cleanDesign, designKey, designLevelsUsed, emptyDesign, paintBlocks, resizeDesign,
@@ -4739,6 +4743,74 @@ async function main() {
       cbClean.ok && cbClean.value?.size === 3 && cbClean.value?.height === 130 && cbClean.value?.cost === 0 &&
       cbClean.value?.color === '#c8c0b0' && !cleanCustomBuilding({ ...tower, name: 'X' }).ok,
       cbClean);
+  }
+
+
+  // ------------------------------------ specifica visiva (Fase 1 piano grafiche)
+  {
+    const ladder = ISO.refZoomWidths;
+    check('rendering: griglia 2:1, tile 64×32, metà tile 32×16 e zoom 0,5–2,2',
+      ISO.ratio === 2 && ISO.tileW === 64 && ISO.tileH === 32 && ISO.halfW === 32 && ISO.halfH === 16 &&
+      ISO.tileW === ISO.tileH * ISO.ratio && ISO.halfW === ISO.tileW / 2 && ISO.halfH === ISO.tileH / 2 &&
+      ISO.minZoom === 0.5 && ISO.maxZoom === 2.2 && ISO.elevStep === 7 && ISO.elevLevels === 10 &&
+      ladder.length === 4 && ladder[0] === 8 && ladder[3] === ISO.tileW &&
+      ladder.every((w, i, a) => i === 0 || w === a[i - 1] * 2),
+      [ISO, ladder]);
+    const base: Rgb = [120, 120, 120];
+    check('rendering: luce da sinistra (1,10), ombra a destra (0,78), tetto più chiaro (1,24)',
+      faceMul(0) === LIGHT.leftMul && faceMul(1) === LIGHT.rightMul &&
+      luminance(faceShade(base, 0)) > luminance(base) && luminance(faceShade(base, 1)) < luminance(base) &&
+      luminance(roofShade(base)) > luminance(faceShade(base, 0)) &&
+      LIGHT.leftMul * LIGHT.leftFalloff < LIGHT.leftMul &&
+      Math.abs(shadeRgb(base, faceMul(0))[0] - 132) < 1e-9 && Math.abs(shadeRgb(base, faceMul(1))[0] - 93.6) < 1e-6,
+      [faceShade(base, 0), faceShade(base, 1), roofShade(base)]);
+    const [sx, sy] = shadowOffset(10, 2);
+    check('rendering: ombra portata trasparente in basso a destra e cornici delle finestre',
+      sx === 28 && Math.abs(sy - 4.4) < 1e-9 && SHADOW.scale === 1.08 &&
+      alphaOf(SHADOW.color) === 0.34 && alphaOf(LIGHT.windowFrameLight) === 0.55 && alphaOf(LIGHT.windowFrameShade) === 0.55 &&
+      alphaOf(LIGHT.windowSill) === 0.35 && alphaOf('rgb(1,2,3)') === 1 &&
+      LIGHT.windowFrameInset > 0 && LIGHT.windowFrameInset < 0.3 &&
+      LIGHT.windowLitChance > 0.1 && LIGHT.windowLitChance < 0.6 &&
+      LIGHT.glassLitChance > 0 && LIGHT.glassLitChance < LIGHT.windowLitChance &&
+      LIGHT.glassLeftMul > LIGHT.glassRightMul && LIGHT.roofBands === 4,
+      [sx, sy, alphaOf(SHADOW.color), alphaOf(LIGHT.windowFrameLight)]);
+    check('rendering: soglie LOD in ordine e preferenze di base allineate',
+      LOD.constructionZoom === 0.6 && LOD.boatsZoom === 0.7 && LOD.trafficLightsZoom === 0.75 && LOD.extraPedZoom === 0.8 &&
+      LOD.carsDefault === DEFAULT_PREFS.trafficZoom && LOD.pedsDefault === DEFAULT_PREFS.pedZoom &&
+      LOD.carsDefault < LOD.constructionZoom && LOD.constructionZoom < LOD.boatsZoom &&
+      LOD.boatsZoom <= LOD.trafficLightsZoom && LOD.trafficLightsZoom < LOD.extraPedZoom && LOD.extraPedZoom <= 1,
+      [LOD, DEFAULT_PREFS.trafficZoom, DEFAULT_PREFS.pedZoom]);
+    check('rendering: palette ancora (asfalto neutro, prato e bosco verdi, acqua blu, roccia e neve chiare)',
+      Math.abs(PALETTE.asphalt[1] - PALETTE.asphalt[2]) <= 8 && PALETTE.asphalt[0] < PALETTE.asphalt[2] &&
+      luminance(PALETTE.grass) > luminance(PALETTE.forest) &&
+      PALETTE.grass[1] > PALETTE.grass[0] && PALETTE.grass[1] > PALETTE.grass[2] &&
+      PALETTE.waterDeep[2] > PALETTE.waterDeep[1] && PALETTE.waterDeep[1] > PALETTE.waterDeep[0] &&
+      luminance(PALETTE.waterShallow) > luminance(PALETTE.waterMid) && luminance(PALETTE.waterMid) > luminance(PALETTE.waterDeep) &&
+      PALETTE.riverShallow[2] > PALETTE.riverDeep[2] &&
+      luminance(PALETTE.snow) > luminance(PALETTE.rock) && luminance(PALETTE.rock) > luminance(PALETTE.asphalt) &&
+      luminance(PALETTE.sidewalk) > luminance(PALETTE.asphalt) &&
+      luminance(PALETTE.sand) > luminance(PALETTE.sandBank) && luminance(PALETTE.dirt) < luminance(PALETTE.sand),
+      [PALETTE.asphalt, PALETTE.grass, PALETTE.waterDeep, PALETTE.waterShallow, PALETTE.snow, PALETTE.rock]);
+    const sg = seasonGrassRgb([0, 0, 0]);
+    const sw = seasonGrassRgb([255, 255, 255]);
+    check('rendering: stagioni mescolate al prato (forza 0,34), terra e bosco, colori limitati 0..255',
+      MIX.seasonGrass === 0.34 && MIX.forest === 0.72 && MIX.dirt === 0.62 &&
+      sg[0] < PALETTE.grass[0] && sw[0] > PALETTE.grass[0] &&
+      Math.abs(sg[0] - mixRgb(PALETTE.grass, [0, 0, 0], MIX.seasonGrass)[0]) < 1e-6 &&
+      clampRgb([-20, 300, 128.6]).join(',') === '0,255,129' &&
+      mixRgb([0, 0, 0], [200, 100, 50], 0.5).join(',') === '100,50,25' &&
+      mixRgb([0, 0, 0], [200, 100, 50], 2).join(',') === '200,100,50' &&
+      mixRgb([0, 0, 0], [10, 10, 10], -1).join(',') === '0,0,0',
+      [sg, sw, clampRgb([-20, 300, 128.6])]);
+    check('rendering: medie di riferimento leggibili e distinte dagli ancoraggi nostri',
+      hexToRgb(REFERENCE_AVERAGES.asphalt)?.join(',') === '119,118,114' &&
+      hexToRgb(REFERENCE_AVERAGES.grass)?.join(',') === '114,153,85' &&
+      hexToRgb(REFERENCE_AVERAGES.water)?.join(',') === '8,149,169' &&
+      hexToRgb(REFERENCE_AVERAGES.roofs)?.[0] === 127 && hexToRgb(REFERENCE_AVERAGES.facades)?.[0] === 112 &&
+      hexToRgb('#abc') === null && hexToRgb('nope') === null && hexToRgb(' #777672 ')?.join(',') === '119,118,114' &&
+      luminance(hexToRgb(REFERENCE_AVERAGES.asphalt) ?? [0, 0, 0]) > luminance(PALETTE.asphalt) &&
+      luminance(hexToRgb(REFERENCE_AVERAGES.grass) ?? [0, 0, 0]) > luminance(PALETTE.forest),
+      REFERENCE_AVERAGES);
   }
 
   if (failures) {
