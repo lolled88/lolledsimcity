@@ -25,6 +25,7 @@ Regole comuni:
 | [planning.md](planning.md) | Zone R/C/I, densità, zone speciali, valore del terreno, domanda | WP-05 | Fatto |
 | [environment.md](environment.md) | Inquinamento aria/acqua, rifiuti, discarica, riciclaggio, termovalorizzazione | WP-04 | Fatto |
 | [safety.md](safety.md) | Polizia, vigili del fuoco, carceri, incendi, disastri, soccorsi | WP-07 | Fatto |
+| [neighbors.md](neighbors.md) | Vicini, Meet, petizioni, Impact Analysis, Rewards & Opportunities | WP-09 | Fatto |
 | [hea.md](hea.md) | Salute, istruzione, EQ per età, aspettativa di vita, forza lavoro, aura, approvazione | WP-05 | Fatto |
 | [utilities.md](utilities.md) | Energia, acqua, tubi, pompe, trattamento, dissalazione, centrali e usura | WP-04 | Fatto |
 | [ui.md](ui.md) | Barra info, ticker, query, layer, mappe dati, snapshot | WP-06 | Fatto |

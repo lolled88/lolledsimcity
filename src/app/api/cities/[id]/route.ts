@@ -3,7 +3,8 @@ import { query, dbErrorMessage, hasDb } from '@/lib/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import type { CityState } from '@/game/persist';
-import type { CityConnection, ConnectionDir } from '@/game/city';
+import type { CityConnection, ConnectionDir, DealMode, DealResource } from '@/game/city';
+import { hasConnection } from '@/game/neighbors';
 import { SECTOR_W, SECTOR_H } from '@/game/constants';
 import { plotOf, plotsAdjacent } from '@/lib/plots';
 
@@ -57,15 +58,44 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const nearPlots = near.rows.map((n) => ({ ...n, plot: plotOf(n) }));
     // vicini di lato: i lotti (anche grandi o rettangolari) che condividono il confine
     const adjacent = nearPlots.filter((n) => plotsAdjacent(mine, n.plot));
-    const neighbors: CityNeighbor[] = adjacent.map((n) => ({
-      id: n.id,
-      name: n.name,
-      sector_x: n.sector_x,
-      sector_y: n.sector_y,
-      plot_w: n.plot.w,
-      plot_h: n.plot.h,
-      lastFlow: (n.last_flow as CityNeighbor['lastFlow']) ?? null,
-    }));
+    // WP-09: collegamenti al confine per risorsa e contratti attivi di ogni vicino
+    const myConns: Pick<CityConnection, 'kind' | 'neighborX' | 'neighborY'>[] = [];
+    if (Array.isArray(row.state?.connections)) {
+      for (const c of row.state.connections as Partial<CityConnection>[]) {
+        if (!c || typeof c !== 'object') continue;
+        if (c.kind !== 'road' && c.kind !== 'wire' && c.kind !== 'pipe') continue;
+        if (!Number.isFinite(c.neighborX) || !Number.isFinite(c.neighborY)) continue;
+        myConns.push({ kind: c.kind, neighborX: Number(c.neighborX), neighborY: Number(c.neighborY) });
+      }
+    }
+    const myContracts = Array.isArray(row.state?.contracts) ? (row.state.contracts as Partial<{
+      neighborX: number; neighborY: number; resource: DealResource; mode: DealMode; daysLeft: number;
+    }>[]) : [];
+    const neighbors: CityNeighbor[] = adjacent.map((n) => {
+      const ref = { sx: n.sector_x, sy: n.sector_y, plotW: n.plot.w, plotH: n.plot.h };
+      const deals = myContracts
+        .filter((d) => d && Number(d.neighborX) === n.sector_x && Number(d.neighborY) === n.sector_y &&
+          (d.resource === 'power' || d.resource === 'water' || d.resource === 'garbage') &&
+          (d.mode === 'sell' || d.mode === 'buy'))
+        .map((d) => ({
+          resource: d.resource as DealResource, mode: d.mode as DealMode, daysLeft: Math.max(1, Math.round(Number(d.daysLeft ?? 1))),
+        }));
+      return {
+        id: n.id,
+        name: n.name,
+        sector_x: n.sector_x,
+        sector_y: n.sector_y,
+        plot_w: n.plot.w,
+        plot_h: n.plot.h,
+        lastFlow: (n.last_flow as CityNeighbor['lastFlow']) ?? null,
+        connections: {
+          power: hasConnection(myConns, 'power', ref, false),
+          water: hasConnection(myConns, 'water', ref, false),
+          garbage: hasConnection(myConns, 'garbage', ref, false),
+        },
+        deals,
+      };
+    });
 
     // collegamenti in arrivo: le città vicine che hanno accettato un collegamento
     // verso questo lotto. Il pezzo di rete entra dal confine e prende il nome.

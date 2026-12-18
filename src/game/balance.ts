@@ -477,6 +477,8 @@ export const BALANCE = {
     contractSell: { power: { cap: 240, rate: 0.1 }, water: { cap: 220, rate: 0.07 }, garbage: 45 },
     contractBuy: { power: 90, water: 55, garbage: 40 },
     cancelDealFee: 300,
+    /** termini degli accordi con i vicini (WP-09): giorni tra gli aggiornamenti, quota del vicino e soglie dei rifiuti */
+    neighborTerms: { refreshDays: 30, neighborShare: 0.5, garbageSellBelow: 50, garbageBuyAbove: 70 },
     /** entrata giornaliera di ogni business deal (casinò, prigione) */
     businessDealDaily: 40,
     /** prestiti (WP-04): tasso annuo, mesi, rata massima sui ricavi, prestiti attivi massimi */

@@ -792,6 +792,7 @@ async function main() {
     const d2 = new City('regione-test', 6, 6);
     d1.funds = 50000;
     d2.funds = 50000;
+    d1.connect('E', 'wire', { id: 'n', name: 'Neighbor', sx: 7, sy: 6 }, [{ row: 100, col: MAP_W - 1 }]);
     check('accordi: firma di un contratto di vendita energia',
       d1.signDeal({ id: 'n', name: 'Neighbor', sx: 7, sy: 6 }, 'power', 'sell') &&
       d1.contracts.length === 1 && d1.contracts[0].daysLeft === DEAL_DAYS);
@@ -805,6 +806,7 @@ async function main() {
       d1.contracts.length === 1 && d1.contracts[0].daysLeft === DEAL_DAYS);
     const w1 = new City('regione-test', 6, 7);
     const w2 = new City('regione-test', 6, 7);
+    w1.connect('N', 'pipe', { id: 'w', name: 'Water Town', sx: 5, sy: 7 }, [{ row: 0, col: 100 }]);
     w1.signDeal({ id: 'w', name: 'Water Town', sx: 5, sy: 7 }, 'water', 'buy');
     w1.simulate([], []);
     w2.simulate([], []);
@@ -818,11 +820,16 @@ async function main() {
       w1.contracts.length === 0 && w1.dialogs.includes('deal_expired'), [w1.contracts.length, w1.dialogs]);
     const c1 = new City('regione-test', 6, 8);
     c1.funds = 5000;
+    c1.connect('E', 'road', { sx: 7, sy: 8 }, [{ row: 100, col: MAP_W - 1 }]);
     c1.signDeal({ sx: 7, sy: 8 }, 'garbage', 'sell');
     const okCancel = c1.cancelDeal(7, 8, 'garbage');
     check('accordi: annullare un contratto applica la penale',
       okCancel && c1.contracts.length === 0 && c1.funds === 4700, [c1.funds]);
     const maxC = new City('regione-test', 6, 9);
+    for (let k = 0; k < 3; k++) {
+      maxC.connect('E', 'wire', { sx: k, sy: 9 }, [{ row: 100, col: MAP_W - 1 }]);
+      maxC.connect('E', 'pipe', { sx: k, sy: 9 }, [{ row: 100, col: MAP_W - 1 }]);
+    }
     let signed = 0;
     for (let k = 0; k < 3; k++) {
       for (const res of ['power', 'water'] as const) {
@@ -4044,6 +4051,122 @@ async function main() {
       back8.replacementFor('stadium')?.id === svId &&
       backBad.replacements.get('stadium') === svId && !backBad.replacements.has('hospital'),
       [svAdd, svRep, bCb?.design?.blocks.length, bCb?.architect, back8.replacements.size, back8.activeCustom, backBad.replacements.size]);
+  }
+
+  // ------------------------------------------- WP-09: vicini, accordi, petizioni e advisor
+  {
+    // collegamenti per risorsa: energia → linea, acqua → tubo, rifiuti → strada; senza collegamento niente contratto
+    const nc = new City('regione-test', 29, 1);
+    nc.funds = 500000;
+    const nbRef = { id: 'nb', name: 'Twin Town', sx: 30, sy: 1, plotW: 1, plotH: 1 };
+    const wireTile = { row: 100, col: MAP_W - 1 };
+    const noneConn = !nc.connectionFor('power', nbRef) && !nc.connectionFor('water', nbRef) && !nc.connectionFor('garbage', nbRef) &&
+      !nc.signDeal(nbRef, 'power', 'sell');
+    nc.connect('E', 'wire', nbRef, [wireTile]);
+    const wireConn = nc.connectionFor('power', nbRef) && !nc.connectionFor('water', nbRef) && !nc.connectionFor('garbage', nbRef) &&
+      nc.signDeal(nbRef, 'power', 'sell') && !nc.signDeal(nbRef, 'water', 'sell') && nc.contracts.length === 1;
+    nc.connect('E', 'pipe', nbRef, [wireTile]);
+    const pipeConn = nc.connectionFor('water', nbRef) && nc.signDeal(nbRef, 'water', 'buy') && nc.contracts.length === 2;
+    const noGarbageYet = !nc.signDeal(nbRef, 'garbage', 'sell');
+    nc.connect('E', 'road', nbRef, [wireTile]);
+    const roadConn = nc.connectionFor('garbage', nbRef) && nc.signDeal(nbRef, 'garbage', 'sell') && nc.contracts.length === 3;
+    check('vicini: energia con linea elettrica, acqua con tubo, rifiuti con strada; senza collegamento niente contratto',
+      noneConn && wireConn && pipeConn && noGarbageYet && roadConn,
+      [noneConn, wireConn, pipeConn, noGarbageYet, roadConn, nc.contracts.length]);
+
+    // porto o aeroporto attivo: la strada al confine collega tutte le risorse
+    const pc9 = new City('regione-test', 29, 2);
+    pc9.funds = 500000;
+    const PA9 = findBuildable(pc9, 14, 16);
+    const paR = snap(PA9.r, 2) + 2, paC = snap(PA9.c, 2) + 2;
+    const airOps: Op[] = [];
+    for (let dy = 0; dy <= 2; dy++) for (let dx = 0; dx <= 4; dx++) airOps.push({ type: 'special', kind: 'airport', row: paR + dy, col: paC + dx });
+    const airRes = pc9.apply(airOps);
+    const portBld = pc9.apply([{ type: 'tower', row: paR - 2, col: paC }, { type: 'water', row: paR - 2, col: paC + 4 }]);
+    const nbPort = { name: 'Port Town', sx: 30, sy: 2 };
+    pc9.connect('E', 'road', nbPort, [{ row: 100, col: MAP_W - 1 }]);
+    const portOk = pc9.activePort();
+    const portConn = pc9.connectionFor('power', nbPort) && pc9.connectionFor('water', nbPort) &&
+      pc9.connectionFor('garbage', nbPort) && pc9.signDeal(nbPort, 'power', 'sell');
+    check('vicini: porto o aeroporto attivo, la strada al confine collega tutte le risorse',
+      airRes.changed && portBld.changed && portOk && portConn && pc9.specialAreas().some((a) => a.kind === 'airport'),
+      [airRes, portBld, portOk, portConn, pc9.specialAreas().map((a) => a.kind)]);
+
+    // termini: si vende l'eccedenza, si compra la carenza; il vicino bisognoso alza quantità e prezzo
+    const tm = new City('regione-test', 29, 3);
+    tm.funds = 500000;
+    tm.generated = 5;
+    tm.dealsSince = 0;
+    tm.lastFlow = { ...tm.lastFlow, power: 180, water: -40 };
+    const tPower = tm.dealTerms('power');
+    const tPowerNeed = tm.dealTerms('power', { power: -120, water: 0 });
+    const tWater = tm.dealTerms('water');
+    const tWaterNeed = tm.dealTerms('water', { power: 0, water: 80 });
+    tm.garbage = 20;
+    const tGarSell = tm.dealTerms('garbage');
+    tm.garbage = 85;
+    const tGarBuy = tm.dealTerms('garbage');
+    tm.garbage = 60;
+    const tGarNone = tm.dealTerms('garbage');
+    check('termini degli accordi: si vende l\'eccedenza, si compra la carenza, il vicino bisognoso alza quantità e prezzo',
+      tPower.mode === 'sell' && tPower.amount === 180 && tPower.price === 18 && tPower.refreshIn === 25 &&
+      tPowerNeed.mode === 'sell' && tPowerNeed.amount === 240 && tPowerNeed.price === 30 &&
+      tWater.mode === 'buy' && tWater.amount === 160 && tWater.price === -55 &&
+      tWaterNeed.mode === 'buy' && tWaterNeed.price === -41 &&
+      tGarSell.mode === 'sell' && tGarSell.amount === 12 && tGarSell.price === 45 &&
+      tGarBuy.mode === 'buy' && tGarBuy.price === -40 && tGarNone.mode === 'none' && tGarNone.price === 0,
+      [tPower, tPowerNeed, tWater, tWaterNeed, tGarSell, tGarBuy, tGarNone]);
+
+    // Impact Analysis, Dismiss Petitioner e Rewards & Opportunities
+    const ia = new City('regione-test', 29, 4);
+    ia.funds = 50000;
+    ia.stats.income = 400;
+    ia.stats.approval = 55;
+    ia.stats.population = 3500;
+    ia.stats.aura = 65;
+    ia.garbage = 80;
+    ia.generated = BALANCE.rules.offerFrom + 1;
+    ia.knobs[0] = 70;
+    ia.dialogs = ['petition', 'offer'];
+    const pet = ia.impactAnalysis('petition');
+    const off = ia.impactAnalysis('offer');
+    const gar = ia.impactAnalysis('garbage');
+    const newsIa = ia.impactAnalysis('news');
+    const petFin = pet.find((l) => l.role === 'Finance');
+    const petApp = pet.find((l) => l.role === 'Health & Education');
+    const offFin = off.find((l) => l.role === 'Finance');
+    const garEnv = gar.find((l) => l.role === 'Environment');
+    const apprBefore = ia.stats.approval;
+    const dism = ia.dismissPetitioner();
+    const dism2 = ia.dismissPetitioner();
+    const rw = ia.rewards();
+    const rwOffer = rw.find((r) => r.id === 'offer');
+    const rwCash = rw.find((r) => r.id === 'gift_cash');
+    const rwGarbage = rw.find((r) => r.id === 'garbage');
+    const rwArco = rw.find((r) => r.id === 'gift_arco');
+    const rwCasino = rw.find((r) => r.id === 'casino');
+    const rwPrison = rw.find((r) => r.id === 'prison');
+    const rwPet = rw.find((r) => r.id === 'petition');
+    check('Impact Analysis, Dismiss Petitioner e Rewards & Opportunities',
+      pet.length === 7 && !!petFin && petFin.delta < 0 && petFin.metric === 'Income' &&
+      !!petApp && petApp.delta === 4 && !!offFin && offFin.delta === 5000 && offFin.metric === 'Funds' &&
+      !!garEnv && garEnv.delta === 2 && newsIa.every((l) => l.delta === 0) &&
+      dism && !dism2 && !ia.dialogs.includes('petition') && ia.dialogs.includes('offer') && ia.stats.approval === apprBefore &&
+      rw.length === 9 && !!rwOffer && rwOffer.available && rwOffer.pending &&
+      !!rwCash && rwCash.available && !rwCash.pending && !!rwGarbage && rwGarbage.available &&
+      !!rwArco && rwArco.available && !!rwCasino && rwCasino.available && !!rwPrison && !rwPrison.available &&
+      !!rwPet && rwPet.available && !rwPet.pending,
+      [petFin, petApp, offFin, garEnv, dism, dism2, rwOffer, rwCash, rwGarbage, rwArco, rwCasino, rwPrison, rwPet]);
+
+    // ticker: voce breve dell'advisor più urgente e notizia di riserva
+    const tipCity = new City('regione-test', 29, 5);
+    tipCity.stats.traffic = 80;
+    const tip = tipCity.newsTicker();
+    const freshTicker = new City('regione-test', 29, 6).newsTicker();
+    check('ticker: voce breve dell\'advisor più urgente e notizia di riserva',
+      tip.kind === 'info' && tip.priority === 1 && /Transport advisor/i.test(tip.text) &&
+      freshTicker.kind === 'info' && freshTicker.priority === 1 && freshTicker.text === 'Metropolis 3000 — city news',
+      [tip, freshTicker]);
   }
 
   if (failures) {

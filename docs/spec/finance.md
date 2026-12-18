@@ -23,7 +23,12 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   stipendio giornaliero.
 - **Accordi con i vicini** (cap. 25): vendita o acquisto di energia, acqua e
   rifiuti; durata 2 anni; si incassa l'eccedenza prodotta, si paga la capacità
-  comprata; penale per disdetta.
+  comprata; penale per disdetta. Ogni risorsa vuole il suo **collegamento al
+  confine** (WP-09): linea elettrica per l'energia, tubo per l'acqua, strada
+  (anche superstrada, rotaia o porto) per i rifiuti; un porto o un aeroporto
+  attivo rende la strada un collegamento globale. I termini si aggiornano ogni
+  30 giorni e salgono se il vicino ha bisogno di ciò che vendi (o ha ciò che
+  compri).
 
 ## Numeri nostri (`BALANCE.finance`, `BALANCE.rules`)
 | Voce | Valore |
@@ -35,6 +40,11 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Accordi con i vicini | vendita energia `min(300, eccedenza) × 0,12`; vendita acqua `eccedenza × 0,08`; rifiuti venduti 85; acquisto energia 160, acqua 70, rifiuti 95 |
 | Contratti (2 anni) | vendita energia `min(240, eccedenza) × 0,10 × rate`; acqua `min(220, eccedenza) × 0,07 × rate`; rifiuti 45; acquisto 90 / 55 / 40 |
 | Penale disdetta | 300 § (`cancelDealFee`) |
+| Collegamenti (WP-09) | energia → `wire`, acqua → `pipe`, rifiuti → `road`; porto o aeroporto attivo (zona servita da corrente e acqua su metà dei tile) → la strada al confine vale per tutte le risorse |
+| Termini degli accordi (WP-09) | energia: vendi `min(240, eccedenza) × 0,10` §/giorno, compri +200 di capacità a −90 §/giorno; acqua: vendi `min(220, eccedenza) × 0,07`, compri +160 a −55 §/giorno; rifiuti: sotto 50% vendi a +45 §/giorno, sopra 70% compri a −40 §/giorno (altrimenti nessun accordo) |
+| Vicino bisognoso | quota 0,5: quantità ×1,5 (fino al tetto) se gli serve ciò che vendi, prezzo ×1,25; se ha ciò che compri, costo ×0,75 |
+| Aggiornamento termini | ogni 30 giorni (`neighborTerms.refreshDays`), `refreshIn` = giorni al prossimo aggiornamento |
+| API accordi | `POST /api/cities/[id]/deals` con `{ neighborX, neighborY, resource, mode: 'sell' | 'buy' | 'terminate' }`: 400 se manca il collegamento per la risorsa, 404 se il vicino non è di bordo, 404 se non c'è il contratto da chiudere; `GET /api/cities/[id]` riporta per ogni vicino `connections: { power, water, garbage }` e `deals` |
 | Prestiti | 1.000–50.000 §, tasso 6% annuo, 120 mesi, rata ≤ 25% dei ricavi, massimo 3 prestiti; rata ogni 4 giorni (un mese) |
 | Proiezione di fine anno | `(entrate − uscite) × 4 giorni al mese × (12 − mese)` |
 | Business deals | `40 §/giorno × business` (casinò e prigione) |
@@ -51,6 +61,15 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Rinegoziazione: proposta se ci sono accordi attivi, dopo 730 giorni
   dall'ultimo accordo e a `generated % 240 === 30`.
 - Disdetta di un contratto inesistente: nessun addebito.
+- WP-09: senza il collegamento giusto `signDeal` restituisce false e non crea
+  il contratto (la finestra Neighbors e il Budget mostrano «Needs a … connection»);
+  con un porto o un aeroporto attivo basta la strada al confine.
+- `POST /api/cities/[id]/deals`: risorsa o modo non validi → 400; vicino non
+  adiacente o non trovato → 404; collegamento mancante → 400 con il nome del
+  collegamento; 7º contratto → 400; chiusura di un contratto inesistente → 404;
+  l'utente di un'altra città non può firmare (404).
+- Termini: eccedenza ≤ 0,5 o carenza ≥ −0,5 → `mode: 'none'`; rifiuti tra 50 e
+  70% → nessun accordo; il tetto di quantità è 240 (energia) e 220 (acqua).
 - Prestito fuori misura (meno di 1.000 o più di 50.000 §), quarto prestito o
   rata oltre il 25% delle entrate: rifiutato con un messaggio, i fondi non
   cambiano.
@@ -69,3 +88,9 @@ contratto lo rinnova», «accordi: comprare acqua aggiunge capacità e costa»,
 un contratto applica la penale», «accordi: massimo 6 contratti attivi», «accordi:
 i contratti restano nel salvataggio», «auto budget: il bilancio si apre solo se i
 fondi sono negativi», test su `ROAD_INFO`/`BALANCE` e sul catalogo.
+In WP-09: «vicini: energia con linea elettrica, acqua con tubo, rifiuti con
+strada; senza collegamento niente contratto», «vicini: porto o aeroporto
+attivo, la strada al confine collega tutte le risorse», «termini degli accordi:
+si vende l'eccedenza, si compra la carenza, il vicino bisognoso alza quantità e
+prezzo». In e2e: «vicini e accordi: deal via API con collegamento presente o
+assente».

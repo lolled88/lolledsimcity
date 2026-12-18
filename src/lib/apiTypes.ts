@@ -1,4 +1,4 @@
-import type { CityConnection, CityFlows } from '@/game/city';
+import type { CityConnection, CityFlows, DealMode, DealResource } from '@/game/city';
 import type { CityState } from '@/game/persist';
 
 export interface AuthUser {
@@ -47,6 +47,10 @@ export interface CityNeighbor {
   plot_w?: number;
   plot_h?: number;
   lastFlow: CityFlows | null;
+  /** collegamento al confine per risorsa con questo vicino (WP-09) */
+  connections?: { power: boolean; water: boolean; garbage: boolean };
+  /** contratti attivi con questo vicino (WP-09) */
+  deals?: { resource: DealResource; mode: DealMode; daysLeft: number }[];
 }
 
 export interface CityPayload {

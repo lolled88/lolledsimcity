@@ -668,3 +668,82 @@ test('Building Architect Plus: progetto a blocchi, lista attiva e sostituzione r
   assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });
+
+test('vicini e accordi: deal via API con collegamento presente o assente', async () => {
+  const c = new Client();
+  const email = `e2e-deals-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Deals E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Deals E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const pair = adjPair(geom.json.lots);
+  assert.ok(pair, 'trovata una coppia di lotti adiacenti');
+  const A = pair.a;
+  const B = pair.b;
+  const bd = borderInfo(pair);
+  const ca = await c.post(`/api/regions/${regionId}/cities`, { name: 'Alfa', sector_x: A.x, sector_y: A.y, plot_w: A.w, plot_h: A.h });
+  assert.equal(ca.status, 200);
+  const cityId = ca.json.city.id;
+  const cb = await c.post(`/api/regions/${regionId}/cities`, { name: 'Beta', sector_x: B.x, sector_y: B.y });
+  assert.equal(cb.status, 200);
+  const data = Buffer.from('mappa con accordi').toString('base64');
+  // solo strada al confine: i rifiuti si possono trattare, energia e acqua no
+  const roadState = {
+    ...baseFlow, version: 7,
+    connections: [{ dir: bd.dirA, kind: 'road', neighborX: B.x, neighborY: B.y, tiles: [bd.tileA] }],
+    contracts: [],
+  };
+  assert.equal((await c.put(`/api/cities/${cityId}`, { data, state: roadState })).status, 200);
+  const nbRoad = await c.get(`/api/cities/${cityId}`);
+  const nRoad = nbRoad.json.neighbors.find((n) => n.sector_x === B.x && n.sector_y === B.y);
+  assert.deepEqual(nRoad.connections, { power: false, water: false, garbage: true });
+  assert.deepEqual(nRoad.deals, []);
+  const noPower = await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'power', mode: 'sell' });
+  assert.equal(noPower.status, 400);
+  assert.match(noPower.json.error, /power line/i);
+  const noWater = await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'water', mode: 'buy' });
+  assert.equal(noWater.status, 400);
+  assert.match(noWater.json.error, /water pipe/i);
+  const garOk = await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'garbage', mode: 'sell' });
+  assert.equal(garOk.status, 200);
+  assert.equal(garOk.json.ok, true);
+  assert.equal(garOk.json.deal.resource, 'garbage');
+  assert.equal(garOk.json.deal.mode, 'sell');
+  assert.equal(garOk.json.deal.daysLeft, 96);
+  // aggiungo linea elettrica e tubo: ora passano energia e acqua
+  const wiredState = {
+    ...roadState,
+    connections: [
+      ...roadState.connections,
+      { dir: bd.dirA, kind: 'wire', neighborX: B.x, neighborY: B.y, tiles: [bd.tileA] },
+      { dir: bd.dirA, kind: 'pipe', neighborX: B.x, neighborY: B.y, tiles: [bd.tileA] },
+    ],
+  };
+  assert.equal((await c.put(`/api/cities/${cityId}`, { data, state: wiredState })).status, 200);
+  const wired = await c.get(`/api/cities/${cityId}`);
+  assert.deepEqual(wired.json.neighbors.find((n) => n.sector_x === B.x).connections, { power: true, water: true, garbage: true });
+  const powOk = await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'power', mode: 'sell' });
+  assert.equal(powOk.status, 200);
+  const watOk = await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'water', mode: 'buy' });
+  assert.equal(watOk.status, 200);
+  assert.equal((await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'garbage', mode: 'sell' })).status, 200);
+  const afterDeals = await c.get(`/api/cities/${cityId}`);
+  assert.equal(afterDeals.json.state.contracts.length, 3);
+  assert.equal(afterDeals.json.neighbors.find((n) => n.sector_x === B.x).deals.length, 3);
+  // chiusura con penale di 300 §
+  const fundsBefore = afterDeals.json.state.funds;
+  const term = await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'power', mode: 'terminate' });
+  assert.equal(term.status, 200);
+  assert.equal(term.json.fee, 300);
+  const afterTerm = await c.get(`/api/cities/${cityId}`);
+  assert.equal(afterTerm.json.state.contracts.length, 2);
+  assert.equal(afterTerm.json.state.funds, Math.max(0, fundsBefore - 300));
+  // risorsa non valida, vicino inesistente e permessi di un altro utente
+  assert.equal((await c.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'oil', mode: 'sell' })).status, 400);
+  assert.equal((await c.post(`/api/cities/${cityId}/deals`, { neighborX: 63, neighborY: 63, resource: 'power', mode: 'sell' })).status, 404);
+  const other = new Client();
+  assert.equal((await other.post('/api/auth/register', { name: 'Altro deals', email: `e2e-deals-alt-${uid}@example.com`, password: 'password123' })).status, 200);
+  assert.equal((await other.post(`/api/cities/${cityId}/deals`, { neighborX: B.x, neighborY: B.y, resource: 'power', mode: 'sell' })).status, 404);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});

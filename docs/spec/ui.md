@@ -102,6 +102,25 @@ pp. 63-65; View Data pp. 65-67.
   mostra gli originali in mappa; la Query riporta `Replaced by: nome (#id)`;
   City Options ha la sezione **User-Made Buildings** con le caselle della
   lista attiva e **Use all**.
+- **Neighbors** (WP-09): pulsante **🤝 Neighbors** nella barra in basso; la
+  finestra elenca i vicini con nome, settore, popolazione e posti di lavoro,
+  i tre collegamenti (✓/— energia, acqua, rifiuti), i termini dell'accordo
+  (vendita/acquisto, quantità e §/giorno), i contratti attivi con mesi
+  rimasti, **Sell**/**Buy** (spenti senza collegamento), **Terminate
+  (−300 §)** e **Meet with neighbor**.
+- **Meet** (WP-09): finestra `🤝 Meet with <vicino>` con i 7 advisor in alto
+  e tre schede — **News Topics** (notizie brevi), **Briefings** (testo
+  dell'advisor e numeri chiave), **Ordinances** (regolamenti del ruolo con
+  −/+ del 10%).
+- **Dialogo con Impact Analysis e Dismiss** (WP-09): nel dialogo il pulsante
+  **📊 Impact Analysis** apre le 7 stime `Advisor · voce prima → dopo (Δ)` con
+  il testo; per la petizione c'è anche **Dismiss** (chiude senza rispondere,
+  senza effetti); il ticker mostra una voce breve dell'advisor più urgente
+  quando non ci sono notizie.
+- **Rewards & opportunities** (WP-09): pulsante **🏆 Rewards & opportunities**
+  in City data; la finestra elenca i 9 premi/proposte con stato **Waiting**
+  (in attesa), **Available** (condizioni soddisfatte) o **Locked** e **Open**
+  per aprire il dialogo in attesa.
 - Overlay disponibili: `none`, `net`, `lv`, `pol` (inquinamento), `tr` (traffico),
   `rci`, `rciR`, `rciC`, `rciI`, `aura`, `crime`, `dens` (densità), `power`
   (corrente), `flam` (infiammabilità), `water` (inquinamento acqua), `zones`.
@@ -234,3 +253,6 @@ disastro in corso, dialoghi nuovi e contatori restano nel salvataggio».
 In WP-08: «architetto a blocchi» in `scenecheck.js` per sprite del progetto e
 sostituzione con Peek-a-boo; in e2e: «Building Architect Plus: progetto a
 blocchi, lista attiva e sostituzione restano nel salvataggio».
+In WP-09: finestra Neighbors, Meet e Rewards & opportunities, Impact Analysis
+e Dismiss nel dialogo, voce breve dell'advisor nel ticker (test motore
+dedicati, vedi `neighbors.md`).

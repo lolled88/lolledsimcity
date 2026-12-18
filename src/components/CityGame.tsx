@@ -23,6 +23,7 @@ import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySav
 import { T } from '@/game/terrain';
 import { SCENARIOS, DAYS_PER_MONTH, type ScenarioGoal } from '@/game/scenarios';
 import { decodeShare, encodeScenarioShare } from '@/game/share';
+import { DEAL_CONNECTION_LABEL, DEAL_LABEL } from '@/game/neighbors';
 import Architect from './Architect';
 import GameIcon from './GameIcon';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
@@ -321,6 +322,79 @@ const ADVISORS: { name: string; role: string }[] = [
   { name: 'Elena Gialli', role: 'Utilities' },
 ];
 
+/** Ordinanze (knob 13..31) di ogni advisor: il Meet mostra quelle del ruolo (WP-09). */
+const ORDINANCE_ROLES: Record<string, number[]> = {
+  Finance: [26, 27],
+  Transport: [20, 30],
+  Environment: [13, 17, 18, 22, 23, 24, 28],
+  Planning: [14, 15, 19, 25, 31],
+  Safety: [16],
+  'Health & Education': [21],
+  Utilities: [29],
+};
+
+/** Meet · News Topics (WP-09): notizie brevi dell'advisor scelto. */
+function advisorTopics(role: string, s: CityStats, city: City): string[] {
+  const out: string[] = [];
+  switch (role) {
+    case 'Finance':
+      out.push(`Treasury ${Math.round(city.funds).toLocaleString('en-US')} § · income ${s.income} / expenses ${s.expenses} §/day`);
+      if (city.funds < 0) out.push('Treasury in the red: raise taxes or cut services');
+      if (s.income < s.expenses) out.push('Income does not cover expenses');
+      if (city.knobs[0] > 70) out.push('Residential taxes are high');
+      break;
+    case 'Transport':
+      out.push(`Traffic ${s.traffic}% · transit ${city.transitInfo().strike ? 'on strike' : 'running'}`);
+      if (s.traffic > 70) out.push('Gridlock at rush hour');
+      if (city.roadWear() < 0.9) out.push('Roads are wearing out');
+      break;
+    case 'Environment':
+      out.push(`Air pollution ${s.pollution}% · water pollution ${s.waterPollution}% · garbage ${s.garbage}%`);
+      if (s.garbage > 60) out.push('Garbage is piling up');
+      if (s.waterPollution > 55) out.push('Water pollution is high');
+      if (s.clean > 60) out.push('Clean industry leads the way');
+      break;
+    case 'Planning':
+      out.push(`Land value ${s.landValue}% · RCI demand ${city.rci.join(' / ')}`);
+      if (s.landValue < 35) out.push('Low land value: parks and services help');
+      break;
+    case 'Safety':
+      out.push(`Crime ${s.crime}% · fires ${s.fires} · criminals in jail ${s.criminals}`);
+      if (s.crime > 45) out.push('Crime is rising');
+      if (city.fires.size > 0) out.push('Fires burning in the city');
+      if (city.serviceStrike('police') || city.serviceStrike('fire')) out.push('Police or fire strike');
+      break;
+    case 'Health & Education':
+      out.push(`Life expectancy ${s.lifeExpectancy} yrs · education ${s.education}% · approval ${s.approval}%`);
+      if (s.approval < 45) out.push('Citizens are unhappy');
+      if (s.education < 35) out.push('Schools and libraries raise education');
+      break;
+    default:
+      out.push(`Power ${s.powered}% · water ${s.watered}%`);
+      if (s.blackout) out.push('Blackout in progress');
+      if (s.powered < 80) out.push('Power is short');
+      if (s.watered < 80) out.push('Water is short');
+      break;
+  }
+  return out;
+}
+
+/** Meet · Briefings (WP-09): testo dell'advisor con i numeri chiave. */
+function advisorBriefing(role: string, s: CityStats, city: City): string[] {
+  const facts: Record<string, string> = {
+    Finance: `Income ${s.income} §/day · expenses ${s.expenses} §/day · funds ${Math.round(city.funds).toLocaleString('en-US')} §.`,
+    Transport: `Traffic ${s.traffic}% · road wear ${Math.round(city.roadWear() * 100)}% · transit ${city.transitInfo().strike ? 'on strike' : 'running'}.`,
+    Environment: `Pollution ${s.pollution}% · water pollution ${s.waterPollution}% · garbage ${s.garbage}%.`,
+    Planning: `Land value ${s.landValue}% · desirability ${s.desirability}% · RCI ${city.rci.join(' / ')}.`,
+    Safety: `Crime ${s.crime}% · fires ${s.fires} · criminals in jail ${s.criminals}.`,
+    'Health & Education': `Life expectancy ${s.lifeExpectancy} yrs · EQ ${s.eqYoung}/${s.eqAdult}/${s.eqOld} · approval ${s.approval}%.`,
+  };
+  return [advisorText(role, s, city), facts[role] ?? `Power ${s.powered}% · water ${s.watered}% · blackout ${s.blackout ? 'yes' : 'no'}.`];
+}
+
+/** Valore con unità dell'Impact Analysis: % attaccato, altrimenti unità separata. */
+const fmtImpact = (v: number, unit: string) => (unit.startsWith('%') ? `${v}%` : `${v} ${unit}`);
+
 function advisorText(role: string, s: CityStats, city: City): string {
   switch (role) {
     case 'Finance':
@@ -506,6 +580,8 @@ const CONTROLS: [string, string][] = [
   ['J / K / T / Y', 'Park · School · Train station · Landfill'],
   ['Building preview', 'Hover the map: the n×n footprint, the ghost building and whether it can be placed appear before clicking'],
   ['Structures panel', 'City data → Structures & costs: quantity built, size, cost, upkeep and benefits of every structure'],
+  ['Neighbors', 'Footer → 🤝 Neighbors: connection per resource (power line, water pipe, road), deal terms and contracts with Replace-style Sell/Buy/Terminate; Meet with neighbor opens News Topics, Briefings and Ordinances for each of the 7 advisors'],
+  ['Rewards', 'City data → 🏆 Rewards & opportunities: proposals and gifts with Available / Waiting / Locked; Impact Analysis and Dismiss in the dialog'],
   ['Population chart', 'Click Pop in the bottom bar (or the Population tile in City data) to see the population trend'],
   ['B / V · Alt+click', 'Demolish / clear zones · demolish tile'],
   ['G', 'Block grid overlay'],
@@ -853,6 +929,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [shareCode, setShareCode] = useState('');
   const [newsOpen, setNewsOpen] = useState(false);
   const [advisorsOpen, setAdvisorsOpen] = useState(false);
+  // WP-09: finestra Neighbors, Meet con l'advisor, Rewards & Opportunities e Impact Analysis
+  const [neighborsOpen, setNeighborsOpen] = useState(false);
+  const [meetOpen, setMeetOpen] = useState<{ name?: string; sx: number; sy: number; flow: CityFlows | null } | null>(null);
+  const [meetRole, setMeetRole] = useState('Finance');
+  const [meetTab, setMeetTab] = useState<'news' | 'brief' | 'ordinances'>('news');
+  const [rewardsOpen, setRewardsOpen] = useState(false);
+  const [impactOpen, setImpactOpen] = useState(false);
   const [structuresOpen, setStructuresOpen] = useState(false);
   const [popChartOpen, setPopChartOpen] = useState(false);
   const [gridLines, setGridLines] = useState(false);
@@ -1283,6 +1366,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         setOptionsOpen(false); setPrefsOpen(false);
         setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
         setReplaceKey(null); setPeekReplace(false);
+        setNeighborsOpen(false); setMeetOpen(null); setRewardsOpen(false);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
       }
@@ -1432,6 +1516,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!c) return;
     c.resolveDialog(kind, accept);
     setTickerDialog((t) => (t === kind ? null : t));
+    dirtyRef.current = true;
+    bump();
+  }, [bump]);
+
+  /** Cambia un regolamento di 10 punti (Meet · Ordinances, WP-09). */
+  const changeKnob = useCallback((i: number, delta: number) => {
+    const c = cityRef.current;
+    if (!c) return;
+    c.knobs[i] = Math.max(0, Math.min(100, Math.round((c.knobs[i] ?? 50) + delta)));
     dirtyRef.current = true;
     bump();
   }, [bump]);
@@ -2276,6 +2369,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             Advisors
           </button>
           <button
+            onClick={() => setNeighborsOpen((v) => !v)}
+            title="Neighbors: connections, deals and Meet with neighbor"
+            className={`rounded border px-2.5 py-1 text-xs transition ${neighborsOpen ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
+          >
+            🤝 Neighbors
+          </button>
+          <button
             onClick={() => setArchitectOpen(true)}
             className={`rounded border px-2.5 py-1 text-xs transition ${architectOpen || architectPlace !== null ? 'border-[#f3c75b]/60 bg-[#f3c75b]/25 text-[#ffe9b0]' : 'border-[#4a64a8]/60 bg-gradient-to-b from-[#95a9ec] to-[#6379cb] text-white hover:from-[#a9bbf4]'}`}
           >
@@ -2983,10 +3083,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                           onClick={() => {
                                             const c = cityRef.current;
                                             if (!c) return;
+                                            const ref = { id: nb.id, name: nb.name, sx: nb.sector_x, sy: nb.sector_y, plotW: nb.plot_w, plotH: nb.plot_h };
                                             if (active) {
                                               c.cancelDeal(nb.sector_x, nb.sector_y, res);
-                                              showNotice(`Deal cancelled with ${nb.name ?? 'the neighbor'} (−300 § fee).`);
-                                            } else if (!c.signDeal({ id: nb.id, name: nb.name, sx: nb.sector_x, sy: nb.sector_y }, res, m)) {
+                                              showNotice(`Deal cancelled with ${nb.name ?? 'the neighbor'} (−${BALANCE.finance.cancelDealFee} § fee).`);
+                                            } else if (!c.connectionFor(res, ref)) {
+                                              showNotice(`Needs a ${DEAL_CONNECTION_LABEL[res]} connection with ${nb.name ?? 'the neighbor'} for ${DEAL_LABEL[res].toLowerCase()}.`);
+                                              return;
+                                            } else if (!c.signDeal(ref, res, m)) {
                                               showNotice('At most 6 business deals can be active: cancel one first.');
                                               return;
                                             }
@@ -3009,6 +3113,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">
                         Contracts last 2 years (24 months). Selling earns from your surplus (power and water) or takes a neighbor&apos;s trash for a fee;
                         buying adds capacity (power +200, water +160) or sends your trash away for a daily fee. Max 6 active deals.
+                        Each resource needs its border connection: a power line, a water pipe or a road. Open 🤝 Neighbors for terms and Meet.
                       </p>
                     </div>
                     <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
@@ -3203,6 +3308,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 className="mt-2 w-full rounded-lg border border-[#5f78b8]/50 bg-white/60 px-2 py-1.5 text-[11px] font-semibold text-[#1b2852] transition hover:bg-white/90"
               >
                 🏢 Structures & costs
+              </button>
+              <button
+                onClick={() => setRewardsOpen(true)}
+                className="mt-1 w-full rounded-lg border border-[#5f78b8]/50 bg-white/60 px-2 py-1.5 text-[11px] font-semibold text-[#1b2852] transition hover:bg-white/90"
+              >
+                🏆 Rewards &amp; opportunities
               </button>
             </div>
           )}
@@ -3423,6 +3534,232 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             </div>
           );
         })()}
+
+        {/* Neighbors (WP-09): collegamenti per risorsa, termini degli accordi, contratti e Meet */}
+        {neighborsOpen && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setNeighborsOpen(false)}>
+            <div className="flex max-h-[88%] w-[min(94%,36rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">🤝 Neighbors</span>
+                <button onClick={() => setNeighborsOpen(false)} aria-label="Close neighbors" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-[11px]">
+                {neighbors.length === 0 ? (
+                  <p className="text-[10px] leading-snug text-[#4a5a84]">
+                    No neighboring cities in the region yet. Found a city in a sector beside this one, connect a power line, a water pipe or a road at the border, then sign deals here.
+                  </p>
+                ) : neighbors.map((nb) => {
+                  const ref = { id: nb.id, name: nb.name, sx: nb.sector_x, sy: nb.sector_y, plotW: nb.plot_w, plotH: nb.plot_h };
+                  const conn = {
+                    power: city.connectionFor('power', ref),
+                    water: city.connectionFor('water', ref),
+                    garbage: city.connectionFor('garbage', ref),
+                  };
+                  const deals = city.contracts.filter((d) => d.neighborX === nb.sector_x && d.neighborY === nb.sector_y);
+                  return (
+                    <div key={`${nb.sector_x}:${nb.sector_y}`} className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-[#142040]">{nb.name ?? 'Neighbor'}</div>
+                          <div className="text-[10px] text-[#5a6890]">
+                            Sector ({nb.sector_x},{nb.sector_y}) · {nb.plot_w ?? 1}×{nb.plot_h ?? 1} · population {Math.round(nb.lastFlow?.pop ?? 0).toLocaleString('en-US')} · jobs {Math.round(nb.lastFlow?.jobs ?? 0).toLocaleString('en-US')}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setNeighborsOpen(false);
+                            setMeetOpen({ name: nb.name, sx: nb.sector_x, sy: nb.sector_y, flow: nb.lastFlow });
+                            setMeetTab('news');
+                          }}
+                          className="shrink-0 rounded border border-[#7f95d4] bg-gradient-to-b from-[#dfe8ff] to-[#a9bbf2] px-2 py-1 text-[10px] font-bold text-[#1b2852] transition hover:from-[#eef3ff]"
+                        >
+                          Meet with neighbor
+                        </button>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1 text-[9px] font-semibold">
+                        {(['power', 'water', 'garbage'] as const).map((r) => (
+                          <span key={r} className={`rounded border px-1.5 py-0.5 ${conn[r] ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-[#c0c8d8] bg-white/60 text-[#6a7488]'}`}>
+                            {conn[r] ? '✓' : '—'} {DEAL_LABEL[r]}
+                          </span>
+                        ))}
+                      </div>
+                      {(['power', 'water', 'garbage'] as const).map((res) => {
+                        const dl = deals.find((d) => d.resource === res);
+                        const terms = city.dealTerms(res, nb.lastFlow);
+                        return (
+                          <div key={res} className="mt-1 flex flex-wrap items-center justify-between gap-1 rounded border border-[#9fb0e0] bg-white/55 px-1.5 py-1">
+                            <span className="min-w-0 text-[10px] text-[#23305a]">
+                              <span className="font-bold">{DEAL_LABEL[res]}</span>{' '}
+                              {terms.mode === 'none'
+                                ? 'no surplus or shortage'
+                                : `${terms.mode === 'sell' ? 'sell' : 'buy'} ${terms.amount} · ${terms.price >= 0 ? '+' : '−'}${Math.abs(terms.price)} §/day`}
+                              {dl ? ` · ${dl.mode} · ${Math.max(1, Math.ceil(dl.daysLeft / 4))} mo` : ''}
+                            </span>
+                            {dl ? (
+                              <button
+                                onClick={() => {
+                                  const c = cityRef.current;
+                                  if (!c) return;
+                                  if (!c.cancelDeal(nb.sector_x, nb.sector_y, res)) return;
+                                  dirtyRef.current = true;
+                                  bump();
+                                  showNotice(`Deal terminated with ${nb.name ?? 'the neighbor'} (−${BALANCE.finance.cancelDealFee} § fee).`);
+                                }}
+                                className="shrink-0 rounded border border-[#c08a8a] bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#6a2a2a] transition hover:bg-white"
+                              >
+                                Terminate (−{BALANCE.finance.cancelDealFee} §)
+                              </button>
+                            ) : (
+                              <span className="flex gap-1">
+                                {(['sell', 'buy'] as const).map((m) => (
+                                  <button
+                                    key={m}
+                                    disabled={!conn[res]}
+                                    onClick={() => {
+                                      const c = cityRef.current;
+                                      if (!c) return;
+                                      if (!c.connectionFor(res, ref)) {
+                                        showNotice(`Needs a ${DEAL_CONNECTION_LABEL[res]} connection with ${nb.name ?? 'the neighbor'}.`);
+                                        return;
+                                      }
+                                      if (!c.signDeal(ref, res, m)) {
+                                        showNotice('At most 6 business deals can be active: terminate one first.');
+                                        return;
+                                      }
+                                      dirtyRef.current = true;
+                                      bump();
+                                      showNotice(`${DEAL_LABEL[res]} deal (${m}) signed with ${nb.name ?? 'the neighbor'}.`);
+                                    }}
+                                    className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold capitalize transition ${conn[res] ? 'border-[#7f95d4] bg-gradient-to-b from-[#dfe8ff] to-[#a9bbf2] text-[#1b2852] hover:from-[#eef3ff]' : 'cursor-not-allowed border-[#a0a8b8] bg-white/40 text-[#6a7488]'}`}
+                                  >
+                                    {m}
+                                  </button>
+                                ))}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+                <p className="text-[10px] leading-snug text-[#4a5a84]">
+                  Deals need a border connection: a power line for power, a water pipe for water and a road, highway, rail or a seaport/airport for garbage.
+                  Contracts last 2 years (24 months); terminating one costs {BALANCE.finance.cancelDealFee} §. Terms refresh every {BALANCE.finance.neighborTerms.refreshDays} days.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Meet with neighbor (WP-09): News Topics, Briefings e Ordinances per ogni advisor */}
+        {meetOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setMeetOpen(null)}>
+            <div className="flex max-h-[88%] w-[min(94%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
+                <span className="text-sm font-semibold text-white">🤝 Meet with {meetOpen.name ?? 'neighbor'}</span>
+                <button onClick={() => setMeetOpen(null)} aria-label="Close meet" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="px-3 pt-2">
+                <div className="flex flex-wrap gap-1">
+                  {ADVISORS.map((a) => (
+                    <button
+                      key={a.role}
+                      onClick={() => setMeetRole(a.role)}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold transition ${meetRole === a.role ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]' : 'border-[#8a6a3a]/50 bg-[#fbf4e2] text-[#4a3a26] hover:bg-white'}`}
+                    >
+                      {a.role}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-1.5 flex overflow-hidden rounded border border-[#8a6a3a]/50 text-[10px] font-semibold">
+                  {([['news', 'News Topics'], ['brief', 'Briefings'], ['ordinances', 'Ordinances']] as const).map(([t, lbl]) => (
+                    <button
+                      key={t}
+                      onClick={() => setMeetTab(t)}
+                      className={`flex-1 py-1 transition ${meetTab === t ? 'bg-[#e3b64f] text-[#2a1e10]' : 'bg-[#fbf4e2] text-[#4a3a26] hover:bg-white'}`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3 text-xs">
+                {meetTab === 'news' && (
+                  <ul className="space-y-1">
+                    {advisorTopics(meetRole, s, city).map((t) => (
+                      <li key={t} className="rounded border border-[#c8b58a] bg-[#fbf4e2] px-2 py-1 text-[11px] text-[#3a2c1c]">{t}</li>
+                    ))}
+                  </ul>
+                )}
+                {meetTab === 'brief' && (
+                  <div className="space-y-1.5">
+                    {advisorBriefing(meetRole, s, city).map((t) => (
+                      <p key={t} className="rounded border border-[#c8b58a] bg-[#fbf4e2] px-2 py-1 text-[11px] leading-snug text-[#4a3a26]">{t}</p>
+                    ))}
+                    <p className="text-[10px] leading-snug text-[#6a5a3a]">
+                      Neighbor {meetOpen.name ?? 'city'}: sector ({meetOpen.sx},{meetOpen.sy}) · population {Math.round(meetOpen.flow?.pop ?? 0).toLocaleString('en-US')}.
+                    </p>
+                  </div>
+                )}
+                {meetTab === 'ordinances' && (
+                  <div className="space-y-1">
+                    {(ORDINANCE_ROLES[meetRole] ?? []).map((i) => (
+                      <div key={i} className="flex items-center justify-between gap-2 rounded border border-[#c8b58a] bg-[#fbf4e2] px-2 py-1">
+                        <span className="min-w-0 truncate text-[11px] font-semibold text-[#4a3410]">{KNOB_NAMES[i][0]}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          <button onClick={() => changeKnob(i, -10)} aria-label={`Lower ${KNOB_NAMES[i][0]}`} className="rounded border border-[#8a6a3a]/50 bg-white/70 px-1.5 text-[11px] font-bold text-[#4a3a26]">−</button>
+                          <span className="w-9 text-center text-[11px] tabular-nums">{Math.round(city.knobs[i] ?? 0)}%</span>
+                          <button onClick={() => changeKnob(i, 10)} aria-label={`Raise ${KNOB_NAMES[i][0]}`} className="rounded border border-[#8a6a3a]/50 bg-white/70 px-1.5 text-[11px] font-bold text-[#4a3a26]">+</button>
+                        </span>
+                      </div>
+                    ))}
+                    <p className="text-[10px] leading-snug text-[#6a5a3a]">Ordinances for {meetRole}: adjust them here or in the Budget panel.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Rewards & Opportunities (WP-09): premi e proposte, disponibili o in attesa */}
+        {rewardsOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setRewardsOpen(false)}>
+            <div className="flex max-h-[88%] w-[min(94%,34rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
+                <span className="text-sm font-bold text-white">🏆 Rewards &amp; opportunities</span>
+                <button onClick={() => setRewardsOpen(false)} aria-label="Close rewards" className="text-[#cfe4f6] hover:text-white">✕</button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3 text-[11px]">
+                {city.rewards().map((r) => (
+                  <div key={r.id} className={`rounded border px-2 py-1.5 ${r.pending ? 'border-[#d8a52a] bg-[#fff4c8]' : r.available ? 'border-emerald-300 bg-emerald-50' : 'border-[#9fb0e0] bg-white/60'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#142040]">{r.title}</span>
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${r.pending ? 'bg-[#d8a52a] text-[#3a2808]' : r.available ? 'bg-emerald-600 text-white' : 'bg-[#a0a8b8] text-white'}`}>
+                        {r.pending ? 'Waiting' : r.available ? 'Available' : 'Locked'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10px] leading-snug text-[#4a5a84]">{r.desc}</p>
+                    {r.dialog && r.pending && (
+                      <button
+                        onClick={() => {
+                          setTickerDialog(r.dialog ?? null);
+                          setRewardsOpen(false);
+                        }}
+                        className="mt-1 rounded border border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] px-2 py-0.5 text-[10px] font-bold text-[#3a2808]"
+                      >
+                        Open
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <p className="text-[10px] leading-snug text-[#4a5a84]">
+                  Available = the city meets the conditions now; Waiting = a proposal is open for an answer in the dialog at the top of the map; Locked = not yet.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Pannello dei 7 advisor */}
         {advisorsOpen && (
@@ -4144,6 +4481,42 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <div className="absolute left-1/2 top-14 z-30 w-[min(92%,26rem)] -translate-x-1/2 rounded-lg border-2 border-[#8a6a3a] bg-[#f7eed8] p-4 text-[#3a2c1c] shadow-[0_10px_30px_rgba(0,0,0,0.6)]">
             <div className="text-sm font-semibold text-[#5b3f1c]">{info.title}</div>
             <p className="mt-1 text-sm leading-snug text-[#4a3a26]">{info.body}</p>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <button
+                onClick={() => setImpactOpen((v) => !v)}
+                aria-pressed={impactOpen}
+                className={`rounded border px-2 py-1 text-[10px] font-semibold transition ${impactOpen ? 'border-[#a27a30] bg-[#e3b64f] text-[#2a1e10]' : 'border-[#8a6a3a]/60 bg-[#e9dcc0] text-[#4a3a26] hover:bg-[#dccaa8]'}`}
+              >
+                📊 Impact Analysis
+              </button>
+              {dialog === 'petition' && (
+                <button
+                  onClick={() => {
+                    const c = cityRef.current;
+                    if (!c) return;
+                    const ok = c.dismissPetitioner();
+                    setTickerDialog((t) => (t === 'petition' ? null : t));
+                    dirtyRef.current = true;
+                    bump();
+                    showNotice(ok ? 'Petitioner dismissed: no answer and no effect.' : 'No petitioner to dismiss.');
+                  }}
+                  className="rounded border border-[#8a6a3a]/60 bg-[#e9dcc0] px-2 py-1 text-[10px] text-[#4a3a26] transition hover:bg-[#dccaa8]"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+            {impactOpen && (
+              <div className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded border border-[#c8b58a] bg-[#fbf4e2] p-1.5">
+                {city.impactAnalysis(dialog).map((l) => (
+                  <div key={l.role} className="text-[10px] leading-snug text-[#4a3a26]">
+                    <span className="font-bold text-[#5b3f1c]">{l.role}</span> · {l.metric} {fmtImpact(l.before, l.unit)} → {fmtImpact(l.after, l.unit)}
+                    <span className={`ml-1 font-bold ${l.delta > 0 ? 'text-emerald-700' : l.delta < 0 ? 'text-rose-700' : 'text-[#6a5a3a]'}`}>({l.delta > 0 ? '+' : ''}{l.delta})</span>
+                    <span className="block text-[#6a5a3a]">{l.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="mt-3 flex justify-end gap-2">
               {info.reject && (
                 <button

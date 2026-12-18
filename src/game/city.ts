@@ -6,6 +6,7 @@ import { T, generateTerrainArea, isSeaWater, isWater, tileElevation, type Terrai
 import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
 import { cleanDesign, designMainMaterial, type BuildingDesign } from './design';
+import { dealTermsFrom, hasConnection, type DealTerms, type FlowLike, type NeighborRef } from './neighbors';
 import type { BuildingKey, CityStats, ZoneType } from './types';
 import { hash2i, makeRng } from './rng';
 import {
@@ -250,6 +251,30 @@ export interface CityDeal {
 export const DEAL_DAYS = 24 * DAYS_PER_MONTH;
 /** Numero massimo di contratti commerciali attivi in una città. */
 export const MAX_DEALS = 6;
+
+/** Riga dell'Impact Analysis (WP-09): valore prima e dopo la risposta al dialogo. */
+export interface ImpactLine {
+  role: string;
+  /** voce misurata (Funds, Income, Approval, Land value, ...) */
+  metric: string;
+  before: number;
+  after: number;
+  delta: number;
+  unit: string;
+  text: string;
+}
+
+/** Premio o proposta nel riquadro Rewards & Opportunities (WP-09). */
+export interface RewardItem {
+  id: string;
+  title: string;
+  desc: string;
+  /** la città soddisfa le condizioni adesso */
+  available: boolean;
+  /** il dialogo è in attesa di risposta */
+  pending: boolean;
+  dialog?: DialogKind;
+}
 
 /** Building Architect Plus (cap. 34): progetto di edificio personalizzato. */
 export interface CustomBuilding {
@@ -565,9 +590,13 @@ export class City {
   // -------------------------------------------------------------- scenari
   /**
    * Firma (o modifica) un contratto commerciale con una città vicina: vendita o
-   * acquisto di energia, acqua o smaltimento rifiuti per 2 anni.
+   * acquisto di energia, acqua o smaltimento rifiuti per 2 anni. Serve il
+   * collegamento al confine per quella risorsa (WP-09): linea elettrica per
+   * l'energia, tubo per l'acqua, strada (anche superstrada, rotaia o porto)
+   * per i rifiuti; un porto o un aeroporto attivo rende globale la strada.
    */
-  signDeal(neighbor: { id?: string; name?: string; sx: number; sy: number }, resource: DealResource, mode: DealMode): boolean {
+  signDeal(neighbor: NeighborRef & { id?: string; name?: string }, resource: DealResource, mode: DealMode): boolean {
+    if (!this.connectionFor(resource, neighbor)) return false;
     const existing = this.contracts.find((d) =>
       d.resource === resource && d.neighborX === neighbor.sx && d.neighborY === neighbor.sy);
     if (existing) {
@@ -594,6 +623,176 @@ export class City {
     if (this.contracts.length === before) return false;
     this.funds = Math.max(0, this.funds - BALANCE.finance.cancelDealFee);
     return true;
+  }
+
+  /** Porto o aeroporto attivo (zona servita da corrente e acqua): collegamento globale. */
+  activePort(): boolean {
+    if (this.portCache && this.portCache.gen === this.generated) return this.portCache.val;
+    const areas = this.specialAreas().filter((a) => a.kind === 'seaport' || a.kind === 'airport');
+    let val = false;
+    if (areas.length) {
+      const layers = this.siteLayers();
+      val = areas.some((a) => a.tiles.length > 0 &&
+        a.tiles.filter((i) => layers.powered[i] === 1 && layers.watered[i] === 1).length >= Math.ceil(a.tiles.length / 2));
+    }
+    this.portCache = { gen: this.generated, val };
+    return val;
+  }
+
+  /** Vero se la città ha il collegamento al confine per quella risorsa verso il vicino. */
+  connectionFor(resource: DealResource, neighbor: NeighborRef): boolean {
+    return hasConnection(this.connections, resource, neighbor, this.activePort());
+  }
+
+  /** Termini dell'accordo con un vicino (WP-09): vendita dell'eccedenza o acquisto della carenza. */
+  dealTerms(resource: DealResource, neighborFlow?: FlowLike | null): DealTerms {
+    return dealTermsFrom(resource, this.lastFlow, this.garbage, neighborFlow ?? null, this.generated, this.dealsSince);
+  }
+
+  /** Dismiss Petitioner (WP-09): chiude la petizione senza rispondere, senza effetti. */
+  dismissPetitioner(): boolean {
+    if (!this.dialogs.includes('petition')) return false;
+    this.dialogs = this.dialogs.filter((d) => d !== 'petition');
+    return true;
+  }
+
+  /**
+   * Rewards & Opportunities (WP-09): premi e proposte che la città può
+   * ricevere, con disponibilità e attesa (dialogo aperto).
+   */
+  rewards(): RewardItem[] {
+    const s = this.stats;
+    const th = BALANCE.thresholds;
+    const pop = s.population;
+    const item = (id: DialogKind, title: string, desc: string, available: boolean): RewardItem => ({
+      id, title, desc, available, pending: this.dialogs.includes(id), dialog: id,
+    });
+    return [
+      item('gift_arco', 'City Arch gift',
+        'The Foundation donates the City Arch, a monument: needs 3,000 residents and no arch yet.',
+        !this.findBuildings('arco').length && pop > 3000),
+      item('gift_fusion', 'S.C. 3000 Reactor',
+        'A benefactor offers a fusion reactor: clean power for the whole city. Needs 4,000 residents and no reactor yet.',
+        pop > 4000 && (this.countBuildings('fusion') + this.countBuildings('fusion_plant') + this.countBuildings('nuclear')) === 0),
+      item('gift_cash', "Citizens' donation",
+        'With a neighborhood aura of 60 or more, citizens donate 10,000 § to the city.',
+        s.aura >= th.hea.giftAura),
+      item('offer', 'Regional offer',
+        'A regional grant of 5,000 § to support city growth.',
+        this.generated > BALANCE.rules.offerFrom),
+      item('casino', 'Casino proposal',
+        'Investors offer 15,000 § now, but crime rises and land value drops. Needs 2,500 residents and fewer than 4 business deals.',
+        this.business < 4 && pop > 2500),
+      item('prison', 'Prison proposal',
+        'The state offers 12,000 § to host a prison: funds now, land value drops. Needs 6,000 residents and fewer than 4 business deals.',
+        this.business < 4 && pop > 6000),
+      item('petition', "Citizens' petition",
+        'Citizens ask to cut residential taxes by 20%: the petition arrives when the rate is above 62%.',
+        this.knobs[0] > 62 && pop > 300),
+      item('garbage', 'Garbage emergency',
+        'Trash above 70%: build a landfill or incinerator, or sign a deal to take it away.',
+        this.garbage > BALANCE.rules.garbage.alert),
+      item('deal_renegotiate', 'Deal renegotiation',
+        'A neighbor asks to renegotiate the deals after a long time without changes.',
+        (this.deals.power !== 0 || this.deals.water !== 0 || this.deals.garbage !== 0) &&
+        this.generated - this.dealsSince > BALANCE.rules.dealRenegotiateDays),
+    ];
+  }
+
+  /**
+   * Impact Analysis (WP-09): stime per i 7 advisor prima e dopo la risposta
+   * affermativa al dialogo (accettare la petizione, la proposta o il regalo).
+   */
+  impactAnalysis(dialog: DialogKind): ImpactLine[] {
+    const s = this.stats;
+    const pop = s.population;
+    const line = (role: string, metric: string, before: number, after: number, unit: string, text: string): ImpactLine => {
+      const b = Math.round(before);
+      const a = Math.round(after);
+      return { role, metric, before: b, after: a, delta: a - b, unit, text };
+    };
+    const same = (role: string, metric: string, value: number, unit: string) =>
+      line(role, metric, value, value, unit, 'No direct effect expected.');
+    const approval = (d: number, text: string) =>
+      line('Health & Education', 'Approval', s.approval, Math.max(0, Math.min(100, s.approval + d)), '%', text);
+    const funds = (d: number, text: string) => line('Finance', 'Funds', this.funds, this.funds + d, '§', text);
+    const income = (d: number, text: string) => line('Finance', 'Income', s.income, Math.max(0, s.income + d), '§/day', text);
+    const landValue = (d: number, text: string) => line('Planning', 'Land value', s.landValue, Math.max(0, Math.min(100, s.landValue + d)), '%', text);
+    const crime = (d: number, text: string) => line('Safety', 'Crime', s.crime, Math.max(0, Math.min(100, s.crime + d)), '%', text);
+    const pollution = (d: number, text: string) => line('Environment', 'Pollution', s.pollution, Math.max(0, Math.min(100, s.pollution + d)), '%', text);
+    const traffic = (d: number, text: string) => line('Transport', 'Traffic', s.traffic, Math.max(0, Math.min(100, s.traffic + d)), '%', text);
+    if (dialog === 'petition') {
+      // taglio delle tasse residenziali del 20%: meno incassi, più approvazione e valore
+      const taxCut = Math.max(1, Math.round(s.income * 0.2 * (pop > 0 ? 0.45 : 0.1)));
+      return [
+        income(-taxCut, 'Residential taxes cut by 20%: the treasury takes in less each day.'),
+        traffic(1, 'Lower taxes keep commuters in town: a little more traffic.'),
+        pollution(1, 'More building activity can add a little smog.'),
+        landValue(3, 'Citizens like lower taxes: land value rises.'),
+        crime(-1, 'A happier city is quieter at night.'),
+        approval(4, 'Citizens thank the mayor with more approval.'),
+        same('Utilities', 'Power', s.powered, '%'),
+      ];
+    }
+    if (dialog === 'garbage') {
+      return [
+        income(-Math.max(8, Math.round(s.income * 0.05)), 'A landfill or incinerator adds upkeep to the budget.'),
+        traffic(1, 'Trucks hauling trash add a little traffic.'),
+        pollution(2, 'Burning or burying trash adds some pollution.'),
+        landValue(-3, 'A landfill lowers nearby land value.'),
+        same('Safety', 'Crime', s.crime, '%'),
+        approval(4, 'Solving the garbage emergency raises approval.'),
+        same('Utilities', 'Power', s.powered, '%'),
+      ];
+    }
+    if (dialog === 'offer') return [funds(5000, 'The regional grant pays 5,000 § into the treasury.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'casino') return [funds(15000, 'Investors pay 15,000 § up front.'), traffic(2, 'Visitors crowd the streets around the casino.'), pollution(1, 'More traffic adds a little smog.'), landValue(-4, 'A casino is not a welcome neighbor: land value drops.'), crime(3, 'Gambling brings more crime.'), approval(-2, 'Not every citizen likes the casino.'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'prison') return [funds(12000, 'The state pays 12,000 § to host the prison.'), traffic(1, 'Prison traffic adds a little congestion.'), same('Environment', 'Pollution', s.pollution, '%'), landValue(-3, 'Nobody wants a prison next door: land value drops.'), crime(-2, 'More cells keep criminals off the streets.'), approval(-2, 'Residents near the prison are not happy.'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'deal_renegotiate') return [funds(1200, 'Accepting pays 1,200 § and keeps the terms; refusing costs 1,500 §.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'gift_cash') return [funds(10000, 'Citizens donate 10,000 § to the city.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'gift_arco') return [same('Finance', 'Income', s.income, '§/day'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(3, 'The City Arch is a monument: land value rises.'), same('Safety', 'Crime', s.crime, '%'), approval(2, 'A new monument lifts civic pride.'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'gift_fusion') return [income(6, 'A fusion reactor cuts power costs.'), same('Transport', 'Traffic', s.traffic, '%'), pollution(-3, 'Fusion power is clean: less smog.'), landValue(2, 'A modern reactor raises land value.'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), line('Utilities', 'Power', s.powered, Math.min(100, s.powered + 5), '%', 'Clean, steady power for the whole city.')];
+    if (dialog === 'transport_strike') return [income(-Math.max(6, Math.round(s.income * 0.04)), 'Raising the transportation budget costs more each day.'), traffic(-6, 'Buses, subways and trains run again: traffic drops.'), pollution(-1, 'Less driving means cleaner air.'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'police_strike') return [income(-Math.max(4, Math.round(s.income * 0.025)), 'Raising the police budget costs more each day.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Safer streets protect land value.'), crime(-4, 'Police back on duty: crime drops.'), approval(1, 'Citizens feel safer.'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'fire_strike') return [income(-Math.max(4, Math.round(s.income * 0.025)), 'Raising the fire budget costs more each day.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Fire cover protects land value.'), line('Safety', 'Fires', s.fires, Math.max(0, s.fires - 2), 'tiles', 'Firefighters back on duty put fires out faster.'), approval(1, 'Citizens feel safer.'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'deal_expired') return [income(-6, 'A trade contract has ended: part of the income stops.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog === 'advice') return [income(-4, 'Lower residential taxes mean less income.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Fair taxes keep land value steady.'), same('Safety', 'Crime', s.crime, '%'), approval(3, 'Citizens appreciate the tax cut.'), same('Utilities', 'Power', s.powered, '%')];
+    if (dialog.startsWith('disaster_')) return [
+      line('Finance', 'Funds', this.funds, this.funds - (dialog === 'disaster_meltdown' || dialog === 'disaster_ufo' || dialog === 'disaster_tornado' ? 1500 : 0), '§', 'Repairs and damages cost money.'),
+      same('Transport', 'Traffic', s.traffic, '%'),
+      pollution(2, 'Smoke and debris dirty the air.'),
+      landValue(-4, 'Damaged blocks lower land value.'),
+      line('Safety', 'Fires', s.fires, s.fires + (dialog === 'disaster_fire' ? 3 : 0), 'tiles', 'The emergency keeps the safety services busy.'),
+      approval(-6, 'Disasters hurt approval.'),
+      same('Utilities', 'Power', s.powered, '%'),
+    ];
+    return [
+      same('Finance', 'Income', s.income, '§/day'),
+      same('Transport', 'Traffic', s.traffic, '%'),
+      same('Environment', 'Pollution', s.pollution, '%'),
+      same('Planning', 'Land value', s.landValue, '%'),
+      same('Safety', 'Crime', s.crime, '%'),
+      same('Health & Education', 'Approval', s.approval, '%'),
+      same('Utilities', 'Power', s.powered, '%'),
+    ];
+  }
+
+  /** Consiglio breve dell'advisor più urgente per il ticker (WP-09). */
+  advisorTip(): string | null {
+    const s = this.stats;
+    const pop = s.population;
+    if (this.zoneTiles.length > 0 && s.powered < 60) return 'Utilities advisor: power is short — build a plant and connect it';
+    if (this.zoneTiles.length > 0 && s.watered < 60) return 'Utilities advisor: water is short — water towers and pipes';
+    if (s.traffic > 70) return 'Transport advisor: traffic is gridlocked — add roads or a subway';
+    if (s.pollution > 60) return 'Environment advisor: smog is rising — parks and green rules help';
+    if (s.garbage > 60) return 'Environment advisor: trash is piling up — a landfill or incinerator is needed';
+    if (s.waterPollution > 55) return 'Environment advisor: water pollution is high — build a treatment plant';
+    if (s.crime > 45) return 'Safety advisor: crime is rising — police stations and a jail';
+    if (s.education < 35 && pop > 0) return 'Education advisor: schools and libraries raise education';
+    if (s.landValue < 35 && pop > 0) return 'Planning advisor: land value is low — parks and services help';
+    if (this.funds < 0) return 'Finance advisor: the treasury is in the red — raise taxes or cut services';
+    if (pop > 0 && s.approval < 45) return 'Advisor: approval is low — listen to citizens and improve services';
+    return null;
   }
 
   /**
@@ -1300,6 +1499,8 @@ export class City {
   /** cache dell'acqua generata dalla regione (per distinguere stagni scavati e laghi) */
   private genWaterCache: Uint8Array | null = null;
   private counts = new Map<number, number>();
+  /** cache del porto/aeroporto attivo (per giorno di simulazione, WP-09) */
+  private portCache: { gen: number; val: boolean } | null = null;
   invalidateBuildings() {
     this.counts.clear();
   }
@@ -3461,6 +3662,9 @@ export class City {
     if (this.calendarNews && this.generated < this.calendarNewsUntil) {
       return { kind: 'info', priority: 1, text: this.calendarNews };
     }
+    // voce breve dell'advisor più urgente (WP-09)
+    const tip = this.advisorTip();
+    if (tip) return { kind: 'info', priority: 1, text: tip };
     return { kind: 'info', priority: 1, text: 'Metropolis 3000 — city news' };
   }
 
