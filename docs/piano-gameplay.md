@@ -41,7 +41,7 @@ commit e deploy.
 | Vicini (`neighbors.md`) | ok | collegamenti, termini, firma e disdetta con penale |
 | Salute e istruzione (`hea.md`) | ok | vita media, EQ per età, forza lavoro, attrattiva, aura, approvazione |
 | Utilities (`utilities.md`) | ok | catena a 5 tile, linee, tubi a 7 tile, sorgenti, sovraccarico |
-| Interfaccia (`ui.md`) | **1 errore** | minimappa: punto 3 |
+| Interfaccia (`ui.md`) | **1 errore corretto** | punto 3 fatto |
 | Architetto (`architect.md`) | ok | edifici personalizzati, sostituzione, Peek-a-boo |
 | Scenari (`scenario-script.md`) | ok | script a comandi, libreria, runtime |
 | Exchange (`exchange.md`) | ok | validazione, ricerca, import |
@@ -88,15 +88,19 @@ problemi.
   (media), 4 (alta); I 2 (bassa e media), 3 (alta), 24 tile × 210 = 5.040
   posti.
 
-### 3. Minimappa: zone a densità media e alta — da fare
+### 3. Minimappa: zone a densità media e alta — ✅ Fatto
 
-- **Errore**: la minimappa (`src/components/CityGame.tsx`) colora come zona
-  solo `c >= 1 && c <= 3`; i codici 40..45 cadono nel ramo `c >= 7` e sono
+- **Errore**: la minimappa (`src/components/CityGame.tsx`) colorava come zona
+  solo `c >= 1 && c <= 3`; i codici 40..45 cadevano nel ramo `c >= 7` ed erano
   disegnati come edifici grigi.
-- **Correzione**: usare `zoneOfCode`/`isZoneCode` con il colore della zona
-  (verde, azzurro, giallo).
-- **Test**: verifica dei colori della minimappa (funzione pura estratta o
-  controllo sul sorgente con scenecheck).
+- **Correzione**: la logica dei colori è ora in `src/game/minimap.ts`
+  (`MINIMAP_COLORS`, `minimapTerrainColor`, `minimapOverlayColor`), funzioni
+  pure che il componente usa: strade con il loro colore, `isZoneCode` per
+  tutte le zone (1..3 e 40..45) con il colore di R/C/I, edifici grigi, niente
+  per i tile vuoti; terreno come prima (acqua, roccia, sabbia, bosco, prato).
+- **Test**: due casi motore nuovi «minimappa: zone di ogni densità con il
+  loro colore (bassa, media e alta)» e «minimappa: colori del terreno (acqua,
+  roccia, sabbia, bosco, prato)»; scheda `ui.md` aggiornata.
 
 ### 4. Scheda `planning.md`: livelli massimi per densità — da fare
 
@@ -118,5 +122,5 @@ problemi.
 
 A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
 `scenecheck.js` (se tocca il rendering), `run_app` e e2e live. Riferimenti:
-punto 1 con 451 test motore; punto 2 con 452 test motore; 172 verifiche
-`scenecheck.js`; e2e live 12/12.
+punto 1 con 451 test motore; punto 2 con 452 test motore; punto 3 con 454
+test motore; 172 verifiche `scenecheck.js`; e2e live 12/12.

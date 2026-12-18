@@ -86,6 +86,12 @@ pp. 63-65; View Data pp. 65-67.
   Zones, RCI demand, Networks), **Terrain Grid** (`G`), **Use as mini-map**,
   **Default View** e **Apply**; gli interruttori passano a `drawScene` come
   `viewLayers` e la minimappa può sovrapporre la mappa dati scelta.
+- **Minimappa** (`src/game/minimap.ts`): 64×64 celle con il colore del
+  terreno (acqua, roccia, sabbia, bosco, prato), sopra strade (strada, via,
+  viale, superstrada, binario), zone di **tutte** le densità con il loro
+  colore (R verde, C azzurro, I giallo, anche codici 40..45), edifici grigi e
+  pallini di tubi e linee elettriche; con **Use as mini-map** la mappa dati
+  scelta si sovrappone alle celle.
 - **Snapshot album** (WP-06): pannello `📷 Snapshot album` con misura
   **small** 480 px, **medium** 800 px, **large** 1200 px, didascalia (max 80
   caratteri), **Take snapshot** (`canvas.toDataURL('image/jpeg', 0.72)`),
@@ -271,6 +277,8 @@ In WP-05 si aggiungono 7 verifiche: sprite di carcere e college, parchi e verde
 (parchetto, parco grande, fontana, stagno, parco giochi), marina/zoo/parco
 sportivo, piastrelle di discarica, aeroporto e porto a zona, anteprima blu/rossa
 della zona speciale con misura e costo.
+Casi «minimappa: zone di ogni densità con il loro colore (bassa, media e alta)»
+e «minimappa: colori del terreno (acqua, roccia, sabbia, bosco, prato)».
 In WP-04 si aggiungono le verifiche di rendering degli impianti nuovi (4 sprite),
 della discarica disegnata nella scena e dell'alone dorato delle linee
 elettriche nella vista sotterranea; il pannello Budget è verificato da tipi,

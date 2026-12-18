@@ -5,7 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode, roadKindOf,
+  City, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
   type RoadVariant, type SpecialKind,
 } from '@/game/city';
@@ -38,6 +38,7 @@ import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
 import { rotateTile, turnView, unrotateTile } from '@/game/view';
+import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor } from '@/game/minimap';
 import {
   clampCamera, drawPreview, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
   type Camera, type OverlayKind, type OverlayMax, type TileCoord, type ViewLayers,
@@ -1775,32 +1776,25 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!ctx) return;
     const S = 64;
     const cell = cv.width / S;
-    ctx.fillStyle = '#0a1422';
+    ctx.fillStyle = MINIMAP_COLORS.background;
     ctx.fillRect(0, 0, cv.width, cv.height);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const [wr, wc] = unrotateTile(rot, Math.min(MAP_H - 1, Math.floor((y * MAP_H) / S)), Math.min(MAP_W - 1, Math.floor((x * MAP_W) / S)));
       const i = wr * MAP_W + wc;
-      const t = city.terrain.tiles[i];
-      if (t === 4 || t === 5) ctx.fillStyle = '#2f6ea8';
-      else if (t === 2 || t === 9) ctx.fillStyle = '#8a9098';
-      else if (t === 3) ctx.fillStyle = '#bfae84';
-      else if (t === 1 || t === 10 || t === 11) ctx.fillStyle = '#3f6b48';
-      else ctx.fillStyle = '#6fa060';
+      ctx.fillStyle = minimapTerrainColor(city.terrain.tiles[i]);
       ctx.fillRect(x * cell, y * cell, cell, cell);
-      const c = city.types[i];
-      const rk = roadKindOf(c);
-      let filled = true;
-      if (rk) ctx.fillStyle = rk === 'street' ? '#6b7280' : rk === 'road' ? '#474c55' : rk === 'avenue' ? '#8a6a3a' : rk === 'highway' ? '#d08a2e' : '#7a5aa8';
-      else if (c >= 1 && c <= 3) ctx.fillStyle = c === 1 ? '#8ee07a' : c === 2 ? '#6ac8f0' : '#f0c84a';
-      else if (c >= 7) ctx.fillStyle = '#c8d0d8';
-      else filled = false;
-      if (filled) ctx.fillRect(x * cell, y * cell, cell, cell);
+      // strade, zone (anche a densità media e alta) ed edifici
+      const over = minimapOverlayColor(city.types[i]);
+      if (over) {
+        ctx.fillStyle = over;
+        ctx.fillRect(x * cell, y * cell, cell, cell);
+      }
       if (city.pipes[i] === 1) {
-        ctx.fillStyle = '#56b6e8';
+        ctx.fillStyle = MINIMAP_COLORS.pipe;
         ctx.fillRect(x * cell + cell * 0.35, y * cell + cell * 0.35, cell * 0.3, cell * 0.3);
       }
       if (city.wires[i] === 1) {
-        ctx.fillStyle = '#ffd45c';
+        ctx.fillStyle = MINIMAP_COLORS.wire;
         ctx.fillRect(x * cell + cell * 0.42, y * cell + cell * 0.42, cell * 0.16, cell * 0.16);
       }
       // Use as mini-map: la mappa dati scelta si sovrappone alla minimappa

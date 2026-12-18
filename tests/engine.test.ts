@@ -1,6 +1,7 @@
 import {
   City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SPECIAL_CODES, SUBWAY_INFO, borderDir,
-  capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadKindOf, specialOfCode, type CustomBuilding, type Op,
+  capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadCodeOf, roadKindOf, specialOfCode, zoneCode,
+  type CustomBuilding, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
@@ -57,6 +58,7 @@ import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wal
 import { lotCandidates } from '../src/game/lots';
 import { regionLots } from '../src/game/regionLots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
+import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor } from '../src/game/minimap';
 
 /**
  * Test del motore di gioco (senza browser): lanciare con `npm test`.
@@ -3514,6 +3516,28 @@ async function main() {
     const wAfter = waterSum(ov);
     check('mappa acqua: il trattamento acque abbassa i valori dell\'inquinamento dell\'acqua',
       trOv.changed && wBefore > 0 && wAfter < wBefore, [wBefore, wAfter]);
+
+    // minimappa: zone di ogni densità con il loro colore, strade, edifici e terreno
+    const mo = (code: number) => minimapOverlayColor(code);
+    check('minimappa: zone di ogni densità con il loro colore (bassa, media e alta)',
+      mo(zoneCode('r', 0)) === MINIMAP_COLORS.zones.r && mo(zoneCode('r', 1)) === MINIMAP_COLORS.zones.r &&
+      mo(zoneCode('r', 2)) === MINIMAP_COLORS.zones.r && mo(zoneCode('c', 0)) === MINIMAP_COLORS.zones.c &&
+      mo(zoneCode('c', 1)) === MINIMAP_COLORS.zones.c && mo(zoneCode('c', 2)) === MINIMAP_COLORS.zones.c &&
+      mo(zoneCode('i', 0)) === MINIMAP_COLORS.zones.i && mo(zoneCode('i', 1)) === MINIMAP_COLORS.zones.i &&
+      mo(zoneCode('i', 2)) === MINIMAP_COLORS.zones.i &&
+      mo(roadCodeOf('street')) === MINIMAP_COLORS.roads.street && mo(roadCodeOf('road')) === MINIMAP_COLORS.roads.road &&
+      mo(roadCodeOf('avenue')) === MINIMAP_COLORS.roads.avenue && mo(roadCodeOf('highway')) === MINIMAP_COLORS.roads.highway &&
+      mo(roadCodeOf('railtrack')) === MINIMAP_COLORS.roads.railtrack &&
+      mo(0) === null && mo(BUILDING_CODE.coal) === MINIMAP_COLORS.building &&
+      new Set([MINIMAP_COLORS.zones.r, MINIMAP_COLORS.zones.c, MINIMAP_COLORS.zones.i, MINIMAP_COLORS.building]).size === 4,
+      [mo(zoneCode('r', 2)), mo(zoneCode('c', 1)), mo(zoneCode('i', 2)), mo(BUILDING_CODE.coal)]);
+    check('minimappa: colori del terreno (acqua, roccia, sabbia, bosco, prato)',
+      minimapTerrainColor(T.WATER) === MINIMAP_COLORS.water && minimapTerrainColor(T.RIVER) === MINIMAP_COLORS.water &&
+      minimapTerrainColor(T.ROCK) === MINIMAP_COLORS.rock && minimapTerrainColor(T.SNOW) === MINIMAP_COLORS.rock &&
+      minimapTerrainColor(T.SAND) === MINIMAP_COLORS.sand && minimapTerrainColor(T.FOREST) === MINIMAP_COLORS.forest &&
+      minimapTerrainColor(T.GIANT_TREE) === MINIMAP_COLORS.forest && minimapTerrainColor(T.GRASS) === MINIMAP_COLORS.grass &&
+      new Set([MINIMAP_COLORS.water, MINIMAP_COLORS.rock, MINIMAP_COLORS.sand, MINIMAP_COLORS.forest, MINIMAP_COLORS.grass]).size === 5,
+      [minimapTerrainColor(T.WATER), minimapTerrainColor(T.GRASS), minimapTerrainColor(T.SAND)]);
 
     // Query: zona, strada, edificio, storico e abbandono
     const qc = new City('regione-test', 26, 2);
