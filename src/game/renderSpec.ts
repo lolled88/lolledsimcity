@@ -117,6 +117,45 @@ export const DETAILS = {
   bridgeShadow: 'rgba(8, 22, 40, 0.24)',
 } as const;
 
+/** Strade (punto 2 della grafica avanzata): grana, venature, toppe, crepe, tombini, caditoie e pozzanghere. */
+export const ROAD = {
+  /** grana dell'asfalto: puntini chiari e scuri */
+  grainLight: 'rgba(255, 255, 255, 0.06)',
+  grainShade: 'rgba(0, 0, 0, 0.10)',
+  /** venature sottili sempre presenti nell'asfalto */
+  vein: 'rgba(22, 24, 28, 0.22)',
+  /** crepe dei tratti usurati */
+  crack: 'rgba(14, 16, 20, 0.42)',
+  /** rattoppi: toppa chiara e toppa in ombra */
+  patchLight: 'rgba(150, 156, 162, 0.16)',
+  patchShade: 'rgba(34, 38, 44, 0.30)',
+  /** pozzanghere ferme: acqua, bordo chiaro e riflesso del cielo */
+  puddle: 'rgba(42, 66, 94, 0.38)',
+  puddleRim: 'rgba(196, 222, 245, 0.38)',
+  puddleGlint: 'rgba(226, 242, 255, 0.5)',
+  puddleChance: 0.16,
+  /** buche: fondo scuro e bordo chiaro */
+  pothole: 'rgba(18, 20, 24, 0.62)',
+  potholeRim: 'rgba(140, 140, 140, 0.35)',
+  /** caditoie lungo il cordolo: griglia scura e feritoie */
+  drain: 'rgba(26, 30, 36, 0.72)',
+  drainSlit: 'rgba(150, 160, 172, 0.42)',
+  drainChance: 0.45,
+  /** tombino: luce del coperchio */
+  manholeLight: 'rgba(160, 168, 178, 0.45)',
+  /** bisello del cordolo */
+  curbBevel: 'rgba(255, 250, 240, 0.18)',
+  /** segnaletica: linea di arresto, freccia di corsia e tacche di usura */
+  stopBar: 'rgba(240, 240, 236, 0.66)',
+  arrow: 'rgba(240, 240, 236, 0.6)',
+  wornNick: 'rgba(58, 62, 68, 0.45)',
+  /** soglie di usura delle strade (fascia 0 nuova, 3 molto usurata) e varianti */
+  wearFull: 0.97,
+  wearLight: 0.88,
+  wearHeavy: 0.75,
+  variants: 4,
+} as const;
+
 /** Paesaggio (Fase 2): specie di alberi per ambiente, arbusti, canne, sabbia bagnata e neve. */
 export const LANDSCAPE = {
   /** ombra a terra e tronco degli alberi */
@@ -421,8 +460,10 @@ export const LOD = {
  * pixel massimi delle cache nuove (4 byte per pixel, come SPRITE_CACHE_BUDGET),
  * soglia degli sprite e tetti di chiamate di disegno per frame a zoom 1.
  * I tetti di accettazione partono dalla base misurata (scena 60.130,
- * animazioni 18.223 chiamate) e si abbassano a ogni punto del piano; gli
- * obiettivi sono i traguardi dei punti 1–5.
+ * animazioni 18.223 chiamate) e si abbassano a ogni punto del piano (scena
+ * scesa a 30.000 dopo il punto 2: misurato 1.699 con le strade in sprite);
+ * gli obiettivi sono i traguardi dei punti 1–5 (30.000 chiamate di scena
+ * raggiunte con le strade in sprite).
  */
 export const RENDER_BUDGET = {
   /** zoom massimo per gli sprite di terreno e strade (sopra: vettoriale nitido) */
@@ -435,10 +476,11 @@ export const RENDER_BUDGET = {
   /** tetto totale delle cache nuove: uguale alla somma dei quattro tetti */
   totalPx: 25 * 1024 * 1024,
   /** tetti di accettazione delle chiamate di disegno per frame a zoom 1
-   *  (scena 50.000 dopo il punto 1: base 60.130, misurato 44.355) */
-  sceneCalls: 50_000,
+   *  (scena 30.000 dopo il punto 2: base 60.130, 44.355 dopo il punto 1,
+   *  1.699 con le strade in sprite) */
+  sceneCalls: 30_000,
   animCalls: 20_000,
-  /** obiettivi di chiamate dopo i punti 1–5 */
+  /** obiettivi di chiamate dopo i punti 1–5 (scena 30.000 raggiunto al punto 2) */
   sceneCallsTarget: 30_000,
   animCallsTarget: 6_000,
 } as const;

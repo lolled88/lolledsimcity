@@ -105,9 +105,9 @@ test; nessun effetto grafico da solo):
 | `actorPx` | 3.000.000 | cache sprite di auto, pedoni, treni, barche |
 | `waterPx` | 2.000.000 | cache dei frame di acqua e battigia |
 | `totalPx` | 25.000.000 | tetto complessivo delle cache nuove (~100 MB) |
-| `sceneCalls` | 65.000 → **50.000** | tetto di accettazione delle chiamate a zoom 1 (base 60.130; dopo il punto 1, misurato 44.355, tetto abbassato a 50.000) |
+| `sceneCalls` | 65.000 → **30.000** | tetto di accettazione delle chiamate a zoom 1 (base 60.130; dopo il punto 1, misurato 44.355, tetto a 50.000; dopo il punto 2, misurato 1.699, tetto a 30.000) |
 | `animCalls` | 20.000 | tetto di accettazione delle animazioni (base 18.223, +10%) |
-| `sceneCallsTarget` | 30.000 | obiettivo di chiamate di scena dopo il punto 2 (dopo il punto 1: 44.355) |
+| `sceneCallsTarget` | 30.000 | obiettivo di chiamate di scena dopo il punto 2 (dopo il punto 1: 44.355; raggiunto al punto 2: 1.699) |
 | `animCallsTarget` | 6.000 | obiettivo di chiamate delle animazioni dopo i punti 3 e 5 |
 
 I tetti di pixel sono binari (`12 * 1024 * 1024`). I tetti di chiamate sono
@@ -239,38 +239,93 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 - **Fatto quando**: sprite sotto 1,55×, vettoriale sopra, nessuna
   regressione, test e verifica visiva verdi — ✅.
 
-### Punto 2 — Strade, incroci, ponti e rotaie in sprite — ⬜
+### Punto 2 — Strade, incroci, ponti e rotaie in sprite — ✅ Fatto
 
 - **Cosa**: spostare in sprite i tile stradali piatti (street, road, avenue,
   highway, railtrack) con i loro incroci, strisce pedonali, corsie, cordoli,
   usura, buche e macchie; ponti, rampe, gallerie e tratti in pendenza
   possono restare vettoriali in un primo tempo (sono pochi e hanno quote
   continue).
-- **Come**: nuovo modulo `src/components/roadSprites.ts`: chiave `(tipo di
-  strada, maschera di connessioni 0..15, fascia di usura 0..3, LOD, rotazione
-  della vista)`, sprite con ancora uguale a `screenAt`/`surfacePoint` del
-  tile (stessa geometria di `roadPaint.ts`); nel passaggio strade di
-  `drawScene`, sotto 1,55×, `blit` invece di `quad`/`line`; sopra 1,55×
-  resta il vettoriale. La cache è svuotata quando cambia la connettività
-  delle strade o l'usura (bucket) o la stagione/grafica.
-- **Grafica nuova**: asfalto con grana e venature, toppe e crepe, tombini e
-  caditoie, cordoli con bisello chiaro/scuro, strisce pedonali consumate,
-  corsie con usura, macchie d'olio e pozzanghere ferme, segnaletica
-  orizzontale più ricca, raccordi puliti con auto e pedoni.
-- **Perché non peggiora**: le strade sono una parte grande delle chiamate
-  di `drawScene` (decine di `quad`/`line`/`stroke` per tile); lo sprite le
-  riduce a un `drawImage` per tile; LRU a 8M pixel; ponti/rampe restano
-  vettoriali poiché le quote sono continue.
-- **Misure e test**: obiettivo chiamate `drawScene` zoom 1 ≤ 30.000 e
-  zoom 0,65 ≤ 4,5 ms; casi motore sul budget e sulla chiave; verifiche
-  `scenecheck.js`: strade dritte, incroci a T e a croce, strisce pedonali,
-  usura, allineamento con ponti e rampe; verifica visiva a zoom 1× e 2,2×;
-  test e2e invariati.
+- **Come**: nuovo modulo
+  [roadSprites.ts](freemilk://file?path=src/components/roadSprites.ts):
+  `getRoadSprite(kind, connMask, wear, variant)` con `kind`
+  street/road/avenue/highway/rail, `connMask` 0..15 (i binari senza
+  collegamenti si normalizzano al tratto dritto est-ovest), `wear` 0..3
+  (`roadWearBucket` dall'usura: 0 nuova, 1 segni leggeri, 2 crepe e
+  rattoppi, 3 buche), `variant` 0..3 (`roadSpriteVariant` dal sorteggio del
+  tile); `roadSpriteKey` stabile, `roadSpritesFor(zoom)` (LOD 1,55×),
+  `roadSpriteInfo`, `clearRoadSprites`; sprite con `makeTightSprite` e LRU
+  `roadCache` su `RENDER_BUDGET.roadPx` 8M pixel. La geometria usa le stesse
+  funzioni di [roadPaint.ts](freemilk://file?path=src/game/roadPaint.ts)
+  (`surfacePoint`, `surfaceRect`, `laneArms`, `armPoint`, `crosswalk`,
+  ancora al centro del tile) e lo `blit` usa lo stesso centro del tile: lo
+  sprite combacia con auto, pedoni, ponti e rampe. La chiave non include la
+  rotazione della vista: la geometria è in coordinate schermo e la rotazione
+  è già nella maschera di connessioni (i dettagli sorteggiano dal tile del
+  mondo). In [iso.ts](freemilk://file?path=src/components/iso.ts)
+  (`drawScene`) sotto 1,55× ogni tile stradale piatto e ogni incrocio fa un
+  `blit`; ponti, rampe, pendenze, muri di sostegno, imbocchi delle gallerie
+  e binari in curva restano vettoriali (stesse quote continue). La cache si
+  svuota quando cambia la scena o nei test; le chiavi cambiano con
+  connessioni, usura (bucket) e variante, quindi non serve svuotarla a ogni
+  giorno.
+- **Grafica nuova (dentro gli sprite, quindi a costo per frame zero)**:
+  asfalto con grana e venature, rattoppi chiari e scuri, crepe e buche che
+  crescono con l'usura, tombini con luce, caditoie lungo il cordolo, cordoli
+  con bisello chiaro/scuro, grana dei lastroni del marciapiede, strisce
+  pedonali consumate, corsie con usura, pozzanghere ferme con bordo e
+  riflesso del cielo, linea di arresto e frecce di corsia all'incrocio,
+  spartitraffico del viale con alberi e tronco, ghiaia con sassolini sui
+  binari.
+- **Misure dopo il punto 2** (stesso banco del punto 0, città di 900 zone,
+  stessa sessione, strade vettoriali e strade in sprite):
+
+| Voce | Vettoriale (prima) | Dopo il punto 2 (sprite) |
+| --- | --- | --- |
+| chiamate `drawScene` zoom 1, DPR 1× | 44.355 | **1.699** (−96,2%) |
+| di cui `drawImage` / `fill` / `stroke` / `beginPath` | 1.163 / 2.254 / 6.902 / 9.002 | 1.695 / 0 / 0 / 0 |
+| `drawScene` zoom 1, DPR 1× / 2× | 3,75 / 3,50 ms | **1,13 / 1,13 ms** (−70% / −68%) |
+| `drawScene` zoom 0,65, DPR 1× / 2× | 7,00 / 7,20 ms | **2,20 / 2,20 ms** (−69%) |
+| `drawScene` zoom 1,55 | 1,70 ms | 0,60 ms |
+| `drawScene` zoom 2,2 (vettoriale) | 1,10 ms | 1,20 ms (dentro il rumore) |
+| `drawAnimations` zoom 1 (punto 3 non fatto) | 4,50 ms | 4,50 ms (invariato) |
+| frame di pan (scena + copia + animazioni) | 9,00 ms | **6,25 ms** |
+| primo frame a freddo (cache strade e terreno vuote) | — | 4,0 ms (una volta sola) |
+| cache strade nella città densa | — | 12 sprite / 134.784 px su 8M (1,6%) |
+
+  **Esito**: nessuna voce peggiora; chiamate di scena 44.355 → 1.699,
+  obiettivo ≤ 30.000 raggiunto con ampio margine; il tetto di accettazione
+  `sceneCalls` è sceso da 50.000 a 30.000 (pari all'obiettivo; il punto 7
+  potrà stringerlo ancora sul dato finale). I tempi di scena scendono del
+  69–70% a zoom 0,65 e 1; le animazioni restano al punto 3. La memoria
+  della cache strade è l'1,6% del tetto di 8M pixel nella città densa.
+- **Test**: casi motore «prestazioni: sprite delle strade (tetto di pixel,
+  LRU, chiave stabile)» e «rendering: strade avanzate (grana, toppe, crepe,
+  pozzanghere, caditoie)» in `tests/engine.test.ts` (468 test); verifiche
+  `scenecheck.js` «sprite: budget delle strade rispettato», «strade: file di
+  prova costruite», «strade: sprite al posto del vettoriale sotto 1,55×»,
+  «strade: incroci a T e a croce in sprite, con strisce pedonali»,
+  «strade: sopra 1,55× torna il vettoriale nitido», «strade: usura, crepe,
+  buche e binari in sprite», «strade: allineamento dello sprite al centro
+  del tile (auto, pedoni, ponti e rampe)», «strade: ponti e rampe restano
+  vettoriali (impalcato e sponde)» e «sprite: budget delle strade
+  rispettato (LRU, pixel)» (190 verifiche; le verifiche di scena leggono i
+  fill/stroke dentro gli sprite blittati con `flatCalls`); verifica visiva a
+  zoom 0,65×, 1×, 1,55× (sprite) e 2,2× (vettoriale) su strada, strada
+  stretta, viale con alberi, superstrada, incroci a T e a croce, strisce
+  pedonali, ponte sul lago, rampa, ferrovia, zone ed edifici
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/strade-in-sprite-zoom-0-65x-1x-1-55x-sprite-e-2-2x-vettorial.jpg));
+  `run_app` ed e2e live 12/12.
 - **Rischi e rimedi**: allineamento ai bordi con auto/pedoni e con il
-  rilievo: usare la stessa proiezione e ancora del vettoriale e un caso
-  `scenecheck` che confronta le posizioni; varianti usura: bucket larghi
-  (0..3) per non invalidare la cache a ogni giorno; ponti/rampe: restano
-  vettoriali finché la misura non dimostra un vantaggio.
+  rilievo: stessa proiezione e ancora del vettoriale (`roadPaint.ts`), caso
+  `scenecheck` che confronta l'ancora dello sprite con la proiezione del
+  tile e la base con `surfaceRect`; varianti usura: bucket larghi (0..3) e
+  dettagli (crepe, buche, rattoppi) cotti nello sprite, nessuna
+  invalidazione a ogni giorno; ponti/rampe: restano vettoriali e il caso
+  `scenecheck` verifica che le tile piatte usino lo sprite e che ponte e
+  rampa disegnino ancora asfalto e sponde nel vettoriale.
+- **Fatto quando**: sprite sotto 1,55×, vettoriale sopra, nessuna
+  regressione, test e verifica visiva verdi — ✅.
 
 ### Punto 3 — Auto, pedoni, treni, barche e aerei in sprite — ⬜
 
@@ -409,7 +464,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 
 1. Punto 0 — banco, budget, misure — ✅ Fatto
 2. Punto 1 — terreno e alberi in sprite — ✅ Fatto
-3. Punto 2 — strade in sprite.
+3. Punto 2 — strade in sprite — ✅ Fatto
 4. Punto 3 — attori in sprite.
 5. Punto 4 — dettagli di edifici, zone e lotti nel bake.
 6. Punto 5 — acqua in sprite animati.

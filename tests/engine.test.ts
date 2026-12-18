@@ -19,6 +19,9 @@ import type { BuildingKey, ZoneType } from '../src/game/types';
 import { SPRITE_CACHE_BUDGET, ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
 import { pixelCache } from '../src/components/spriteStore';
 import { groundSpriteKey, groundSpritesFor, treeSpriteVariant } from '../src/components/terrainSprites';
+import {
+  clearRoadSprites, roadSpriteInfo, roadSpriteKey, roadSpritesFor, roadSpriteVariant, roadWearBucket,
+} from '../src/components/roadSprites';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -47,7 +50,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, ROAD, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -5189,6 +5192,45 @@ async function main() {
         treeSpriteVariant(0) === 0 && treeSpriteVariant(0.999) === 7 && treeSpriteVariant(0.5) === 4 &&
         treeSpriteVariant(-1) === 0 && treeSpriteVariant(3) === 7,
         [groundSpritesFor(RENDER_BUDGET.spriteMaxZoom), groundSpritesFor(RENDER_BUDGET.spriteMaxZoom + 0.001), treeSpriteVariant(0.5)]);
+      // sprite delle strade e dei binari: chiave stabile, LOD, fasce di usura e tetto di pixel
+      const rk = roadSpriteKey('road', 10, 0, 0);
+      check('prestazioni: sprite delle strade (tetto di pixel, LRU, chiave stabile)',
+        RENDER_BUDGET.roadPx === 8 * 1024 * 1024 && RENDER_BUDGET.sceneCalls === 30_000 &&
+        RENDER_BUDGET.sceneCalls >= RENDER_BUDGET.sceneCallsTarget &&
+        rk === roadSpriteKey('road', 10, 0, 0) &&
+        rk !== roadSpriteKey('road', 10, 1, 0) &&
+        rk !== roadSpriteKey('road', 5, 0, 0) &&
+        rk !== roadSpriteKey('avenue', 10, 0, 0) &&
+        rk !== roadSpriteKey('street', 10, 0, 0) &&
+        rk !== roadSpriteKey('road', 10, 0, 1) &&
+        roadSpriteKey('rail', 0, 2, 1) === roadSpriteKey('rail', 10, 2, 1) &&
+        roadSpriteKey('rail', 0, 2, 1) !== roadSpriteKey('rail', 5, 2, 1) &&
+        roadSpriteKey('road', 99, 9, 9) === roadSpriteKey('road', 3, 3, 3) &&
+        roadSpriteKey('road', -1, -2, -3) === roadSpriteKey('road', 15, 0, 0) &&
+        roadSpritesFor(0.65) && roadSpritesFor(1) && roadSpritesFor(RENDER_BUDGET.spriteMaxZoom) &&
+        !roadSpritesFor(RENDER_BUDGET.spriteMaxZoom + 0.001) && !roadSpritesFor(2.2) &&
+        roadWearBucket(1) === 0 && roadWearBucket(ROAD.wearFull) === 0 && roadWearBucket(0.969) === 1 &&
+        roadWearBucket(ROAD.wearLight) === 1 && roadWearBucket(0.879) === 2 && roadWearBucket(ROAD.wearHeavy) === 2 &&
+        roadWearBucket(0.749) === 3 && roadWearBucket(0.55) === 3 && roadWearBucket(Number.NaN) === 0 &&
+        roadSpriteVariant(0) === 0 && roadSpriteVariant(0.26) === 1 && roadSpriteVariant(0.5) === 2 &&
+        roadSpriteVariant(0.99) === 3 && roadSpriteVariant(-1) === 0 && roadSpriteVariant(3) === 3 &&
+        roadSpriteInfo().maxPixels === RENDER_BUDGET.roadPx && roadSpriteInfo().size === 0 &&
+        roadSpriteInfo().pixels === 0,
+        [rk, roadWearBucket(0.85), roadSpriteVariant(0.5), roadSpriteInfo()]);
+      clearRoadSprites();
+      check('rendering: strade avanzate (grana, toppe, crepe, pozzanghere, caditoie)',
+        alphaOf(ROAD.grainLight) === 0.06 && alphaOf(ROAD.grainShade) === 0.1 &&
+        alphaOf(ROAD.vein) === 0.22 && alphaOf(ROAD.crack) === 0.42 &&
+        alphaOf(ROAD.patchLight) === 0.16 && alphaOf(ROAD.patchShade) === 0.3 &&
+        alphaOf(ROAD.puddle) === 0.38 && alphaOf(ROAD.puddleRim) === 0.38 && alphaOf(ROAD.puddleGlint) === 0.5 &&
+        ROAD.puddleChance > 0 && ROAD.puddleChance < 0.5 &&
+        alphaOf(ROAD.pothole) === 0.62 && alphaOf(ROAD.potholeRim) === 0.35 &&
+        alphaOf(ROAD.drain) === 0.72 && alphaOf(ROAD.drainSlit) === 0.42 && ROAD.drainChance > 0 && ROAD.drainChance < 1 &&
+        alphaOf(ROAD.manholeLight) === 0.45 && alphaOf(ROAD.curbBevel) === 0.18 &&
+        alphaOf(ROAD.stopBar) === 0.66 && alphaOf(ROAD.arrow) === 0.6 && alphaOf(ROAD.wornNick) === 0.45 &&
+        ROAD.wearFull > ROAD.wearLight && ROAD.wearLight > ROAD.wearHeavy && ROAD.wearHeavy > 0 &&
+        ROAD.variants === 4,
+        ROAD);
     }
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&

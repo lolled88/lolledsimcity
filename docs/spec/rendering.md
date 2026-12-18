@@ -507,8 +507,10 @@ Piano: `docs/piano-grafica-avanzata.md`. Blocco `RENDER_BUDGET` in
 vettoriale nitido), tetti di pixel delle cache nuove `groundPx` 12M,
 `roadPx` 8M, `actorPx` 3M, `waterPx` 2M e `totalPx` 25M (binari, come
 `SPRITE_CACHE_BUDGET`), tetti di accettazione delle chiamate per frame a
-zoom 1 `sceneCalls` 65.000 (sceso a 50.000 dopo il punto 1) e `animCalls`
-20.000, obiettivi `sceneCallsTarget` 30.000 e `animCallsTarget` 6.000. Lo store delle cache è
+zoom 1 `sceneCalls` 65.000 (sceso a 50.000 dopo il punto 1 e a 30.000 dopo
+il punto 2) e `animCalls`
+20.000, obiettivi `sceneCallsTarget` 30.000 (raggiunto al punto 2) e
+`animCallsTarget` 6.000. Lo store delle cache è
 ora condiviso in `src/components/spriteStore.ts` (`pixelCache`,
 `BoundedCache`, `CacheInfo`, `info()` con `maxPixels`) e usato da
 `sprites.ts` per zona, lotti, edifici, fattorie e progetti; `get` rinnova
@@ -597,3 +599,67 @@ verifiche, con `flatCalls` per leggere i fill/stroke dentro gli sprite
 blittati); verifica visiva a zoom 0,65×, 1×, 1,55× e 2,2× su prato, bosco,
 roccia, neve, sabbia, lago e fiume (nessuna cucitura; stessi colori tra sprite
 e vettoriale).
+
+
+## Grafica avanzata, punto 2 — strade, incroci, ponti e rotaie in sprite
+
+Modulo `src/components/roadSprites.ts` (cache LRU condivisa `roadCache` su
+`RENDER_BUDGET.roadPx` 8M pixel): `getRoadSprite(kind, connMask, wear,
+variant)` con `kind` street/road/avenue/highway/rail, `connMask` 0..15 (per i
+binari senza collegamenti si normalizza al tratto dritto est-ovest),
+`wear` 0..3 (`roadWearBucket` dall'usura delle strade: 0 nuova, 1 segni
+leggeri, 2 crepe e rattoppi, 3 buche), `variant` 0..3 (`roadSpriteVariant`
+dal sorteggio del tile); `roadSpriteKey` stabile, `roadSpritesFor(zoom)`
+(LOD 1,55×), `roadSpriteInfo()`, `clearRoadSprites()`. La geometria usa le
+stesse funzioni di `roadPaint.ts` (`surfacePoint`, `surfaceRect`,
+`laneArms`, `armPoint`, `crosswalk`, ancora al centro del tile,
+`makeTightSprite`): lo sprite combacia con auto, pedoni, ponti e rampe. In
+`iso.ts` (`drawScene`) sotto 1,55× ogni tile stradale piatto (strada stretta,
+strada, viale, superstrada, binari) e ogni incrocio fa un `blit` del suo
+sprite; ponti, rampe, pendenze, muri di sostegno, imbocchi delle gallerie e
+binari in curva restano vettoriali (stesse quote continue). La chiave non
+include la rotazione della vista: la geometria è in coordinate schermo e la
+rotazione è già nella maschera di connessioni; il sorteggio dei dettagli usa
+il tile del mondo. `roadCover` del passaggio terreno resta: con i trasporti
+visibili il tile stradale non disegna lo sprite del terreno.
+
+Dettagli nuovi cotti nello sprite: grana dell'asfalto, venature, rattoppi
+chiari e scuri, crepe e buche con l'usura, pozzanghere ferme con bordo e
+riflesso, tombini con luce, caditoie lungo il cordolo, bisello del cordolo,
+grana dei lastroni del marciapiede, strisce pedonali consumate, linea di
+arresto e frecce di corsia all'incrocio, alberi con tronco nello
+spartitraffico del viale, grana della ghiaia sui binari.
+
+Misure (stesso banco del punto 0, città di 900 zone, stessa sessione, strade
+vettoriali e strade in sprite):
+
+| Voce | Vettoriale | Strade in sprite |
+| --- | --- | --- |
+| chiamate `drawScene` zoom 1, DPR 1× | 44.355 | **1.699** (−96,2%) |
+| di cui `drawImage` / `fill` / `stroke` / `beginPath` | 1.163 / 2.254 / 6.902 / 9.002 | 1.695 / 0 / 0 / 0 |
+| `drawScene` zoom 1, DPR 1× / 2× | 3,75 / 3,50 ms | **1,13 / 1,13 ms** |
+| `drawScene` zoom 0,65, DPR 1× / 2× | 7,00 / 7,20 ms | **2,20 / 2,20 ms** |
+| `drawScene` zoom 1,55 | 1,70 ms | 0,60 ms |
+| `drawScene` zoom 2,2 (vettoriale) | 1,10 ms | 1,20 ms (invariato) |
+| `drawAnimations` zoom 1 | 4,50 ms | 4,50 ms (invariato) |
+| frame di pan (scena + copia + animazioni) | 9,00 ms | **6,25 ms** |
+| primo frame a freddo (cache strade e terreno vuote) | — | 4,0 ms (una volta sola) |
+| cache strade (città densa) | — | 12 sprite / 134.784 px su 8M (1,6%) |
+
+Tetto di accettazione `sceneCalls` abbassato da 50.000 a 30.000 (obiettivo
+30.000 raggiunto); `animCalls` resta 20.000 (punto 3). Test:
+`tests/engine.test.ts` «prestazioni: sprite delle strade (tetto di pixel, LRU,
+chiave stabile)» e «rendering: strade avanzate (grana, toppe, crepe,
+pozzanghere, caditoie)» (468 test); `scenecheck.js` «sprite: budget delle
+strade rispettato», «strade: file di prova costruite», «strade: sprite al
+posto del vettoriale sotto 1,55×», «strade: incroci a T e a croce in sprite,
+con strisce pedonali», «strade: sopra 1,55× torna il vettoriale nitido»,
+«strade: usura, crepe, buche e binari in sprite», «strade: allineamento dello
+sprite al centro del tile (auto, pedoni, ponti e rampe)», «strade: ponti e
+rampe restano vettoriali (impalcato e sponde)» e «sprite: budget delle
+strade rispettato (LRU, pixel)» (190 verifiche; le verifiche di scena leggono
+i fill/stroke anche dentro gli sprite blittati con `flatCalls`); verifica
+visiva a zoom 0,65×, 1×, 1,55× (sprite) e 2,2× (vettoriale) su strada,
+strada stretta, viale con alberi, superstrada, incroci a T e a croce,
+strisce pedonali, ponte sul lago, rampa, ferrovia, zone ed edifici
+(anteprima `screenshots/strade-in-sprite-zoom-0-65x-1x-1-55x-sprite-e-2-2x-vettorial.jpg`).

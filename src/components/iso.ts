@@ -19,6 +19,7 @@ import {
   drawBush, drawGiantTree, drawSpeciesTree, getGroundSprite, getTreeSprite, groundSpritesFor, treeSpriteVariant,
   type GroundKind, type TreeKind, type TreeSpecies,
 } from './terrainSprites';
+import { getRoadSprite, roadSpritesFor, roadSpriteVariant, roadWearBucket } from './roadSprites';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -655,6 +656,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const pal = terrainPalette(city.seasonColor() as [number, number, number]);
   // sotto 1,55× il terreno e gli alberi usano gli sprite in cache (una chiamata per tile)
   const spriteTerrain = groundSpritesFor(zoom);
+  // sotto 1,55× anche le strade piatte usano gli sprite (ponti, rampe e binari in curva restano vettoriali)
+  const spriteRoads = roadSpritesFor(zoom);
+  const wearBucket = spriteRoads ? roadWearBucket(city.roadWear()) : 0;
   const treeAt = (kind: TreeKind, x: number, y: number, r: number, hash: number) => {
     if (spriteTerrain) {
       blit(ctx, getTreeSprite(kind, treeSpriteVariant(hash), r / zoom), x, y, zoom);
@@ -1373,452 +1377,495 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const poly = (pts: { x: number; y: number }[]) => quad(ctx, pts.map((p) => [p.x, p.y] as P));
         const rect = (a0: number, b0: number, a1: number, b1: number) => poly(surfaceRect(stamp, lift, a0, b0, a1, b1));
 
-        // muro di sostegno verso i vicini più bassi che non sono strade
-        const wall = (k: number, drop: number, left: boolean) => {
-          const [a, b, b2, a2] = wallFace(stamp, k, drop);
-          ctx.fillStyle = left ? pal.retainL : pal.retainR;
-          poly([a, b, b2, a2]);
-          ctx.fill();
-          ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
-          poly([a, b, { x: b.x, y: b.y + drop * 0.34 }, { x: a.x, y: a.y + drop * 0.34 }]);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(60, 54, 46, 0.32)';
-          ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          for (const v of [0.34, 0.67]) line(ctx, a.x, a.y + drop * v, b.x, b.y + drop * v);
-        };
-        if (!conn[2] && dropL > 0.2) wall(2, dropL, true);
-        if (!conn[1] && dropR > 0.2) wall(1, dropR, false);
-
-        // sponde della rampa/ponte: pareti verticali sotto i bordi sollevati
-        const skirt = (
-          p1: { x: number; y: number }, p2: { x: number; y: number },
-          b1: { x: number; y: number }, b2: { x: number; y: number }, left: boolean,
-        ) => {
-          ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
-          poly([p1, p2, b2, b1]);
-          ctx.fill();
-          ctx.strokeStyle = pal.curb;
-          ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-          line(ctx, p1.x, p1.y, p2.x, p2.y);
-          ctx.strokeStyle = 'rgba(30, 34, 40, 0.32)';
-          ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          line(ctx, b1.x, b1.y, b2.x, b2.y);
-        };
-        if (lifted) {
-          if (lift.right > 0.2 || lift.bottom > 0.2) skirt(sp(0, 1), sp(1, 1), sp0(0, 1), sp0(1, 1), false);
-          if (lift.bottom > 0.2 || lift.left > 0.2) skirt(sp(1, 1), sp(1, 0), sp0(1, 1), sp0(1, 0), true);
-        }
-
-        if (bridge) {
-          const drop = (surfaceStep - step) * ELEV_STEP * zoom; // impalcato sopra l'acqua
-          const alongC = isRoadR(R, C - 1) || isRoadR(R, C + 1);
-          const alongR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
-          // ombra dell'impalcato sull'acqua sottostante (spostata a destra come le altre ombre)
-          if (drop > 0.5 && (alongC || alongR)) {
-            const ox = SHADOW.offsetX * zoom;
-            const oy = drop + SHADOW.offsetY * zoom;
-            const shadowPt = (a: number, b: number) => {
-              const p = sp0(a, b);
-              return { x: p.x + ox, y: p.y + oy };
-            };
-            ctx.fillStyle = DETAILS.bridgeShadow;
-            poly([shadowPt(0, 0), shadowPt(0, 1), shadowPt(1, 1), shadowPt(1, 0)]);
+        const wallL = !conn[2] && dropL > 0.2;
+        const wallR = !conn[1] && dropR > 0.2;
+        const flatRoad = spriteRoads && !bridge && !lifted && !wallL && !wallR;
+        if (flatRoad) {
+          // sprite della strada piatta: un drawImage al posto di decine di tratti
+          const mask = (conn[0] ? 1 : 0) | (conn[1] ? 2 : 0) | (conn[2] ? 4 : 0) | (conn[3] ? 8 : 0);
+          blit(ctx, getRoadSprite(rk === 'railtrack' ? 'road' : rk, mask, wearBucket, roadSpriteVariant(hash2i(c, r, 137))), sx, sy, zoom);
+        } else {
+          // muro di sostegno verso i vicini più bassi che non sono strade
+          const wall = (k: number, drop: number, left: boolean) => {
+            const [a, b, b2, a2] = wallFace(stamp, k, drop);
+            ctx.fillStyle = left ? pal.retainL : pal.retainR;
+            poly([a, b, b2, a2]);
             ctx.fill();
+            ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
+            poly([a, b, { x: b.x, y: b.y + drop * 0.34 }, { x: a.x, y: a.y + drop * 0.34 }]);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(60, 54, 46, 0.32)';
+            ctx.lineWidth = Math.max(0.8, 1 * zoom);
+            for (const v of [0.34, 0.67]) line(ctx, a.x, a.y + drop * v, b.x, b.y + drop * v);
+          };
+          if (!conn[2] && dropL > 0.2) wall(2, dropL, true);
+          if (!conn[1] && dropR > 0.2) wall(1, dropR, false);
+
+          // sponde della rampa/ponte: pareti verticali sotto i bordi sollevati
+          const skirt = (
+            p1: { x: number; y: number }, p2: { x: number; y: number },
+            b1: { x: number; y: number }, b2: { x: number; y: number }, left: boolean,
+          ) => {
+            ctx.fillStyle = left ? pal.sidewalkWallL : pal.sidewalkWallR;
+            poly([p1, p2, b2, b1]);
+            ctx.fill();
+            ctx.strokeStyle = pal.curb;
+            ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+            line(ctx, p1.x, p1.y, p2.x, p2.y);
+            ctx.strokeStyle = 'rgba(30, 34, 40, 0.32)';
+            ctx.lineWidth = Math.max(0.8, 1 * zoom);
+            line(ctx, b1.x, b1.y, b2.x, b2.y);
+          };
+          if (lifted) {
+            if (lift.right > 0.2 || lift.bottom > 0.2) skirt(sp(0, 1), sp(1, 1), sp0(0, 1), sp0(1, 1), false);
+            if (lift.bottom > 0.2 || lift.left > 0.2) skirt(sp(1, 1), sp(1, 0), sp0(1, 1), sp0(1, 0), true);
           }
-          const binfo = city.bridgeInfo(i);
-          const suspended = binfo?.kind === 'suspended';
-          // piloni sotto l'impalcato (causeway: uno ogni due tile, non sospeso)
-          if (!suspended && drop > 0.5 && ((R + C) & 1) === 0) {
-            const pillars = alongC
-              ? [[0.08, 0.5], [0.92, 0.5]]
-              : alongR ? [[0.5, 0.08], [0.5, 0.92]] : [];
-            for (const [pa, pb] of pillars) {
-              const top = sp(pa, pb);
-              const pw = Math.max(1.1, ha * 0.09);
-              ctx.fillStyle = 'rgba(8, 22, 40, 0.3)';
-              ctx.beginPath();
-              ctx.ellipse(top.x + 2 * zoom, top.y + drop, pw * 1.7, pw * 0.8, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = pal.sidewalkWallR;
-              quad(ctx, [[top.x - pw, top.y + 1], [top.x - pw * 0.1, top.y + 1], [top.x - pw * 0.1, top.y + drop], [top.x - pw, top.y + drop]]);
-              ctx.fill();
-              ctx.fillStyle = pal.sidewalkWallL;
-              quad(ctx, [[top.x - pw * 0.1, top.y + 1], [top.x + pw, top.y + 1], [top.x + pw, top.y + drop], [top.x - pw * 0.1, top.y + drop]]);
+
+          if (bridge) {
+            const drop = (surfaceStep - step) * ELEV_STEP * zoom; // impalcato sopra l'acqua
+            const alongC = isRoadR(R, C - 1) || isRoadR(R, C + 1);
+            const alongR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
+            // ombra dell'impalcato sull'acqua sottostante (spostata a destra come le altre ombre)
+            if (drop > 0.5 && (alongC || alongR)) {
+              const ox = SHADOW.offsetX * zoom;
+              const oy = drop + SHADOW.offsetY * zoom;
+              const shadowPt = (a: number, b: number) => {
+                const p = sp0(a, b);
+                return { x: p.x + ox, y: p.y + oy };
+              };
+              ctx.fillStyle = DETAILS.bridgeShadow;
+              poly([shadowPt(0, 0), shadowPt(0, 1), shadowPt(1, 1), shadowPt(1, 0)]);
               ctx.fill();
             }
+            const binfo = city.bridgeInfo(i);
+            const suspended = binfo?.kind === 'suspended';
+            // piloni sotto l'impalcato (causeway: uno ogni due tile, non sospeso)
+            if (!suspended && drop > 0.5 && ((R + C) & 1) === 0) {
+              const pillars = alongC
+                ? [[0.08, 0.5], [0.92, 0.5]]
+                : alongR ? [[0.5, 0.08], [0.5, 0.92]] : [];
+              for (const [pa, pb] of pillars) {
+                const top = sp(pa, pb);
+                const pw = Math.max(1.1, ha * 0.09);
+                ctx.fillStyle = 'rgba(8, 22, 40, 0.3)';
+                ctx.beginPath();
+                ctx.ellipse(top.x + 2 * zoom, top.y + drop, pw * 1.7, pw * 0.8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = pal.sidewalkWallR;
+                quad(ctx, [[top.x - pw, top.y + 1], [top.x - pw * 0.1, top.y + 1], [top.x - pw * 0.1, top.y + drop], [top.x - pw, top.y + drop]]);
+                ctx.fill();
+                ctx.fillStyle = pal.sidewalkWallL;
+                quad(ctx, [[top.x - pw * 0.1, top.y + 1], [top.x + pw, top.y + 1], [top.x + pw, top.y + drop], [top.x - pw * 0.1, top.y + drop]]);
+                ctx.fill();
+              }
+            }
+            // fascia laterale dell'impalcato lungo il lato visibile
+            const th = Math.max(2.2, 3.2 * zoom);
+            const side = alongR ? [sp(0, 1), sp(1, 1)] : [sp(1, 1), sp(1, 0)];
+            ctx.fillStyle = alongR ? pal.sidewalkWallR : pal.sidewalkWallL;
+            poly([side[0], side[1], { x: side[1].x, y: side[1].y + th }, { x: side[0].x, y: side[0].y + th }]);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(30, 34, 40, 0.45)';
+            ctx.lineWidth = Math.max(0.8, 1 * zoom);
+            line(ctx, side[0].x, side[0].y + th, side[1].x, side[1].y + th);
+            // ringhiere lungo i due lati dell'impalcato
+            ctx.strokeStyle = 'rgba(236, 240, 244, 0.95)';
+            ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
+            const rail = (a0: number, b0: number, a1: number, b1: number) => {
+              const p = sp(a0, b0), q = sp(a1, b1);
+              line(ctx, p.x, p.y, q.x, q.y);
+            };
+            if (alongC) {
+              rail(0.08, 0.03, 0.08, 0.97);
+              rail(0.92, 0.03, 0.92, 0.97);
+            } else if (alongR) {
+              rail(0.03, 0.08, 0.97, 0.08);
+              rail(0.03, 0.92, 0.97, 0.92);
+            }
           }
-          // fascia laterale dell'impalcato lungo il lato visibile
-          const th = Math.max(2.2, 3.2 * zoom);
-          const side = alongR ? [sp(0, 1), sp(1, 1)] : [sp(1, 1), sp(1, 0)];
-          ctx.fillStyle = alongR ? pal.sidewalkWallR : pal.sidewalkWallL;
-          poly([side[0], side[1], { x: side[1].x, y: side[1].y + th }, { x: side[0].x, y: side[0].y + th }]);
+          // marciapiede / impalcato di base
+          ctx.fillStyle = pal.sidewalk;
+          rect(-0.012, -0.012, 1.012, 1.012);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(30, 34, 40, 0.45)';
-          ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          line(ctx, side[0].x, side[0].y + th, side[1].x, side[1].y + th);
-          // ringhiere lungo i due lati dell'impalcato
-          ctx.strokeStyle = 'rgba(236, 240, 244, 0.95)';
-          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
-          const rail = (a0: number, b0: number, a1: number, b1: number) => {
-            const p = sp(a0, b0), q = sp(a1, b1);
-            line(ctx, p.x, p.y, q.x, q.y);
-          };
-          if (alongC) {
-            rail(0.08, 0.03, 0.08, 0.97);
-            rail(0.92, 0.03, 0.92, 0.97);
-          } else if (alongR) {
-            rail(0.03, 0.08, 0.97, 0.08);
-            rail(0.03, 0.92, 0.97, 0.92);
+          // giunti dei lastroni negli angoli esposti del marciapiede (senza strade adiacenti)
+          if (!bridge) {
+            const slabCorners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+            const inset = DETAILS.slabInset;
+            ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
+            for (let j = 0; j < 4; j++) {
+              if (conn[(j + 3) % 4] || conn[j]) continue;
+              const [ca, cb] = slabCorners[j];
+              const sa = ca === 0 ? 1 : -1;
+              const sb = cb === 0 ? 1 : -1;
+              ctx.strokeStyle = DETAILS.slabJoint;
+              for (const s of [inset, inset * 1.7]) {
+                const p1 = sp(ca + sa * s, cb);
+                const p2 = sp(ca, cb + sb * s);
+                line(ctx, p1.x, p1.y, p2.x, p2.y);
+              }
+            }
           }
-        }
-        // marciapiede / impalcato di base
-        ctx.fillStyle = pal.sidewalk;
-        rect(-0.012, -0.012, 1.012, 1.012);
-        ctx.fill();
-        // giunti dei lastroni negli angoli esposti del marciapiede (senza strade adiacenti)
-        if (!bridge) {
-          const slabCorners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
-          const inset = DETAILS.slabInset;
-          ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
-          for (let j = 0; j < 4; j++) {
-            if (conn[(j + 3) % 4] || conn[j]) continue;
-            const [ca, cb] = slabCorners[j];
-            const sa = ca === 0 ? 1 : -1;
-            const sb = cb === 0 ? 1 : -1;
-            ctx.strokeStyle = DETAILS.slabJoint;
-            for (const s of [inset, inset * 1.7]) {
-              const p1 = sp(ca + sa * s, cb);
-              const p2 = sp(ca, cb + sb * s);
+          // ponte sospeso: torri, tiranti e cavi lungo il impalcato
+          if (bridge && city.bridgeInfo(i)?.kind === 'suspended') {
+            const bi = city.bridgeInfo(i)!;
+            const isBridgeR = (RR: number, CC: number) => {
+              const j = worldAt(RR, CC);
+              return j >= 0 && city.bridgeInfo(j) !== null;
+            };
+            const spanR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
+            const dirR = isBridgeR(R + 1, C) ? 1 : isBridgeR(R - 1, C) ? -1 : 0;
+            const dirC = isBridgeR(R, C + 1) ? 1 : isBridgeR(R, C - 1) ? -1 : 0;
+            // cavi bassi lungo i due lati dell'impalcato
+            ctx.strokeStyle = 'rgba(34, 38, 46, 0.92)';
+            ctx.lineWidth = Math.max(1.1, 1.6 * zoom);
+            for (const sb of [0.1, 0.9]) {
+              const a0 = spanR ? sp(0, sb) : sp(sb, 0);
+              const a1 = spanR ? sp(1, sb) : sp(sb, 1);
+              line(ctx, a0.x, a0.y - 5 * zoom, a1.x, a1.y - 5 * zoom);
+            }
+            // torri all'inizio e alla fine del tratto sospeso
+            if (bi.first || bi.last) {
+              const th = 44 * zoom;
+              const top: { x: number; y: number }[] = [];
+              for (const sb of [0.12, 0.88]) {
+                const base = sp(0.5, sb);
+                ctx.fillStyle = '#8a8f98';
+                quad(ctx, [[base.x - 2.2 * zoom, base.y + 1], [base.x + 2.2 * zoom, base.y + 1], [base.x + 1.5 * zoom, base.y - th], [base.x - 1.5 * zoom, base.y - th]]);
+                ctx.fill();
+                ctx.fillStyle = 'rgba(40, 46, 56, 0.5)';
+                quad(ctx, [[base.x + 0.4 * zoom, base.y + 1], [base.x + 2.2 * zoom, base.y + 1], [base.x + 1.5 * zoom, base.y - th], [base.x + 0.5 * zoom, base.y - th]]);
+                ctx.fill();
+                top.push({ x: base.x, y: base.y - th });
+              }
+              // traversa in cima
+              ctx.strokeStyle = '#8a8f98';
+              ctx.lineWidth = Math.max(1.6, 2.6 * zoom);
+              line(ctx, top[0].x, top[0].y + 4 * zoom, top[1].x, top[1].y + 4 * zoom);
+              // tiranti verso l'interno del tratto
+              ctx.strokeStyle = 'rgba(38, 42, 50, 0.9)';
+              ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+              for (let k = 0; k < 2; k++) {
+                const tp = top[k];
+                for (const frac of [0.25, 0.5, 0.75]) {
+                  const along = spanR ? sp(0.5 + dirR * 0.5, frac) : sp(frac, 0.5 + dirC * 0.5);
+                  line(ctx, tp.x, tp.y + 5 * zoom, along.x, along.y);
+                }
+              }
+            }
+          }
+          // buche sulle strade usurate (usura dopo anni e budget trasporti basso)
+          if (city.roadHoleAt(i)) {
+            ctx.fillStyle = 'rgba(18, 20, 24, 0.62)';
+            ctx.beginPath();
+            ctx.ellipse(sx + (hash2i(c, r, 83) - 0.5) * ha * 0.5, sy + (hash2i(c, r, 85) - 0.5) * hb * 0.5,
+              Math.max(1.4, 4.2 * zoom), Math.max(0.9, 2.4 * zoom), 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(140, 140, 140, 0.35)';
+            ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
+            ctx.stroke();
+          }
+
+          // cordolo lungo gli archi senza continuazione stradale
+          ctx.strokeStyle = pal.curb;
+          ctx.lineWidth = Math.max(1, 1.6 * zoom);
+          if (!bridge) {
+            const corners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+            for (let k = 0; k < 4; k++) {
+              if (conn[k]) continue;
+              const c1 = corners[k];
+              const c2 = corners[(k + 1) % 4];
+              const p1 = sp(c1[0], c1[1]);
+              const p2 = sp(c2[0], c2[1]);
               line(ctx, p1.x, p1.y, p2.x, p2.y);
             }
-          }
-        }
-        // ponte sospeso: torri, tiranti e cavi lungo il impalcato
-        if (bridge && city.bridgeInfo(i)?.kind === 'suspended') {
-          const bi = city.bridgeInfo(i)!;
-          const isBridgeR = (RR: number, CC: number) => {
-            const j = worldAt(RR, CC);
-            return j >= 0 && city.bridgeInfo(j) !== null;
-          };
-          const spanR = isRoadR(R - 1, C) || isRoadR(R + 1, C);
-          const dirR = isBridgeR(R + 1, C) ? 1 : isBridgeR(R - 1, C) ? -1 : 0;
-          const dirC = isBridgeR(R, C + 1) ? 1 : isBridgeR(R, C - 1) ? -1 : 0;
-          // cavi bassi lungo i due lati dell'impalcato
-          ctx.strokeStyle = 'rgba(34, 38, 46, 0.92)';
-          ctx.lineWidth = Math.max(1.1, 1.6 * zoom);
-          for (const sb of [0.1, 0.9]) {
-            const a0 = spanR ? sp(0, sb) : sp(sb, 0);
-            const a1 = spanR ? sp(1, sb) : sp(sb, 1);
-            line(ctx, a0.x, a0.y - 5 * zoom, a1.x, a1.y - 5 * zoom);
-          }
-          // torri all'inizio e alla fine del tratto sospeso
-          if (bi.first || bi.last) {
-            const th = 44 * zoom;
-            const top: { x: number; y: number }[] = [];
-            for (const sb of [0.12, 0.88]) {
-              const base = sp(0.5, sb);
-              ctx.fillStyle = '#8a8f98';
-              quad(ctx, [[base.x - 2.2 * zoom, base.y + 1], [base.x + 2.2 * zoom, base.y + 1], [base.x + 1.5 * zoom, base.y - th], [base.x - 1.5 * zoom, base.y - th]]);
-              ctx.fill();
-              ctx.fillStyle = 'rgba(40, 46, 56, 0.5)';
-              quad(ctx, [[base.x + 0.4 * zoom, base.y + 1], [base.x + 2.2 * zoom, base.y + 1], [base.x + 1.5 * zoom, base.y - th], [base.x + 0.5 * zoom, base.y - th]]);
-              ctx.fill();
-              top.push({ x: base.x, y: base.y - th });
+            // bordo del cordolo negli angoli esposti: lato destro in ombra, sinistro illuminato
+            const inset = DETAILS.slabInset;
+            ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
+            const rim = (lit: boolean, a0: number, b0: number, a1: number, b1: number) => {
+              ctx.strokeStyle = lit ? DETAILS.kerbLight : DETAILS.kerbShade;
+              const p1 = sp(a0, b0);
+              const p2 = sp(a1, b1);
+              line(ctx, p1.x, p1.y, p2.x, p2.y);
+            };
+            if (!conn[0] && !conn[1]) rim(false, 0, 1, inset, 1);
+            if (!conn[1] && !conn[2]) {
+              rim(false, 1 - inset, 1, 1, 1);
+              rim(true, 1, 1, 1, 1 - inset);
             }
-            // traversa in cima
-            ctx.strokeStyle = '#8a8f98';
-            ctx.lineWidth = Math.max(1.6, 2.6 * zoom);
-            line(ctx, top[0].x, top[0].y + 4 * zoom, top[1].x, top[1].y + 4 * zoom);
-            // tiranti verso l'interno del tratto
-            ctx.strokeStyle = 'rgba(38, 42, 50, 0.9)';
-            ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
-            for (let k = 0; k < 2; k++) {
-              const tp = top[k];
-              for (const frac of [0.25, 0.5, 0.75]) {
-                const along = spanR ? sp(0.5 + dirR * 0.5, frac) : sp(frac, 0.5 + dirC * 0.5);
-                line(ctx, tp.x, tp.y + 5 * zoom, along.x, along.y);
-              }
-            }
+            if (!conn[2] && !conn[3]) rim(true, 1, inset, 1, 0);
           }
-        }
-        // buche sulle strade usurate (usura dopo anni e budget trasporti basso)
-        if (city.roadHoleAt(i)) {
-          ctx.fillStyle = 'rgba(18, 20, 24, 0.62)';
-          ctx.beginPath();
-          ctx.ellipse(sx + (hash2i(c, r, 83) - 0.5) * ha * 0.5, sy + (hash2i(c, r, 85) - 0.5) * hb * 0.5,
-            Math.max(1.4, 4.2 * zoom), Math.max(0.9, 2.4 * zoom), 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(140, 140, 140, 0.35)';
-          ctx.lineWidth = Math.max(0.6, 0.9 * zoom);
-          ctx.stroke();
-        }
 
-        // cordolo lungo gli archi senza continuazione stradale
-        ctx.strokeStyle = pal.curb;
-        ctx.lineWidth = Math.max(1, 1.6 * zoom);
-        if (!bridge) {
-          const corners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
-          for (let k = 0; k < 4; k++) {
-            if (conn[k]) continue;
-            const c1 = corners[k];
-            const c2 = corners[(k + 1) % 4];
-            const p1 = sp(c1[0], c1[1]);
-            const p2 = sp(c2[0], c2[1]);
-            line(ctx, p1.x, p1.y, p2.x, p2.y);
-          }
-          // bordo del cordolo negli angoli esposti: lato destro in ombra, sinistro illuminato
-          const inset = DETAILS.slabInset;
-          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
-          const rim = (lit: boolean, a0: number, b0: number, a1: number, b1: number) => {
-            ctx.strokeStyle = lit ? DETAILS.kerbLight : DETAILS.kerbShade;
-            const p1 = sp(a0, b0);
-            const p2 = sp(a1, b1);
-            line(ctx, p1.x, p1.y, p2.x, p2.y);
-          };
-          if (!conn[0] && !conn[1]) rim(false, 0, 1, inset, 1);
-          if (!conn[1] && !conn[2]) {
-            rim(false, 1 - inset, 1, 1, 1);
-            rim(true, 1, 1, 1, 1 - inset);
-          }
-          if (!conn[2] && !conn[3]) rim(true, 1, inset, 1, 0);
-        }
-
-        const opposite = (conn[0] && conn[2]) || (conn[1] && conn[3]);
-        const alongC = conn[1] && conn[3];
-        const turning = degree === 2 && !opposite;
-        const junction = degree >= 3;
-        if (degree === 0) {
-          ctx.fillStyle = asphaltCol;
-          const dhw = 0.21 * laneW;
-          rect(0.5 - dhw, 0.5 - dhw, 0.5 + dhw, 0.5 + dhw);
-          ctx.fill();
-        } else {
-          if (junction || (turning && (rk === 'highway' || rk === 'avenue'))) {
-            // incroci e curve: tutto asfalto, niente angoli di marciapiede
+          const opposite = (conn[0] && conn[2]) || (conn[1] && conn[3]);
+          const alongC = conn[1] && conn[3];
+          const turning = degree === 2 && !opposite;
+          const junction = degree >= 3;
+          if (degree === 0) {
             ctx.fillStyle = asphaltCol;
-            rect(0, 0, 1, 1);
+            const dhw = 0.21 * laneW;
+            rect(0.5 - dhw, 0.5 - dhw, 0.5 + dhw, 0.5 + dhw);
             ctx.fill();
           } else {
-            // bracci dell'asfalto verso gli archi collegati
-            for (const arm of laneArms(conn, laneW)) {
-              const { k, a0, b0, a1, b1 } = arm;
+            if (junction || (turning && (rk === 'highway' || rk === 'avenue'))) {
+              // incroci e curve: tutto asfalto, niente angoli di marciapiede
               ctx.fillStyle = asphaltCol;
-              rect(a0, b0, a1, b1);
+              rect(0, 0, 1, 1);
               ctx.fill();
-              // bordi scuri tra asfalto e marciapiede (solo i lati lunghi)
-              ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
-              ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
-              const e1 = sp(a0, b0), e2 = sp(a1, b0), e3 = sp(a0, b1), e4 = sp(a1, b1);
-              if (k % 2 === 0) {
-                line(ctx, e1.x, e1.y, e2.x, e2.y);
-                line(ctx, e3.x, e3.y, e4.x, e4.y);
-              } else {
-                line(ctx, e1.x, e1.y, e3.x, e3.y);
-                line(ctx, e2.x, e2.y, e4.x, e4.y);
-              }
-            }
-          }
-          // incrocio al centro e segnaletica di mezzeria
-          if (!junction) {
-            ctx.fillStyle = asphaltCol;
-            const ihw = 0.11 * laneW;
-            rect(0.5 - ihw, 0.5 - ihw, 0.5 + ihw, 0.5 + ihw);
-            ctx.fill();
-          }
-          if (junction) {
-            // strisce pedonali sugli archi aperti, prima dell'incrocio
-            ctx.strokeStyle = 'rgba(240, 240, 236, 0.82)';
-            ctx.lineWidth = Math.max(1.1, 2.2 * zoom);
-            for (let k = 0; k < 4; k++) if (conn[k]) {
-              for (const [p0, p1] of crosswalk(stamp, lift, k, 4, laneW)) line(ctx, p0.x, p0.y, p1.x, p1.y);
-            }
-          }
-          // segnaletica secondo il tipo di strada
-          ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-          if (rk === 'avenue' && degree === 2 && opposite) {
-            // viale: spartitraffico verde con alberi al centro
-            const m0 = 0.5 - 0.05;
-            const m1 = 0.5 + 0.05;
-            ctx.fillStyle = '#4d8a56';
-            if (alongC) rect(m0, 0.04, m1, 0.96);
-            else rect(0.04, m0, 0.96, m1);
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(30, 70, 40, 0.5)';
-            ctx.lineWidth = Math.max(0.6, 0.8 * zoom);
-            if (alongC) {
-              const q0 = sp(m0, 0.04), q1 = sp(m0, 0.96), q2 = sp(m1, 0.96), q3 = sp(m1, 0.04);
-              line(ctx, q0.x, q0.y, q1.x, q1.y);
-              line(ctx, q2.x, q2.y, q3.x, q3.y);
             } else {
-              const q0 = sp(0.04, m0), q1 = sp(0.96, m0), q2 = sp(0.96, m1), q3 = sp(0.04, m1);
-              line(ctx, q0.x, q0.y, q1.x, q1.y);
-              line(ctx, q2.x, q2.y, q3.x, q3.y);
-            }
-            for (const t of [0.25, 0.75]) {
-              const tp = alongC ? sp(0.5, t) : sp(t, 0.5);
-              ctx.fillStyle = 'rgba(26, 62, 40, 0.35)';
-              ctx.beginPath();
-              ctx.ellipse(tp.x + 1.5 * zoom, tp.y + 1.5 * zoom, Math.max(2, 5 * zoom), Math.max(1, 2.4 * zoom), 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#2f6b3c';
-              ctx.beginPath();
-              ctx.arc(tp.x, tp.y - 3 * zoom, Math.max(2.4, 5.2 * zoom), 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#4f9257';
-              ctx.beginPath();
-              ctx.arc(tp.x - 1.2 * zoom, tp.y - 4.6 * zoom, Math.max(1.6, 3.2 * zoom), 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          // punto (a,b) all'arco k a s=0 con offset w lungo l'arco
-          const abArm = (k: number, w: number): [number, number] => {
-            switch (k & 3) {
-              case 0: return [0, 0.5 + w];
-              case 1: return [0.5 + w, 1];
-              case 2: return [1, 0.5 + w];
-              default: return [0.5 + w, 0];
-            }
-          };
-          const cornerCurve = (k0: number, k1: number, w: number, n = 10): { x: number; y: number }[] => {
-            const cIdx = k1 === (k0 + 1) % 4 ? k1 : k0;
-            const cnr = [[0, 0], [0, 1], [1, 1], [1, 0]][cIdx];
-            const p0 = abArm(k0, w);
-            const p2 = abArm(k1, -w);
-            // il centro della curva si sposta verso il centro del tile (curve morbide)
-            const sh = Math.max(0, Math.min(0.65, (0.5 - w) * 0.74));
-            const ctrl = [cnr[0] + (0.5 - cnr[0]) * sh, cnr[1] + (0.5 - cnr[1]) * sh];
-            const pts: { x: number; y: number }[] = [];
-            for (let i = 0; i <= n; i++) {
-              const t = i / n;
-              const u = 1 - t;
-              const a = u * u * p0[0] + 2 * u * t * ctrl[0] + t * t * p2[0];
-              const b = u * u * p0[1] + 2 * u * t * ctrl[1] + t * t * p2[1];
-              pts.push(sp(a, b));
-            }
-            return pts;
-          };
-          const strokePts = (pts: { x: number; y: number }[]) => {
-            ctx.beginPath();
-            pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-            ctx.stroke();
-          };
-          if (rk === 'highway') {
-            if (turning) {
-              // curva della superstrada: doppia linea gialla e corsie bianche morbide
-              const open: number[] = [];
-              for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
-              ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
-              ctx.strokeStyle = 'rgba(244, 220, 120, 0.92)';
-              for (const w of [-0.035, 0.035]) strokePts(cornerCurve(open[0], open[1], w));
-              ctx.strokeStyle = 'rgba(240, 240, 236, 0.8)';
-              ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-              ctx.setLineDash([4 * zoom, 4 * zoom]);
-              for (const w of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
-                strokePts(cornerCurve(open[0], open[1], w));
+              // bracci dell'asfalto verso gli archi collegati
+              for (const arm of laneArms(conn, laneW)) {
+                const { k, a0, b0, a1, b1 } = arm;
+                ctx.fillStyle = asphaltCol;
+                rect(a0, b0, a1, b1);
+                ctx.fill();
+                // bordi scuri tra asfalto e marciapiede (solo i lati lunghi)
+                ctx.strokeStyle = 'rgba(30, 34, 40, 0.55)';
+                ctx.lineWidth = Math.max(0.7, 0.9 * zoom);
+                const e1 = sp(a0, b0), e2 = sp(a1, b0), e3 = sp(a0, b1), e4 = sp(a1, b1);
+                if (k % 2 === 0) {
+                  line(ctx, e1.x, e1.y, e2.x, e2.y);
+                  line(ctx, e3.x, e3.y, e4.x, e4.y);
+                } else {
+                  line(ctx, e1.x, e1.y, e3.x, e3.y);
+                  line(ctx, e2.x, e2.y, e4.x, e4.y);
+                }
               }
-              ctx.setLineDash([]);
-            } else if (degree === 2 && opposite) {
-              // tratto dritto: doppia linea gialla continua e corsie bianche
-              ctx.strokeStyle = 'rgba(244, 220, 120, 0.92)';
-              ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
-              for (const off of [-0.022, 0.022]) {
-                const p1 = alongC ? sp(0.5 + off, 0) : sp(0, 0.5 + off);
-                const p2 = alongC ? sp(0.5 + off, 1) : sp(1, 0.5 + off);
-                line(ctx, p1.x, p1.y, p2.x, p2.y);
+            }
+            // incrocio al centro e segnaletica di mezzeria
+            if (!junction) {
+              ctx.fillStyle = asphaltCol;
+              const ihw = 0.11 * laneW;
+              rect(0.5 - ihw, 0.5 - ihw, 0.5 + ihw, 0.5 + ihw);
+              ctx.fill();
+            }
+            if (junction) {
+              // strisce pedonali sugli archi aperti, prima dell'incrocio
+              ctx.strokeStyle = 'rgba(240, 240, 236, 0.82)';
+              ctx.lineWidth = Math.max(1.1, 2.2 * zoom);
+              for (let k = 0; k < 4; k++) if (conn[k]) {
+                for (const [p0, p1] of crosswalk(stamp, lift, k, 4, laneW)) line(ctx, p0.x, p0.y, p1.x, p1.y);
               }
-              ctx.strokeStyle = 'rgba(240, 240, 236, 0.78)';
-              ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-              for (const off of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
-                const p1 = alongC ? sp(0.5 + off, 0.04) : sp(0.04, 0.5 + off);
-                const p2 = alongC ? sp(0.5 + off, 0.96) : sp(0.96, 0.5 + off);
-                line(ctx, p1.x, p1.y, p2.x, p2.y);
+            }
+            // segnaletica secondo il tipo di strada
+            ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+            if (rk === 'avenue' && degree === 2 && opposite) {
+              // viale: spartitraffico verde con alberi al centro
+              const m0 = 0.5 - 0.05;
+              const m1 = 0.5 + 0.05;
+              ctx.fillStyle = '#4d8a56';
+              if (alongC) rect(m0, 0.04, m1, 0.96);
+              else rect(0.04, m0, 0.96, m1);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(30, 70, 40, 0.5)';
+              ctx.lineWidth = Math.max(0.6, 0.8 * zoom);
+              if (alongC) {
+                const q0 = sp(m0, 0.04), q1 = sp(m0, 0.96), q2 = sp(m1, 0.96), q3 = sp(m1, 0.04);
+                line(ctx, q0.x, q0.y, q1.x, q1.y);
+                line(ctx, q2.x, q2.y, q3.x, q3.y);
+              } else {
+                const q0 = sp(0.04, m0), q1 = sp(0.96, m0), q2 = sp(0.96, m1), q3 = sp(0.04, m1);
+                line(ctx, q0.x, q0.y, q1.x, q1.y);
+                line(ctx, q2.x, q2.y, q3.x, q3.y);
               }
-            } else if (junction) {
-              // incrocio: corsie e bordi si fermano prima del riquadro centrale
-              const s1 = 0.66;
-              for (const k of [0, 1, 2, 3]) {
-                if (!conn[k]) continue;
+              for (const t of [0.25, 0.75]) {
+                const tp = alongC ? sp(0.5, t) : sp(t, 0.5);
+                ctx.fillStyle = 'rgba(26, 62, 40, 0.35)';
+                ctx.beginPath();
+                ctx.ellipse(tp.x + 1.5 * zoom, tp.y + 1.5 * zoom, Math.max(2, 5 * zoom), Math.max(1, 2.4 * zoom), 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#2f6b3c';
+                ctx.beginPath();
+                ctx.arc(tp.x, tp.y - 3 * zoom, Math.max(2.4, 5.2 * zoom), 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#4f9257';
+                ctx.beginPath();
+                ctx.arc(tp.x - 1.2 * zoom, tp.y - 4.6 * zoom, Math.max(1.6, 3.2 * zoom), 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+            // punto (a,b) all'arco k a s=0 con offset w lungo l'arco
+            const abArm = (k: number, w: number): [number, number] => {
+              switch (k & 3) {
+                case 0: return [0, 0.5 + w];
+                case 1: return [0.5 + w, 1];
+                case 2: return [1, 0.5 + w];
+                default: return [0.5 + w, 0];
+              }
+            };
+            const cornerCurve = (k0: number, k1: number, w: number, n = 10): { x: number; y: number }[] => {
+              const cIdx = k1 === (k0 + 1) % 4 ? k1 : k0;
+              const cnr = [[0, 0], [0, 1], [1, 1], [1, 0]][cIdx];
+              const p0 = abArm(k0, w);
+              const p2 = abArm(k1, -w);
+              // il centro della curva si sposta verso il centro del tile (curve morbide)
+              const sh = Math.max(0, Math.min(0.65, (0.5 - w) * 0.74));
+              const ctrl = [cnr[0] + (0.5 - cnr[0]) * sh, cnr[1] + (0.5 - cnr[1]) * sh];
+              const pts: { x: number; y: number }[] = [];
+              for (let i = 0; i <= n; i++) {
+                const t = i / n;
+                const u = 1 - t;
+                const a = u * u * p0[0] + 2 * u * t * ctrl[0] + t * t * p2[0];
+                const b = u * u * p0[1] + 2 * u * t * ctrl[1] + t * t * p2[1];
+                pts.push(sp(a, b));
+              }
+              return pts;
+            };
+            const strokePts = (pts: { x: number; y: number }[]) => {
+              ctx.beginPath();
+              pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+              ctx.stroke();
+            };
+            if (rk === 'highway') {
+              if (turning) {
+                // curva della superstrada: doppia linea gialla e corsie bianche morbide
+                const open: number[] = [];
+                for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
+                ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+                ctx.strokeStyle = 'rgba(244, 220, 120, 0.92)';
+                for (const w of [-0.035, 0.035]) strokePts(cornerCurve(open[0], open[1], w));
+                ctx.strokeStyle = 'rgba(240, 240, 236, 0.8)';
+                ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+                ctx.setLineDash([4 * zoom, 4 * zoom]);
+                for (const w of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
+                  strokePts(cornerCurve(open[0], open[1], w));
+                }
+                ctx.setLineDash([]);
+              } else if (degree === 2 && opposite) {
+                // tratto dritto: doppia linea gialla continua e corsie bianche
                 ctx.strokeStyle = 'rgba(244, 220, 120, 0.92)';
                 ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
-                for (const w of [-0.035, 0.035]) {
-                  const p1 = armPoint(stamp, lift, k, 0.05, w);
-                  const p2 = armPoint(stamp, lift, k, s1, w);
+                for (const off of [-0.022, 0.022]) {
+                  const p1 = alongC ? sp(0.5 + off, 0) : sp(0, 0.5 + off);
+                  const p2 = alongC ? sp(0.5 + off, 1) : sp(1, 0.5 + off);
                   line(ctx, p1.x, p1.y, p2.x, p2.y);
                 }
                 ctx.strokeStyle = 'rgba(240, 240, 236, 0.78)';
                 ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-                for (const w of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
-                  const p1 = armPoint(stamp, lift, k, 0.05, w);
-                  const p2 = armPoint(stamp, lift, k, s1, w);
+                for (const off of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
+                  const p1 = alongC ? sp(0.5 + off, 0.04) : sp(0.04, 0.5 + off);
+                  const p2 = alongC ? sp(0.5 + off, 0.96) : sp(0.96, 0.5 + off);
                   line(ctx, p1.x, p1.y, p2.x, p2.y);
                 }
+              } else if (junction) {
+                // incrocio: corsie e bordi si fermano prima del riquadro centrale
+                const s1 = 0.66;
+                for (const k of [0, 1, 2, 3]) {
+                  if (!conn[k]) continue;
+                  ctx.strokeStyle = 'rgba(244, 220, 120, 0.92)';
+                  ctx.lineWidth = Math.max(0.9, 1.2 * zoom);
+                  for (const w of [-0.035, 0.035]) {
+                    const p1 = armPoint(stamp, lift, k, 0.05, w);
+                    const p2 = armPoint(stamp, lift, k, s1, w);
+                    line(ctx, p1.x, p1.y, p2.x, p2.y);
+                  }
+                  ctx.strokeStyle = 'rgba(240, 240, 236, 0.78)';
+                  ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+                  for (const w of [-(0.3 * laneW - 0.03), 0.3 * laneW - 0.03]) {
+                    const p1 = armPoint(stamp, lift, k, 0.05, w);
+                    const p2 = armPoint(stamp, lift, k, s1, w);
+                    line(ctx, p1.x, p1.y, p2.x, p2.y);
+                  }
+                }
+                // riquadro giallo tratteggiato dell'incrocio
+                ctx.strokeStyle = 'rgba(244, 220, 120, 0.9)';
+                ctx.lineWidth = Math.max(1, 1.4 * zoom);
+                ctx.setLineDash([3 * zoom, 2.5 * zoom]);
+                const q0 = sp(0.26, 0.26), q1 = sp(0.26, 0.74), q2 = sp(0.74, 0.74), q3 = sp(0.74, 0.26);
+                ctx.beginPath();
+                ctx.moveTo(q0.x, q0.y); ctx.lineTo(q1.x, q1.y); ctx.lineTo(q2.x, q2.y); ctx.lineTo(q3.x, q3.y);
+                ctx.closePath();
+                ctx.stroke();
+                ctx.setLineDash([]);
               }
-              // riquadro giallo tratteggiato dell'incrocio
-              ctx.strokeStyle = 'rgba(244, 220, 120, 0.9)';
-              ctx.lineWidth = Math.max(1, 1.4 * zoom);
-              ctx.setLineDash([3 * zoom, 2.5 * zoom]);
-              const q0 = sp(0.26, 0.26), q1 = sp(0.26, 0.74), q2 = sp(0.74, 0.74), q3 = sp(0.74, 0.26);
-              ctx.beginPath();
-              ctx.moveTo(q0.x, q0.y); ctx.lineTo(q1.x, q1.y); ctx.lineTo(q2.x, q2.y); ctx.lineTo(q3.x, q3.y);
-              ctx.closePath();
-              ctx.stroke();
-              ctx.setLineDash([]);
-            }
-          } else if (rk === 'avenue') {
-            if (turning) {
-              const open: number[] = [];
-              for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
-              ctx.strokeStyle = 'rgba(238, 238, 228, 0.72)';
-              ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-              ctx.setLineDash([4 * zoom, 4 * zoom]);
-              for (const w of [-0.16, 0.16]) strokePts(cornerCurve(open[0], open[1], w));
-              ctx.setLineDash([]);
-            } else {
-              const s1 = junction ? 0.66 : 0.9;
-              for (const k of [0, 1, 2, 3]) {
-                if (!conn[k]) continue;
+            } else if (rk === 'avenue') {
+              if (turning) {
+                const open: number[] = [];
+                for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
                 ctx.strokeStyle = 'rgba(238, 238, 228, 0.72)';
                 ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
                 ctx.setLineDash([4 * zoom, 4 * zoom]);
-                for (const w of [-0.16, 0.16]) {
-                  const p1 = armPoint(stamp, lift, k, 0.08, w);
-                  const p2 = armPoint(stamp, lift, k, s1, w);
-                  line(ctx, p1.x, p1.y, p2.x, p2.y);
+                for (const w of [-0.16, 0.16]) strokePts(cornerCurve(open[0], open[1], w));
+                ctx.setLineDash([]);
+              } else {
+                const s1 = junction ? 0.66 : 0.9;
+                for (const k of [0, 1, 2, 3]) {
+                  if (!conn[k]) continue;
+                  ctx.strokeStyle = 'rgba(238, 238, 228, 0.72)';
+                  ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+                  ctx.setLineDash([4 * zoom, 4 * zoom]);
+                  for (const w of [-0.16, 0.16]) {
+                    const p1 = armPoint(stamp, lift, k, 0.08, w);
+                    const p2 = armPoint(stamp, lift, k, s1, w);
+                    line(ctx, p1.x, p1.y, p2.x, p2.y);
+                  }
+                  ctx.setLineDash([]);
                 }
+              }
+            } else if (rk === 'road') {
+              ctx.strokeStyle = 'rgba(244, 226, 150, 0.82)';
+              ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+              if (degree === 2 && opposite) {
+                // strada dritta: mezzeria da un arco all'altro passando per il centro
+                const p1 = alongC ? sp(0.5, 0) : sp(0, 0.5);
+                const p2 = alongC ? sp(0.5, 1) : sp(1, 0.5);
+                ctx.setLineDash([5 * zoom, 4 * zoom]);
+                line(ctx, p1.x, p1.y, p2.x, p2.y);
+                ctx.setLineDash([]);
+              } else if (degree === 2) {
+                // angolo: mezzeria curva tra i due archi aperti
+                const open: number[] = [];
+                for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
+                const p1 = armPoint(stamp, lift, open[0], 0, 0);
+                const p2 = armPoint(stamp, lift, open[1], 0, 0);
+                const pc = sp(0.5, 0.5);
+                ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.quadraticCurveTo(pc.x, pc.y, p2.x, p2.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+              } else if (degree === 1) {
+                // vicolo cieco: mezzeria dal bordo al centro
+                const k = conn.findIndex(Boolean);
+                const p1 = armPoint(stamp, lift, k, 0, 0);
+                const pc = sp(0.5, 0.5);
+                ctx.setLineDash([5 * zoom, 4 * zoom]);
+                line(ctx, p1.x, p1.y, pc.x, pc.y);
                 ctx.setLineDash([]);
               }
             }
-          } else if (rk === 'road') {
-            ctx.strokeStyle = 'rgba(244, 226, 150, 0.82)';
-            ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
-            if (degree === 2 && opposite) {
-              // strada dritta: mezzeria da un arco all'altro passando per il centro
-              const p1 = alongC ? sp(0.5, 0) : sp(0, 0.5);
-              const p2 = alongC ? sp(0.5, 1) : sp(1, 0.5);
-              ctx.setLineDash([5 * zoom, 4 * zoom]);
-              line(ctx, p1.x, p1.y, p2.x, p2.y);
-              ctx.setLineDash([]);
-            } else if (degree === 2) {
-              // angolo: mezzeria curva tra i due archi aperti
-              const open: number[] = [];
-              for (let k = 0; k < 4; k++) if (conn[k]) open.push(k);
-              const p1 = armPoint(stamp, lift, open[0], 0, 0);
-              const p2 = armPoint(stamp, lift, open[1], 0, 0);
-              const pc = sp(0.5, 0.5);
-              ctx.setLineDash([3.5 * zoom, 3.5 * zoom]);
+          }
+          // usura, tombini e macchie d'olio sull'asfalto
+          if (degree >= 1) {
+            if (hash2i(c, r, 137) > 0.72) {
+              const mp = sp(0.5, 0.5);
+              ctx.fillStyle = 'rgba(38, 42, 48, 0.92)';
               ctx.beginPath();
-              ctx.moveTo(p1.x, p1.y);
-              ctx.quadraticCurveTo(pc.x, pc.y, p2.x, p2.y);
+              ctx.ellipse(mp.x, mp.y, Math.max(1.5, 3 * zoom), Math.max(1, 1.7 * zoom), 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(120, 126, 132, 0.6)';
+              ctx.lineWidth = Math.max(0.5, 0.7 * zoom);
               ctx.stroke();
-              ctx.setLineDash([]);
-            } else if (degree === 1) {
-              // vicolo cieco: mezzeria dal bordo al centro
-              const k = conn.findIndex(Boolean);
-              const p1 = armPoint(stamp, lift, k, 0, 0);
-              const pc = sp(0.5, 0.5);
-              ctx.setLineDash([5 * zoom, 4 * zoom]);
-              line(ctx, p1.x, p1.y, pc.x, pc.y);
-              ctx.setLineDash([]);
+              ctx.beginPath();
+              ctx.moveTo(mp.x - 2 * zoom, mp.y); ctx.lineTo(mp.x + 2 * zoom, mp.y);
+              ctx.moveTo(mp.x, mp.y - 1.2 * zoom); ctx.lineTo(mp.x, mp.y + 1.2 * zoom);
+              ctx.stroke();
+            } else if (hash2i(c, r, 139) > 0.82) {
+              const ox = sx + (hash2i(c, r, 141) - 0.5) * ha * 0.5;
+              const oy = sy + (hash2i(c, r, 143) - 0.5) * hb * 0.5;
+              ctx.fillStyle = 'rgba(22, 24, 28, 0.25)';
+              ctx.beginPath();
+              ctx.ellipse(ox, oy, 3.2 * zoom, 1.6 * zoom, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            // segni di pneumatici lungo i bracci
+            ctx.strokeStyle = 'rgba(24, 26, 30, 0.10)';
+            ctx.lineWidth = Math.max(1.2, 2 * zoom);
+            for (const arm of laneArms(conn, laneW)) {
+              for (const w of [-0.13, 0.13]) {
+                const a0 = armPoint(stamp, lift, arm.k, 0.04, w);
+                const a1 = armPoint(stamp, lift, arm.k, 0.96, w);
+                line(ctx, a0.x, a0.y, a1.x, a1.y);
+              }
             }
           }
         }
@@ -1831,40 +1878,6 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           const nt = tiles[j];
           if (nt !== T.ROCK && nt !== T.SNOW) continue;
           drawTunnelPortal(ctx, stamp, lift, k, zoom, '#9a9384', 'rgba(52, 48, 42, 0.9)', 'rgba(14, 16, 20, 0.96)');
-        }
-        // usura, tombini e macchie d'olio sull'asfalto
-        if (degree >= 1) {
-          if (hash2i(c, r, 137) > 0.72) {
-            const mp = sp(0.5, 0.5);
-            ctx.fillStyle = 'rgba(38, 42, 48, 0.92)';
-            ctx.beginPath();
-            ctx.ellipse(mp.x, mp.y, Math.max(1.5, 3 * zoom), Math.max(1, 1.7 * zoom), 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(120, 126, 132, 0.6)';
-            ctx.lineWidth = Math.max(0.5, 0.7 * zoom);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(mp.x - 2 * zoom, mp.y); ctx.lineTo(mp.x + 2 * zoom, mp.y);
-            ctx.moveTo(mp.x, mp.y - 1.2 * zoom); ctx.lineTo(mp.x, mp.y + 1.2 * zoom);
-            ctx.stroke();
-          } else if (hash2i(c, r, 139) > 0.82) {
-            const ox = sx + (hash2i(c, r, 141) - 0.5) * ha * 0.5;
-            const oy = sy + (hash2i(c, r, 143) - 0.5) * hb * 0.5;
-            ctx.fillStyle = 'rgba(22, 24, 28, 0.25)';
-            ctx.beginPath();
-            ctx.ellipse(ox, oy, 3.2 * zoom, 1.6 * zoom, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          // segni di pneumatici lungo i bracci
-          ctx.strokeStyle = 'rgba(24, 26, 30, 0.10)';
-          ctx.lineWidth = Math.max(1.2, 2 * zoom);
-          for (const arm of laneArms(conn, laneW)) {
-            for (const w of [-0.13, 0.13]) {
-              const a0 = armPoint(stamp, lift, arm.k, 0.04, w);
-              const a1 = armPoint(stamp, lift, arm.k, 0.96, w);
-              line(ctx, a0.x, a0.y, a1.x, a1.y);
-            }
-          }
         }
       }
 
@@ -1885,70 +1898,77 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           const pts = surfaceRect(stamp, lift, a0, b0, a1, b1);
           quad(ctx, pts.map((p) => [p.x, p.y] as P));
         };
-        // massicciata di ghiaia
-        ctx.fillStyle = pal.railBallast;
-        rrect(-0.03, -0.03, 1.03, 1.03);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(70, 56, 40, 0.55)';
-        ctx.lineWidth = Math.max(1, 1.4 * zoom);
-        const corners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
-        for (let k = 0; k < 4; k++) {
-          if (conn[k]) continue;
-          const c1 = corners[k];
-          const c2 = corners[(k + 1) % 4];
-          const p1 = rp(c1[0], c1[1]);
-          const p2 = rp(c2[0], c2[1]);
-          line(ctx, p1.x, p1.y, p2.x, p2.y);
-        }
-        const drawRail = (k: number) => {
-          ctx.strokeStyle = 'rgba(46, 34, 22, 0.85)';
-          ctx.lineWidth = Math.max(1.2, 1.8 * zoom);
-          for (let sIdx = 1; sIdx < 8; sIdx++) {
-            const s = sIdx / 8;
-            const p0 = armPoint(stamp, lift, k, s, -0.2);
-            const p1 = armPoint(stamp, lift, k, s, 0.2);
-            line(ctx, p0.x, p0.y, p1.x, p1.y);
-          }
-          for (const w of [-0.12, 0.12]) {
-            const r0 = armPoint(stamp, lift, k, 0, w);
-            const r1 = armPoint(stamp, lift, k, 1, w);
-            ctx.strokeStyle = 'rgba(40, 46, 54, 0.95)';
-            ctx.lineWidth = Math.max(1.6, 2.4 * zoom);
-            line(ctx, r0.x, r0.y, r1.x, r1.y);
-            ctx.strokeStyle = 'rgba(200, 212, 224, 0.95)';
-            ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
-            line(ctx, r0.x, r0.y, r1.x, r1.y);
-          }
-        };
-        if (degree === 0) {
-          drawRail(1);
-          drawRail(3);
+        const flatRail = spriteRoads && !bridge && !isLifted(lift);
+        if (flatRail) {
+          // sprite del binario piatto: traversine e rotaie cotte una volta
+          const mask = degree === 0 ? 0b1010 : (conn[0] ? 1 : 0) | (conn[1] ? 2 : 0) | (conn[2] ? 4 : 0) | (conn[3] ? 8 : 0);
+          blit(ctx, getRoadSprite('rail', mask, 0, roadSpriteVariant(hash2i(c, r, 151))), sx, sy, zoom);
         } else {
-          for (let k = 0; k < 4; k++) if (conn[k]) drawRail(k);
-        }
-        if (bridge) {
-          // ponte ferroviario: impalcato, fianchi e ringhiere sopra l'acqua
-          const alongC = conn[1] && conn[3];
-          const th = Math.max(2.2, 3.2 * zoom);
-          const side = alongC ? [rp(0, 1), rp(1, 1)] : [rp(1, 1), rp(1, 0)];
-          ctx.fillStyle = alongC ? pal.sidewalkWallR : pal.sidewalkWallL;
-          quad(ctx, [[side[0].x, side[0].y], [side[1].x, side[1].y], [side[1].x, side[1].y + th], [side[0].x, side[0].y + th]]);
+          // massicciata di ghiaia
+          ctx.fillStyle = pal.railBallast;
+          rrect(-0.03, -0.03, 1.03, 1.03);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(30, 34, 40, 0.45)';
-          ctx.lineWidth = Math.max(0.8, 1 * zoom);
-          line(ctx, side[0].x, side[0].y + th, side[1].x, side[1].y + th);
-          ctx.strokeStyle = 'rgba(236, 240, 244, 0.95)';
-          ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
-          const railSide = (a0: number, b0: number, a1: number, b1: number) => {
-            const p = rp(a0, b0), q = rp(a1, b1);
-            line(ctx, p.x, p.y, q.x, q.y);
+          ctx.strokeStyle = 'rgba(70, 56, 40, 0.55)';
+          ctx.lineWidth = Math.max(1, 1.4 * zoom);
+          const corners: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+          for (let k = 0; k < 4; k++) {
+            if (conn[k]) continue;
+            const c1 = corners[k];
+            const c2 = corners[(k + 1) % 4];
+            const p1 = rp(c1[0], c1[1]);
+            const p2 = rp(c2[0], c2[1]);
+            line(ctx, p1.x, p1.y, p2.x, p2.y);
+          }
+          const drawRail = (k: number) => {
+            ctx.strokeStyle = 'rgba(46, 34, 22, 0.85)';
+            ctx.lineWidth = Math.max(1.2, 1.8 * zoom);
+            for (let sIdx = 1; sIdx < 8; sIdx++) {
+              const s = sIdx / 8;
+              const p0 = armPoint(stamp, lift, k, s, -0.2);
+              const p1 = armPoint(stamp, lift, k, s, 0.2);
+              line(ctx, p0.x, p0.y, p1.x, p1.y);
+            }
+            for (const w of [-0.12, 0.12]) {
+              const r0 = armPoint(stamp, lift, k, 0, w);
+              const r1 = armPoint(stamp, lift, k, 1, w);
+              ctx.strokeStyle = 'rgba(40, 46, 54, 0.95)';
+              ctx.lineWidth = Math.max(1.6, 2.4 * zoom);
+              line(ctx, r0.x, r0.y, r1.x, r1.y);
+              ctx.strokeStyle = 'rgba(200, 212, 224, 0.95)';
+              ctx.lineWidth = Math.max(0.8, 1.1 * zoom);
+              line(ctx, r0.x, r0.y, r1.x, r1.y);
+            }
           };
-          if (alongC) {
-            railSide(0.08, 0.03, 0.08, 0.97);
-            railSide(0.92, 0.03, 0.92, 0.97);
+          if (degree === 0) {
+            drawRail(1);
+            drawRail(3);
           } else {
-            railSide(0.03, 0.08, 0.97, 0.08);
-            railSide(0.03, 0.92, 0.97, 0.92);
+            for (let k = 0; k < 4; k++) if (conn[k]) drawRail(k);
+          }
+          if (bridge) {
+            // ponte ferroviario: impalcato, fianchi e ringhiere sopra l'acqua
+            const alongC = conn[1] && conn[3];
+            const th = Math.max(2.2, 3.2 * zoom);
+            const side = alongC ? [rp(0, 1), rp(1, 1)] : [rp(1, 1), rp(1, 0)];
+            ctx.fillStyle = alongC ? pal.sidewalkWallR : pal.sidewalkWallL;
+            quad(ctx, [[side[0].x, side[0].y], [side[1].x, side[1].y], [side[1].x, side[1].y + th], [side[0].x, side[0].y + th]]);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(30, 34, 40, 0.45)';
+            ctx.lineWidth = Math.max(0.8, 1 * zoom);
+            line(ctx, side[0].x, side[0].y + th, side[1].x, side[1].y + th);
+            ctx.strokeStyle = 'rgba(236, 240, 244, 0.95)';
+            ctx.lineWidth = Math.max(1.1, 1.8 * zoom);
+            const railSide = (a0: number, b0: number, a1: number, b1: number) => {
+              const p = rp(a0, b0), q = rp(a1, b1);
+              line(ctx, p.x, p.y, q.x, q.y);
+            };
+            if (alongC) {
+              railSide(0.08, 0.03, 0.08, 0.97);
+              railSide(0.92, 0.03, 0.92, 0.97);
+            } else {
+              railSide(0.03, 0.08, 0.97, 0.08);
+              railSide(0.03, 0.92, 0.97, 0.92);
+            }
           }
         }
         // imbocchi delle gallerie ferroviarie
