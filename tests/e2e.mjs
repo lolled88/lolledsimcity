@@ -563,3 +563,54 @@ test('snapshot: carica, elenco con didascalia, elimina e permessi', async () => 
   assert.equal((await c.del(`/api/cities/${cityId}/snapshots/${snapId}`)).status, 404);
   assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
 });
+
+test('pubblica sicurezza: disastro in corso, dialoghi nuovi e contatori restano nel salvataggio', async () => {
+  const c = new Client();
+  const email = `e2e-safety-${uid}@example.com`;
+  assert.equal((await c.post('/api/auth/register', { name: 'Safety E2E', email, password: 'password123' })).status, 200);
+  const region = await c.post('/api/regions', { name: `Safety E2E ${uid}` });
+  assert.equal(region.status, 200);
+  const regionId = region.json.region.id;
+  const geom = await c.get(`/api/regions/${regionId}`);
+  const lot = geom.json.lots[0];
+  const created = await c.post(`/api/regions/${regionId}/cities`, {
+    name: 'Harbor', sector_x: lot.x, sector_y: lot.y,
+    options: { startYear: 1960, disasters: true },
+  });
+  assert.equal(created.status, 200);
+  const cityId = created.json.city.id;
+  const data = Buffer.from('mappa con incendi e disastro').toString('base64');
+  const state = {
+    ...baseFlow,
+    version: 7,
+    options: { mayor: 'Harbor', difficulty: 'normal', startYear: 1960, disasters: true, autoBudget: true, look: 'classic' },
+    dialogs: ['disaster_toxic', 'disaster_locusts', 'disaster_junk', 'police_strike', 'fire_strike', 'disaster_whirlpool'],
+    activeDisaster: { kind: 'disaster_locusts', r: 90, c: 92, days: 7 },
+    stats: {
+      population: 900, rci: [0.3, 0.1, 0.1], funds: 24000, date: { year: 1960, month: 4 },
+      power: { supplied: 20, demand: 20, cap: 1200 }, water: { supplied: 18, demand: 18, cap: 700 },
+      employed: 320, jobs: 340, traffic: 10, pollution: 9, landValue: 48, approval: 66, powered: 100, watered: 100,
+      buildings: 24, income: 310, expenses: 260, history: [800, 900], grid: null, season: 'Spring',
+      crime: 34, education: 40, garbage: 12, aura: 52, clean: 55, waterPollution: 6, garbageStored: 8, blackout: false,
+      lifeExpectancy: 76, eqYoung: 40, eqAdult: 52, eqOld: 30, workforcePct: 58, desirability: 61,
+      fires: 4, criminals: 18,
+    },
+  };
+  const saved = await c.put(`/api/cities/${cityId}`, { data, state });
+  assert.equal(saved.status, 200);
+  const reloaded = await c.get(`/api/cities/${cityId}`);
+  assert.equal(reloaded.status, 200);
+  const st = reloaded.json.state;
+  assert.deepEqual(st.dialogs, state.dialogs);
+  assert.equal(st.activeDisaster.kind, 'disaster_locusts');
+  assert.equal(st.activeDisaster.r, 90);
+  assert.equal(st.activeDisaster.c, 92);
+  assert.equal(st.activeDisaster.days, 7);
+  assert.equal(st.stats.fires, 4);
+  assert.equal(st.stats.criminals, 18);
+  // un altro utente non vede la città
+  const other = new Client();
+  assert.equal((await other.post('/api/auth/register', { name: 'Altro safety', email: `e2e-safety-alt-${uid}@example.com`, password: 'password123' })).status, 200);
+  assert.equal((await other.get(`/api/cities/${cityId}`)).status, 404);
+  assert.equal((await c.del(`/api/regions/${regionId}`)).status, 200);
+});

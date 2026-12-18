@@ -301,7 +301,7 @@ export type Op = (
   | { type: Exclude<BuildingKey, ZoneType>; key?: undefined }
 ) & { row: number; col: number };
 
-export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost' | 'deal_expired' | 'transport_strike';
+export type DialogKind = 'gift_arco' | 'gift_fusion' | 'gift_cash' | 'disaster_fire' | 'disaster_tornado' | 'disaster_earthquake' | 'disaster_ufo' | 'disaster_meltdown' | 'disaster_riot' | 'disaster_toxic' | 'disaster_whirlpool' | 'disaster_locusts' | 'disaster_junk' | 'advice' | 'news' | 'offer' | 'casino' | 'prison' | 'petition' | 'garbage' | 'deal_renegotiate' | 'scenario_won' | 'scenario_lost' | 'deal_expired' | 'transport_strike' | 'police_strike' | 'fire_strike';
 
 function bt_landmark(b: BuildingType) { return !!b.landmark; }
 
@@ -417,6 +417,14 @@ export class City {
   rebuildQueue: { o: number; key?: Exclude<BuildingKey, ZoneType>; zoneCode?: number; days: number }[] = [];
   ages = new Map<number, number>();
   activeDisaster: { kind: DialogKind; r: number; c: number; days: number } | null = null;
+  /** incendi in corso (WP-07): tile in fiamme → giorni di fiamme rimasti */
+  fires = new Map<number, number>();
+  /** fine dell'allarme della sirena (giorno di simulazione) */
+  sirenUntil = 0;
+  /** campi trattati dal crop duster: tile → giorno di fine della protezione */
+  sprays = new Map<number, number>();
+  /** trattamenti aerei usati durante l'ondata di locuste */
+  dustersUsed = 0;
   year = 3000;
   month = 0;
   generated = 0;
@@ -1093,7 +1101,7 @@ export class City {
       employed: 0, jobs: 0, traffic: 0, pollution: 0, landValue: 0, approval: 60,
       powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0, aura: 0, clean: 0,
       waterPollution: 0, garbageStored: 0, blackout: false,
-      lifeExpectancy: 59, eqYoung: 0, eqAdult: 0, eqOld: 0, workforcePct: 35, desirability: 0,
+      lifeExpectancy: 59, eqYoung: 0, eqAdult: 0, eqOld: 0, workforcePct: 35, desirability: 0, fires: 0, criminals: 0,
     };
   }
 
@@ -1199,6 +1207,141 @@ export class City {
       }
     }
     return inRange / this.zoneTiles.length;
+  }
+
+  /**
+   * Pubblica sicurezza (WP-07): efficacia di un distretto di polizia o dei
+   * vigili del fuoco in un punto. Ogni stazione aggiunge efficacia
+   * (sovrapposizione additiva) che cala con la distanza; raggio ed efficacia
+   * crescono col budget (knob 4 per la polizia, knob 5 per i pompieri). Sotto
+   * la soglia di sciopero il servizio si ferma (0).
+   */
+  serviceEfficacy(key: 'police' | 'fire', row: number, col: number): number {
+    const sf = BALANCE.rules.safety[key];
+    if (this.serviceStrike(key)) return 0;
+    const budget = clamp(this.knobs[key === 'police' ? 4 : 5] / 100, 0, 1);
+    const radius = sf.radius + sf.radiusBudget * budget;
+    const power = sf.power + sf.powerBudget * budget;
+    let eff = 0;
+    for (const b of this.buildings.values()) {
+      if (b.key !== key) continue;
+      const n = b.bt.size;
+      const cx = (b.o % MAP_W) + n / 2, cy = Math.floor(b.o / MAP_W) + n / 2;
+      const d = Math.hypot(row + 0.5 - cy, col + 0.5 - cx);
+      if (d < radius) eff += power * (1 - d / radius);
+    }
+    return eff;
+  }
+
+  /** Efficacia media di un distretto sulle zone (campione di al massimo ~120 tile). */
+  serviceAverage(key: 'police' | 'fire'): number {
+    const n = this.zoneTiles.length;
+    if (!n) return 0;
+    const step = Math.max(1, Math.ceil(n / 120));
+    let sum = 0, count = 0;
+    for (let k = 0; k < n; k += step) {
+      const i = this.zoneTiles[k];
+      sum += this.serviceEfficacy(key, Math.floor(i / MAP_W), i % MAP_W);
+      count++;
+    }
+    return count ? sum / count : 0;
+  }
+
+  /** Vero se il budget di polizia o pompieri è sotto la soglia di sciopero. */
+  serviceStrike(key: 'police' | 'fire'): boolean {
+    return this.knobs[key === 'police' ? 4 : 5] < BALANCE.rules.safety[key].strikeBudget;
+  }
+
+  /**
+   * Stato delle carceri (WP-07): posti totali, criminali attesi (popolazione ×
+   * criminalità × tasso) e rinchiusi; `unmet` è la quota che resta per strada.
+   */
+  jailStatus(pop = this.stats.population, crime = clamp((this.stats.crime ?? 0) / 100, 0, 1)):
+    { capacity: number; wanted: number; held: number; unmet: number } {
+    const sf = BALANCE.rules.safety.jail;
+    const wanted = Math.round(pop * crime * sf.criminalsPerPop);
+    const capacity = this.countBuildings('jail') * (BALANCE.buildings.jail.capacity ?? 0);
+    const held = Math.min(wanted, capacity);
+    return { capacity, wanted, held, unmet: wanted > 0 ? (wanted - held) / wanted : 0 };
+  }
+
+  /**
+   * Infiammabilità di un tile (0..1): acqua 0, boschi e alberi alti, sabbia
+   * bassa, industrie e zone dense, discariche 0,8, edifici storici 0 e gli
+   * altri edifici 0,35.
+   */
+  flammabilityAt(i: number): number {
+    const row = Math.floor(i / MAP_W), col = i % MAP_W;
+    if (!this.inBounds(row, col)) return 0;
+    const t = this.terrain.tiles[i];
+    if (t === T.WATER || t === T.RIVER) return 0;
+    if (t === T.FOREST) return 0.55;
+    if (t === T.TREES || t === T.GIANT_TREE) return 0.6;
+    const code = this.types[i];
+    if (isZoneCode(code)) {
+      const lvl = this.levelOf(i);
+      return this.zoneOf(i) === 'i' ? 0.5 + lvl * 0.06 : 0.25 + lvl * 0.05;
+    }
+    if (isSpecialCode(code)) return specialOfCode(code) === 'landfill' ? 0.8 : 0.25;
+    if (code === 0 && t === T.SAND) return 0.04;
+    const b = this.buildingAt(i);
+    if (b) {
+      if (this.historical.has(b.o)) return 0;
+      if (b.key === 'landfill') return 0.8;
+      return 0.35;
+    }
+    return 0.08;
+  }
+
+  /** Accende un incendio sul tile se è infiammabile (edifici storici e acqua no). */
+  ignite(row: number, col: number): boolean {
+    if (!this.inBounds(row, col)) return false;
+    const i = this.idx(row, col);
+    if (this.fires.has(i)) return false;
+    if (this.flammabilityAt(i) <= 0) return false;
+    this.fires.set(i, BALANCE.rules.safety.fireSpread.days);
+    return true;
+  }
+
+  /** Fa suonare la sirena d'allarme; vero se ci sono incendi, altrimenti è un falso allarme. */
+  siren(): boolean {
+    this.sirenUntil = this.generated + BALANCE.rules.safety.siren.duration;
+    const real = this.fires.size > 0 || (this.activeDisaster?.kind === 'disaster_fire' || this.activeDisaster?.kind === 'disaster_meltdown');
+    if (!real) this.stats.approval = Math.max(0, this.stats.approval - 1);
+    return real;
+  }
+
+  /** Vero finché la sirena sta suonando. */
+  sirenActive(): boolean {
+    return this.sirenUntil > this.generated;
+  }
+
+  /**
+   * Trattamento aereo (crop duster): solo durante le locuste, al massimo 3
+   * per ondata, 1.200 § l'uno; protegge i campi entro 12 tile dal flagello.
+   */
+  cropDuster(row: number, col: number): boolean {
+    const cd = BALANCE.rules.safety.cropDuster;
+    if (this.activeDisaster?.kind !== 'disaster_locusts') return false;
+    if (this.dustersUsed >= cd.max) return false;
+    if (this.funds < cd.cost) return false;
+    if (!this.inBounds(row, col)) return false;
+    this.funds -= cd.cost;
+    this.dustersUsed++;
+    const until = this.generated + cd.days;
+    for (let dr = -cd.radius; dr <= cd.radius; dr++) for (let dc = -cd.radius; dc <= cd.radius; dc++) {
+      if (dr * dr + dc * dc > cd.radius * cd.radius) continue;
+      const rr = row + dr, cc = col + dc;
+      if (!this.inBounds(rr, cc)) continue;
+      this.sprays.set(rr * MAP_W + cc, until);
+    }
+    return true;
+  }
+
+  /** Vero se il tile è ancora protetto dal trattamento aereo. */
+  sprayedAt(i: number): boolean {
+    const until = this.sprays.get(i);
+    return until !== undefined && until > this.generated;
   }
 
   /**
@@ -1349,22 +1492,35 @@ export class City {
     return { changed, cost, message };
   }
 
-  /** Squadre di soccorso: pompieri, polizia o squadra di ricostruzione. */
+  /**
+   * Squadre di soccorso (WP-07, cap. 24): unità = stazioni + 1; ogni unità
+   * toglie giorni al disastro o agli incendi; costo fisso per intervento.
+   */
   dispatch(kind: 'fire' | 'police' | 'repair'): boolean {
     const dp = BALANCE.rules.dispatch;
     const cost = kind === 'fire' ? dp.fire.cost : kind === 'police' ? dp.police.cost : dp.repair.cost;
     if (this.funds < cost) return false;
     const ad = this.activeDisaster;
     const helpFire = !!ad && (ad.kind === 'disaster_fire' || ad.kind === 'disaster_meltdown');
-    const helpPolice = !!ad && (ad.kind === 'disaster_riot' || ad.kind === 'disaster_tornado' || ad.kind === 'disaster_ufo');
-    if (kind === 'fire' && !helpFire) return false;
+    const helpPolice = !!ad && (ad.kind === 'disaster_riot' || ad.kind === 'disaster_tornado' || ad.kind === 'disaster_ufo' || ad.kind === 'disaster_junk');
+    if (kind === 'fire' && !helpFire && this.fires.size === 0) return false;
     if (kind === 'police' && !helpPolice) return false;
     if (kind === 'repair' && !ad && this.rebuildQueue.length === 0) return false;
+    // una squadra in più delle stazioni: più stazioni, più giorni tolti in un colpo
+    const units = kind === 'repair' ? 1 : this.countBuildings(kind) + 1;
     this.funds -= cost;
+    if (kind === 'fire') {
+      const put = units * dp.fire.days;
+      for (const [i, days] of [...this.fires]) {
+        const left = days - put;
+        if (left <= 0) this.fires.delete(i);
+        else this.fires.set(i, left);
+      }
+    }
     if (ad) {
-      if (kind === 'fire' && helpFire) ad.days -= dp.fire.days;
-      else if (kind === 'police' && helpPolice) ad.days -= dp.police.days;
-      else if (kind === 'repair') ad.days -= dp.repair.days;
+      if (kind === 'fire' && helpFire) ad.days -= units * dp.fire.days;
+      else if (kind === 'police' && helpPolice) ad.days -= units * dp.police.days;
+      else if (kind === 'repair') ad.days -= units * dp.repair.days;
       if (ad.days <= 0) { this.activeDisaster = null; this.stats.approval = Math.max(0, this.stats.approval - 2); }
     }
     if (kind === 'repair') for (const rq of this.rebuildQueue) rq.days = Math.max(0, rq.days - dp.repairQueueDays);
@@ -1373,37 +1529,75 @@ export class City {
 
   /** Danno da disastro: distrugge edifici e zone attorno al centro città. */
   disaster(kind: DialogKind) {
-    const n = kind === 'disaster_meltdown' ? 16 : kind === 'disaster_earthquake' ? 12 : kind === 'disaster_tornado' ? 10 : kind === 'disaster_fire' ? 8 : kind === 'disaster_riot' ? 6 : 4;
+    const sf = BALANCE.rules.safety;
+    const n = kind === 'disaster_meltdown' ? 16 : kind === 'disaster_earthquake' ? 12 : kind === 'disaster_toxic' ? 10 :
+      kind === 'disaster_tornado' ? 10 : kind === 'disaster_fire' ? 8 : kind === 'disaster_locusts' ? 8 :
+      kind === 'disaster_riot' ? 6 : kind === 'disaster_whirlpool' ? 6 : 4;
     const rng = makeRng(`${this.seed}:${this.sx}:${this.sy}:dis:${this.generated}:${kind}`);
+    // centro del disastro: in città; il vortice nasce vicino a porti e marine
+    let cr = 60 + Math.floor(rng() * 130);
+    let cc = 60 + Math.floor(rng() * 130);
+    if (kind === 'disaster_whirlpool') {
+      const spots: { r: number; c: number }[] = [];
+      for (const b of this.buildings.values()) if (b.key === 'marina') spots.push({ r: Math.floor(b.o / MAP_W), c: b.o % MAP_W });
+      for (const a of this.specialAreas()) if (a.kind === 'seaport') spots.push({ r: Math.floor(a.o / MAP_W), c: a.o % MAP_W });
+      if (spots.length) { const sp = spots[Math.floor(rng() * spots.length)]; cr = sp.r; cc = sp.c; }
+    }
     let removed = 0;
-    for (let k = 0; k < n * 4 && removed < n; k++) {
-      if (rng() < 0.55 && this.buildings.size > 0) {
-        const arr = [...this.buildings.keys()];
-        const o = arr[Math.floor(rng() * arr.length)];
-        const b = this.buildings.get(o);
-        if (b) this.rebuildQueue.push({ o, key: b.key, days: 3 + Math.floor(rng() * 4) });
-        this.bulldoze(o);
-        removed++;
-      } else if (this.zoneTiles.length > 0) {
-        const i = this.zoneTiles[Math.floor(rng() * this.zoneTiles.length)];
-        if (isZoneCode(this.types[i])) {
-          this.rebuildQueue.push({ o: i, zoneCode: this.types[i], days: 2 + Math.floor(rng() * 3) });
-          this.removeZone(i);
+    if (kind === 'disaster_fire') {
+      // il fuoco parte da alcuni focolai attorno al centro e poi si propaga da solo
+      for (let k = 0; k < 48 && removed < 3; k++) {
+        const r = Math.max(0, Math.min(MAP_H - 1, cr + Math.round(rng() * 16 - 8)));
+        const c = Math.max(0, Math.min(MAP_W - 1, cc + Math.round(rng() * 16 - 8)));
+        if (this.ignite(r, c)) removed++;
+      }
+    } else {
+      for (let k = 0; k < n * 4 && removed < n; k++) {
+        if (kind === 'disaster_whirlpool') {
+          // il vortice inghiotte porti e marine: niente case né zone
+          const areas = this.specialAreas().filter((a) => a.kind === 'seaport');
+          const marinas = [...this.buildings.values()].filter((b) => b.key === 'marina');
+          if (areas.length && (rng() < 0.5 || !marinas.length)) {
+            this.removeSpecialArea(areas[Math.floor(rng() * areas.length)]);
+            removed++;
+          } else if (marinas.length) {
+            const b = marinas[Math.floor(rng() * marinas.length)];
+            this.rebuildQueue.push({ o: b.o, key: b.key, days: 3 + Math.floor(rng() * 4) });
+            this.bulldoze(b.o, true);
+            removed++;
+          }
+          continue;
+        }
+        const takeBuilding = kind !== 'disaster_locusts' && this.buildings.size > 0 && rng() < 0.55;
+        if (takeBuilding) {
+          const arr = [...this.buildings.values()].filter((b) => {
+            if (kind === 'disaster_meltdown' || kind === 'disaster_toxic') return !this.historical.has(b.o);
+            return true;
+          });
+          if (!arr.length) continue;
+          const b = arr[Math.floor(rng() * arr.length)];
+          this.rebuildQueue.push({ o: b.o, key: b.key, days: 3 + Math.floor(rng() * 4) });
+          this.bulldoze(b.o, true);
           removed++;
+        } else if (this.zoneTiles.length > 0) {
+          const i = this.zoneTiles[Math.floor(rng() * this.zoneTiles.length)];
+          if (isZoneCode(this.types[i])) {
+            this.rebuildQueue.push({ o: i, zoneCode: this.types[i], days: 2 + Math.floor(rng() * 3) });
+            this.removeZone(i);
+            removed++;
+          }
         }
       }
     }
     this.invalidateBuildings();
     this.stats.approval = Math.max(0, this.stats.approval - 6);
     if (kind === 'disaster_meltdown' || kind === 'disaster_ufo' || kind === 'disaster_tornado') this.funds = Math.max(0, this.funds - 1500);
-    const days = kind === 'disaster_fire' ? 12 : kind === 'disaster_tornado' ? 10 : kind === 'disaster_riot' ? 8 : kind === 'disaster_meltdown' ? 6 : 0;
+    const spec = kind === 'disaster_toxic' ? sf.disasters.toxic : kind === 'disaster_whirlpool' ? sf.disasters.whirlpool :
+      kind === 'disaster_locusts' ? sf.disasters.locusts : kind === 'disaster_junk' ? sf.disasters.junk : null;
+    const days = spec ? spec.days : kind === 'disaster_fire' ? 12 : kind === 'disaster_tornado' ? 10 : kind === 'disaster_riot' ? 8 : kind === 'disaster_meltdown' ? 6 : 0;
+    if (kind === 'disaster_locusts') this.dustersUsed = 0;
     if (days > 0) {
-      this.activeDisaster = {
-        kind,
-        r: 60 + Math.floor(rng() * 130),
-        c: 60 + Math.floor(rng() * 130),
-        days,
-      };
+      this.activeDisaster = { kind, r: cr, c: cc, days };
     }
     return removed;
   }
@@ -1437,7 +1631,8 @@ export class City {
       this.funds += 10000;
     } else if (kind === 'offer') {
       this.funds += 5000;
-    } else if (kind === 'disaster_fire' || kind === 'disaster_tornado' || kind === 'disaster_earthquake' || kind === 'disaster_ufo' || kind === 'disaster_meltdown' || kind === 'disaster_riot') {
+    } else if (kind === 'disaster_fire' || kind === 'disaster_tornado' || kind === 'disaster_earthquake' || kind === 'disaster_ufo' || kind === 'disaster_meltdown' || kind === 'disaster_riot' ||
+        kind === 'disaster_toxic' || kind === 'disaster_whirlpool' || kind === 'disaster_locusts' || kind === 'disaster_junk') {
       this.disaster(kind);
     } else if (kind === 'casino') {
       this.funds += 15000;
@@ -1476,6 +1671,7 @@ export class City {
         this.types[i] = code;
         this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
         this.clearTrees(i);
+        this.fires.delete(i);
       }
       this.buildings.set(o, { o, key, bt });
       if (!this.ages.has(o)) this.ages.set(o, this.generated);
@@ -1518,6 +1714,7 @@ export class City {
       }
       const spec = BALANCE.zones.special[op.kind];
       this.removeEmpty(i);
+      this.fires.delete(i);
       this.types[i] = SPECIAL_CODES[op.kind];
       this.specialTiles.push(i);
       this.clearTrees(i);
@@ -1579,6 +1776,7 @@ export class City {
     if (op.type === 'zone') {
       if (cur !== 0) return { changed: false, cost: 0 };
       if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
+      this.fires.delete(i);
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
       this.clearTrees(i);
@@ -1599,6 +1797,7 @@ export class City {
         if (kind === 'railtrack' && cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
         if (cur !== 0 && !isDriveCode(cur)) return { changed: false, cost: 0, message: 'A tunnel needs empty mountain tiles' };
         this.removeEmpty(i);
+        this.fires.delete(i);
         this.types[i] = targetCode;
         this.clearTrees(i);
         return { changed: true, cost: cur === 0 ? info.tunnel : info.cost };
@@ -1610,6 +1809,7 @@ export class City {
           return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
         }
         this.removeEmpty(i);
+        this.fires.delete(i);
         this.types[i] = targetCode;
         this.clearTrees(i);
         return { changed: true, cost: water ? info.bridge : info.cost };
@@ -1618,7 +1818,7 @@ export class City {
       if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
         return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
       }
-      if (cur === 0) this.removeEmpty(i);
+      if (cur === 0) { this.removeEmpty(i); this.fires.delete(i); }
       else if (isZoneCode(cur)) this.dropZone(i);
       else if (isSpecialCode(cur)) this.dropSpecial(i);
       this.types[i] = targetCode;
@@ -1626,6 +1826,11 @@ export class City {
       return { changed: true, cost: water ? info.bridge : info.cost };
     }
     if (cur === 0) {
+      // il fuoco sul tile si ferma con la ruspa: tagliafuoco (firebreak, 2 §)
+      if (this.fires.has(i)) {
+        this.fires.delete(i);
+        return { changed: true, cost: 2 };
+      }
       // alberi piantati dal sindaco (e alberi giganti): si abbattono con la ruspa
       const tt0 = this.terrain.tiles[i];
       if (tt0 === T.TREES || tt0 === T.GIANT_TREE) {
@@ -1983,6 +2188,7 @@ export class City {
   }
   /** Toglie una zona (senza toccare il tipo): usata quando strada/tubo/cavo la sostituiscono. */
   private dropZone(i: number) {
+    this.fires.delete(i);
     const c = this.types[i];
     if (c < 1 || c > 3) return;
     const k = this.zoneTiles.indexOf(i);
@@ -1992,6 +2198,15 @@ export class City {
   private dropSpecial(i: number) {
     const k = this.specialTiles.indexOf(i);
     if (k >= 0) this.specialTiles.splice(k, 1);
+    this.fires.delete(i);
+  }
+  /** Demolisce una zona speciale (vortice): libera tutti i tile dell'area. */
+  private removeSpecialArea(a: { o: number; kind: SpecialKind; tiles: number[] }) {
+    for (const i of a.tiles) {
+      this.dropSpecial(i);
+      this.types[i] = 0;
+      this.pushEmpty(i);
+    }
   }
   /**
    * Aree di zona speciale: tile 4-collegati dello stesso tipo (discarica,
@@ -2128,6 +2343,7 @@ export class City {
     for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) {
       const j = i + dy * MAP_W + dx;
       this.types[j] = 0;
+      this.fires.delete(j);
       this.pushEmpty(j);
     }
     this.buildings.delete(i);
@@ -2280,6 +2496,7 @@ export class City {
     const th = BALANCE.thresholds;
     const rciT = th.rci;
     const diff = DIFFICULTY_INFO[this.options.difficulty];
+    const sf = BALANCE.rules.safety;
     // mezzi pubblici: copertura di bus, metropolitana e treni (sciopero se il budget è basso)
     const transit = this.transitInfo();
     const layers = this.siteLayers();
@@ -2650,8 +2867,17 @@ export class City {
     // --- servizi civici
     const coverageOf = (key: Exclude<BuildingKey, ZoneType>) => this.zoneCoverageOf(key);
     const cov = th.coverage;
-    const crime = clamp(cov.crimeBase - coverageOf('police') * cov.police - this.knobs[3] / 100 * cov.policeBudget -
-      coverageOf('jail') * (cov.jail ?? 0) + this.business * cov.business, cov.min, cov.max);
+    // polizia (WP-07): distretti con raggio ed efficacia dal budget (knob 4) e
+    // sovrapposizione additiva; i vigili del fuoco usano il budget knob 5
+    const policeEff = this.serviceAverage('police');
+    const fireEff = this.serviceAverage('fire');
+    const policeBudget = this.knobs[4] / 100;
+    // carceri: chi non trova posto torna libero e riduce l'effetto della galera
+    const priorCrime = clamp((s.crime ?? 0) / 100, 0, 1);
+    const jail = this.jailStatus(pop, priorCrime);
+    const jailEff = coverageOf('jail') * (cov.jail ?? 0) * (1 - jail.unmet * sf.jail.returnRate);
+    const crime = clamp(cov.crimeBase - policeEff * cov.police - policeBudget * cov.policeBudget - jailEff +
+      this.business * cov.business, cov.min, cov.max);
     const education = clamp(
       cov.educationBase + coverageOf('school') * cov.school + coverageOf('college') * (cov.college ?? 0) +
       coverageOf('university') * cov.university + coverageOf('library') * cov.library + coverageOf('museum') * cov.museum,
@@ -2671,6 +2897,8 @@ export class City {
       crime * ac.crime + (education - ac.educationBase) * ac.education + clean * ac.clean,
       auT.min, auT.max);
     s.crime = Math.round(crime * 100);
+    s.crime = Math.round(crime * 100);
+    s.criminals = jail.held;
     s.education = Math.round(education * 100);
     s.aura = Math.round(aura * 100);
     s.clean = Math.round(clean * 100);
@@ -2693,7 +2921,7 @@ export class City {
       hea.life.base + (health + coverageOf('hospital') * hea.life.hospitalBoost + eqAdult * hea.life.eqBoost) * hea.life.span,
       59, 90));
     const svcScore = clamp(
-      (coverageOf('police') + coverageOf('fire') + coverageOf('hospital') + coverageOf('school') + coverageOf('college')) / 5, 0, 1);
+      (policeEff + fireEff + coverageOf('hospital') + coverageOf('school') + coverageOf('college')) / 5, 0, 1);
     const dT = hea.desirability;
     const desirability = clamp(
       landValue * dT.landValue + aura * dT.aura + (1 - pollution) * dT.pollution + (1 - crime) * dT.crime +
@@ -2758,21 +2986,100 @@ export class City {
     s.income = income;
     s.expenses = Math.round(expenses2);
 
+    // --- incendi (WP-07): si spengono da soli o con i vigili del fuoco vicini,
+    //     si propagano ai vicini per infiammabilità e fanno crollare l'edificio
+    //     che brucia fino in fondo (gli edifici storici restano in piedi)
+    if (this.fires.size > 0) {
+      const fsT = sf.fireSpread;
+      const frng = makeRng(`${this.seed}:${this.sx}:${this.sy}:fire:${this.generated}`);
+      const next = new Map<number, number>();
+      const collapsed: Building[] = [];
+      for (const [i, days] of [...this.fires]) {
+        const r = Math.floor(i / MAP_W), c = i % MAP_W;
+        // i pompieri del distretto spengono più in fretta: efficacia × 3 giorni
+        const left = days - 1 - this.serviceEfficacy('fire', r, c) * 3;
+        if (left <= 0) {
+          const b = this.buildingAt(i);
+          if (b && !this.historical.has(b.o) && !collapsed.includes(b)) collapsed.push(b);
+          continue;
+        }
+        next.set(i, left);
+        // propagazione ai quattro vicini
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const rr = r + dr, cc = c + dc;
+          if (!this.inBounds(rr, cc)) continue;
+          const j = rr * MAP_W + cc;
+          if (this.fires.has(j) || next.has(j)) continue;
+          if (hash2i(cc + 7, rr + 11, 401 + this.generated) >= fsT.chance * this.flammabilityAt(j)) continue;
+          next.set(j, fsT.days);
+        }
+      }
+      this.fires = next;
+      for (const b of collapsed) {
+        this.rebuildQueue.push({ o: b.o, key: b.key, days: 3 + Math.floor(frng() * 4) });
+        this.bulldoze(b.o, true);
+      }
+      if (collapsed.length) this.invalidateBuildings();
+    }
+    s.fires = this.fires.size;
+    // gli spray del crop duster scadono dopo qualche giorno
+    if (this.generated % 16 === 0) for (const [i, until] of [...this.sprays]) if (until <= this.generated) this.sprays.delete(i);
+
     // --- disastro in corso: si propaga giorno per giorno
     if (this.activeDisaster) {
       const ad = this.activeDisaster;
       const drng = makeRng(`${this.seed}:${this.sx}:${this.sy}:ev:${this.generated}:${ad.kind}`);
+      const sfD = sf.disasters;
       ad.days--;
-      if (ad.kind === 'disaster_tornado' || ad.kind === 'disaster_meltdown') {
+      // tornado, meltdown, nube tossica e detriti spaziali si spostano
+      if (ad.kind === 'disaster_tornado' || ad.kind === 'disaster_meltdown' || ad.kind === 'disaster_toxic' || ad.kind === 'disaster_junk') {
         ad.r = Math.max(0, Math.min(MAP_H - 1, ad.r + Math.round(drng() * 4 - 2)));
         ad.c = Math.max(0, Math.min(MAP_W - 1, ad.c + Math.round(drng() * 4 - 2)));
       }
       if (ad.kind === 'disaster_fire' && coverageOf('fire') > 0.5) ad.days -= 2;
-      if (ad.days % 2 === 0) {
-        const rad = ad.kind === 'disaster_meltdown' ? 12 : ad.kind === 'disaster_tornado' ? 8 : 6;
+      const rad = ad.kind === 'disaster_meltdown' ? 12 : ad.kind === 'disaster_tornado' ? 8 :
+        ad.kind === 'disaster_toxic' ? sfD.toxic.radius : ad.kind === 'disaster_whirlpool' ? sfD.whirlpool.radius :
+          ad.kind === 'disaster_locusts' ? sfD.locusts.radius : ad.kind === 'disaster_junk' ? sfD.junk.radius : 6;
+      if (ad.kind === 'disaster_locusts') {
+        // le locuste mangiano una zona ogni due giorni: i campi trattati sono protetti
+        if (this.generated % 2 === 0 && this.zoneTiles.length > 0) {
+          let target = -1;
+          for (let k = 0; k < 24; k++) {
+            const i = this.zoneTiles[Math.floor(drng() * this.zoneTiles.length)];
+            if (!isZoneCode(this.types[i])) continue;
+            const r = Math.floor(i / MAP_W), c = i % MAP_W;
+            if (Math.hypot(r - ad.r, c - ad.c) > rad) continue;
+            target = i;
+            break;
+          }
+          // il trattamento aereo respinge le locuste: 85% di probabilità per campo irrorato
+          if (target >= 0 && !(this.sprayedAt(target) && drng() < sf.cropDuster.protection)) {
+            this.rebuildQueue.push({ o: target, zoneCode: this.types[target], days: 4 + Math.floor(drng() * 4) });
+            this.removeZone(target);
+          }
+          this.invalidateBuildings();
+        }
+      } else if (ad.kind === 'disaster_whirlpool') {
+        // il vortice inghiotte marine e porti vicini ogni due giorni
+        if (ad.days % 2 === 0) {
+          const area = this.specialAreas().find((a) =>
+            a.kind === 'seaport' && Math.hypot(Math.floor(a.o / MAP_W) - ad.r, a.o % MAP_W - ad.c) <= rad);
+          const boat = [...this.buildings.values()].find((b) =>
+            b.key === 'marina' && Math.hypot(Math.floor(b.o / MAP_W) - ad.r, b.o % MAP_W - ad.c) <= rad);
+          if (area) { this.removeSpecialArea(area); this.invalidateBuildings(); }
+          else if (boat) {
+            this.rebuildQueue.push({ o: boat.o, key: boat.key, days: 4 });
+            this.bulldoze(boat.o, true);
+            this.invalidateBuildings();
+          }
+        }
+      } else if (ad.days % 2 === 0) {
         for (let k = 0; k < 24; k++) {
           if (drng() < 0.5 && this.buildings.size > 0) {
             const arr = [...this.buildings.values()].filter((b) => {
+              // il fuoco, il meltdown e la nube tossica non abbattono gli edifici storici
+              if ((ad.kind === 'disaster_fire' || ad.kind === 'disaster_meltdown' || ad.kind === 'disaster_toxic') &&
+                  this.historical.has(b.o)) return false;
               const r = Math.floor(b.o / MAP_W), c = b.o % MAP_W;
               return Math.hypot(r - ad.r, c - ad.c) <= rad;
             });
@@ -2854,18 +3161,31 @@ export class City {
         this.generated % BALANCE.rules.disaster.every === BALANCE.rules.disaster.firstDay &&
         this.disasterShield <= 0 && rng() < diff.eventRate) {
       const roll = rng();
+      const hasReactor = (this.countBuildings('fusion') + this.countBuildings('nuclear')) > 0;
+      const hasPort = this.countBuildings('marina') > 0 || this.specialTiles.length > 0;
       if (s.approval < 22 && roll < 0.55) this.dialogs.push('disaster_riot');
-      else if ((this.countBuildings('fusion') + this.countBuildings('nuclear')) > 0 && roll < 0.74) this.dialogs.push('disaster_meltdown');
-      else if (roll < 0.4) this.dialogs.push('disaster_fire');
-      else if (roll < 0.64) this.dialogs.push('disaster_tornado');
-      else if (roll < 0.82) this.dialogs.push('disaster_earthquake');
-      else if (roll < 0.9) this.dialogs.push('disaster_ufo');
+      else if (hasReactor && roll < 0.72) this.dialogs.push('disaster_meltdown');
+      else if (roll < 0.34) this.dialogs.push('disaster_fire');
+      else if (roll < 0.5) this.dialogs.push('disaster_tornado');
+      else if (roll < 0.62) this.dialogs.push('disaster_earthquake');
+      else if (roll < 0.72) this.dialogs.push('disaster_ufo');
+      else if (roll < 0.82) this.dialogs.push('disaster_toxic');
+      else if (roll < 0.88) this.dialogs.push('disaster_junk');
+      else if (roll < 0.94) this.dialogs.push(this.zoneTiles.length > 16 ? 'disaster_locusts' : 'disaster_toxic');
+      else this.dialogs.push(hasPort ? 'disaster_whirlpool' : 'disaster_junk');
     }
     if (this.generated > BALANCE.rules.offerFrom && this.generated % BALANCE.rules.offerEvery === 0 &&
         !this.dialogs.includes('offer') && rng() < diff.eventRate) this.dialogs.push('offer');
     if (this.knobs[0] > 78 && this.generated % 150 === 0 && pop > 0) this.dialogs.push('advice');
     if (this.dialogs.length === 0 && transit.strike && this.generated % 200 === 100) {
       this.dialogs.push('transport_strike');
+    }
+    // scioperi di polizia e vigili del fuoco (WP-07): budget sotto la soglia
+    if (this.dialogs.length === 0 && this.serviceStrike('police') && this.generated % 200 === 100) {
+      this.dialogs.push('police_strike');
+    }
+    if (this.dialogs.length === 0 && this.serviceStrike('fire') && this.generated % 200 === 120) {
+      this.dialogs.push('fire_strike');
     }
     this.updateLocalValue();
 
@@ -2992,6 +3312,18 @@ export class City {
     }
     if (s.waterPollution > 65) return { kind: 'emergency', priority: 4, text: 'Water pollution rising' };
     if (this.transitInfo().strike) return { kind: 'emergency', priority: 4, text: 'Transit strike: buses and trains are stopped', dialog: 'transport_strike' };
+    // emergenze di pubblica sicurezza (WP-07): incendi accesi e scioperi dei servizi
+    if (this.fires.size > 0) {
+      const first = this.fires.keys().next().value as number;
+      return {
+        kind: 'emergency', priority: 4, text: `Fires burning in the city: ${this.fires.size} tiles on fire`,
+        ...(this.dialogs.includes('disaster_fire') ? { dialog: 'disaster_fire' } : {}),
+        row: Math.floor(first / MAP_W), col: first % MAP_W,
+      };
+    }
+    if (this.serviceStrike('fire') || this.serviceStrike('police')) {
+      return { kind: 'emergency', priority: 4, text: 'Police or firefighters on strike: raise their budgets' };
+    }
     // giallo: stato e pausa
     if (paused) return { kind: 'status', priority: 3, text: 'Simulation paused' };
     if (this.zoneTiles.length > 0 && s.powered < 60) {
@@ -3255,6 +3587,12 @@ const TICKER_TEXT: Partial<Record<DialogKind, string>> = {
   disaster_ufo: 'UFO sighting!',
   disaster_meltdown: 'Meltdown!',
   disaster_riot: 'Riots in the city!',
+  disaster_toxic: 'Toxic cloud!',
+  disaster_whirlpool: 'Whirlpool in the harbor!',
+  disaster_locusts: 'Plague of locusts!',
+  disaster_junk: 'Space junk falling!',
+  police_strike: 'Police on strike: crime is rising',
+  fire_strike: 'Firefighters on strike: fires burn longer',
   scenario_won: 'Scenario won!',
   scenario_lost: 'Scenario lost',
   transport_strike: 'Transit strike: buses and trains are stopped',

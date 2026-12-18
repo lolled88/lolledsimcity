@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 import type { Prefs } from '@/game/prefs';
 
-export type SoundEffect = 'click' | 'build' | 'notice' | 'error' | 'disaster';
+export type SoundEffect = 'click' | 'build' | 'notice' | 'error' | 'disaster' | 'siren';
 
 interface Rig {
   ctx: AudioContext;
@@ -153,6 +153,17 @@ export function playEffect(kind: SoundEffect): void {
       g.gain.exponentialRampToValueAtTime(0.045, t + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
       osc.stop(t + 0.2);
+    } else if (kind === 'siren') {
+      // sirena d'allarme: due ululati che salgono e scendono
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.linearRampToValueAtTime(820, t + 0.22);
+      osc.frequency.linearRampToValueAtTime(520, t + 0.44);
+      osc.frequency.linearRampToValueAtTime(820, t + 0.66);
+      osc.frequency.linearRampToValueAtTime(520, t + 0.88);
+      g.gain.exponentialRampToValueAtTime(0.1, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      osc.stop(t + 0.92);
     } else {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(420, t);

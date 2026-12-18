@@ -154,8 +154,9 @@ export function stateOf(city: City): CityState {
 
 const DIALOG_KINDS: DialogKind[] = [
   'gift_arco', 'gift_fusion', 'gift_cash', 'disaster_fire', 'disaster_tornado',
-  'disaster_earthquake', 'disaster_ufo', 'disaster_meltdown', 'disaster_riot', 'advice', 'news', 'offer', 'casino', 'prison', 'petition', 'garbage', 'deal_renegotiate',
-  'scenario_won', 'scenario_lost', 'deal_expired', 'transport_strike',
+  'disaster_earthquake', 'disaster_ufo', 'disaster_meltdown', 'disaster_riot', 'disaster_toxic', 'disaster_whirlpool', 'disaster_locusts', 'disaster_junk',
+  'advice', 'news', 'offer', 'casino', 'prison', 'petition', 'garbage', 'deal_renegotiate',
+  'scenario_won', 'scenario_lost', 'deal_expired', 'transport_strike', 'police_strike', 'fire_strike',
 ];
 
 function finite(v: unknown, fallback: number) {

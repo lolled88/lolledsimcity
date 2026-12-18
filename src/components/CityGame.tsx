@@ -231,7 +231,7 @@ const PALETTE: PaletteGroup[] = [
     id: 'specials', label: 'Specials', icon: '🏆', kind: 'tools', columns: 2,
     items: withSection('Landmarks', keysIn('gift')),
   },
-  { id: 'dispatch', label: 'Dispatch', icon: '🚨', kind: 'dispatch' },
+  { id: 'dispatch', label: 'Emergency', icon: '🚨', kind: 'dispatch' },
   { id: 'demolish', label: 'Demolish', icon: '🚜', kind: 'action' },
 ];
 
@@ -249,7 +249,7 @@ const GROUP_INFO: Record<string, { title: string; desc: string }> = {  view: { t
   utilities: { title: 'Utilities', desc: 'Water (pipe, tower, pumping station, treatment plant, desalination), Power (line and plants, wind, solar, microwave) and Waste (landfill, incinerator, recycling, waste-to-energy).' },
   civic: { title: 'Civic', desc: 'Safety, Health, Education and Parks & Culture services of the city.' },
   specials: { title: 'Specials', desc: 'Landmarks: City Arch, Ferris Wheel, Crystal Pyramid, TV Tower, Cathedral, Museum and the S.C. 3000 Reactor.' },
-  dispatch: { title: 'Dispatch', desc: 'Send the fire brigade, police or rescue teams during an emergency.' },
+  dispatch: { title: 'Emergency', desc: 'Go to the disaster, sound the warning siren, send the fire brigade, police or rescue teams, call the crop dusters and start a disaster.' },
   demolish: { title: 'Demolish', desc: 'Bulldoze zones, roads, networks, buildings and planted trees.' },
 };
 
@@ -296,7 +296,19 @@ const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: str
   scenario_lost: { title: 'Scenario failed', body: 'The deadline passed before the goal was reached. Study the city, fix the weak services and try another scenario.', accept: 'Close' },
   deal_expired: { title: 'Business deal expired', body: 'A trade contract with a neighboring city has reached the end of its term. Open the Budget panel to sign a new deal.', accept: 'Close' },
   transport_strike: { title: 'Transit strike', body: 'The transportation budget is too low: buses, subways and trains are on strike and roads are wearing out faster. Raise the Transportation Budget in the Budget window.', accept: 'Close' },
+  police_strike: { title: 'Police on strike', body: 'The police budget is below 20%: officers are on strike, police stations stop working and crime is rising. Raise the Police Budget (station radius and strength grow with it).', accept: 'Close' },
+  fire_strike: { title: 'Firefighters on strike', body: 'The fire budget is below 20%: fire stations are closed and fires burn longer without anyone putting them out. Raise the Fire Budget in the Budget window.', accept: 'Close' },
+  disaster_toxic: { title: 'Toxic cloud!', body: 'A toxic cloud is drifting over the city: it damages buildings and zones on its way. Dispatch the rescue teams or wait for it to blow over.', accept: 'Close' },
+  disaster_whirlpool: { title: 'Whirlpool!', body: 'A huge whirlpool is churning the water: seaports and marinas near it are swallowed. Dispatch the rescue teams.', accept: 'Close' },
+  disaster_locusts: { title: 'Plague of locusts!', body: 'Swarming locusts are eating the zoned land: call the crop dusters (3 per swarm, 1,200 § each) to protect the fields around the swarm.', accept: 'Close' },
+  disaster_junk: { title: 'Space junk!', body: 'Debris falling from orbit smashed into the city and hit buildings and zones. Dispatch the police to keep the streets in order.', accept: 'Close' },
 };
+
+/** Disastri che si possono far partire dalla palette Emergency (WP-07). */
+const DISASTER_KINDS: DialogKind[] = [
+  'disaster_fire', 'disaster_tornado', 'disaster_earthquake', 'disaster_riot', 'disaster_ufo', 'disaster_meltdown',
+  'disaster_toxic', 'disaster_whirlpool', 'disaster_locusts', 'disaster_junk',
+];
 
 const ADVISORS: { name: string; role: string }[] = [
   { name: 'Maria Conti', role: 'Finance' },
@@ -329,7 +341,9 @@ function advisorText(role: string, s: CityStats, city: City): string {
       if (city.rci[0] > 60) return 'Strong residential demand: zone new areas.';
       return `Land value at ${s.landValue}%: good planning.`;
     case 'Safety':
-      if (s.crime > 45) return 'Crime is rising: build police stations.';
+      if (city.serviceStrike('fire') || city.serviceStrike('police')) return 'The Police or Fire budget is below 20%: the service is on strike.';
+      if (city.fires.size > 0) return `Fires burning on ${city.fires.size} tiles: dispatch the fire brigade or build fire stations.`;
+      if (s.crime > 45) return 'Crime is rising: build police stations and a jail (criminals stay off the streets).';
       return `Crime at ${s.crime}%: the city is safe.`;
     case 'Health & Education':
       if (s.education < 35) return 'Education is low: schools, libraries and universities.';
@@ -347,6 +361,11 @@ function cityNews(s: CityStats, city: City) {
   if (city.calendarNews && city.generated < city.calendarNewsUntil) {
     return { headline: city.calendarNews, body: city.calendarNewsBody ?? '', advisor: 'Events' };
   }
+  if (city.activeDisaster) {
+    const info = DIALOG_TEXT[city.activeDisaster.kind];
+    return { headline: info.title, body: info.body, advisor: 'Safety' };
+  }
+  if (city.fires.size > 0) return { headline: 'Fires burning in the city', body: 'Flames are spreading between dry tiles: dispatch the fire brigade or build fire stations.', advisor: 'Safety' };
   if (s.garbage > 65) return { headline: 'Garbage emergency in the city', body: 'Trash is piling up in the neighborhoods: citizens ask for a landfill or incinerator.', advisor: 'Environment' };
   if (s.blackout) return { headline: 'Blackout: the power grid is overloaded', body: 'Demand has been above capacity for weeks: build more plants before one blows up.', advisor: 'Utilities' };
   if (s.powered < 60) return { headline: 'Blackout: the city goes dark', body: 'Power is missing: build a plant and connect it with power lines.', advisor: 'Utilities' };
@@ -424,6 +443,8 @@ function describeTile(city: City, row: number, col: number): { title: string; li
   if (q.wires) lines.push(`Power line (overhead layer)${q.wireLive ? ' · live' : ' · not energized'}`);
   if (q.pipes) lines.push(`Water pipe (underground layer)${q.wetPipe ? ' · wet' : ' · dry'}`);
   if (q.subway) lines.push('Subway rail (underground layer)');
+  const fireDays = city.fires.get(row * MAP_W + col);
+  if (fireDays !== undefined) lines.push(`Fire: ${fireDays} days burning`);
   if (q.history.growthDays !== null) lines.push(`Last zone growth: ${q.history.growthDays} days ago`);
   return { title: `Tile (${row}, ${col})`, lines };
 }
@@ -467,7 +488,7 @@ function overlaySwatch(kind: OverlayKind, grid: GridSnapshot, gi: number, mx: Ov
 }
 
 const CONTROLS: [string, string][] = [
-  ['Right toolbar', 'Tool palettes: View, Landscape, Zones, Transport, Utilities, Civic, Specials, Dispatch'],
+  ['Right toolbar', 'Tool palettes: View, Landscape, Zones, Transport, Utilities, Civic, Specials, Emergency'],
   ['Landscape', 'Raise / lower / level the terrain · create water (ponds, lakes, canals) · plant trees, click again for a giant tree (Demolish clears them and drains dug water)'],
   ['Zones', 'Residential, Commercial, Industrial: low / medium / high density · Special zones: Landfill (2×2+), Airport (5×3+, 1915), Seaport (6×2+, shoreline to the map edge) · De-zone'],
   ['Q / W / E', 'Residential zone: low / medium / high density'],
@@ -799,6 +820,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [budgetTab, setBudgetTab] = useState<'income' | 'expenses'>('income');
   const [tickerDialog, setTickerDialog] = useState<DialogKind | null>(null);
+  const [disasterPick, setDisasterPick] = useState<DialogKind>('disaster_fire');
   const [layersOpen, setLayersOpen] = useState(false);
   const [viewLayers, setViewLayers] = useState<ViewLayers>({ transport: true, wires: true, flora: true, zoned: true, buildings: true, zones: true, subway: true, pipes: true });
   const [miniLayer, setMiniLayer] = useState<OverlayKind | 'normal'>('normal');
@@ -1015,9 +1037,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   }, []);
 
   // ------------------------------------------------------------- simulazione
+  // disastro in corso (WP-07): la simulazione va a velocità 1 finché non finisce
+  const runSpeed = city?.activeDisaster && speed > 1 ? 1 : speed;
   useEffect(() => {
-    if (!city || speed === 0) return;
-    const ms = speed === 1 ? 1100 : speed === 2 ? 450 : 180;
+    if (!city || runSpeed === 0) return;
+    const ms = runSpeed === 1 ? 1100 : runSpeed === 2 ? 450 : 180;
     const id = setInterval(() => {
       const c = cityRef.current;
       if (!c) return;
@@ -1051,7 +1075,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       setVersion((v) => v + 1);
     }, ms);
     return () => clearInterval(id);
-  }, [city, speed, showNotice]);
+  }, [city, runSpeed, showNotice]);
 
   // ------------------------------------------------- rotazione della vista di 90°
   const rotateView = (dir: 1 | -1) => {
@@ -1269,7 +1293,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         return;
       }
       if (key === '?' || key === '/') { setSpeed((sp) => (sp === 0 ? 1 : 0)); return; }
-      if (key === '>' || key === '.') { setSpeed((sp) => (sp < 3 ? ((sp + 1) as 1 | 2 | 3) : 3)); return; }
+      if (key === '>' || key === '.') {
+        // durante un disastro la velocità resta a 1 (WP-07)
+        if (cityRef.current?.activeDisaster) return;
+        setSpeed((sp) => (sp < 3 ? ((sp + 1) as 1 | 2 | 3) : 3));
+        return;
+      }
       if (key === '<' || key === ',') { setSpeed((sp) => (sp > 1 ? ((sp - 1) as 1 | 2 | 3) : 1)); return; }
       if (key === 'm') {
         setOverlay((o) => {
@@ -1944,8 +1973,59 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const c = cityRef.current;
     if (!c) return;
     const ok = c.dispatch(kind);
-    showNotice(ok ? `${kind === 'fire' ? 'Fire brigade' : kind === 'police' ? 'Police' : 'Rescue teams'} dispatched` : 'Not available or not enough funds');
+    showNotice(ok
+      ? `${kind === 'fire' ? 'Fire brigade' : kind === 'police' ? 'Police' : 'Rescue teams'} dispatched`
+      : kind === 'fire' && c.fires.size === 0
+        ? 'No fires to put out: the fire brigade is sent to fires and fire disasters'
+        : kind === 'police' && !c.activeDisaster
+          ? 'No emergency for the police: dispatch them during riots, tornadoes, UFOs or space junk'
+          : 'Not available or not enough funds');
     if (ok) { dirtyRef.current = true; setVersion((v) => v + 1); }
+  };
+  /** Vista sul centro del disastro in corso (Go to Disaster). */
+  const goToDisaster = () => {
+    const c = cityRef.current;
+    if (!c) return;
+    const ad = c.activeDisaster;
+    if (!ad) { showNotice('No disaster in progress'); return; }
+    setCam((cv) => clampCamera({ ...cv, cx: ad.c, cy: ad.r }));
+  };
+  /** Sirena d'allarme: suona per qualche giorno; è un falso allarme se non ci sono incendi. */
+  const warningSiren = () => {
+    const c = cityRef.current;
+    if (!c) return;
+    const real = c.siren();
+    playEffect('siren');
+    showNotice(real ? 'Warning siren: fires are burning in the city' : 'Warning siren: false alarm, no fires in the city');
+    dirtyRef.current = true;
+    setVersion((v) => v + 1);
+  };
+  /** Crop duster: irrora il riquadro attorno al centro della vista durante le locuste. */
+  const cropDust = () => {
+    const c = cityRef.current;
+    if (!c) return;
+    const row = Math.max(0, Math.min(MAP_H - 1, Math.round(cam.cy)));
+    const col = Math.max(0, Math.min(MAP_W - 1, Math.round(cam.cx)));
+    const ok = c.cropDuster(row, col);
+    const cd = BALANCE.rules.safety.cropDuster;
+    showNotice(ok
+      ? `Crop duster spraying a ${cd.radius}-tile radius (${cd.cost.toLocaleString('en-US')} §, ${c.dustersUsed} of ${cd.max} used)`
+      : c.activeDisaster?.kind !== 'disaster_locusts'
+        ? 'Crop dusters fly only during a plague of locusts'
+        : c.dustersUsed >= cd.max
+          ? `All ${cd.max} crop dusters have already flown in this swarm`
+          : 'Not enough funds for a crop duster');
+    if (ok) { dirtyRef.current = true; setVersion((v) => v + 1); }
+  };
+  /** Fa partire un disastro scelto: la velocità torna a 1 e resta bloccata fino alla fine. */
+  const startDisaster = (kind: DialogKind) => {
+    const c = cityRef.current;
+    if (!c) return;
+    c.disaster(kind);
+    setSpeed((sp) => (sp > 1 ? 1 : sp));
+    showNotice(`${DIALOG_TEXT[kind].title} started: the simulation runs at normal speed until it is over`);
+    dirtyRef.current = true;
+    setVersion((v) => v + 1);
   };
   const clickPalette = (g: PaletteGroup) => {
     if (g.kind === 'action') {
@@ -2154,8 +2234,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               <button
                 key={sp}
                 onClick={() => setSpeed(sp)}
-                title={sp === 0 ? 'Pause' : `Speed ${sp}`}
-                className={`px-2 py-1 text-xs transition ${speed === sp ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/40 text-[#d6e9fa] hover:from-[#a9bbf4]'}`}
+                disabled={!!city.activeDisaster && sp > 1}
+                title={sp === 0 ? 'Pause' : city.activeDisaster && sp > 1 ? 'Speed is locked during a disaster' : `Speed ${sp}`}
+                className={`px-2 py-1 text-xs transition ${runSpeed === sp ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#3b74a6]/40 text-[#d6e9fa] hover:from-[#a9bbf4]'} ${city.activeDisaster && sp > 1 ? 'cursor-not-allowed opacity-40' : ''}`}
               >
                 {sp === 0 ? '❚❚' : '▶'.repeat(sp)}
               </button>
@@ -2249,14 +2330,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       <div className="relative min-h-0 flex-1">
         {city.activeDisaster && !hideUi && (
           <div className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1.5 rounded border border-rose-300/50 bg-rose-950/90 px-3 py-1 text-[10px] font-semibold text-rose-100 shadow-xl">
-            <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} days</span>
-            {([['fire', 'Fire 800§'], ['police', 'Police 600§'], ['repair', 'Rescue 900§']] as const).map(([k, lbl]) => (
+            <span>⚠ {DIALOG_TEXT[city.activeDisaster.kind].title} · {city.activeDisaster.days} days · speed locked</span>
+            {([['fire', 'Fire'], ['police', 'Police'], ['repair', 'Rescue']] as const).map(([k, lbl]) => (
               <button
                 key={k}
                 onClick={() => dispatchTeam(k)}
+                title={`${k === 'repair' ? 1 : city.countBuildings(k) + 1} unit(s) · ${BALANCE.rules.dispatch[k].cost.toLocaleString('en-US')} §`}
                 className="rounded border border-rose-200/30 bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-50 hover:bg-rose-400/35"
               >
-                {lbl}
+                {lbl} {k === 'repair' ? 1 : city.countBuildings(k) + 1}u · {BALANCE.rules.dispatch[k].cost}§
               </button>
             ))}
           </div>
@@ -2538,10 +2620,29 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               )}
               {openPalette.kind === 'dispatch' && (
                 <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={goToDisaster}
+                      className="flex w-full items-center gap-1.5 rounded-lg border border-[#9a6ab0] bg-gradient-to-b from-[#f0e0ff] to-[#d3b0ee] px-2 py-1.5 text-left text-[11px] font-bold text-[#3a1e5a] transition hover:from-[#f8ecff]"
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#7a4a9a]/60 bg-white/60 text-[11px]">🎯</span>
+                      <span className="min-w-0 flex-1 truncate">Go to Disaster</span>
+                    </button>
+                    <button
+                      onClick={warningSiren}
+                      className={`flex w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[11px] font-bold transition ${
+                        city.sirenActive() ? 'border-[#c08a2a] bg-gradient-to-b from-[#fff0b8] to-[#f0cc68] text-[#5a3a08]'
+                          : 'border-[#c09a5a] bg-gradient-to-b from-[#fff6da] to-[#efd49a] text-[#5a3a08] hover:from-[#fffbe8]'
+                      }`}
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#a07a3a]/60 bg-white/60 text-[11px]">📢</span>
+                      <span className="min-w-0 flex-1 truncate">Warning Siren</span>
+                    </button>
+                  </div>
                   {([
-                    ['fire', '🚒', 'Fire brigade', '800 §'],
-                    ['police', '🚓', 'Police', '600 §'],
-                    ['repair', '🛠️', 'Rescue teams', '900 §'],
+                    ['fire', '🚒', 'Fire brigade', `${BALANCE.rules.dispatch.fire.cost.toLocaleString('en-US')} §`],
+                    ['police', '🚓', 'Police', `${BALANCE.rules.dispatch.police.cost.toLocaleString('en-US')} §`],
+                    ['repair', '🛠️', 'Rescue teams', `${BALANCE.rules.dispatch.repair.cost.toLocaleString('en-US')} §`],
                   ] as const).map(([kind, icon, label, cost]) => (
                     <button
                       key={kind}
@@ -2553,8 +2654,47 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       <span className="rounded bg-[#6a1e1e]/80 px-1 text-[8px] text-white">{cost}</span>
                     </button>
                   ))}
+                  <button
+                    onClick={cropDust}
+                    className={`flex w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[11px] font-bold transition ${
+                      city.activeDisaster?.kind === 'disaster_locusts'
+                        ? 'border-[#8aa04a] bg-gradient-to-b from-[#eef8c8] to-[#cfe08a] text-[#33420c] hover:from-[#f6ffd8]'
+                        : 'border-[#a0a890] bg-gradient-to-b from-[#f0f2e6] to-[#d4d8c4] text-[#3a4030]'
+                    }`}
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#7a8450]/60 bg-white/60 text-[11px]">🌾</span>
+                    <span className="min-w-0 flex-1 truncate">Crop Dusters</span>
+                    <span className="rounded bg-[#33420c]/80 px-1 text-[8px] text-white">{city.dustersUsed}/{BALANCE.rules.safety.cropDuster.max} · {BALANCE.rules.safety.cropDuster.cost.toLocaleString('en-US')} §</span>
+                  </button>
+                  <div className="rounded-lg border border-[#a08aa8] bg-white/60 p-1.5">
+                    <div className="mb-1 text-[9px] font-bold uppercase tracking-wide text-[#4a3a5a]">Start Disaster</div>
+                    <div className="flex gap-1">
+                      <select
+                        value={disasterPick}
+                        onChange={(e) => setDisasterPick(e.target.value as DialogKind)}
+                        className="min-w-0 flex-1 rounded border border-[#7f95d4] bg-white/80 px-1.5 py-1 text-[10px] text-[#17244c] outline-none focus:border-sky-500"
+                      >
+                        {DISASTER_KINDS.map((k) => (
+                          <option key={k} value={k}>{DIALOG_TEXT[k].title}</option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() => startDisaster(disasterPick)}
+                        className="shrink-0 rounded border border-[#7a4a5a] bg-gradient-to-b from-[#e88a8a] to-[#c85a5a] px-2 py-1 text-[10px] font-bold text-white transition hover:from-[#f09a9a]"
+                      >
+                        Start
+                      </button>
+                    </div>
+                  </div>
                   <p className="text-[10px] leading-snug text-[#4a5a84]">
-                    {city.activeDisaster ? `Emergency in progress: ${DIALOG_TEXT[city.activeDisaster.kind].title}.` : 'No emergency in progress: dispatch is available during disasters.'}
+                    {city.activeDisaster
+                      ? `Emergency in progress: ${DIALOG_TEXT[city.activeDisaster.kind].title} · ${city.activeDisaster.days} days. Speed is locked at 1 until it ends.`
+                      : 'No emergency in progress.'}
+                    {city.fires.size > 0 ? ` ${city.fires.size} tiles on fire.` : ''}
+                    {' '}Dispatch sends one unit per station plus one: the fire brigade goes to fires and fire disasters, the police to riots, tornadoes, UFOs and space junk, the rescue teams to a rebuild queue.
+                  </p>
+                  <p className="text-[10px] leading-snug text-[#4a5a84]">
+                    A Police or Fire budget below 20% puts the service on strike (Budget window). A false-alarm siren costs 1 approval; crop dusters fly only during a plague of locusts and protect the fields around the camera for 3 days.
                   </p>
                 </div>
               )}
@@ -2830,7 +2970,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
                       <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Services</div>
                       {([3, 4, 5, 6, 7, 8] as const).map((i) => knobRow(i, KNOB_NAMES[i][0], { optimum: SERVICE_OPTIMUM[i] }))}
-                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">The blue marker shows the optimum level of each department budget.</p>
+                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">The blue marker shows the optimum level of each department budget. Police (knob 4) and Fire (knob 5) set their station radius and strength; below 20% the service goes on strike.</p>
+                      {(city.serviceStrike('police') || city.serviceStrike('fire')) && (
+                        <p className="mt-1 rounded border border-rose-300 bg-rose-50 px-1.5 py-1 text-[10px] font-bold text-rose-700">
+                          Strike: {city.serviceStrike('police') && city.serviceStrike('fire') ? 'police and firefighters are off duty' : city.serviceStrike('police') ? 'police officers are off duty' : 'firefighters are off duty'}. Raise the budget above 20%.
+                        </p>
+                      )}
                     </div>
                     <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
                       <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Ordinances</div>
@@ -2921,6 +3066,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Aura</dt><dd className="tabular-nums text-[#1a274a]">{s.aura}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Clean industry</dt><dd className="tabular-nums text-[#1a274a]">{s.clean}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Crime</dt><dd className="tabular-nums text-[#1a274a]">{s.crime}%</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Fires</dt><dd className={`tabular-nums ${s.fires > 0 ? 'font-bold text-rose-700' : 'text-[#1a274a]'}`}>{s.fires}</dd></div>
+                <div className="flex justify-between"><dt className="text-[#5a6890]">Criminals in jail</dt><dd className="tabular-nums text-[#1a274a]">{s.criminals}</dd></div>
+                {(city.serviceStrike('police') || city.serviceStrike('fire')) && (
+                  <div className="mt-1 rounded border border-rose-300 bg-rose-50 px-1.5 py-1 text-[10px] font-bold text-rose-700">
+                    🚨 {city.serviceStrike('police') && city.serviceStrike('fire') ? 'Police and firefighters are on strike' : city.serviceStrike('police') ? 'Police on strike' : 'Firefighters on strike'}: budget below 20%
+                  </div>
+                )}
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Education</dt><dd className="tabular-nums text-[#1a274a]">{s.education}%</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">Life expectancy</dt><dd className="tabular-nums text-[#1a274a]">{s.lifeExpectancy} yrs</dd></div>
                 <div className="flex justify-between"><dt className="text-[#5a6890]">EQ young · adult · old</dt><dd className="tabular-nums text-[#1a274a]">{s.eqYoung}/{s.eqAdult}/{s.eqOld}</dd></div>

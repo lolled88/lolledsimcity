@@ -510,10 +510,31 @@ export const BALANCE = {
     wireCost: 5, pipeCost: 5,
     terrain: { raise: 6, lower: 6, level: 7, tree: 12, giantTree: 12, clearTree: 4, clearGiantTree: 6, pond: 15, drain: 8 },
     maxLandmarks: 10, maxCustomBuildings: 10,
-    /** squadre di soccorso (cap. 24): costo e giorni di intervento */
+    /** squadre di soccorso (cap. 24, WP-07): costo e giorni tolti per unità (unità = stazioni + 1) */
     dispatch: {
-      fire: { cost: 800, days: 4 }, police: { cost: 600, days: 3 },
+      fire: { cost: 800, days: 1 }, police: { cost: 600, days: 1 },
       repair: { cost: 900, days: 2 }, weather: { cost: 900, days: 2 }, repairQueueDays: 3,
+    },
+    /** pubblica sicurezza (WP-07, pp. 54-58, 106-110): distretti, incendi, carceri, sirena, crop duster e disastri */
+    safety: {
+      /** distretto: raggio = radius + radiusBudget × budget/100; efficacia = power + powerBudget × budget/100 */
+      police: { radius: 20, radiusBudget: 14, power: 0.5, powerBudget: 0.5, strikeBudget: 20 },
+      fire: { radius: 20, radiusBudget: 14, power: 0.5, powerBudget: 0.5, strikeBudget: 20 },
+      /** incendio: probabilità di propagazione ai vicini per infiammabilità e giorni di fiamme */
+      fireSpread: { chance: 0.4, days: 8 },
+      /** carceri: criminali per abitante e quota che torna libera se i posti non bastano */
+      jail: { criminalsPerPop: 0.02, returnRate: 0.25 },
+      /** sirena: giorni di allarme (falso allarme se non ci sono incendi) */
+      siren: { duration: 2 },
+      /** crop duster: trattamenti per ondata di locuste, costo, raggio, protezione dei campi e giorni */
+      cropDuster: { max: 3, cost: 1200, radius: 12, protection: 0.85, days: 3 },
+      /** nuovi disastri: raggio dell'effetto e giorni di durata */
+      disasters: {
+        toxic: { radius: 8, days: 6 },
+        whirlpool: { radius: 4, days: 8 },
+        locusts: { radius: 10, days: 10 },
+        junk: { radius: 5, days: 4 },
+      },
     },
     /** disastri casuali: primo giorno, periodo di controllo e usura dello scudo */
     disaster: { firstDay: 120, every: 600, period: 600 },

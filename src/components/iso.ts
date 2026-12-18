@@ -1941,6 +1941,145 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
     }
   }
 
+  // ============================================ incendi ed emergenze (WP-07)
+  const now = typeof performance !== 'undefined' ? performance.now() : 0;
+  const isoAt = (r: number, c: number) => {
+    const [R, C] = rotateTile(rot, r, c);
+    return {
+      x: w / 2 + ((C - cam.cx) - (R - cam.cy)) * ha,
+      y: h / 2 + ((C - cam.cx) + (R - cam.cy)) * hb - tileElevationPx(city, r, c, zoom),
+    };
+  };
+  // campi protetti dal crop duster: velo chiaro sui tile irrorati
+  for (const [si, until] of city.sprays) {
+    if (until <= city.generated) continue;
+    const sr = Math.floor(si / MAP_W), sc = si % MAP_W;
+    const [SR, SC] = rotateTile(rot, sr, sc);
+    if (Math.abs((SC - cam.cx) - (SR - cam.cy)) * ha > w / 2 + 80 * zoom) continue;
+    if (Math.abs((SC - cam.cx) + (SR - cam.cy)) * hb > h / 2 + 80 * zoom) continue;
+    const p = isoAt(sr, sc);
+    ctx.fillStyle = 'rgba(214, 240, 150, 0.22)';
+    diamond(ctx, p.x, p.y, ha, hb);
+    ctx.fill();
+  }
+  // fiamme animate sui tile in fiamme: fumo, tre lingue di fuoco e giorni rimasti
+  for (const [fi, days] of city.fires) {
+    const fr = Math.floor(fi / MAP_W), fc = fi % MAP_W;
+    const p = isoAt(fr, fc);
+    if (p.x < -80 * zoom || p.x > w + 80 * zoom || p.y < -90 * zoom || p.y > h + 60 * zoom) continue;
+    const flick = Math.sin(now / 170 + fi * 1.7) * 0.5 + 0.5;
+    // fumo grigio che sale
+    ctx.fillStyle = 'rgba(70, 68, 66, 0.34)';
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      ctx.arc(p.x + (k - 1) * 5 * zoom, p.y - (16 + k * 12 + flick * 6) * zoom, Math.max(1.5, (5 - k) * zoom), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // fiamme: rosso, arancio e giallo
+    const flameCols = ['rgba(220, 48, 24, 0.92)', 'rgba(249, 115, 22, 0.95)', 'rgba(253, 224, 71, 0.96)'];
+    for (let k = 0; k < 3; k++) {
+      const fx = p.x + (k - 1) * 7 * zoom;
+      const fh = (18 + (k % 2) * 8 + flick * 8) * zoom;
+      const fw = 8 * zoom;
+      ctx.fillStyle = flameCols[k];
+      ctx.beginPath();
+      ctx.moveTo(fx - fw, p.y);
+      ctx.quadraticCurveTo(fx - fw * 0.6, p.y - fh * 0.55, fx, p.y - fh);
+      ctx.quadraticCurveTo(fx + fw * 0.6, p.y - fh * 0.55, fx + fw, p.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (zoom >= 1.3) {
+      ctx.fillStyle = 'rgba(255, 240, 200, 0.92)';
+      ctx.font = `${Math.max(8, 9 * zoom)}px sans-serif`;
+      ctx.fillText(`${days}`, p.x + 9 * zoom, p.y - 36 * zoom);
+    }
+  }
+  // sirena d'allarme: onde sonore che si allargano dal centro città
+  if (city.sirenActive()) {
+    const p = isoAt(Math.floor(MAP_H / 2), Math.floor(MAP_W / 2));
+    const phase = (now % 1400) / 1400;
+    for (let k = 0; k < 3; k++) {
+      const rr = (40 + k * 70 + phase * 70) * zoom;
+      ctx.strokeStyle = `rgba(255, 226, 120, ${(0.55 - k * 0.15) * (1 - phase * 0.5)})`;
+      ctx.lineWidth = Math.max(1.5, 2.5 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, rr, rr * 0.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  // disastro in corso: nube tossica, vortice, locuste con crop duster e detriti spaziali
+  const adNow = city.activeDisaster;
+  if (adNow) {
+    const p = isoAt(adNow.r, adNow.c);
+    const pulse = Math.sin(now / 260) * 0.5 + 0.5;
+    if (adNow.kind === 'disaster_toxic') {
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2 + now / 900;
+        ctx.fillStyle = `rgba(132, 186, 64, ${0.45 + pulse * 0.15})`;
+        ctx.beginPath();
+        ctx.arc(p.x + Math.cos(ang) * 14 * zoom, p.y - (18 + Math.sin(ang) * 7) * zoom, Math.max(2, (20 + (k % 2) * 8) * zoom), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(84, 128, 40, 0.8)';
+      ctx.lineWidth = Math.max(1, 1.6 * zoom);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(4, 26 * zoom), 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (adNow.kind === 'disaster_whirlpool') {
+      for (let k = 0; k < 4; k++) {
+        const rr = Math.max(4, (10 + k * 9 + pulse * 4) * zoom);
+        ctx.strokeStyle = k % 2 ? 'rgba(190, 236, 255, 0.85)' : 'rgba(38, 120, 190, 0.85)';
+        ctx.lineWidth = Math.max(1.5, (3 - k * 0.4) * zoom);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, rr, rr * 0.55, now / 700 + k, 0.4, Math.PI * 1.7);
+        ctx.stroke();
+      }
+    } else if (adNow.kind === 'disaster_locusts') {
+      // sciame di locuste
+      for (let k = 0; k < 14; k++) {
+        const ang = k * 2.4 + now / 400;
+        const rr = (12 + (k % 5) * 7) * zoom;
+        ctx.fillStyle = k % 3 === 0 ? 'rgba(120, 92, 40, 0.9)' : 'rgba(96, 140, 44, 0.9)';
+        ctx.beginPath();
+        ctx.arc(p.x + Math.cos(ang) * rr, p.y - (22 + Math.sin(ang * 1.3) * 10) * zoom, Math.max(1.5, 2.2 * zoom), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // aereo crop duster con la scia di spruzzo
+      const ang = now / 600;
+      const px = p.x + Math.cos(ang) * 60 * zoom;
+      const py = p.y - (46 + Math.sin(ang) * 10) * zoom;
+      ctx.fillStyle = 'rgba(240, 246, 230, 0.35)';
+      for (let k = 1; k <= 6; k++) {
+        ctx.beginPath();
+        ctx.arc(px - Math.cos(ang) * k * 7 * zoom, py + k * 3.2 * zoom, Math.max(1, (9 - k) * zoom), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#d8d03a';
+      ctx.beginPath();
+      ctx.moveTo(px - 14 * zoom, py);
+      ctx.lineTo(px + 12 * zoom, py - 3 * zoom);
+      ctx.lineTo(px + 4 * zoom, py + 4 * zoom);
+      ctx.closePath();
+      ctx.fill();
+    } else if (adNow.kind === 'disaster_junk') {
+      for (let k = 0; k < 4; k++) {
+        const jx = p.x + (k - 1.5) * 16 * zoom;
+        const jy = p.y - (18 + (k % 2) * 14) * zoom + pulse * 4 * zoom;
+        ctx.strokeStyle = 'rgba(255, 180, 90, 0.7)';
+        ctx.lineWidth = Math.max(1.2, 2 * zoom);
+        ctx.beginPath();
+        ctx.moveTo(jx + 10 * zoom, jy - 22 * zoom);
+        ctx.lineTo(jx, jy);
+        ctx.stroke();
+        ctx.fillStyle = k % 2 ? '#9aa3ad' : '#6e7680';
+        ctx.beginPath();
+        ctx.rect(jx - 6 * zoom, jy - 5 * zoom, 12 * zoom, 10 * zoom);
+        ctx.fill();
+      }
+    }
+  }
+
   // --------------------------------------- confine della città e città vicine
   if (input.neighbors && input.neighbors.length > 0) {
     const corner = (cr: number, cc: number) => {

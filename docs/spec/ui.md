@@ -27,7 +27,7 @@ pp. 63-65; View Data pp. 65-67.
 - `CityGame.tsx`: barra in basso con nome, settore, popolazione, fondi, data,
   RCI, velocità, Budget, City options, Preferences, **Layers**, **📷 Snapshot**
   e **▣ Hide UI**; palette a destra (View, Landscape, Zones, Transport,
-  Utilities, Civic, Specials, Dispatch, Demolish) con sottosezioni; pannello
+  Utilities, Civic, Specials, Emergency, Demolish) con sottosezioni; pannello
   **Budget & ordinances** a due facciate **Income** / **Expenditures**
   (`budgetTab`): Income con proiezione di fine anno (verde/rosso), tasse,
   sussidi, accordi con i vicini, contratti commerciali e **prestiti**
@@ -72,6 +72,23 @@ pp. 63-65; View Data pp. 65-67.
   o in `localStorage` (`m3k-snapshots:<cityId>`) se offline.
 - **Hide UI** (WP-06): nasconde barre, palette, pannelli, minimappa, legenda
   e ticker; il pulsante **▣ Show UI** in alto a destra li riporta.
+- **Emergency palette** (WP-07): il gruppo si chiama **Emergency** e contiene
+  **Go to Disaster** (centra la vista sul disastro attivo o avvisa «No disaster
+  in progress»), **Warning Siren** (`City.siren()` con suono `siren`, suona 2
+  giorni; senza incendi avvisa «false alarm» e toglie 1 di approvazione),
+  **Fire brigade** 800 §, **Police** 600 §, **Rescue teams** 900 § (unità =
+  stazioni + 1; gli avvisi spiegano perché non sono disponibili), **Crop
+  Dusters** (solo durante le locuste, 3 per ondata, 1.200 §, irrora il riquadro
+  attorno al centro della vista) e **Start Disaster** con selettore dei 10
+  disastri e pulsante **Start**. Con un disastro attivo la velocità torna a 1
+  e resta lì (`runSpeed`): i tasti 2 e 3 sono spenti, anche da tastiera, e il
+  banner rosso in mappa mostra titolo, giorni rimasti e soccorsi.
+- **Pubblica sicurezza** (WP-07): la finestra Query aggiunge la riga
+  `Fire: N days burning`; la palette Emergency e il banner dei disastri; City
+  data mostra **Fires** (tile in fiamme), **Criminals in jail** e l'avviso di
+  **sciopero** di polizia o pompieri (budget sotto il 20%); il pannello Budget
+  ripete l'avviso di sciopero sotto i budget di servizio; l'advisor Safety
+  parla di scioperi, incendi, carceri e polizia.
 - Overlay disponibili: `none`, `net`, `lv`, `pol` (inquinamento), `tr` (traffico),
   `rci`, `rciR`, `rciC`, `rciI`, `aura`, `crime`, `dens` (densità), `power`
   (corrente), `flam` (infiammabilità), `water` (inquinamento acqua), `zones`.
@@ -114,8 +131,9 @@ pp. 63-65; View Data pp. 65-67.
 - **City data**: righe Garbage e **Landfill** con barre di riempimento,
   **Water pollution** e avviso rosso **Blackout** quando la domanda supera la
   capacità; righe HEA **Life expectancy**, **EQ young · adult · old**,
-  **Workforce** e **Desirability**; il ticker dà priorità a blackout e
-  inquinamento dell'acqua.
+  **Workforce** e **Desirability**; in WP-07 le righe **Fires** (tile in
+  fiamme) e **Criminals in jail** con l'avviso di sciopero; il ticker dà
+  priorità a blackout e inquinamento dell'acqua.
 - **Zones** (WP-05): griglia R/C/I × Low/Medium/High, sezione **Special zones**
   con **Landfill**, **Airport** e **Seaport** (si disegnano trascinando; la
   striscia in basso dice misura, costo o motivo del divieto), pulsanti
@@ -125,9 +143,10 @@ pp. 63-65; View Data pp. 65-67.
 ## Numeri e regole di interfaccia
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
 - Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
-  blackout, rifiuti > 70, inquinamento acqua > 65, sciopero), stato 3 (pausa,
-  corrente o acqua < 60% con zone), advisor 2 (altri dialoghi), informazione 1
-  (notizia del calendario o di colore).
+  blackout, rifiuti > 70, inquinamento acqua > 65, sciopero dei trasporti,
+  incendi accesi con posizione, sciopero di polizia o pompieri), stato 3
+  (pausa, corrente o acqua < 60% con zone), advisor 2 (altri dialoghi),
+  informazione 1 (notizia del calendario o di colore).
 - Snapshot: small 480 px, medium 800 px, large 1200 px di larghezza (altezza in
   proporzione), JPEG qualità 0,72, didascalia max 80 caratteri, massimo 40
   per città, immagine max 900.000 caratteri base64; misura sconosciuta → medium.
@@ -155,6 +174,13 @@ pp. 63-65; View Data pp. 65-67.
   pulsanti Make Historical/Replace non compaiono.
 - View layers: tutti attivi di default; Default View riporta overlay, layer e
   mini-mappa normali; Use as mini-map richiede una mappa dati attiva.
+- Disastro attivo: la velocità resta a 1 (tasti 2 e 3 spenti e `>` ignorato da
+  tastiera) finché il disastro non finisce; il banner rosso mostra giorni e
+  soccorsi; senza disastro Go to Disaster avvisa e non muove la vista.
+- Sirena: senza incendi è un falso allarme (avviso e −1 approvazione); la
+  scritta gialla resta 2 giorni.
+- Crop duster: fuori dalle locuste, dopo 3 trattamenti o senza fondi avvisa e
+  non spende; l'avviso ricorda il raggio di 12 tile e i trattamenti usati.
 - Condivisione Exchange: WP-11.
 
 ## Test
@@ -185,3 +211,10 @@ criminalità, densità, corrente, infiammabilità, acqua e zone disegnate»,
 «Terrain Grid», «layer: togliendo i trasporti spariscono le strade, le zone e i
 pali elettrici». In e2e: «snapshot: carica, elenco con didascalia, elimina e
 permessi».
+In WP-07 si aggiungono: nel ticker «sirena» e gli incendi in mappa (fiamme,
+fumo, giorni rimasti, nube tossica, vortice, locuste con crop duster, detriti);
+in `scenecheck.js`: «incendi: fiamme rosse, arancio e gialle, fumo grigio e
+giorni rimasti sul tile», «sirena: onde sonore gialle che si allargano dal
+centro città», «disastri nuovi: nube tossica verde, vortice a spirale, locuste
+con aereo irroratore e detriti con scia»; in e2e: «pubblica sicurezza:
+disastro in corso, dialoghi nuovi e contatori restano nel salvataggio».

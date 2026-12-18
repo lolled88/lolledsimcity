@@ -115,6 +115,10 @@ export interface CityStats {
   workforcePct: number;
   /** attrattiva complessiva della città 0..100 */
   desirability: number;
+  /** incendi in corso: quanti tile stanno bruciando (WP-07) */
+  fires: number;
+  /** criminali rinchiusi nelle carceri (WP-07) */
+  criminals: number;
 }
 
 export interface BuildingMeta {

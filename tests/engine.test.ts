@@ -3536,6 +3536,336 @@ async function main() {
       [tInfo, tPaused, tCal2, tAdv, tPausedAdv, tEm, tEmDialog, tBlack]);
   }
 
+  // ------------------------------------------- WP-07: pubblica sicurezza ed emergenze
+  {
+    const sfR = BALANCE.rules.safety;
+    // distretti: raggio ed efficacia dal budget, calo con la distanza, sovrapposizione additiva, sciopero
+    const ec = new City('regione-test', 27, 1);
+    ec.funds = 500000;
+    const EA = findBuildable(ec, 16, 40);
+    const er = snap(EA.r, 2) + 2, ecx = snap(EA.c, 2) + 2;
+    const p1 = ec.apply([{ type: 'police', row: er, col: ecx }]);
+    ec.knobs[4] = 50;
+    const eCenter = ec.serviceEfficacy('police', er, ecx);
+    const eNear = ec.serviceEfficacy('police', er, ecx + 3);
+    const eMid = ec.serviceEfficacy('police', er, ecx + 12);
+    const eFar50 = ec.serviceEfficacy('police', er, ecx + 30);
+    ec.knobs[4] = 100;
+    const eFull = ec.serviceEfficacy('police', er, ecx);
+    const eFar100 = ec.serviceEfficacy('police', er, ecx + 30);
+    ec.knobs[4] = 50;
+    const p2 = ec.apply([{ type: 'police', row: er + 4, col: ecx }]);
+    const eTwo = ec.serviceEfficacy('police', er, ecx);
+    // i vigili del fuoco hanno il proprio distretto e il proprio budget (knob 5)
+    ec.knobs[5] = 100;
+    const fNone = ec.serviceEfficacy('fire', er, ecx);
+    const fRes = ec.apply([{ type: 'fire', row: er, col: ecx + 8 }]);
+    const fCenter = ec.serviceEfficacy('fire', er, ecx + 8);
+    ec.knobs[4] = 19;
+    ec.knobs[5] = 19;
+    const eStrike = ec.serviceEfficacy('police', er, ecx);
+    const fStrike = ec.serviceEfficacy('fire', er, ecx + 8);
+    const strikeState = ec.serviceStrike('police') && ec.serviceStrike('fire');
+    check('distretti: raggio ed efficacia dal budget, calo con la distanza, sovrapposizione additiva e sciopero',
+      p1.changed && p2.changed && fRes.changed &&
+      eCenter > 0.6 && eCenter < 0.8 && eFull > eCenter && eNear > eMid && eMid > eFar50 && eFar50 === 0 && eFar100 > 0 &&
+      eTwo > eCenter + 0.4 && fNone === 0 && fCenter > 0.9 && eStrike === 0 && fStrike === 0 && strikeState &&
+      sfR.police.radius + sfR.police.radiusBudget === 34 && sfR.fire.power + sfR.fire.powerBudget === 1,
+      [eCenter, eNear, eMid, eFar50, eFull, eFar100, eTwo, fNone, fCenter, eStrike, fStrike, strikeState, p1, p2, fRes]);
+
+    // criminalità: i distretti di polizia e il carcere la abbassano; lo sciopero li spegne
+    const mkSafetyTown = (sx: number, sy: number) => {
+      const c = new City('regione-test', sx, sy);
+      c.funds = 500000;
+      const Z = findBuildable(c, 18, 26);
+      const R0 = snap(Z.r, 2) + 2, C0 = snap(Z.c, 2) + 2;
+      const ops: Op[] = [];
+      for (let dy = 0; dy <= 3; dy++) for (let dx = 0; dx <= 15; dx++) ops.push({ type: 'zone', zone: 'r', row: R0 + dy, col: C0 + dx });
+      c.apply(ops);
+      for (const i of [...c.zoneTiles]) for (let k = 0; k < 4; k++) c.promote(i, 1);
+      return { c, R0, C0 };
+    };
+    const plainT = mkSafetyTown(27, 2);
+    plainT.c.simulate([], []);
+    const plainCrime = plainT.c.stats.crime;
+    const polT = mkSafetyTown(27, 3);
+    const polPlace = polT.c.apply([{ type: 'police', row: polT.R0, col: polT.C0 + 16 }]);
+    polT.c.simulate([], []);
+    const polCrime = polT.c.stats.crime;
+    const jailT = mkSafetyTown(27, 4);
+    const jailPlace = jailT.c.apply([{ type: 'jail', row: jailT.R0, col: jailT.C0 + 16 }]);
+    jailT.c.simulate([], []);
+    jailT.c.simulate([], []);
+    const jailCrime = jailT.c.stats.crime;
+    const jailStat = jailT.c.stats.criminals;
+    // posti del carcere: i criminali oltre la capacità restano per strada
+    const jStatNone = polT.c.jailStatus(1000, 1);
+    const jStatFull = jailT.c.jailStatus(100000, 1);
+    const stT = mkSafetyTown(27, 5);
+    stT.c.apply([{ type: 'police', row: stT.R0, col: stT.C0 + 16 }]);
+    stT.c.knobs[4] = 10;
+    stT.c.simulate([], []);
+    const stCrime = stT.c.stats.crime;
+    check('polizia e carceri: distretti e carcere abbassano la criminalità, i criminali oltre i posti tornano liberi',
+      polPlace.changed && jailPlace.changed &&
+      polCrime <= plainCrime - 15 && jailCrime <= plainCrime - 20 && stCrime > polCrime + 10 &&
+      jailStat >= 1 && jailStat <= 10 &&
+      jStatNone.capacity === 0 && jStatNone.wanted === 20 && jStatNone.held === 0 && jStatNone.unmet === 1 &&
+      jStatFull.capacity === 500 && jStatFull.wanted === 2000 && jStatFull.held === 500 && jStatFull.unmet === 0.75 &&
+      jailT.c.jailStatus(1000, 1).held === 20 && jailT.c.jailStatus(1000, 1).unmet === 0,
+      [plainCrime, polCrime, jailCrime, stCrime, jailStat, jStatNone, jStatFull, jailT.c.jailStatus(1000, 1), polPlace, jailPlace]);
+
+    // incendio: infiammabilità per terreno e uso, parte a 8 giorni, si propaga e non tocca gli storici
+    const fz = new City('regione-test', 27, 6);
+    fz.funds = 500000;
+    const FB = findBuildable(fz, 20, 22);
+    const fr = snap(FB.r, 2) + 2, fcx = snap(FB.c, 2) + 2;
+    const indOps: Op[] = [];
+    for (let dy = 0; dy <= 4; dy++) for (let dx = 0; dx <= 4; dx++) indOps.push({ type: 'zone', zone: 'i', row: fr + dy, col: fcx + dx });
+    const indRes = fz.apply(indOps);
+    const indIdx = fr * MAP_W + fcx;
+    const flamInd = fz.flammabilityAt(indIdx);
+    const flamGrass = fz.flammabilityAt((fr + 6) * MAP_W + fcx);
+    const parkRes7 = fz.apply([{ type: 'park', row: fr + 8, col: fcx }]);
+    const parkB7 = fz.findBuildings('park')[0];
+    const flamPark = parkB7 ? fz.flammabilityAt(parkB7.o) : -1;
+    const histOk7 = parkB7 ? fz.makeHistorical(Math.floor(parkB7.o / MAP_W), parkB7.o % MAP_W) : false;
+    const flamHist = parkB7 ? fz.flammabilityAt(parkB7.o) : -1;
+    const igniteHist = fz.ignite(fr + 8, fcx);
+    const wIdx = (fr + 10) * MAP_W + fcx + 8;
+    fz.terrain.tiles[wIdx] = T.WATER;
+    const flamWater = fz.flammabilityAt(wIdx);
+    const igniteOk = fz.ignite(fr, fcx);
+    const igniteDup = fz.ignite(fr, fcx);
+    const fireDays0 = fz.fires.get(indIdx) ?? 0;
+    fz.ignite(fr + 2, fcx + 2);
+    fz.ignite(fr + 4, fcx + 4);
+    let peak = fz.fires.size;
+    let spread = false;
+    let statFires = 0;
+    let firesDay0 = 0;
+    for (let d = 0; d < 5; d++) {
+      fz.simulate([], []);
+      if (fz.fires.size > peak) spread = true;
+      if (d === 0) { statFires = fz.stats.fires; firesDay0 = fz.fires.size; }
+      peak = Math.max(peak, fz.fires.size);
+    }
+    const statMatches = statFires === firesDay0 && statFires > 0;
+    // un fuoco isolato (tutto attorno è acqua) si spegne da solo dopo 8 giorni
+    const fzI = new City('regione-test', 28, 1);
+    fzI.funds = 50000;
+    const FI = findBuildable(fzI, 8, 8);
+    const fir = snap(FI.r, 2) + 3, fic = snap(FI.c, 2) + 3;
+    const isoRes = fzI.apply([{ type: 'zone', zone: 'i', row: fir, col: fic }]);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dy || dx) fzI.terrain.tiles[(fir + dy) * MAP_W + fic + dx] = T.WATER;
+    const isoIgnite = fzI.ignite(fir, fic);
+    for (let d = 0; d < 9; d++) fzI.simulate([], []);
+    const firesOut7 = fzI.fires.size === 0;
+    check('incendio: infiammabilità per terreno e uso, parte a 8 giorni, si propaga e si spegne da solo',
+      indRes.changed && parkRes7.changed && histOk7 &&
+      flamInd >= 0.5 && flamGrass === 0.08 && flamPark === 0.35 && flamHist === 0 && igniteHist === false &&
+      flamWater === 0 && igniteOk && !igniteDup && fireDays0 === BALANCE.rules.safety.fireSpread.days &&
+      spread && peak > 4 && isoRes.changed && isoIgnite && firesOut7 && statMatches,
+      [flamInd, flamGrass, flamPark, flamHist, igniteHist, flamWater, igniteOk, igniteDup, fireDays0, peak, spread, firesOut7, statMatches, histOk7, isoRes, isoIgnite]);
+
+    // i vigili del fuoco spengono prima; un edificio che brucia fino in fondo crolla (gli storici no)
+    const fsA = new City('regione-test', 27, 7);
+    fsA.funds = 500000;
+    const FS7 = findBuildable(fsA, 14, 16);
+    const fsr = snap(FS7.r, 2) + 2, fsc = snap(FS7.c, 2) + 2;
+    fsA.apply([{ type: 'zone', zone: 'i', row: fsr + 2, col: fsc }, { type: 'fire', row: fsr, col: fsc }]);
+    fsA.ignite(fsr + 2, fsc);
+    fsA.simulate([], []);
+    const withStation = fsA.fires.get((fsr + 2) * MAP_W + fsc) ?? -1;
+    const fsB = new City('regione-test', 27, 8);
+    fsB.funds = 500000;
+    const FS8 = findBuildable(fsB, 14, 16);
+    const frb = snap(FS8.r, 2) + 2, fcb = snap(FS8.c, 2) + 2;
+    fsB.apply([{ type: 'zone', zone: 'i', row: frb + 2, col: fcb }, { type: 'park', row: frb + 4, col: fcb }]);
+    const parkB8 = fsB.findBuildings('park')[0];
+    fsB.ignite(frb + 2, fcb);
+    fsB.ignite(frb + 4, fcb);
+    fsB.simulate([], []);
+    const withoutStation = fsB.fires.get((frb + 2) * MAP_W + fcb) ?? -1;
+    for (let d = 0; d < 7; d++) fsB.simulate([], []);
+    const parkGone = !!parkB8 && !fsB.buildings.has(parkB8.o);
+    const parkQueued = !!parkB8 && fsB.rebuildQueue.some((rq) => rq.o === parkB8.o && rq.key === 'park');
+    // storico: il fuoco non lo accende e resta in piedi
+    const fsC = new City('regione-test', 27, 9);
+    fsC.funds = 500000;
+    const FS9 = findBuildable(fsC, 14, 16);
+    const frc = snap(FS9.r, 2) + 2, fcc = snap(FS9.c, 2) + 2;
+    fsC.apply([{ type: 'park', row: frc, col: fcc }]);
+    const parkB9 = fsC.findBuildings('park')[0];
+    if (parkB9) fsC.makeHistorical(frc, fcc);
+    const histIgnite = fsC.ignite(frc, fcc);
+    for (let d = 0; d < 10; d++) fsC.simulate([], []);
+    check('incendio: i vigili spengono prima, l\'edificio bruciato crolla e va in ricostruzione',
+      withStation > 0 && withoutStation === BALANCE.rules.safety.fireSpread.days - 1 && withStation < withoutStation - 1 &&
+      parkGone && parkQueued && !!parkB9 && !histIgnite && fsC.buildings.has(parkB9.o),
+      [withStation, withoutStation, parkGone, parkQueued, histIgnite, !!parkB9, parkB9 && fsC.buildings.has(parkB9.o)]);
+
+    // tagliafuoco: la ruspa ferma il fuoco sul tile (2 §)
+    const fbC = new City('regione-test', 27, 10);
+    fbC.funds = 50000;
+    const FBC = findBuildable(fbC, 8, 8);
+    const fbr = snap(FBC.r, 2) + 2, fbc = snap(FBC.c, 2) + 2;
+    const burnOk = fbC.ignite(fbr, fbc);
+    const fbRes = fbC.apply([{ type: 'bulldoze', row: fbr, col: fbc }]);
+    check('tagliafuoco: la ruspa spegne il fuoco sul tile e costa 2 §',
+      burnOk && fbRes.changed && fbRes.cost === 2 && !fbC.fires.has(fbr * MAP_W + fbc), [burnOk, fbRes, fbC.fires.size]);
+
+    // disastri nuovi: nube tossica, vortice, locuste e detriti spaziali
+    const dt = mkSafetyTown(27, 11);
+    const toxicRes = dt.c.disaster('disaster_toxic');
+    const toxAd = dt.c.activeDisaster;
+    const toxDays = toxAd?.kind === 'disaster_toxic' ? toxAd.days : 0;
+    const dzW = mkSafetyTown(27, 12);
+    const dzZones = dzW.c.zoneTiles.length;
+    const whRes = dzW.c.disaster('disaster_whirlpool');
+    const whAd = dzW.c.activeDisaster;
+    const dtJ = mkSafetyTown(27, 13);
+    const junkyRes = dtJ.c.disaster('disaster_junk');
+    const junkAd = dtJ.c.activeDisaster;
+    const locT = mkSafetyTown(27, 14);
+    locT.c.dustersUsed = 2;
+    const locRes = locT.c.disaster('disaster_locusts');
+    const locAd = locT.c.activeDisaster;
+    check('disastri nuovi: nube tossica, vortice, locuste e detriti spaziali con durata e danni',
+      toxicRes > 0 && toxDays === BALANCE.rules.safety.disasters.toxic.days &&
+      whRes === 0 && dzW.c.zoneTiles.length === dzZones && whAd?.kind === 'disaster_whirlpool' &&
+      whAd.days === BALANCE.rules.safety.disasters.whirlpool.days &&
+      junkyRes > 0 && junkAd?.kind === 'disaster_junk' && junkAd.days === BALANCE.rules.safety.disasters.junk.days &&
+      locRes > 0 && locAd?.kind === 'disaster_locusts' && locAd.days === BALANCE.rules.safety.disasters.locusts.days &&
+      locT.c.dustersUsed === 0,
+      [toxicRes, toxAd, whRes, dzZones, dzW.c.zoneTiles.length, whAd, junkyRes, junkAd, locRes, locAd, locT.c.dustersUsed]);
+
+    // crop duster: solo durante le locuste, al massimo 3, 1.200 §, protegge i campi per 3 giorni
+    const countEaten = (c: City, z0: number) =>
+      z0 - c.zoneTiles.length + c.zoneTiles.filter((i) => c.levelOf(i) === 0).length;
+    const losA = mkSafetyTown(27, 15);
+    losA.c.activeDisaster = { kind: 'disaster_locusts', r: losA.R0, c: losA.C0, days: 12 };
+    const zA = losA.c.zoneTiles.length;
+    for (let d = 0; d < 8; d++) losA.c.simulate([], []);
+    const eatenA = countEaten(losA.c, zA);
+    const losB = mkSafetyTown(27, 16);
+    const noDust = losB.c.cropDuster(losB.R0, losB.C0);
+    losB.c.activeDisaster = { kind: 'disaster_locusts', r: losB.R0, c: losB.C0, days: 12 };
+    const zB = losB.c.zoneTiles.length;
+    let spraysOk = 0;
+    for (let d = 0; d < 8; d++) {
+      if (d % 3 === 0 && losB.c.cropDuster(losB.R0, losB.C0 + 7)) spraysOk++;
+      losB.c.simulate([], []);
+    }
+    const eatenB = countEaten(losB.c, zB);
+    const dustCap = losB.c.cropDuster(losB.R0, losB.C0);
+    check('crop duster: solo durante le locuste, al massimo 3 per ondata e protegge i campi',
+      noDust === false && spraysOk === 3 && losB.c.dustersUsed === 3 && eatenA >= 2 && eatenB < eatenA &&
+      dustCap === false && losB.c.dustersUsed === 3,
+      [noDust, spraysOk, losB.c.dustersUsed, eatenA, eatenB, dustCap]);
+    // costo del trattamento e durata della protezione (3 giorni)
+    const spC = mkSafetyTown(27, 21);
+    spC.c.activeDisaster = { kind: 'disaster_locusts', r: spC.R0, c: spC.C0, days: 12 };
+    const fundsSp = spC.c.funds;
+    const sp1 = spC.c.cropDuster(spC.R0, spC.C0);
+    const spCost = fundsSp - spC.c.funds;
+    const spNow = spC.c.sprayedAt(spC.R0 * MAP_W + spC.C0);
+    const sp2 = spC.c.cropDuster(spC.R0, spC.C0) && spC.c.cropDuster(spC.R0, spC.C0);
+    const sp4 = spC.c.cropDuster(spC.R0, spC.C0);
+    for (let d = 0; d < 3; d++) spC.c.simulate([], []);
+    const spLater = spC.c.sprayedAt(spC.R0 * MAP_W + spC.C0);
+    check('crop duster: 1.200 § a trattamento, al massimo 3 e protezione di 3 giorni',
+      sp1 && spCost === 1200 && spNow && sp2 && !sp4 && !spLater, [sp1, spCost, spNow, sp2, sp4, spLater]);
+
+    // sirena: falso allarme senza incendi (−1 approvazione), allarme vero con le fiamme; dura 2 giorni
+    const sn = new City('regione-test', 27, 17);
+    sn.funds = 500000;
+    const SN = findBuildable(sn, 8, 8);
+    const snr = snap(SN.r, 2) + 2, snc = snap(SN.c, 2) + 2;
+    sn.stats.approval = 60;
+    const falseAlarm = sn.siren();
+    const apprFalse = sn.stats.approval;
+    const sirenOn = sn.sirenActive();
+    sn.apply([{ type: 'zone', zone: 'i', row: snr, col: snc }]);
+    sn.ignite(snr, snc);
+    const realAlarm = sn.siren();
+    for (let d = 0; d < 2; d++) sn.simulate([], []);
+    const sirenOff = sn.sirenActive();
+    const tFire = sn.newsTicker();
+    check('sirena: falso allarme senza incendi (−1 approvazione), allarme vero con le fiamme e dura 2 giorni',
+      falseAlarm === false && apprFalse === 59 && sirenOn && realAlarm === true && !sirenOff &&
+      tFire.kind === 'emergency' && tFire.priority === 4 && /fire/i.test(tFire.text) && tFire.row === snr && tFire.col === snc,
+      [falseAlarm, apprFalse, sirenOn, realAlarm, sirenOff, tFire]);
+
+    // soccorsi: unità = stazioni + 1, costo per intervento, incendi spenti, coda e disastri
+    const dc = new City('regione-test', 27, 18);
+    dc.funds = 50000;
+    const DS = findBuildable(dc, 14, 24);
+    const dr0 = snap(DS.r, 2) + 2, dcol = snap(DS.c, 2) + 2;
+    dc.apply([{ type: 'zone', zone: 'r', row: dr0, col: dcol }, { type: 'zone', zone: 'r', row: dr0, col: dcol + 1 }]);
+    const ig1 = dc.ignite(dr0, dcol) && dc.ignite(dr0, dcol + 1);
+    const fIdx0 = dr0 * MAP_W + dcol;
+    const fd0 = dc.fires.get(fIdx0) ?? 0;
+    const fundsD = dc.funds;
+    const noPol = dc.dispatch('police');
+    const dFire1 = dc.dispatch('fire');
+    const fd1 = dc.fires.get(fIdx0) ?? -1;
+    const costFire = BALANCE.rules.dispatch.fire.cost;
+    const st2 = dc.apply([{ type: 'fire', row: dr0 + 3, col: dcol }, { type: 'fire', row: dr0 + 3, col: dcol + 6 }]);
+    const dFire2 = dc.dispatch('fire');
+    const fd2 = dc.fires.get(fIdx0) ?? -1;
+    const dFire3 = dc.dispatch('fire');
+    const fd3 = dc.fires.get(fIdx0) ?? -1;
+    const dFire4 = dc.dispatch('fire');
+    const firesOutD = !dc.fires.has(fIdx0);
+    const fundsAfterDisp = dc.funds;
+    const noRepair0 = dc.dispatch('repair');
+    dc.rebuildQueue.push({ o: fIdx0, zoneCode: 1, days: 6 });
+    const repairOk = dc.dispatch('repair');
+    const qDays = dc.rebuildQueue[0]?.days ?? -1;
+    // polizia: unità = stazioni + 1 su rivolta, detriti spaziali e fuoco; pompieri sul fuoco
+    const pc3 = new City('regione-test', 27, 19);
+    pc3.funds = 50000;
+    const PS3 = findBuildable(pc3, 14, 24);
+    const pr3 = snap(PS3.r, 2) + 2, pcol3 = snap(PS3.c, 2) + 2;
+    const twoPol = pc3.apply([{ type: 'police', row: pr3, col: pcol3 }, { type: 'police', row: pr3, col: pcol3 + 4 }]);
+    pc3.activeDisaster = { kind: 'disaster_riot', r: pr3, c: pcol3, days: 8 };
+    const pd1 = pc3.dispatch('police');
+    const pdAfter = pc3.activeDisaster?.days ?? -1;
+    pc3.activeDisaster = { kind: 'disaster_junk', r: pr3, c: pcol3, days: 4 };
+    const pdJunk = pc3.dispatch('police');
+    const pdJunkDays = pc3.activeDisaster?.days ?? -1;
+    pc3.activeDisaster = { kind: 'disaster_fire', r: pr3, c: pcol3, days: 4 };
+    const pdWrong = pc3.dispatch('police');
+    const pdFire = pc3.dispatch('fire');
+    const pdFireDays = pc3.activeDisaster?.days ?? -1;
+    check('soccorsi: unità = stazioni + 1, costo per intervento, incendi spenti, coda di ricostruzione e disastri',
+      twoPol.changed && ig1 && fd0 === BALANCE.rules.safety.fireSpread.days && noPol === false &&
+      dFire1 && fd1 === fd0 - 1 && st2.changed && costFire === 800 &&
+      fundsD - fundsAfterDisp === 4 * costFire + 2 * BALANCE.buildings.fire.cost &&
+      dFire2 && fd2 === fd1 - 3 && dFire3 && fd3 === fd2 - 3 && dFire4 && firesOutD &&
+      noRepair0 === false && repairOk && qDays === 3 &&
+      pd1 && pdAfter === 8 - 3 && pdJunk && pdJunkDays === 4 - 3 && pdWrong === false && pdFire && pdFireDays === 4 - 1,
+      [twoPol, ig1, fd0, noPol, dFire1, fd1, st2, costFire, fundsD - fundsAfterDisp, fd2, fd3, firesOutD, noRepair0, repairOk, qDays,
+        pd1, pdAfter, pdJunk, pdJunkDays, pdWrong, pdFire, pdFireDays]);
+
+    // salvataggio: dialoghi nuovi, disastro in corso e contatori di incendi e carceri restano
+    const sv7 = new City('regione-test', 27, 20);
+    sv7.dialogs.push('disaster_toxic', 'disaster_whirlpool', 'disaster_locusts', 'disaster_junk', 'police_strike', 'fire_strike');
+    sv7.activeDisaster = { kind: 'disaster_locusts', r: 100, c: 120, days: 5 };
+    sv7.stats.fires = 3;
+    sv7.stats.criminals = 12;
+    const st7 = JSON.parse(JSON.stringify(stateOf(sv7)));
+    const back7 = new City('regione-test', 27, 20);
+    applyState(back7, st7);
+    check('salvataggio: dialoghi nuovi, disastro in corso e contatori di incendi e carceri restano dopo il reload',
+      back7.dialogs.length === 6 && back7.dialogs.includes('disaster_junk') && back7.dialogs.includes('fire_strike') &&
+      back7.dialogs.includes('police_strike') && back7.dialogs.includes('disaster_toxic') &&
+      back7.activeDisaster?.kind === 'disaster_locusts' && back7.activeDisaster.days === 5 &&
+      back7.stats.fires === 3 && back7.stats.criminals === 12,
+      [back7.dialogs, back7.activeDisaster, back7.stats.fires, back7.stats.criminals]);
+  }
+
   if (failures) {
     console.log(`\n${failures} test falliti`);
     throw new Error('test falliti');
