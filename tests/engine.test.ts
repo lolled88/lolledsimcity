@@ -4597,6 +4597,73 @@ async function main() {
       arcNo.arcoGift === 'refused' && arcNo.dialogs.length === 0 && !arcNo.arcoPending() &&
       arcNo.findBuildings('arco').length === 0, [arcNo.arcoGift, arcNo.dialogs]);
 
+    // regalo del benefattore (S.C. 3000 Reactor): una volta sola, si posa dove vuole il sindaco
+    const fg = new City('regione-test', 29, 7);
+    fg.funds = 10000;
+    fg.dialogs = ['gift_fusion'];
+    const fgBefore = fg.funds;
+    fg.resolveDialog('gift_fusion', true);
+    const fgAfter1 = fg.funds;
+    fg.resolveDialog('gift_fusion', true);
+    check('regalo reattore: accettare non posa al centro e non paga due volte',
+      fg.fusionGift === 'accepted' && fg.fusionPending() && fgAfter1 === fgBefore + 60000 &&
+      fg.funds === fgAfter1 && fg.findBuildings('fusion_plant').length === 0 &&
+      fg.dialogs.length === 0 &&
+      fg.rewards().find((r) => r.id === 'gift_fusion')?.available === false &&
+      fg.impactAnalysis('gift_fusion').some((l) => l.metric === 'Funds' && l.delta === 60000),
+      [fg.fusionGift, fgAfter1, fg.funds, fg.dialogs]);
+    const fgf = new City('regione-test', 29, 8);
+    const fga = findBuildable(fgf, 20, 20);
+    fgf.funds = 100;
+    fgf.dialogs = ['gift_fusion'];
+    fgf.resolveDialog('gift_fusion', true);
+    fgf.funds = 100;
+    const freePlan = fgf.canPlaceBuilding('fusion_plant', fga.r + 4, fga.c + 4, true);
+    const paidPlan = fgf.canPlaceBuilding('fusion_plant', fga.r + 4, fga.c + 4);
+    const fp1 = fgf.placeFusionGift(fga.r + 4, fga.c + 4);
+    const fBuilt = fgf.findBuildings('fusion_plant');
+    const fp2 = fgf.placeFusionGift(fga.r + 8, fga.c + 8);
+    check('regalo reattore: si posa dove vuole il sindaco e il regalo è concluso',
+      freePlan.ok && !paidPlan.ok && paidPlan.message === 'Insufficient funds (60,000)' &&
+      fp1.changed && fp1.cost === 0 && fgf.funds === 100 && fBuilt.length === 1 &&
+      fBuilt[0].o === (fga.r + 4) * MAP_W + fga.c + 4 && !fgf.fusionPending() &&
+      !fp2.changed && fgf.findBuildings('fusion_plant').length === 1 &&
+      fgf.rewards().find((r) => r.id === 'gift_fusion')?.available === false,
+      [freePlan, paidPlan, fp1, fBuilt.length, fgf.funds, fp2]);
+    const fgBlocked = new City('regione-test', 29, 9);
+    const fgb = findBuildable(fgBlocked, 20, 20);
+    fgBlocked.dialogs = ['gift_fusion'];
+    fgBlocked.resolveDialog('gift_fusion', true);
+    fgBlocked.apply([{ type: 'road', row: fgb.r + 6, col: fgb.c + 6 }]);
+    const fpBad = fgBlocked.placeFusionGift(fgb.r + 4, fgb.c + 4);
+    check('regalo reattore: su un tile occupato non si posa e aspetta',
+      !fpBad.changed && !!fpBad.message && fgBlocked.fusionPending() &&
+      fgBlocked.findBuildings('fusion_plant').length === 0, fpBad);
+    const fgNo = new City('regione-test', 29, 10);
+    fgNo.dialogs = ['gift_fusion'];
+    fgNo.resolveDialog('gift_fusion', false);
+    const fgNoPlace = fgNo.placeFusionGift(100, 100);
+    check('regalo reattore: rifiutare chiude per sempre',
+      fgNo.fusionGift === 'refused' && fgNo.dialogs.length === 0 && !fgNo.fusionPending() &&
+      fgNo.findBuildings('fusion_plant').length === 0 &&
+      fgNo.rewards().find((r) => r.id === 'gift_fusion')?.available === false &&
+      !fgNoPlace.changed, [fgNo.fusionGift, fgNo.dialogs, fgNoPlace]);
+    const fgSt = JSON.parse(JSON.stringify(stateOf(fgf)));
+    const fgBack = new City('regione-test', 29, 8);
+    applyState(fgBack, fgSt);
+    const fgSt2 = JSON.parse(JSON.stringify(stateOf(fg)));
+    const fgBack2 = new City('regione-test', 29, 7);
+    applyState(fgBack2, fgSt2);
+    const fgSt3 = JSON.parse(JSON.stringify(stateOf(fgNo)));
+    const fgBack3 = new City('regione-test', 29, 10);
+    applyState(fgBack3, fgSt3);
+    check('salvataggio: il regalo del reattore resta dopo il reload',
+      fgSt.fusionGift === 'accepted' && fgBack.fusionGift === 'accepted' && fgBack.fusionPending() &&
+      fgBack2.fusionGift === 'accepted' && fgBack2.fusionPending() &&
+      fgBack3.fusionGift === 'refused' && !fgBack3.fusionPending() &&
+      new City('regione-test', 29, 11).fusionGift === 'idle',
+      [fgSt.fusionGift, fgBack.fusionGift, fgBack2.fusionGift, fgBack3.fusionGift]);
+
     // ticker: voce breve dell'advisor più urgente e notizia di riserva
     const tipCity = new City('regione-test', 29, 5);
     tipCity.stats.traffic = 80;

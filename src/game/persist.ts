@@ -70,6 +70,8 @@ export interface CityState {
   scenarioLibrary?: ScenarioDef[];
   /** regalo della Fondazione (City Arch): idle, accettato (da posare) o rifiutato */
   arcoGift?: 'idle' | 'accepted' | 'refused';
+  /** regalo del benefattore (S.C. 3000 Reactor): idle, accettato (da posare) o rifiutato */
+  fusionGift?: 'idle' | 'accepted' | 'refused';
   /** eventi del calendario già visti (chiave anno:id) */
   seenEvents?: string[];
   ages: Record<number, number>;
@@ -111,6 +113,7 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     scenarioRuntime: null,
     scenarioLibrary: [],
     arcoGift: 'idle',
+    fusionGift: 'idle',
     seenEvents: [],
     dealsSince: 0,
     rebuildQueue: [],
@@ -183,6 +186,7 @@ export function stateOf(city: City): CityState {
     scenarioRuntime: city.scenarioRuntime ? copyRuntime(city.scenarioRuntime) : null,
     scenarioLibrary: city.scenarioLibrary.map(copyScenarioDef),
     arcoGift: city.arcoGift,
+    fusionGift: city.fusionGift,
     seenEvents: city.seenEvents.slice(-48),
     dealsSince: city.dealsSince,
     rebuildQueue: city.rebuildQueue.map((rq) => ({ ...rq })),
@@ -491,6 +495,9 @@ export function applyState(city: City, state: Partial<CityState> | null | undefi
   city.arcoGift = state.arcoGift === 'accepted' || state.arcoGift === 'refused'
     ? state.arcoGift
     : city.findBuildings('arco').length ? 'accepted' : 'idle';
+  city.fusionGift = state.fusionGift === 'accepted' || state.fusionGift === 'refused'
+    ? state.fusionGift
+    : city.findBuildings('fusion_plant').length ? 'accepted' : 'idle';
   if (state.stats && typeof state.stats === 'object') {
     const saved = state.stats;
     city.stats = {

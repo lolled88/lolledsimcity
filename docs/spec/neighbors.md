@@ -54,7 +54,7 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
 | Termini | energia `min(240, eccedenza) × 0,10` (compra +200 a 90 §/giorno); acqua `min(220, eccedenza) × 0,07` (compra +160 a 55 §/giorno); rifiuti 12 unità, 45 § vendita sotto 50%, 40 § acquisto sopra 70% |
 | Vicino bisognoso | quantità ×1,5 (fino al tetto), prezzo ×1,25; costo ×0,75 se ha ciò che compri |
 | Aggiornamento | ogni 30 giorni; `refreshIn` da 30 a 1 |
-| Rewards | 9 voci: City Arch (>3000 abitanti, una volta sola: rifiutato non torna, accettato si posa dove si vuole), Reactor (>4000), donazione (aura ≥ 60), offerta regionale (dopo 30 giorni), casinò (>2500), carcere (>6000), petizione (tasse > 62%), rifiuti (>70%), rinegoziazione |
+| Rewards | 9 voci: City Arch (>3000 abitanti, una volta sola: rifiutato non torna, accettato si posa dove si vuole), Reactor (>4000, una volta sola: 60.000 § per i lavori e si posa dove si vuole, gratis), donazione (aura ≥ 60), offerta regionale (dopo 30 giorni), casinò (>2500), carcere (>6000), petizione (tasse > 62%), rifiuti (>70%), rinegoziazione |
 | Impact Analysis | 7 advisor (Finance, Transport, Environment, Planning, Safety, Health & Education, Utilities) con valore prima/dopo, Δ e testo |
 | Ticker | voce breve dell'advisor più urgente (arancione, priorità 1) |
 
@@ -75,6 +75,11 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
   più al centro da solo (lo posa il sindaco con fantasma e impronta 3×3) e il
   dialogo non viene più ripresentato (`arcoPending()` è vero finché l'arco non
   è costruito).
+- Regalo del reattore: arriva con 4.000 abitanti e nessun reattore
+  (`fusionGift === 'idle'`), si accetta una volta sola (60.000 §, un secondo
+  invio non paga di nuovo) e il reattore si posa gratis dove vuole il sindaco
+  (`placeFusionGift`, lotto 4×4 libero; `fusionPending()` è vero finché non è
+  costruito); rifiutato non torna più.
 - Impact Analysis di un dialogo neutro (notizie): 7 righe con Δ 0.
 - Ticker: senza problemi aperti resta il titolo di riserva; con problemi
   l'advisor più urgente (corrente, acqua, traffico, inquinamento, rifiuti,

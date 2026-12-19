@@ -287,7 +287,7 @@ const SERVICE_OPTIMUM: Partial<Record<number, number>> = {
 
 const DIALOG_TEXT: Record<DialogKind, { title: string; body: string; accept: string; reject?: string }> = {
   gift_arco: { title: 'A gift from the Foundation', body: 'The Foundation wants to donate the City Arch: a monument that will bring a big image boost. Do you accept?', accept: 'Accept the Arch', reject: 'Refuse' },
-  gift_fusion: { title: 'S.C. 3000 Reactor', body: 'A benefactor offers the city a fusion reactor: nearly endless clean power. Do you accept?', accept: 'Accept the reactor', reject: 'Refuse' },
+  gift_fusion: { title: 'S.C. 3000 Reactor', body: 'A benefactor offers the city a fusion reactor and 60,000 § for the works: nearly endless clean power. Do you accept? You choose where to place it.', accept: 'Accept the reactor', reject: 'Refuse' },
   gift_cash: { title: 'Donation', body: 'A generous citizen donates 10,000 § to the city.', accept: 'Accept', reject: 'Refuse' },
   disaster_fire: { title: 'Fire!', body: 'A fire broke out in the city: without firefighters it will spread.', accept: 'Close' },
   disaster_tornado: { title: 'Tornado!', body: 'A tornado hit the city.', accept: 'Close' },
@@ -818,8 +818,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [city, setCity] = useState<City | null>(null);
   const cityRef = useRef<City | null>(null);
   // anteprima e cursore si disegnano nel loop animazioni senza ridisegnare la mappa
-  const uiRef = useRef<{ hover: TileCoord | null; preview: { tool: Tool; a: TileCoord; b: TileCoord } | null; tool: Tool; architectPlace: number | null; giftPlace: boolean; showPipes: boolean }>(
-    { hover: null, preview: null, tool: 'pan', architectPlace: null, giftPlace: false, showPipes: false },
+  const uiRef = useRef<{ hover: TileCoord | null; preview: { tool: Tool; a: TileCoord; b: TileCoord } | null; tool: Tool; architectPlace: number | null; giftPlace: boolean; fusionPlace: boolean; showPipes: boolean }>(
+    { hover: null, preview: null, tool: 'pan', architectPlace: null, giftPlace: false, fusionPlace: false, showPipes: false },
   );
   const rafHover = useRef<number | null>(null);
   const pendingHover = useRef<{ h: TileCoord | null } | null>(null);
@@ -892,13 +892,15 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [architectPlace, setArchitectPlace] = useState<number | null>(null);
   // regalo della Fondazione (City Arch): modalità di piazzamento a mano libera
   const [giftPlace, setGiftPlace] = useState(false);
+  // regalo del benefattore (S.C. 3000 Reactor): si posa dove vuole il sindaco
+  const [fusionPlace, setFusionPlace] = useState(false);
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   // i valori correnti per il loop di disegno (nessun re-render necessario)
   useEffect(() => {
-    uiRef.current = { ...uiRef.current, hover, tool, architectPlace, giftPlace, showPipes };
-  }, [hover, tool, architectPlace, giftPlace, showPipes]);
+    uiRef.current = { ...uiRef.current, hover, tool, architectPlace, giftPlace, fusionPlace, showPipes };
+  }, [hover, tool, architectPlace, giftPlace, fusionPlace, showPipes]);
   const cheatBufRef = useRef('');
   // sostituzione (WP-08): finestra Replace aperta dalla Query e Peek-a-boo
   const [replaceKey, setReplaceKey] = useState<Exclude<BuildingKey, ZoneType> | null>(null);
@@ -1056,9 +1058,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           if (got) dirtyRef.current = true;
         }
         cityRef.current = c;
-        // se il regalo della Fondazione è accettato ma l'arco non è ancora
-        // posato (anche dopo un ricaricamento) si riprende la modalità di posa
-        setGiftPlace(c.arcoPending());
+        // se un regalo è accettato ma l'opera non è ancora posata (anche dopo
+        // un ricaricamento) si riprende la modalità di posa: prima il reattore
+        const fp = c.fusionPending();
+        setFusionPlace(fp);
+        setGiftPlace(!fp && c.arcoPending());
         setMeta({
           name: data.name ?? 'City', sx: data.sector_x ?? 0, sy: data.sector_y ?? 0, region: data.region_name ?? '',
           regionId: data.region_id, pw: c.plotW, ph: c.plotH,
@@ -1368,12 +1372,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         h: 'hospital', p: 'police', f: 'fire', j: 'park', k: 'school',
         t: 'rail', y: 'landfill', u: 'park', n: 'tree', '[': 'lower', ']': 'raise', '\\': 'level',
       };
-      if (key in tools) { setTool(tools[key]); setGiftPlace(false); return; }
+      if (key in tools) { setTool(tools[key]); setGiftPlace(false); setFusionPlace(false); return; }
       if (key === 'g') { setGridLines((v) => !v); return; }
       if (key === 'o') { setBudgetOpen((v) => !v); return; }
       if (key === 'escape') {
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
-        setArchitectPlace(null); setGiftPlace(false); setCreatorOpen(false); setExchangeOpen(false); setTutorialOpen(false);
+        setArchitectPlace(null); setGiftPlace(false); setFusionPlace(false); setCreatorOpen(false); setExchangeOpen(false); setTutorialOpen(false);
         setOptionsOpen(false); setPrefsOpen(false);
         setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
         setReplaceKey(null); setPeekReplace(false);
@@ -1529,12 +1533,24 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (kind === 'gift_arco' && accept) {
       // il City Arch si posa dove vuole il sindaco: fantasma e impronta 3×3
       setArchitectPlace(null);
+      setFusionPlace(false);
       setGiftPlace(true);
       setTool('pan');
       setPreview(null);
       setOpenGroup(null);
       setHoverTool(null);
       showNotice('City Arch gift accepted: click a free 3×3 area to place it, or press Esc to cancel.');
+    }
+    if (kind === 'gift_fusion' && accept) {
+      // il reattore a fusione si posa dove vuole il sindaco: fantasma e impronta 4×4
+      setArchitectPlace(null);
+      setGiftPlace(false);
+      setFusionPlace(true);
+      setTool('pan');
+      setPreview(null);
+      setOpenGroup(null);
+      setHoverTool(null);
+      showNotice('Fusion reactor gift accepted: click a free 4×4 area to place it, or press Esc to cancel.');
     }
     setTickerDialog((t) => (t === kind ? null : t));
     dirtyRef.current = true;
@@ -1824,6 +1840,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         if (ui.architectPlace !== null) {
           const plan = c.canPlaceCustomBuilding(ui.architectPlace, ui.hover.row, ui.hover.col);
           footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, customId: ui.architectPlace };
+        } else if (ui.fusionPlace) {
+          const plan = c.canPlaceBuilding('fusion_plant', ui.hover.row, ui.hover.col, true);
+          footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, key: 'fusion_plant' };
         } else if (ui.giftPlace) {
           const plan = c.canPlaceBuilding('arco', ui.hover.row, ui.hover.col);
           footprint = { row: plan.origin.row, col: plan.origin.col, size: plan.size, ok: plan.ok, key: 'arco' };
@@ -1912,7 +1931,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!cityRef.current) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
     const p = pointerPos(e);
-    const placing = architectPlace !== null || giftPlace;
+    const placing = architectPlace !== null || giftPlace || fusionPlace;
     const panning = e.button === 1 || e.button === 2 || spaceRef.current || (tool === 'pan' && !placing);
     if (panning) {
       dragRef.current = { mode: 'pan', startX: e.clientX, startY: e.clientY, cam: camRef.current };
@@ -1932,6 +1951,23 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     setOpenGroup(null);
     setHoverTool(null);
     setHoverGroup(null);
+    if (fusionPlace) {
+      // regalo del benefattore: il reattore si posa gratis sul lotto 4×4 sotto il cursore
+      const c = cityRef.current;
+      if (!c) return;
+      const res = c.placeFusionGift(t.row, t.col);
+      if (res.changed) {
+        playEffect('build');
+        dirtyRef.current = true;
+        bump();
+        setFusionPlace(false);
+        if (c.arcoPending()) setGiftPlace(true);
+        showNotice('Fusion reactor placed: the benefactor gift now powers your city.');
+      } else if (res.message) {
+        showNotice(res.message);
+      }
+      return;
+    }
     if (giftPlace) {
       // regalo della Fondazione: l'arco si posa sul lotto 3×3 sotto il cursore
       const c = cityRef.current;
@@ -1942,6 +1978,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         dirtyRef.current = true;
         bump();
         setGiftPlace(false);
+        if (c.fusionPending()) setFusionPlace(true);
         showNotice('City Arch placed: the Foundation gift now stands in your city.');
       } else if (res.message) {
         showNotice(res.message);
@@ -2126,6 +2163,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const plan = city.canPlaceCustomBuilding(architectPlace, hover.row, hover.col);
       return { label: cb.name, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: cb.cost };
     }
+    if (fusionPlace) {
+      const bt = BUILDINGS.fusion_plant;
+      const plan = city.canPlaceBuilding('fusion_plant', hover.row, hover.col, true);
+      return { label: bt.label, size: plan.size, ok: plan.ok, message: plan.message ?? '', cost: 0 };
+    }
     if (giftPlace) {
       const bt = BUILDINGS.arco;
       const plan = city.canPlaceBuilding('arco', hover.row, hover.col);
@@ -2171,6 +2213,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const pickTool = (t: Tool) => {
     setTool(t);
     setGiftPlace(false);
+    setFusionPlace(false);
     if (t !== 'query') setQueryTile(null);
   };
   const dispatchTeam = (kind: 'fire' | 'police' | 'repair') => {
@@ -2487,7 +2530,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             onPointerLeave={() => { hoverRef.current = null; queueHover(null); }}
             onWheel={onWheel}
             onContextMenu={(e) => e.preventDefault()}
-            className={`absolute inset-0 h-full w-full touch-none select-none ${tool === 'pan' && architectPlace === null && !giftPlace ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
+            className={`absolute inset-0 h-full w-full touch-none select-none ${tool === 'pan' && architectPlace === null && !giftPlace && !fusionPlace ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
           />
         </div>
 
@@ -4442,6 +4485,20 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             </div>
           );
         })()}
+        {fusionPlace && (
+          <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-[#f3c75b]/50 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-100 shadow-xl">
+            <span>⚛️ Placing <b>S.C. 3000 Reactor</b> (4×4, free gift) — click a free 4×4 area</span>
+            <button
+              onClick={() => {
+                setFusionPlace(false);
+                showNotice('Fusion reactor placement stopped: reload the city to place the gift later.');
+              }}
+              className="rounded border border-amber-200/30 bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-50 hover:bg-amber-400/35"
+            >
+              Done
+            </button>
+          </div>
+        )}
         {giftPlace && (
           <div className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-[#f3c75b]/50 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-100 shadow-xl">
             <span>🏆 Placing <b>City Arch</b> (3×3) — click a free 3×3 area</span>

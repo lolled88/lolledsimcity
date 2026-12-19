@@ -41,6 +41,17 @@ pp. 63-65; View Data pp. 65-67.
   nel catalogo Specials → Landmarks). Se il salvataggio è accettato ma l'arco
   non è ancora posato, ricaricando la città si riprende la modalità di posa.
   Anche la finestra Rewards segna il regalo come non più disponibile.
+- **Regalo del benefattore (S.C. 3000 Reactor)**: il dialogo `gift_fusion` si
+  risolve una volta sola (`City.fusionGift`: `idle` → `accepted` o `refused`).
+  Accettando si ricevono 60.000 § per i lavori (una volta sola: un secondo
+  invio non paga di nuovo) e si entra in **modalità di piazzamento**
+  (`fusionPlace` in `CityGame.tsx`, banner «Placing S.C. 3000 Reactor (4×4,
+  free gift)»): il reattore si posa gratis sul lotto 4×4 scelto dal sindaco
+  (`City.placeFusionGift`, con fantasma, impronta 4×4 e etichetta «4×4
+  S.C. 3000 Reactor · Click to place — § 0»); su un tile occupato non entra e
+  la posa resta; il click lo posa, poi la modalità finisce e il dialogo non
+  torna; Esc/Done interrompe la posa e al ricaricamento si riprende. Il
+  pulsante Rewards segna il regalo non più disponibile; rifiutando non torna.
 
 ## Cosa c'è oggi
 - `CityGame.tsx`: barra in basso su **due righe** chiare: la prima con icona,

@@ -203,25 +203,40 @@ problemi di economia, regole e feedback qui sotto.
   `planning.md` (valore e aura con le coperture a budget), `ui.md` (nota
   del pannello), `sc3000-analysis.md` (revisione 46).
 
-### 4. Regalo del reattore a fusione: si posa dove vuole il sindaco, una volta sola — ⬜
+### 4. Regalo del reattore a fusione: si posa dove vuole il sindaco, una volta sola — ✅
 
 - **Errore**: posa fissa a (8,8), pagamento ripetuto a ogni accettazione
-  (problema 4).
+  (problema 4); inoltre il dialogo `gift_fusion` non arrivava mai da solo.
 - **Correzione**: come per il City Arch: stato `fusionGift: 'idle' |
-  'accepted' | 'refused'` (salvato nello stato), `fusionPending()`; accettare
-  eroga il contributo **una volta** (o solo il reattore: la scheda dice
-  «offre il reattore», quindi niente 60.000 § a ogni clic) e accende la
-  modalità di posa in `CityGame` (banner, fantasma 4×4, impronta, Esc per
-  interrompere, ripresa al ricaricamento); rifiutare chiude il regalo;
-  `rewards()` segna il regalo non più disponibile; il dialogo non torna.
-- **Verifica**: sonda — (8,8) occupato: accettare non paga nulla, chiede la
-  posa; posando in un punto libero l'impianto entra e il regalo finisce;
-  rifiutando non torna; salvataggio e ricarica conservano lo stato.
-- **Test**: «regalo reattore: accettare non posa al centro e non paga due
-  volte», «regalo reattore: si posa dove vuole il sindaco e il regalo è
-  concluso», «regalo reattore: rifiutare chiude per sempre», «salvataggio:
-  il regalo del reattore resta dopo il reload».
-- **Schede**: `ui.md`, `neighbors.md`, `sc3000-analysis.md`.
+  'accepted' | 'refused'` (salvato nello stato), `fusionPending()`;
+  accettare eroga i 60.000 § dei lavori **una volta sola** (un secondo invio
+  non paga di nuovo) e accende la modalità di posa in `CityGame`
+  (`fusionPlace`, banner «Placing S.C. 3000 Reactor (4×4, free gift)»,
+  fantasma 4×4, impronta 4×4, etichetta «§ 0», Esc/Done per interrompere e
+  ripresa al ricaricamento); `City.placeFusionGift(row, col)` posa il
+  reattore gratis (canPlaceBuilding con `free`, nessun addebito) e
+  `placeBuildingAt` condiviso con `applySingle`; il regalo arriva con 4.000
+  abitanti e nessun reattore; rifiutare chiude il regalo; `rewards()` segna
+  `gift_fusion` non più disponibile e l'Impact Analysis dice i 60.000 § e i
+  320 §/giorno di manutenzione della rete (8.000 × 4%).
+- **Verifica**: sonda — il regalo arriva il giorno 34 su Town grid (4.128
+  abitanti), si accetta una volta (30.000 + 60.000 = 90.000 § anche con un
+  secondo invio), il reattore si posa gratis su un lotto 4×4 anche con 100 §
+  in cassa (`free` ok, costo normale «Insufficient funds (60,000)»), su un
+  tile occupato non entra e il regalo aspetta. Prova dal vivo (pagina
+  temporanea `gp4-preview` con `CityGame` e un finto server, poi tolta):
+  banner e impronta 4×4 con etichetta «§ 0», clic al centro → reattore
+  posato, banner sparito e avviso «Fusion reactor placed»
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-4-impronta-4-4-verde-e-fantasma-del-reattore-a-fusione.jpg),
+  [esito](freemilk://file?path=/scratchpad/screenshots/punto-4-reattore-a-fusione-posato-dal-sindaco-gratis-al-cent.jpg)).
+- **Test**: 496 test motore con «regalo reattore: accettare non posa al
+  centro e non paga due volte», «regalo reattore: si posa dove vuole il
+  sindaco e il regalo è concluso», «regalo reattore: su un tile occupato non
+  si posa e aspetta», «regalo reattore: rifiutare chiude per sempre» e
+  «salvataggio: il regalo del reattore resta dopo il reload».
+- **Schede**: `ui.md` (modalità di posa del reattore), `neighbors.md`
+  (Rewards e casi limite), `architect.md` (stato versione 8 con `fusionGift`),
+  `sc3000-analysis.md` (revisione 47).
 
 ### 5. Prestiti: rata entro il 25% dei ricavi anche a città nuova — ⬜
 
@@ -319,7 +334,7 @@ scenari, prestiti, budget, chiamate invariate).
 1. Tesoro: bilancio giornaliero intero — ✅ Fatto
 2. Fondi controllati in ogni acquisto — ✅ Fatto
 3. Budget dei servizi: efficacia legata al budget — ✅ Fatto
-4. Regalo del reattore a fusione: posa scelta e una volta sola.
+4. Regalo del reattore a fusione: posa scelta e una volta sola — ✅ Fatto
 5. Prestiti: rata entro il 25% dei ricavi.
 6. Petizione e Impact Analysis coerenti con il motore.
 7. Scenari: niente vittorie al primo giorno.

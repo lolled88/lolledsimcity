@@ -496,10 +496,17 @@ export class City {
   dialogs: DialogKind[] = [];
   /** regalo della Fondazione (City Arch): idle, accettato o rifiutato */
   arcoGift: 'idle' | 'accepted' | 'refused' = 'idle';
+  /** regalo del benefattore (S.C. 3000 Reactor): idle, accettato o rifiutato */
+  fusionGift: 'idle' | 'accepted' | 'refused' = 'idle';
 
   /** Vero se l'arco donato dalla Fondazione è accettato e aspetta di essere posato. */
   arcoPending(): boolean {
     return this.arcoGift === 'accepted' && !this.findBuildings('arco').length;
+  }
+
+  /** Vero se il reattore a fusione donato è accettato e aspetta di essere posato. */
+  fusionPending(): boolean {
+    return this.fusionGift === 'accepted' && !this.findBuildings('fusion_plant').length;
   }
 
   zoneTiles: number[] = [];
@@ -706,8 +713,9 @@ export class City {
         'The Foundation donates the City Arch, a monument: needs 3,000 residents and no arch yet.',
         this.arcoGift === 'idle' && !this.findBuildings('arco').length && pop > 3000),
       item('gift_fusion', 'S.C. 3000 Reactor',
-        'A benefactor offers a fusion reactor: clean power for the whole city. Needs 4,000 residents and no reactor yet.',
-        pop > 4000 && (this.countBuildings('fusion') + this.countBuildings('fusion_plant') + this.countBuildings('nuclear')) === 0),
+        'A benefactor offers a fusion reactor and 60,000 § for the works: clean power for the whole city. Needs 4,000 residents and no reactor yet. You choose where to place it.',
+        this.fusionGift === 'idle' && pop > 4000 &&
+        (this.countBuildings('fusion') + this.countBuildings('fusion_plant') + this.countBuildings('nuclear')) === 0),
       item('gift_cash', "Citizens' donation",
         'With a neighborhood aura of 60 or more, citizens donate 10,000 § to the city.',
         s.aura >= th.hea.giftAura),
@@ -785,7 +793,7 @@ export class City {
     if (dialog === 'deal_renegotiate') return [funds(1200, 'Accepting pays 1,200 § and keeps the terms; refusing costs 1,500 §.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog === 'gift_cash') return [funds(10000, 'Citizens donate 10,000 § to the city.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog === 'gift_arco') return [same('Finance', 'Income', s.income, '§/day'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(3, 'The City Arch is a monument: land value rises.'), same('Safety', 'Crime', s.crime, '%'), approval(2, 'A new monument lifts civic pride.'), same('Utilities', 'Power', s.powered, '%')];
-    if (dialog === 'gift_fusion') return [income(6, 'A fusion reactor cuts power costs.'), same('Transport', 'Traffic', s.traffic, '%'), pollution(-3, 'Fusion power is clean: less smog.'), landValue(2, 'A modern reactor raises land value.'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), line('Utilities', 'Power', s.powered, Math.min(100, s.powered + 5), '%', 'Clean, steady power for the whole city.')];
+    if (dialog === 'gift_fusion') return [funds(60000, 'The benefactor pays 60,000 § for the works.'), income(-320, 'A 8,000-capacity plant adds 4% of its capacity in grid upkeep each day.'), same('Transport', 'Traffic', s.traffic, '%'), pollution(-3, 'Fusion power is clean: less smog.'), landValue(2, 'A modern reactor raises land value.'), same('Health & Education', 'Approval', s.approval, '%'), line('Utilities', 'Power', s.powered, Math.min(100, s.powered + 5), '%', 'Clean, steady power for the whole city.')];
     if (dialog === 'transport_strike') return [income(-Math.max(6, Math.round(s.income * 0.04)), 'Raising the transportation budget costs more each day.'), traffic(-6, 'Buses, subways and trains run again: traffic drops.'), pollution(-1, 'Less driving means cleaner air.'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog === 'police_strike') return [income(-Math.max(4, Math.round(s.income * 0.025)), 'Raising the police budget costs more each day.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Safer streets protect land value.'), crime(-4, 'Police back on duty: crime drops.'), approval(1, 'Citizens feel safer.'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog === 'fire_strike') return [income(-Math.max(4, Math.round(s.income * 0.025)), 'Raising the fire budget costs more each day.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Fire cover protects land value.'), line('Safety', 'Fires', s.fires, Math.max(0, s.fires - 2), 'tiles', 'Firefighters back on duty put fires out faster.'), approval(1, 'Citizens feel safer.'), same('Utilities', 'Power', s.powered, '%')];
@@ -1059,7 +1067,7 @@ export class City {
    * così un 2×2 entra anche negli angoli delle strade); usato dal motore e
    * dall'anteprima dell'impronta a terra (misura n×n).
    */
-  canPlaceBuilding(key: Exclude<BuildingKey, ZoneType>, row: number, col: number): BuildingPlan {
+  canPlaceBuilding(key: Exclude<BuildingKey, ZoneType>, row: number, col: number, free = false): BuildingPlan {
     const bt = buildingType(key);
     const n = bt.size;
     if (!this.inBounds(row, col)) return { ok: false, origin: { row, col }, size: n, message: 'Outside the city limits' };
@@ -1089,7 +1097,7 @@ export class City {
       for (const b of this.buildings.values()) if (bt_landmark(b.bt)) nLand++;
       if (nLand >= BALANCE.rules.maxLandmarks) return fail(`Maximum ${BALANCE.rules.maxLandmarks} landmarks per city`);
     }
-    if (this.funds < bt.cost) return fail('Insufficient funds (' + bt.cost.toLocaleString('en-US') + ')');
+    if (!free && this.funds < bt.cost) return fail('Insufficient funds (' + bt.cost.toLocaleString('en-US') + ')');
     if (key === 'seaport' || key === 'pump' || key === 'desalination' || key === 'marina') {
       let nearWater = false, nearSea = false, nearFresh = false;
       for (let dy = -2; dy < n + 2; dy++) for (let dx = -2; dx < n + 2; dx++) {
@@ -2072,6 +2080,42 @@ export class City {
     return total;
   }
 
+  /** Posa un edificio del catalogo all'origine indicata (controlli già fatti). */
+  private placeBuildingAt(key: Exclude<BuildingKey, ZoneType>, o: number) {
+    const bt = buildingType(key);
+    const n = bt.size;
+    const code = BUILDING_CODE[key];
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+      const i = o + dy * MAP_W + dx;
+      if (isZoneCode(this.types[i])) {
+        const k = this.zoneTiles.indexOf(i);
+        if (k >= 0) this.zoneTiles.splice(k, 1);
+      }
+      this.types[i] = code;
+      this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
+      this.clearTrees(i);
+      this.fires.delete(i);
+    }
+    this.buildings.set(o, { o, key, bt });
+    if (!this.ages.has(o)) this.ages.set(o, this.generated);
+    this.invalidateBuildings();
+  }
+
+  /**
+   * Posa il regalo del reattore a fusione sul lotto scelto dal sindaco:
+   * l'impianto è gratis (lo paga il benefattore) e il regalo è concluso.
+   */
+  placeFusionGift(row: number, col: number): { changed: boolean; cost: number; message?: string } {
+    if (this.fusionGift !== 'accepted') return { changed: false, cost: 0, message: 'No fusion reactor gift to place' };
+    if (this.findBuildings('fusion_plant').length > 0) {
+      return { changed: false, cost: 0, message: 'The fusion reactor is already built' };
+    }
+    const plan = this.canPlaceBuilding('fusion_plant', row, col, true);
+    if (!plan.ok) return { changed: false, cost: 0, message: plan.message };
+    this.placeBuildingAt('fusion_plant', plan.origin.row * MAP_W + plan.origin.col);
+    return { changed: true, cost: 0 };
+  }
+
   /**
    * Squadre di soccorso (WP-07, cap. 24): unità = stazioni + 1; ogni unità
    * toglie giorni al disastro o agli incendi; costo fisso per intervento.
@@ -2194,6 +2238,8 @@ export class City {
       if (kind === 'petition') { this.stats.approval = Math.max(0, this.stats.approval - 4); dirtyAdjust = true; }
       // il regalo della Fondazione rifiutato non si ripresenta più
       if (kind === 'gift_arco') this.arcoGift = 'refused';
+      // anche il reattore a fusione rifiutato non torna più
+      if (kind === 'gift_fusion') this.fusionGift = 'refused';
       if (kind === 'deal_renegotiate') {
         this.deals = { power: 0, water: 0, garbage: 0 };
         this.dealsSince = this.generated;
@@ -2205,14 +2251,22 @@ export class City {
     if (kind === 'gift_arco') {
       // il regalo si risolve una volta sola: accettandolo il sindaco sceglie
       // dove posare l'arco (modalità di piazzamento in CityGame), senza posa
-      // automatica al centro; il dialogo non torna più
-      this.arcoGift = 'accepted';
-      this.funds += 40000;
+      // automatica al centro; il dialogo non torna più e un secondo invio non
+      // paga due volte
+      if (this.arcoGift === 'idle') {
+        this.arcoGift = 'accepted';
+        this.funds += 40000;
+      }
     } else if (kind === 'gift_fusion') {
-      const before = this.funds;
-      const r = this.apply([{ type: 'build', key: 'fusion_plant', row: 8, col: 8 }]);
-      if (!r.changed) this.dialogs.push('gift_fusion');
-      this.funds = before + 60000;
+      // il regalo si riceve una volta sola: il benefattore paga 60.000 § per
+      // i lavori e il sindaco sceglie dove posare il reattore (modalità di
+      // piazzamento in CityGame), senza posa fissa a (8,8); il dialogo non
+      // torna più, un secondo invio non paga due volte e rifiutando il regalo
+      // si chiude per sempre
+      if (this.fusionGift === 'idle') {
+        this.fusionGift = 'accepted';
+        this.funds += 60000;
+      }
     } else if (kind === 'gift_cash') {
       this.funds += 10000;
     } else if (kind === 'offer') {
@@ -2243,25 +2297,10 @@ export class City {
     const key = opKeyOf(op);
     if (key) {
       const bt = buildingType(key);
-      const n = bt.size;
       const plan = this.canPlaceBuilding(key, op.row, op.col);
       if (!plan.ok) return { changed: false, cost: 0, message: plan.message };
       const o = plan.origin.row * MAP_W + plan.origin.col;
-      const code = BUILDING_CODE[key];
-      for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
-        const i = o + dy * MAP_W + dx;
-        if (isZoneCode(this.types[i])) {
-          const k = this.zoneTiles.indexOf(i);
-          if (k >= 0) this.zoneTiles.splice(k, 1);
-        }
-        this.types[i] = code;
-        this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
-        this.clearTrees(i);
-        this.fires.delete(i);
-      }
-      this.buildings.set(o, { o, key, bt });
-      if (!this.ages.has(o)) this.ages.set(o, this.generated);
-      this.invalidateBuildings();
+      this.placeBuildingAt(key, o);
       return { changed: true, cost: bt.cost };
     }
 
@@ -3795,6 +3834,11 @@ export class City {
     s.season = SEASONS[Math.floor(this.month / 3) % 4];
     s.buildings = this.zoneTiles.length + this.specialTiles.length + this.buildings.size;
     if (this.arcoGift === 'idle' && !this.findBuildings('arco').length && s.population > 3000 && !this.dialogs.includes('gift_arco')) this.dialogs.push('gift_arco');
+    // regalo del benefattore: il reattore a fusione arriva con 4.000 abitanti e nessun reattore
+    if (this.fusionGift === 'idle' && s.population > 4000 && !this.dialogs.includes('gift_fusion') &&
+        (this.countBuildings('fusion') + this.countBuildings('fusion_plant') + this.countBuildings('nuclear')) === 0) {
+      this.dialogs.push('gift_fusion');
+    }
     if (this.dialogs.length === 0 && this.generated % 300 === 60 && taxR > 0.62 && pop > 300) this.dialogs.push('petition');
     if (this.dialogs.length === 0 && this.generated % 420 === 120 && this.business < 4 && pop > 2500) this.dialogs.push('casino');
     if (this.dialogs.length === 0 && this.generated % 520 === 220 && this.business < 4 && pop > 6000) this.dialogs.push('prison');
