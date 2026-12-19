@@ -227,3 +227,21 @@ Riepilogo dei punti:
 3. Animazioni: budget adattivo ✅
 4. Grafica: più dettagli con la memoria liberata ✅
 5. Misure e regressione ✅
+
+
+## Rimando — Piano di grafica avanzata (docs/piano-grafica-avanzata.md) — ✅
+
+Il piano di grafica avanzata (`docs/piano-grafica-avanzata.md`) prosegue
+questo piano e i suoi punti 0–7 sono tutti chiusi: terreno e alberi in
+sprite, strade e incroci in sprite, attori e sbuffi di fumo in sprite,
+più dettagli nel bake di edifici, zone e lotti, acqua animata in sprite,
+qualità adattiva con luce e atmosfera e verifica finale. I budget di
+questo piano (`RENDER_BUDGET`: `sceneCalls` 30.000, `animCalls` 6.000,
+pixel nuovi 25M) sono stati rispettati e il tetto delle chiamate di scena
+è sceso da 65.000 a 30.000; le cache vecchie (zona 16M, lotti 20M, edifici
+8M, fattorie 1,5M, progetti 6M) restano sotto i loro tetti. Quadro finale
+misurato nella stessa sessione (città densa, 1280×800, zoom 1): 1.699
+chiamate di scena (da 60.130), 2.726 di animazioni (da 18.223),
+`drawScene` 1,40 ms, `drawAnimations` 1,40 ms, frame di pan 1,30 ms, cache
+totali 21,45M pixel; dettagli e tabella completa in
+`docs/spec/rendering.md` (sezione punto 7).

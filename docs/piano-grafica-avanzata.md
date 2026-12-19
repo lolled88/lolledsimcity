@@ -700,13 +700,70 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
   ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-6-i-quattro-riquadri-standard-piena-con-lampioni-essen.jpg));
   `run_app` ed e2e live 12/12.
 
-### Punto 7 — Verifica finale e documentazione — ⬜
+### Punto 7 — Verifica finale e documentazione — ✅
 
-- Tabella finale delle misure accoppiate (stessa sessione) e delle chiamate;
-  `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
-  `scenecheck.js`, `run_app`, e2e live 12/12; schede `rendering.md`,
-  `docs/piano-performance.md` (rimando), `README.md` e questa scheda
-  aggiornate; commit e push.
+- **Cosa**: chiudere il piano con il quadro finale delle misure accoppiate
+  (stessa sessione) e delle chiamate, le verifiche complete e le schede
+  aggiornate.
+- **Fatto**:
+  - **Tabella finale** (banco temporaneo `final-preview`, poi tolto; città
+    densa del punto 0 con 900 zone, strade a griglia, lago e 8 edifici,
+    1280×800; chiamate contate con il contesto finto su Node, tempi
+    misurati in pagina con ripetizioni e mediana; stessa sessione):
+
+| Voce | Base (punto 0) | Finale (punto 7) |
+| --- | --- | --- |
+| chiamate `drawScene` zoom 1 | 60.130 | **1.699** (−97,2%) |
+| chiamate `drawScene` zoom 1, livello 0 piena | — | 2.819 (+1.120 di lampioni) |
+| chiamate `drawScene` zoom 1, livello 2 essenziale | 60.130 | 61.096 (vettoriale, base) |
+| `drawScene` zoom 1, DPR 1× / 2× | 3,8 / 4,4 ms | **1,40 / 1,30 ms** |
+| `drawScene` zoom 0,65, DPR 1× | 7,0–7,7 ms | **2,80 ms** |
+| `drawScene` zoom 1,55 | 1,8–2,0 ms | **0,70 ms** |
+| `drawScene` zoom 2,2 (vettoriale) | 1,2 ms | 1,30 ms |
+| `drawScene` zoom 1 piena (livello 0) | — | 1,50 ms |
+| `drawScene` zoom 1 notte (livello 0) | — | 1,80 ms |
+| `drawScene` zoom 1 essenziale (livello 2) | — | 4,67 ms (al ridisegno della scena) |
+| chiamate `drawAnimations` zoom 1 | 18.223 | **2.726** (−85,0%; `drawImage` 1.962) |
+| chiamate `drawAnimations` zoom 2,2 | — | 1.229 |
+| `drawAnimations` zoom 1, DPR 1× / 2× | 4,7–4,8 ms | **1,40 / 1,40 ms** |
+| `drawAnimations` zoom 2,2 | 2,15 ms | **0,60 ms** |
+| frame di pan (scena + copia + animazioni) | 7,0 ms | **1,30 ms** |
+| `drawPreview` (impronta + fantasma) | < 0,1 ms | **< 0,05 ms** (7 chiamate) |
+| velatura notte (per chiamata) | — | **< 0,01 ms** (un gradiente e un `fillRect`; 200 chiamate in meno di 1 ms) |
+| cache zona / lotti / edifici | 97/4,12M; 340/20,35M; 9/1,04M px | 36/1.657.193 px; 232/16.044.539 px; 16/1.844.928 px |
+| cache nuove: terreno / strade / attori / acqua | — | 130/1.321.641 px; 23/258.336 px; 184/322.968 px; 0/0 px |
+| pixel in cache totali | tetti vecchi 51,5M | **21.449.605 px** (nuove 1.902.945 su 25M; vecchie sotto i tetti) |
+
+  - **Chiamate nel dettaglio** (stessa città densa, zoom 1, valori
+    deterministici): standard 1.699 (`drawImage` 1.695, `fill` 0,
+    `stroke` 0, `beginPath` 0); piena 2.819 (`drawImage` 1.695, `fill`
+    224, `stroke` 112, `beginPath` 336); essenziale 61.096 (`drawImage`
+    121, `fill` 4.401, `stroke` 7.871, `beginPath` 12.118); zoom 0,65
+    4.044 (`drawImage` 3.375); zoom 1,55 874 (`drawImage` 870); zoom 2,2
+    18.308 (`drawImage` 56, `fill` 1.308, `stroke` 2.358, `beginPath`
+    3.624); `drawAnimations` zoom 1 2.726 (`drawImage` 1.962, `fill`
+    183, `stroke` 39, `beginPath` 222); zoom 2,2 1.229 (`drawImage`
+    894). Obiettivi di tempo: `drawScene` zoom 1 ≤ 2,5 ms (1,40), zoom
+    0,65 ≤ 4,5 ms (2,80), `drawAnimations` zoom 1 ≤ 2,5 ms (1,40),
+    frame di pan ≤ 5 ms (1,30): tutti raggiunti. Tetti: `sceneCalls`
+    30.000 (1.699 standard, 2.819 piena), `animCalls` 6.000 (2.726),
+    pixel nuovi 25M (1,90M usati) e ogni cache vecchia sotto il suo
+    tetto. Nessuna voce oltre +5% o +0,2 ms rispetto alla base;
+    l'unico ritorno alla base è il livello 2 essenziale (vettoriale,
+    61.096 chiamate, al solo ridisegno della scena), scelto sui frame
+    lenti o con la preferenza Performance e mai sotto la base misurata.
+  - **Verifiche**: `npx tsc --noEmit`, `npx eslint src tests`,
+    `./tests/run.sh` (480 test), `scenecheck.js` (216 verifiche, 0
+    fallite), `run_app` (pagina principale senza errori di console), e2e
+    live 12/12 su https://lolledsimcity.vercel.app; commit e push su
+    `main` (punto 6: `128056f`).
+  - **Schede aggiornate**: [rendering.md](freemilk://file?path=docs/spec/rendering.md)
+    (sezione punto 7 con il quadro finale), `docs/piano-performance.md`
+    (rimando al piano grafica avanzata e ai risultati finali),
+    `README.md` (piano completato e numeri finali),
+    `docs/sc3000-analysis.md` (revisione 43) e questa scheda.
+- **Fatto quando**: tabella finale, verifiche verdi, e2e 12/12, schede
+  aggiornate, commit e push — ✅.
 
 ## 5. Ordine e criteri
 
@@ -717,7 +774,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 5. Punto 4 — dettagli di edifici, zone e lotti nel bake — ✅ Fatto
 6. Punto 5 — acqua in sprite animati — ✅ Fatto
 7. Punto 6 — qualità adattiva e atmosfera — ✅ Fatto
-8. Punto 7 — verifica finale.
+8. Punto 7 — verifica finale e documentazione — ✅ Fatto
 
 Ogni punto è un incremento a sé: commit, push e deploy; si parte dal punto
 successivo solo se il precedente ha superato l'accettazione (nessuna voce
@@ -739,3 +796,23 @@ renderer, perché non cambia il costo per frame.
   includere la rotazione o usare la geometria in coordinate mondo.
 - **Non** cambiare il comportamento del gioco: i punti 1–6 toccano solo il
   disegno; posizioni, colori, sorteggi e API restano quelli.
+
+## 7. Quadro finale — ✅
+
+Tutti i punti del piano sono chiusi e verificati (stessa città densa,
+1280×800, zoom 1, DPR 1× se non indicato):
+
+| Punto | Fatto principale | Effetto misurato |
+| --- | --- | --- |
+| 0 — banco e budget | `RENDER_BUDGET`, `spriteStore`, banco | base 60.130 chiamate di scena, 18.223 di animazioni |
+| 1 — terreno e alberi | `terrainSprites.ts` | `drawScene` 3,8 → 3,4 ms, chiamate 60.130 → 44.355 |
+| 2 — strade e incroci | `roadSprites.ts` | chiamate 44.355 → **1.699**; `drawScene` 1,13 ms |
+| 3 — attori e sbuffi | `actorSprites.ts`, `smokeStack` | `drawAnimations` 18.223 → **2.726**; 1,33 ms |
+| 4 — dettagli nel bake | `sprites.ts` (materiali, tetti, accessori) | ingombri invariati, costo per frame zero |
+| 5 — acqua animata | `waterSprites.ts` | scena d'acqua 725 → 250 chiamate (−66%) |
+| 6 — qualità e atmosfera | `renderQuality.ts`, velatura e sprite notturni | piena 2.819 chiamate / 1,50 ms, essenziale 61.096, notte +0 |
+| 7 — verifica finale | tabella finale e schede | 1.699 chiamate, 1,40 ms, 2.726 animazioni, 21,45M px in cache, 480 test, 216 verifiche, e2e 12/12 |
+
+Il gioco non cambia: i punti 1–6 toccano solo il disegno (posizioni,
+colori, sorteggi e API restano quelli); tutte le cache stanno nei tetti di
+pixel e di chiamate, con LRU.
