@@ -14,12 +14,13 @@ import { lotCandidates } from '@/game/lots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, ZONE_STYLES, ZONE_THEMES, zoneVariant, type Sprite } from './sprites';
-import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, PALETTE, SHADOW } from '@/game/renderSpec';
+import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, NIGHT, PALETTE, RENDER_QUALITY, SHADOW } from '@/game/renderSpec';
 import {
   drawBush, drawGiantTree, drawSpeciesTree, getGroundSprite, getTreeSprite, groundSpritesFor, treeSpriteVariant,
   type GroundKind, type TreeKind, type TreeSpecies,
 } from './terrainSprites';
 import { getRoadSprite, roadSpritesFor, roadSpriteVariant, roadWearBucket } from './roadSprites';
+import { qualityLevel } from './renderQuality';
 
 // ---------------------------------------------------------------------------
 // Renderer isometrico 2:1 stile SimCity 3000: tile 64×32, rilievo a terrazze,
@@ -119,6 +120,8 @@ export interface DrawInput extends PreviewInput {
   viewLayers?: ViewLayers;
   /** Peek-a-boo (WP-08): true = disegna gli edifici originali ignorando le sostituzioni */
   peekReplacements?: boolean;
+  /** punto 6: grado di buio 0..1 (ciclo giorno/notte facoltativo, 0 = giorno) */
+  night?: number;
 }
 
 /** Sprite di un edificio dell'architetto: progetto a blocchi (WP-08) o progetto semplice. */
@@ -654,10 +657,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const tiles = city.terrain.tiles;
   const types = city.types;
   const pal = terrainPalette(city.seasonColor() as [number, number, number]);
+  // punto 6: qualità adattiva — al livello essenziale terreno e strade tornano vettoriali
+  const quality = qualityLevel();
+  // punto 6: sprite notturni (finestre accese) solo oltre la soglia di buio
+  const nightOn = (input.night ?? 0) > NIGHT.nightSwitch;
   // sotto 1,55× il terreno e gli alberi usano gli sprite in cache (una chiamata per tile)
-  const spriteTerrain = groundSpritesFor(zoom);
+  const spriteTerrain = groundSpritesFor(zoom) && quality < RENDER_QUALITY.essential;
   // sotto 1,55× anche le strade piatte usano gli sprite (ponti, rampe e binari in curva restano vettoriali)
-  const spriteRoads = roadSpritesFor(zoom);
+  const spriteRoads = roadSpritesFor(zoom) && quality < RENDER_QUALITY.essential;
   const wearBucket = spriteRoads ? roadWearBucket(city.roadWear()) : 0;
   const treeAt = (kind: TreeKind, x: number, y: number, r: number, hash: number) => {
     if (spriteTerrain) {
@@ -1869,6 +1876,31 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             }
           }
         }
+        // punto 6: accessori extra del livello 0 piena — lampioni lungo le strade
+        // (palo scuro, alone caldo e luce accesa), uno ogni cinque tile circa
+        if (quality === RENDER_QUALITY.full && zoom >= RENDER_QUALITY.extraZoom &&
+            !bridge && hash2i(c, r, 171) > RENDER_QUALITY.lampChance) {
+          const lp = { x: sx, y: sy - Math.max(1.6, 3.2 * zoom) };
+          const lh = NIGHT.lampHeight * zoom;
+          const lr = Math.max(1.6, NIGHT.lampRadius * zoom);
+          // alone caldo attorno alla lampada
+          ctx.fillStyle = css(NIGHT.lampGlow, NIGHT.lampGlowAlpha);
+          ctx.beginPath();
+          ctx.arc(lp.x, lp.y - lh, lr * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+          // palo scuro con base
+          ctx.strokeStyle = css(NIGHT.lampPole);
+          ctx.lineWidth = Math.max(0.9, 1.3 * zoom);
+          ctx.beginPath();
+          ctx.moveTo(lp.x, lp.y);
+          ctx.lineTo(lp.x, lp.y - lh);
+          ctx.stroke();
+          // lampada accesa
+          ctx.fillStyle = css(NIGHT.lampLight, NIGHT.lampLightAlpha);
+          ctx.beginPath();
+          ctx.arc(lp.x, lp.y - lh, lr, 0, Math.PI * 2);
+          ctx.fill();
+        }
         // imbocchi delle gallerie: arco di pietra verso i tile di montagna
         for (let k = 0; k < 4; k++) {
           const Rn = k === 0 ? R - 1 : k === 1 ? R : k === 2 ? R + 1 : R;
@@ -2185,9 +2217,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const sh = rot % 2 === 0 ? st.lotH : st.lotW;
         const lotCx = sx + ((sw - sh) / 2) * ha;
         const lotCy = sy + ((sw + sh - 2) / 2) * hb;
-        blit(ctx, getLotSprite(st.zone, lvl, sw, variant, sh), lotCx, lotCy, zoom);
+        blit(ctx, getLotSprite(st.zone, lvl, sw, variant, sh, nightOn), lotCx, lotCy, zoom);
       } else {
-        blit(ctx, getZoneSprite(st.zone, lvl, variant), sx, sy, zoom);
+        blit(ctx, getZoneSprite(st.zone, lvl, variant, nightOn), sx, sy, zoom);
       }
     } else if (st.kind === 'building' && st.key) {
       const n = st.size ?? 1;
@@ -2213,7 +2245,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       } else if (custom) {
         blit(ctx, customSprite(custom), sx, sy + (n - 1) * hb, zoom);
       } else {
-        blit(ctx, getBuildingSprite(st.key, n), sx, sy + (n - 1) * hb, zoom);
+        blit(ctx, getBuildingSprite(st.key, n, nightOn), sx, sy + (n - 1) * hb, zoom);
       }
     }
   }
@@ -2726,6 +2758,23 @@ function drawSpecialZoneTile(
     ctx.fillStyle = '#a64f3f';
     ctx.fillRect(sx - ha * 0.1, sy - hb * 0.05, Math.max(2, 4 * zoom), Math.max(1.4, 2.4 * zoom));
   }
+}
+
+/**
+ * Velatura notturna (punto 6 del piano grafico): un solo gradiente verticale
+ * e un fillRect a schermo intero sopra la scena animata, meno di 0,1 ms.
+ * `night` è il grado di buio 0..1 (0 = giorno, nessun disegno).
+ */
+export function drawNightVeil(ctx: CanvasRenderingContext2D, w: number, h: number, night: number): void {
+  if (!(night > 0.01) || w <= 0 || h <= 0) return;
+  const k = Math.min(1, night);
+  const a = k * NIGHT.veilAlpha;
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, css(NIGHT.veilTop, a));
+  g.addColorStop(0.5, css(NIGHT.veilMid, a * NIGHT.veilMidMul));
+  g.addColorStop(1, css(NIGHT.veilBottom, a));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
 }
 
 export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) {

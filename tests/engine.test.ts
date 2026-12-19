@@ -32,6 +32,9 @@ import {
   WATER_FRAMES, WATER_INNER_VARIANTS, WATER_SHORE_MASKS, WATER_SPRITE_FRAMES, clearWaterSprites, waterFrameAt,
   waterSpriteInfo, waterSpriteKey, waterSpritesFor, waterVariant,
 } from '../src/components/waterSprites';
+import {
+  nightFactor, nightSpritesOn, noteFrameMs, qualityInfo, qualityLevel, qualityModeOf, resetQuality, setQualityMode,
+} from '../src/components/renderQuality';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -60,7 +63,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, ROAD, SHADOW, WATER_FX, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, NIGHT, PALETTE, PARTICLES, RENDER_BUDGET, RENDER_QUALITY, REFERENCE_AVERAGES, ROAD, SHADOW, WATER_FX, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -2145,6 +2148,7 @@ async function main() {
       JSON.stringify(def) === JSON.stringify(DEFAULT_PREFS) &&
       def.trafficZoom === ZOOM_MIN_PREF && def.pedZoom === 0.75 && def.animations === true &&
       def.showTips === true && def.autoDisaster === false &&
+      def.graphics === 'auto' && def.dayNight === false &&
       def.sound.music && def.sound.ambient && def.sound.effects && def.sound.volume === 60, def);
     const saved = savePrefs({
       trafficZoom: 1.4, pedZoom: 0.9, animations: false, showTips: false, autoDisaster: true,
@@ -2172,6 +2176,7 @@ async function main() {
       fixed.trafficZoom === ZOOM_MAX_PREF && fixed.pedZoom === DEFAULT_PREFS.pedZoom &&
       fixed.animations === DEFAULT_PREFS.animations && fixed.showTips === DEFAULT_PREFS.showTips &&
       fixed.autoDisaster === DEFAULT_PREFS.autoDisaster && fixed.sound.music === DEFAULT_PREFS.sound.music &&
+      fixed.graphics === DEFAULT_PREFS.graphics && fixed.dayNight === DEFAULT_PREFS.dayNight &&
       fixed.sound.ambient === DEFAULT_PREFS.sound.ambient && fixed.sound.effects === DEFAULT_PREFS.sound.effects &&
       fixed.sound.volume === 100, fixed);
     check('preferenze: i limiti di zoom restano tra 50% e 220%',
@@ -5445,6 +5450,109 @@ async function main() {
       cleanPrefs({ assetOverrides: true }).assetOverrides === true &&
       cleanPrefs({ assetOverrides: 'yes' }).assetOverrides === false,
       cleanPrefs({ assetOverrides: true }));
+  }
+
+  // Grafica avanzata, punto 6: qualità adattiva, luce e atmosfera
+  {
+    // preferenze: Graphics quality (auto/high/performance) e ciclo giorno/notte spento di default
+    check('qualità: Graphics quality e ciclo giorno/notte nelle preferenze',
+      DEFAULT_PREFS.graphics === 'auto' && DEFAULT_PREFS.dayNight === false &&
+      cleanPrefs({ graphics: 'high' }).graphics === 'high' &&
+      cleanPrefs({ graphics: 'performance' }).graphics === 'performance' &&
+      cleanPrefs({ graphics: 'ultra' }).graphics === 'auto' &&
+      cleanPrefs({ dayNight: true }).dayNight === true &&
+      cleanPrefs({ dayNight: 'sì' }).dayNight === false, cleanPrefs({ graphics: 'ultra', dayNight: 'sì' }));
+    check('qualità: tre livelli, soglie, isteresi e accessori extra',
+      RENDER_QUALITY.full === 0 && RENDER_QUALITY.standard === 1 && RENDER_QUALITY.essential === 2 &&
+      RENDER_QUALITY.levels === 3 &&
+      RENDER_QUALITY.slowMs === 6 && RENDER_QUALITY.fastMs === 3 && RENDER_QUALITY.fastMs < RENDER_QUALITY.slowMs &&
+      RENDER_QUALITY.hold === 6 && RENDER_QUALITY.smooth === 0.8 &&
+      RENDER_QUALITY.extraZoom === 0.75 && RENDER_QUALITY.lampChance === 0.8 &&
+      RENDER_QUALITY.lampChance > 0 && RENDER_QUALITY.lampChance < 1,
+      RENDER_QUALITY);
+    // modalità: high fissa il livello 0, performance il livello 2, auto lascia il livello corrente
+    resetQuality();
+    const start = qualityInfo();
+    setQualityMode('high');
+    const high = qualityInfo();
+    setQualityMode('performance');
+    const perf = qualityInfo();
+    setQualityMode('high');
+    noteFrameMs(40); noteFrameMs(40); noteFrameMs(40); noteFrameMs(40); noteFrameMs(40); noteFrameMs(40);
+    const highHold = qualityInfo();
+    setQualityMode('performance');
+    for (let k = 0; k < 20; k++) noteFrameMs(0.5);
+    const perfHold = qualityInfo();
+    setQualityMode('auto');
+    const autoKeeps = qualityInfo();
+    check('qualità: modalità high, performance e auto',
+      start.level === 1 && start.mode === 'auto' &&
+      high.level === 0 && high.mode === 'high' && perf.level === 2 && perf.mode === 'performance' &&
+      highHold.level === 0 && highHold.mode === 'high' && highHold.costMs > RENDER_QUALITY.slowMs &&
+      perfHold.level === 2 && perfHold.mode === 'performance' && perfHold.costMs < RENDER_QUALITY.fastMs &&
+      autoKeeps.level === 2 && autoKeeps.mode === 'auto' &&
+      qualityModeOf('high') === 'high' && qualityModeOf('performance') === 'performance' &&
+      qualityModeOf('boh') === 'auto' && qualityModeOf(undefined) === 'auto' &&
+      qualityLevel() === 2,
+      [start, high, perf, highHold, perfHold, autoKeeps]);
+    // auto: 6 frame lenti salgono di livello (fino a 2), 6 frame veloci scendono (fino a 0)
+    resetQuality();
+    for (let k = 0; k < 5; k++) noteFrameMs(20);
+    const slow5 = qualityInfo();
+    noteFrameMs(20);
+    const slow6 = qualityInfo();
+    // una media tra fastMs e slowMs azzera i contatori senza cambiare livello
+    for (let k = 0; k < 25; k++) noteFrameMs(5);
+    const mid = qualityInfo();
+    for (let k = 0; k < 10; k++) noteFrameMs(1);
+    const fastDown = qualityInfo();
+    resetQuality();
+    for (let k = 0; k < 5; k++) noteFrameMs(1);
+    const fast5 = qualityInfo();
+    noteFrameMs(1);
+    const fast6 = qualityInfo();
+    check('qualità: isteresi di 6 frame lenti o veloci',
+      slow5.level === 1 && slow5.slow === 5 && slow6.level === 2 &&
+      mid.level === 2 && mid.slow === 0 && mid.fast === 0 &&
+      mid.costMs > RENDER_QUALITY.fastMs && mid.costMs < RENDER_QUALITY.slowMs &&
+      fastDown.level === 1 && fast5.level === 1 && fast5.fast === 5 && fast6.level === 0,
+      [slow5, slow6, mid, fastDown, fast5, fast6]);
+    // una lettura rotta non muove il livello né la media
+    resetQuality();
+    noteFrameMs(NaN); noteFrameMs(0); noteFrameMs(-5);
+    check('qualità: misure rotte ignorate e reset allo standard',
+      qualityInfo().level === 1 && qualityInfo().mode === 'auto' && qualityInfo().costMs === 0 &&
+      qualityLevel() === 1, qualityInfo());
+    resetQuality();
+    // giorno/notte: grado di buio dall'ora e soglia degli sprite notturni
+    check('notte: grado di buio dall\'ora e soglia finestre accese',
+      nightFactor(12) === 0 && nightFactor(17) === 0 && nightFactor(7) === 0 &&
+      nightFactor(18) === 0 && nightFactor(19) === 0.5 && nightFactor(20) === 1 &&
+      nightFactor(23) === 1 && nightFactor(0) === 1 && nightFactor(4) === 1 && nightFactor(5) === 1 &&
+      nightFactor(6) === 0.5 && nightFactor(7) === 0 &&
+      nightFactor(30) === nightFactor(6) && nightFactor(-1) === nightFactor(23) &&
+      nightFactor(NaN) === 0 &&
+      nightSpritesOn(0.5) && nightSpritesOn(NIGHT.nightSwitch + 0.01) &&
+      !nightSpritesOn(NIGHT.nightSwitch) && !nightSpritesOn(0),
+      [nightFactor(19), nightFactor(6), NIGHT.nightSwitch]);
+    check('notte: velatura e colori delle finestre accese',
+      NIGHT.nightSwitch === 0.35 && NIGHT.veilAlpha === 0.42 && NIGHT.veilMidMul === 0.55 &&
+      NIGHT.veilAlpha > 0 && NIGHT.veilAlpha < 1 &&
+      NIGHT.veilTop.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.veilMid.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.veilBottom.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.veilTop.join(',') !== NIGHT.veilBottom.join(',') &&
+      NIGHT.windowLitChance === 0.78 && NIGHT.windowLitChance > LIGHT.windowLitChance &&
+      NIGHT.glassLitChance === 0.46 && NIGHT.glassLitChance > LIGHT.glassLitChance &&
+      NIGHT.glassLitLeft !== String(LIGHT.glassLitLeft) && NIGHT.glassLitRight !== String(LIGHT.glassLitRight) &&
+      NIGHT.windowLit.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.lampPole.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.lampGlow.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.lampLight.every((c) => c >= 0 && c <= 255) &&
+      NIGHT.lampGlowAlpha > 0 && NIGHT.lampGlowAlpha < 1 &&
+      NIGHT.lampLightAlpha > 0 && NIGHT.lampLightAlpha < 1 &&
+      NIGHT.lampHeight > 0 && NIGHT.lampRadius > 0,
+      NIGHT);
   }
 
   if (failures) {

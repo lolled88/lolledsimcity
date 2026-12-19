@@ -855,3 +855,68 @@ frame nella cache entro il tetto di 2M pixel» (209 verifiche); verifica
 visiva di lago, isola, spiaggia e fiume a zoom 1× (sprite) e 2,2×
 (vettoriale), di giorno e in inverno (anteprima
 `screenshots/acqua-animata-in-sprite-lago-con-isola-e-fiume-di-giorno-e-i.jpg`).
+
+
+## Grafica avanzata, punto 6 — qualità adattiva, luce e atmosfera
+
+Blocchi `RENDER_QUALITY` e `NIGHT` in `src/game/renderSpec.ts`: tre livelli
+— 0 piena, 1 standard, 2 essenziale — con soglie della media mobile
+(`slowMs` 6, `fastMs` 3), isteresi di 6 frame (`hold`), peso della media
+0,8 (`smooth`), zoom minimo degli accessori extra 0,75 (`extraZoom`) e
+sorteggio dei lampioni 0,8 (`lampChance`, si disegna se hash > 0,8, cioè
+un tile su cinque); per la notte soglia delle finestre accese 0,35, colore
+della velatura in alto, a metà e in basso con alpha massima 0,42, finestre
+accese `windowLit` (probabilità 0,78), vetrate con probabilità 0,46 e luci
+calde, lampione con palo, alone caldo 0,22, luce 0,95, altezza 15 px e
+raggio 3,4 px allo zoom 1.
+
+Modulo `src/components/renderQuality.ts`: stato `{ level, mode, cost,
+slow, fast }`, `qualityLevel()`, `qualityModeOf`, `setQualityMode`
+(high → livello 0, performance → livello 2, auto lascia il livello
+corrente), `noteFrameMs(ms)` (media mobile 0,8; 6 frame con media > 6 ms
+salgono di livello fino a 2, 6 frame con media < 3 ms scendono fino a 0),
+`qualityInfo()`, `resetQuality()` (livello 1 standard, modalità auto),
+`nightFactor(hour)` (0 di giorno tra 7 e 18, sale in 2 ore all'imbrunire
+18–20, 1 a notte piena tra 20 e 5, scende in 2 ore all'alba 5–7) e
+`nightSpritesOn(night)` (oltre 0,35).
+
+Preferenze in `src/game/prefs.ts`: **Graphics quality** (`auto`, `high`,
+`performance`, default auto) e **Day/night cycle** (default spento), riparati
+da `cleanPrefs`. Al livello 2 `spriteTerrain` e `spriteRoads` si spengono
+in `iso.ts`: terreno e strade tornano vettoriali (attori e acqua restano in
+sprite). Al livello 0 piena, con zoom ≥ 0,75 e trasporti visibili,
+`drawScene` disegna i lampioni lungo le strade: palo scuro, alone caldo e
+luce accesa, uno ogni cinque tile circa (sorteggio `hash2i(c, r, 171)`).
+Gli sprite notturni di zone, lotti ed edifici si cotano in `sprites.ts`
+con `withNight`: `windowGrid` e `glassWall` usano le probabilità e i colori
+di `NIGHT`, chiave con suffisso `:n` nella stessa cache LRU (solo edifici
+e zone visibili). `drawNightVeil(ctx, w, h, night)` in `iso.ts` stende una
+velatura a schermo intero con un gradiente verticale e un `fillRect` (una
+chiamata per frame). In `CityGame.tsx` il loop animazioni (~30 fps) misura
+il costo del frame con `noteFrameMs`, calcola il grado di buio dall'ora
+reale se il ciclo è acceso, disegna la velatura dopo `drawAnimations`,
+ridisegna la scena al cambio di livello e aggiorna `window.__perf = {
+...qualityInfo(), anim: animBudgetInfo(), frameMs, night }`.
+
+Misure (banco temporaneo `quality-preview`, poi tolto; città densa del
+punto 0, zoom 1, 1280×800):
+
+| Voce | Livello 1 standard | Livello 0 piena | Livello 2 essenziale |
+| --- | --- | --- | --- |
+| chiamate `drawScene` zoom 1 | 1.699 | 2.819 (+1.120 di lampioni) | 61.096 (vettoriale, base) |
+| `drawScene` tempo medio | 2,51 ms | 2,66 ms (+0,15 ms) | 14,63 ms (al ridisegno) |
+| sprite di terreno e strade | sì | sì | no (vettoriale) |
+| lampioni extra | no | sì (13 nella scena di prova) | no |
+| scena di notte | 1.699 chiamate | 2.819 chiamate | — |
+
+Test: `tests/engine.test.ts` (480 test) con i casi su preferenze
+(`graphics`, `dayNight`), livelli e soglie di `RENDER_QUALITY`, modalità
+high/performance/auto, isteresi di 6 frame lenti o veloci, misure rotte,
+`nightFactor` e `nightSpritesOn`, valori della velatura e dei colori
+notturni; `scenecheck.js` (216 verifiche) con «qualità: tre livelli,
+preferenza e isteresi», «qualità: livello 0 disegna gli accessori extra
+(lampioni)», «qualità: livello 2 torna al vettoriale», «notte: grado di
+buio dall'ora e soglia finestre accese», «notte: velatura di una chiamata
+a schermo intero», «notte: finestre accese cotte negli sprite notturni» e
+«notte: nella scena le zone e gli edifici usano gli sprite con le finestre
+accese».

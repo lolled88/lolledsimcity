@@ -35,14 +35,15 @@ import ScenarioCreator from './ScenarioCreator';
 import GameIcon from './GameIcon';
 import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
-import { drawAnimations } from './anim';
+import { animBudgetInfo, drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
 import { rotateTile, turnView, unrotateTile } from '@/game/view';
 import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor } from '@/game/minimap';
 import {
-  clampCamera, drawPreview, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
+  clampCamera, drawNightVeil, drawPreview, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
   type Camera, type OverlayKind, type OverlayMax, type TileCoord, type ViewLayers,
 } from './iso';
+import { nightFactor, nightSpritesOn, noteFrameMs, qualityInfo, qualityLevel, setQualityMode } from './renderQuality';
 
 type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
 type SpecialTool = 'zLandfill' | 'zAirport' | 'zSeaport';
@@ -926,10 +927,19 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [optLook, setOptLook] = useState(0);
   const [optError, setOptError] = useState<string | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
-  const [prefs, setPrefs] = useState<Prefs>(() => getPrefs());
+  const [prefs, setPrefs] = useState<Prefs>(() => {
+    const p = getPrefs();
+    setQualityMode(p.graphics);
+    return p;
+  });
   const [overrideNote, setOverrideNote] = useState<string | null>(null);
   const prefsRef = useRef(prefs);
   useEffect(() => { prefsRef.current = prefs; }, [prefs]);
+  // punto 6: qualità adattiva e ciclo giorno/notte facoltativo
+  const [nightOn, setNightOn] = useState(false);
+  const nightRef = useRef(0);
+  const nightOnRef = useRef(false);
+  const qualityRef = useRef(qualityLevel());
   const disasterSeenRef = useRef(0);
   const disasterCamRef = useRef<string | null>(null);
   const tipsShownRef = useRef(false);
@@ -1679,9 +1689,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const sctx = sc.getContext('2d');
     if (!sctx) return;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawScene(sctx, {
+    drawScene(sctx, {
       city, cam, width: size.w, height: size.h, hover: null, overlay, grid: gridData, overlayMax: overlayMaxData,
       gridLines, ghost: null, rot, showPipes, neighbors, skipPreview: true, viewLayers, peekReplacements: peekReplace,
+      night: nightRef.current,
     });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -1689,7 +1700,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     ctx.drawImage(sc, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawAnimations(ctx, { city, cam, width: size.w, height: size.h, rot }, performance.now() / 1000);
-  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData, viewLayers, peekReplace]);
+  }, [city, cam, size, overlay, version, gridLines, rot, showPipes, neighbors, gridData, overlayMaxData, viewLayers, peekReplace, nightOn]);
 
   // ------------------------------------------- loop animazioni (~30 fps)
   useEffect(() => {
@@ -1708,10 +1719,35 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (!ctx) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const sz = sizeRef.current;
+      const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(sc, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawAnimations(ctx, { city: c, cam: camRef.current, width: sz.w, height: sz.h, rot: rotRef.current }, ts / 1000);
+      // punto 6: ciclo giorno/notte facoltativo (spento di default), grado di buio dall'ora reale
+      let night = 0;
+      if (prefsRef.current.dayNight) {
+        const now = new Date();
+        night = nightFactor(now.getHours() + now.getMinutes() / 60);
+      }
+      nightRef.current = night;
+      const nOn = nightSpritesOn(night);
+      if (nOn !== nightOnRef.current) {
+        nightOnRef.current = nOn;
+        setNightOn(nOn);
+      }
+      drawNightVeil(ctx, sz.w, sz.h, night);
+      // punto 6: qualità adattiva — il costo del frame (ms) regola il livello
+      const frameMs = t0 > 0 ? performance.now() - t0 : 0;
+      noteFrameMs(frameMs);
+      const ql = qualityLevel();
+      if (ql !== qualityRef.current) {
+        qualityRef.current = ql;
+        setVersion((v) => v + 1);
+      }
+      (window as unknown as Record<string, unknown>).__perf = {
+        ...qualityInfo(), anim: animBudgetInfo(), frameMs, night,
+      };
       // anteprima (cursore, trascinamento, impronta) sopra la scena in cache
       const ui = uiRef.current;
       let ghost: TileCoord[] | null = null;
@@ -2241,6 +2277,13 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const changePrefs = (next: Prefs) => {
     const saved = savePrefs(next);
     setPrefs(saved);
+    // punto 6: la preferenza Graphics quality fissa il livello e ridisegna la scena
+    setQualityMode(saved.graphics);
+    const ql = qualityLevel();
+    if (ql !== qualityRef.current) {
+      qualityRef.current = ql;
+      setVersion((v) => v + 1);
+    }
     syncAudio(saved);
     playEffect('click');
     // spegnendo gli override locali si torna subito agli sprite procedurali
@@ -3892,6 +3935,22 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   <span>
                     <span className="block font-semibold text-[#142040]">Other animations</span>
                     <span className="block text-[10px] text-[#4a5a84]">Cloud shadows, birds, smoke, construction dust and the blimp.</span>
+                  </span>
+                </label>
+                <label className="block rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <span className="block text-[11px] font-semibold text-[#142040]">Graphics quality</span>
+                  <select value={prefs.graphics} onChange={(e) => changePrefs({ ...prefs, graphics: e.target.value as Prefs['graphics'] })} className="mt-1 w-full rounded border border-[#9fb0e0] bg-white px-1.5 py-1 text-[11px] text-[#142040]">
+                    <option value="auto">Auto (follow frame times)</option>
+                    <option value="high">High (full detail)</option>
+                    <option value="performance">Performance (essential)</option>
+                  </select>
+                  <span className="mt-0.5 block text-[10px] text-[#4a5a84]">Auto drops detail on slow frames and adds it back on fast ones. High adds extra street lamps; Performance draws ground and roads as vectors. The game result never changes.</span>
+                </label>
+                <label className="flex items-start gap-2 rounded-lg border border-[#9fb0e0] bg-white/60 px-2.5 py-2">
+                  <input type="checkbox" checked={prefs.dayNight} onChange={(e) => changePrefs({ ...prefs, dayNight: e.target.checked })} className="mt-0.5 accent-sky-600" />
+                  <span>
+                    <span className="block font-semibold text-[#142040]">Day/night cycle</span>
+                    <span className="block text-[10px] text-[#4a5a84]">Optional and off by default: follows the real clock with a night veil and lit windows baked into the sprites.</span>
                   </span>
                 </label>
                 <div className="text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">General</div>

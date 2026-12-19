@@ -28,6 +28,10 @@ export interface Prefs {
   autoDisaster: boolean;
   /** Fase 4 (opzionale): usa i PNG di override locali invece degli sprite procedurali */
   assetOverrides: boolean;
+  /** punto 6: qualità grafica — auto (segue i frame), high (piena) o performance (essenziale) */
+  graphics: 'auto' | 'high' | 'performance';
+  /** punto 6 (opzionale): ciclo giorno/notte con velatura e finestre accese, spento di default */
+  dayNight: boolean;
   sound: SoundPrefs;
 }
 
@@ -42,6 +46,8 @@ export const DEFAULT_PREFS: Prefs = {
   showTips: true,
   autoDisaster: false,
   assetOverrides: false,
+  graphics: 'auto',
+  dayNight: false,
   sound: { music: true, ambient: true, effects: true, volume: 60 },
 };
 
@@ -66,6 +72,9 @@ export function cleanPrefs(raw: unknown, base: Prefs = DEFAULT_PREFS): Prefs {
     showTips: typeof r.showTips === 'boolean' ? r.showTips : base.showTips,
     autoDisaster: typeof r.autoDisaster === 'boolean' ? r.autoDisaster : base.autoDisaster,
     assetOverrides: typeof r.assetOverrides === 'boolean' ? r.assetOverrides : base.assetOverrides,
+    graphics: r.graphics === 'auto' || r.graphics === 'high' || r.graphics === 'performance'
+      ? r.graphics : base.graphics,
+    dayNight: typeof r.dayNight === 'boolean' ? r.dayNight : base.dayNight,
     sound: {
       music: snd && typeof snd.music === 'boolean' ? snd.music : base.sound.music,
       ambient: snd && typeof snd.ambient === 'boolean' ? snd.ambient : base.sound.ambient,

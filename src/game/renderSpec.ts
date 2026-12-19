@@ -583,6 +583,65 @@ export const RENDER_BUDGET = {
   animCallsTarget: 6_000,
 } as const;
 
+/**
+ * Qualità adattiva (punto 6 del piano grafico): tre livelli scelti dalla media
+ * mobile dei frame (auto) o dalla preferenza Graphics quality.
+ * 0 piena: sprite + dettagli extra (lampioni) + LOD alto;
+ * 1 standard: sprite + dettagli normali;
+ * 2 essenziale: terreno e strade tornano vettoriali, niente accessori extra.
+ * Il livello non cambia il risultato del gioco.
+ */
+export const RENDER_QUALITY = {
+  full: 0,
+  standard: 1,
+  essential: 2,
+  levels: 3,
+  /** media mobile (ms) oltre la quale il frame è lento: si sale di livello */
+  slowMs: 6,
+  /** media mobile (ms) sotto la quale il frame è veloce: si scende di livello */
+  fastMs: 3,
+  /** frame consecutivi lenti o veloci prima di cambiare livello (isteresi) */
+  hold: 6,
+  /** peso della media precedente nella media mobile (0,8 come ANIM_BUDGET) */
+  smooth: 0.8,
+  /** zoom minimo per gli accessori extra di livello 0 (lampioni lungo le strade) */
+  extraZoom: 0.75,
+  /** sorteggio dei tile con lampione: si disegna se hash > lampChance (20% dei tile) */
+  lampChance: 0.8,
+} as const;
+
+/**
+ * Atmosfera e ciclo giorno/notte facoltativo (punto 6 del piano grafico):
+ * una velatura a schermo intero (un gradiente, una chiamata per frame) e
+ * finestre accese cotte negli sprite notturni (chiave con suffisso :n).
+ */
+export const NIGHT = {
+  /** grado di buio (0..1) oltre il quale si passano gli sprite notturni */
+  nightSwitch: 0.35,
+  /** velatura: colori in alto, a metà e in basso, alpha massima e peso del centro */
+  veilTop: [10, 18, 38] as Rgb,
+  veilMid: [12, 22, 48] as Rgb,
+  veilBottom: [6, 12, 28] as Rgb,
+  veilAlpha: 0.42,
+  veilMidMul: 0.55,
+  /** finestre accese di notte: probabilità e colore caldo */
+  windowLitChance: 0.78,
+  windowLit: [255, 214, 128] as Rgb,
+  /** vetrate dei grattacieli: probabilità e luce calda */
+  glassLitChance: 0.46,
+  glassLitLeft: 'rgba(255, 232, 168, 0.92)',
+  glassLitRight: 'rgba(255, 224, 150, 0.72)',
+  /** lampioni di livello 0: palo, alone caldo e luce */
+  lampPole: [46, 50, 58] as Rgb,
+  lampGlow: [255, 210, 130] as Rgb,
+  lampGlowAlpha: 0.22,
+  lampLight: [255, 240, 190] as Rgb,
+  lampLightAlpha: 0.95,
+  /** altezza del palo e raggio dell'alone (px allo zoom 1) */
+  lampHeight: 15,
+  lampRadius: 3.4,
+} as const;
+
 /** Palette ancora del terreno e delle reti (valori nostri, derivati). */
 export const PALETTE = {
   grass: [96, 156, 84] as Rgb,

@@ -593,7 +593,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
   battigia sulle rive, cache entro il tetto, test e verifica visiva
   verdi — ✅.
 
-### Punto 6 — Qualità adattiva, luce e atmosfera — ⬜
+### Punto 6 — Qualità adattiva, luce e atmosfera — ✅
 
 - **Cosa**: mantenere le prestazioni su macchine lente e alzare la grafica
   su macchine veloci, più un'atmosfera leggera.
@@ -621,6 +621,84 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 - **Rischi e rimedi**: cambi di livello troppo frequenti: isteresi come
   `ANIM_BUDGET` (6 frame lenti/veloci); il ciclo giorno/notte si fa solo
   se il banco mostra margine (altrimenti resta la luce per stagione).
+- **Fatto**:
+  - `src/game/renderSpec.ts`: blocchi `RENDER_QUALITY` (full 0, standard 1,
+    essential 2, `slowMs` 6, `fastMs` 3, `hold` 6, `smooth` 0,8,
+    `extraZoom` 0,75, `lampChance` 0,8) e `NIGHT` (`nightSwitch` 0,35,
+    velatura in alto, a metà e in basso con alpha massima 0,42 e peso del
+    centro 0,55, finestre accese `windowLit` con probabilità 0,78,
+    vetrate con probabilità 0,46 e luci calde, lampione con palo
+    `lampPole`, alone `lampGlow` 0,22, luce `lampLight` 0,95, altezza
+    15 px e raggio 3,4 px allo zoom 1).
+  - `src/components/renderQuality.ts`: stato `{ level, mode, cost, slow,
+    fast }`, `qualityLevel()`, `qualityModeOf`, `setQualityMode` (high →
+    livello 0 piena, performance → livello 2 essenziale, auto lascia il
+    livello corrente), `noteFrameMs(ms)` con media mobile 0,8 e isteresi
+    di 6 frame lenti (media > 6 ms → sale) o veloci (media < 3 ms →
+    scende), `qualityInfo()`, `resetQuality()` (livello 1 standard,
+    modalità auto), `nightFactor(hour)` (0 tra 7 e 18, sale 18–20, 1 tra
+    20 e 5, scende 5–7) e `nightSpritesOn(night)` (> 0,35).
+  - `src/game/prefs.ts`: `graphics: 'auto' | 'high' | 'performance'`
+    (default auto) e `dayNight: boolean` (default false), riparati da
+    `cleanPrefs`.
+  - `src/components/sprites.ts`: `withNight` e `nightBake`; `windowGrid`
+    e `glassWall` usano probabilità e colori notturni (`NIGHT.windowLit`,
+    `NIGHT.glassLitLeft/Right`); `getZoneSprite(zone, level, variant,
+    night = false)`, `getLotSprite(..., night = false)` e
+    `getBuildingSprite(key, size, night = false)` tengono gli sprite
+    notturni nella stessa cache LRU con chiave con suffisso `:n` (solo
+    edifici e zone visibili).
+  - `src/components/iso.ts`: `DrawInput.night`; al livello 2 essenziale
+    `spriteTerrain` e `spriteRoads` si spengono (terreno e strade tornano
+    vettoriali, attori e acqua restano in sprite); accessori extra del
+    livello 0: lampioni lungo le strade (palo scuro, alone caldo e luce)
+    uno ogni cinque tile, solo con qualità piena, zoom ≥ 0,75 e trasporti
+    visibili; `drawNightVeil(ctx, w, h, night)` esportata (un gradiente
+    verticale e un `fillRect` a schermo intero, niente se night ≤ 0,01).
+  - `src/components/CityGame.tsx`: preferenze **Graphics quality**
+    (Auto / High / Performance) e **Day/night cycle** nel pannello
+    Preferences; `setQualityMode` all'avvio e a ogni cambio; nel loop
+    animazioni (~30 fps) il grado di buio viene dall'ora reale se il
+    ciclo è acceso, la velatura si disegna dopo `drawAnimations`, il
+    costo del frame passa a `noteFrameMs` e al cambio di livello la
+    scena si ridisegna; `window.__perf = { ...qualityInfo(), anim:
+    animBudgetInfo(), frameMs, night }`.
+- **Misure dopo il punto 6** (banco temporaneo `quality-preview`, poi
+  tolto, e città densa del punto 0 a zoom 1, 1280×800; stessa sessione):
+
+| Voce | Livello 1 standard | Livello 0 piena | Livello 2 essenziale |
+| --- | --- | --- | --- |
+| chiamate `drawScene` zoom 1 | 1.699 | 2.819 (+1.120 di lampioni) | 61.096 (vettoriale, base) |
+| `drawScene` tempo medio | 2,51 ms | 2,66 ms (+0,15 ms) | 14,63 ms (al ridisegno della scena) |
+| sprite di terreno e strade | sì | sì | no (vettoriale) |
+| lampioni extra | no | sì (13 nella scena di prova) | no |
+| scena di notte | 1.699 chiamate | 2.819 chiamate | — |
+
+  **Esito**: livello 1 e livello 0 restano sotto il tetto `sceneCalls`
+  30.000 (1.699 e 2.819 chiamate; i lampioni aggiungono 1.120 chiamate
+  e +0,15 ms, entro il +5% / +0,2 ms); il livello 2 torna al vettoriale,
+  cioè alla base misurata prima degli sprite (60.130 chiamate), ed è
+  scelto solo sui frame lenti o con la preferenza Performance. Di notte
+  zone ed edifici visibili usano gli sprite `:n` (nessuna chiamata in
+  più, una chiave in più nella cache LRU) e la velatura è una chiamata
+  sola (un gradiente e un `fillRect`); la pagina di verifica a 600×380
+  mostra 1–14 ms al primo frame a freddo e 1–2 ms con le cache calde.
+  Il risultato del gioco non cambia a nessun livello.
+- **Test**: 480 test motore (nuovi «qualità: Graphics quality e ciclo
+  giorno/notte nelle preferenze», «qualità: tre livelli, soglie,
+  isteresi e accessori extra», «qualità: modalità high, performance e
+  auto», «qualità: isteresi di 6 frame lenti o veloci», «qualità: misure
+  rotte ignorate e reset allo standard», «notte: grado di buio dall'ora e
+  soglia finestre accese», «notte: velatura e colori delle finestre
+  accese»), 216 verifiche `scenecheck.js` (nuove «qualità: tre livelli,
+  preferenza e isteresi», «qualità: livello 0 disegna gli accessori extra
+  (lampioni)», «qualità: livello 2 torna al vettoriale», «notte: grado di
+  buio dall'ora e soglia finestre accese», «notte: velatura di una
+  chiamata a schermo intero», «notte: finestre accese cotte negli sprite
+  notturni», «notte: nella scena le zone e gli edifici usano gli sprite
+  con le finestre accese»); verifica visiva dei tre livelli e della notte
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-6-i-quattro-riquadri-standard-piena-con-lampioni-essen.jpg));
+  `run_app` ed e2e live 12/12.
 
 ### Punto 7 — Verifica finale e documentazione — ⬜
 
@@ -638,7 +716,7 @@ traguardi dei punti 1–5 (non limiti di accettazione). Obiettivi di tempo
 4. Punto 3 — attori e sbuffi di fumo in sprite — ✅ Fatto
 5. Punto 4 — dettagli di edifici, zone e lotti nel bake — ✅ Fatto
 6. Punto 5 — acqua in sprite animati — ✅ Fatto
-7. Punto 6 — qualità adattiva e atmosfera.
+7. Punto 6 — qualità adattiva e atmosfera — ✅ Fatto
 8. Punto 7 — verifica finale.
 
 Ogni punto è un incremento a sé: commit, push e deploy; si parte dal punto

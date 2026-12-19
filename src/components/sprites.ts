@@ -1,5 +1,5 @@
 import { hash2i } from '../game/rng';
-import { BAKE, DETAILS, EFFECTS, FACADE, ISO, LIGHT, SHADOW, roofShade, shadowOffset } from '../game/renderSpec';
+import { BAKE, DETAILS, EFFECTS, FACADE, ISO, LIGHT, NIGHT, SHADOW, roofShade, shadowOffset } from '../game/renderSpec';
 import {
   buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
 } from '../game/assetOverride';
@@ -80,6 +80,20 @@ function withBake<T>(zone: ZoneType, variant: number, draw: () => T): T {
   const prev = bakeFinish;
   bakeFinish = { zone, style: variantStyle(variant), rich: variantRich(variant), theme: variantTheme(variant) };
   try { return draw(); } finally { bakeFinish = prev; }
+}
+
+/**
+ * Bake notturno (punto 6 del piano grafico): finestre e vetrate più accese
+ * con luce calda. Gli sprite notturni hanno la chiave con suffisso `:n` e
+ * stanno nella stessa cache LRU (solo edifici visibili).
+ */
+let nightBake = false;
+
+/** Disegna con il bake notturno attivo (finestre accese cotte nello sprite). */
+function withNight<T>(night: boolean, draw: () => T): T {
+  const prev = nightBake;
+  nightBake = night;
+  try { return draw(); } finally { nightBake = prev; }
 }
 
 const css = (c: RGB, a = 1): string => {
@@ -397,7 +411,9 @@ function windowGrid(
         const p2 = facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2);
         const p3 = facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc + wv / 2);
         const p4 = facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2);
-        const lit = hash2i(c + seed * 7 + side * 31, r * 13 + seed * 3, 73) < (opts.litChance ?? LIGHT.windowLitChance);
+        const litChance = nightBake ? NIGHT.windowLitChance : (opts.litChance ?? LIGHT.windowLitChance);
+        const lit = hash2i(c + seed * 7 + side * 31, r * 13 + seed * 3, 73) < litChance;
+        const litCol = opts.lit ? (nightBake ? NIGHT.windowLit : opts.lit) : undefined;
         // frame
         const ft = wt * LIGHT.windowFrameInset, fv = wv * LIGHT.windowFrameInset;
         quad(g, [
@@ -408,12 +424,12 @@ function windowGrid(
         ]);
         g.fillStyle = side === 0 ? LIGHT.windowFrameLight : LIGHT.windowFrameShade;
         g.fill();
-        g.fillStyle = css(lit && opts.lit ? opts.lit : opts.dark);
+        g.fillStyle = css(lit && litCol ? litCol : opts.dark);
         quad(g, [p1, p2, p3, p4]);
         g.fill();
         // vetro più scuro a metà, riflesso del cielo in alto a sinistra e montanti
         if (wt > 0.014) {
-          const glassCol = lit && opts.lit ? opts.lit : opts.dark;
+          const glassCol = lit && litCol ? litCol : opts.dark;
           g.fillStyle = css(shade(glassCol, hash2i(c + seed * 5, r * 7 + side * 3, 79) < 0.5 ? 1 : FACADE.paneDark));
           quad(g, [p1, p2, p3, p4]);
           g.fill();
@@ -593,12 +609,15 @@ function glassWall(
     }
     for (let f = 0; f < floors; f++) {
       for (let c = 0; c < cols; c++) {
-        if (hash2i(c + seed * 5 + side * 17, f * 11 + seed, 61) > LIGHT.glassLitChance) continue;
+        const litChance = nightBake ? NIGHT.glassLitChance : LIGHT.glassLitChance;
+        if (hash2i(c + seed * 5 + side * 17, f * 11 + seed, 61) > litChance) continue;
         const t0 = (c + 0.22) / cols;
         const t1 = (c + 0.78) / cols;
         const v0 = (f + 0.28) / floors;
         const v1 = (f + 0.74) / floors;
-        g.fillStyle = side === 0 ? LIGHT.glassLitLeft : LIGHT.glassLitRight;
+        g.fillStyle = nightBake
+          ? (side === 0 ? NIGHT.glassLitLeft : NIGHT.glassLitRight)
+          : (side === 0 ? LIGHT.glassLitLeft : LIGHT.glassLitRight);
         quad(g, [
           facePoint(side, cx, cyBase, ha, hb, h, t0, v0), facePoint(side, cx, cyBase, ha, hb, h, t1, v0),
           facePoint(side, cx, cyBase, ha, hb, h, t1, v1), facePoint(side, cx, cyBase, ha, hb, h, t0, v1),
@@ -3047,20 +3066,20 @@ export function variantTheme(v: number): number {
   return Math.floor(Math.round(v) / base) % ZONE_THEMES;
 }
 
-export function getZoneSprite(zone: ZoneType, level: number, variant: number): Sprite {
+export function getZoneSprite(zone: ZoneType, level: number, variant: number, night = false): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
   const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
-  const key = `zone:${zone}:${lvl}:${vr}`;
+  const key = `zone:${zone}:${lvl}:${vr}${night ? ':n' : ''}`;
   let sp = cache.get(key);
   if (!sp) {
-    const ov = getOverride(zoneOverrideKey(zone, lvl, vr));
+    const ov = night ? null : getOverride(zoneOverrideKey(zone, lvl, vr));
     if (ov) {
       sp = makeOverrideSprite(ov, HB);
     } else {
       const painter = zonePainters[zone][lvl] ?? zonePainters[zone][1];
       // la variante comprende stile, fascia di pregio e tema di colore (0..159)
       sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => {
-        withTheme(variantTheme(vr), () => withBake(zone, vr, () => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr)));
+        withNight(night, () => withTheme(variantTheme(vr), () => withBake(zone, vr, () => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr))));
       }, 0, 0, 0, 0, 1, true);
     }
     cache.set(key, sp);
@@ -5101,17 +5120,17 @@ export function getDesignSprite(
   return sp;
 }
 
-export function getBuildingSprite(key: string, size: number): Sprite {
+export function getBuildingSprite(key: string, size: number, night = false): Sprite {
   const n = Math.max(1, Math.min(4, size));
-  const ck = `b:${key}:${n}`;
+  const ck = `b:${key}:${n}${night ? ':n' : ''}`;
   let sp = buildingCache.get(ck);
   if (!sp) {
-    const ov = getOverride(buildingOverrideKey(key, n));
+    const ov = night ? null : getOverride(buildingOverrideKey(key, n));
     if (ov) {
       sp = makeOverrideSprite(ov, n * HB);
     } else {
       const spec = buildingSpec(key, n);
-      sp = makeSprite(n * HA, n * HB, spec.rise, spec.paint, 26, 20, 20, 34);
+      sp = makeSprite(n * HA, n * HB, spec.rise, (g, ha, hb) => withNight(night, () => spec.paint(g, ha, hb)), 26, 20, 20, 34);
     }
     buildingCache.set(ck, sp);
   }
@@ -6050,17 +6069,17 @@ function lotRise(zone: ZoneType, lvl: number, w: number, h = w): number {
  * 3×3 usano i progetti dedicati, gli altri (grandi 4×4, 4×3, 3×4, 4×2, 2×4, 3×2,
  * 2×3, 2×1, 1×2, ...) il progetto generico su misura.
  */
-export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number, rows = tiles): Sprite {
+export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number, rows = tiles, night = false): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
   const w = Math.max(1, Math.min(4, Math.round(tiles)));
   const h = Math.max(1, Math.min(4, Math.round(rows)));
   const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
-  if (w === 1 && h === 1) return getZoneSprite(zone, lvl, vr);
+  if (w === 1 && h === 1) return getZoneSprite(zone, lvl, vr, night);
   const square = w === h && (w === 2 || w === 3);
-  const key = `lot:${zone}:${lvl}:${w}x${h}:${vr}`;
+  const key = `lot:${zone}:${lvl}:${w}x${h}:${vr}${night ? ':n' : ''}`;
   let sp = lotCache.get(key);
   if (!sp) {
-    const ov = getOverride(lotOverrideKey(zone, lvl, w, h, vr));
+    const ov = night ? null : getOverride(lotOverrideKey(zone, lvl, w, h, vr));
     const ha = ((w + h) / 2) * HA;
     const hb = ((w + h) / 2) * HB;
     if (ov) {
@@ -6068,11 +6087,11 @@ export function getLotSprite(zone: ZoneType, level: number, tiles: number, varia
     } else if (square) {
       const painter = LOT_PROJECTS[zone][w] ?? LOT_PROJECTS[zone][2];
       sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g, a, b) => {
-        withTheme(variantTheme(vr), () => painter(g, a, b, lvl, vr));
+        withNight(night, () => withTheme(variantTheme(vr), () => painter(g, a, b, lvl, vr)));
       }, 0, 0, 0, 0, 1, true);
     } else {
       sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g) => {
-        withTheme(variantTheme(vr), () => withBake(zone, vr, () => lotGeneric(g, w, h, zone, lvl, vr)));
+        withNight(night, () => withTheme(variantTheme(vr), () => withBake(zone, vr, () => lotGeneric(g, w, h, zone, lvl, vr))));
       }, 0, 0, 0, 0, 1, true);
     }
     lotCache.set(key, sp);
