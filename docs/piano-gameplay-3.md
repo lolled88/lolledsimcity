@@ -173,25 +173,35 @@ problemi di economia, regole e feedback qui sotto.
   `planning.md`, `terrain.md` (fondi insufficienti), `sc3000-analysis.md`
   (revisione 45).
 
-### 3. Budget dei servizi: efficacia legata al budget — ⬜
+### 3. Budget dei servizi: efficacia legata al budget — ✅
 
 - **Errore**: knob 6, 7 e 8 cambiano solo le uscite (problema 3).
-- **Correzione**: in `simulate` la copertura di ogni dipartimento con
-  budget (sanità knob 6; istruzione knob 7 per scuole, college, università,
-  biblioteche e musei; parchi e cultura knob 8) si moltiplica per
-  `k(knob)` (0,4 al 0%, 1,0 al 50%, 1,6 al 100%, copertura limitata a 1),
-  così al 50% i numeri restano quelli di oggi e il marcatore del Budget ha
-  senso; polizia e vigili restano con la loro formula (0,5 + 0,5 × budget).
-  Il pannello Expenditures aggiorna la nota («il budget di ogni
-  dipartimento moltiplica costo ed efficacia»).
-- **Verifica**: sonda su Station square — knob 6/7/8 al 100%: uscite 793
-  §/giorno con vita media, EQ, aura e valore più alti; allo 0%: uscite
-  672 §/giorno con efficacia al 40% (vita media e istruzione più basse);
-  al 50%: stessi valori di oggi.
-- **Test**: aggiornare i casi HEA e «servizi civici» al 50%; nuovi «budget:
-  sanità, istruzione e parchi al 100% danno più copertura, allo 0% meno»,
-  «budget: al 50% la copertura resta quella di prima».
-- **Schede**: `finance.md`, `hea.md`, `planning.md`, `ui.md`.
+- **Correzione**: in `simulate` `coverageOf(key)` moltiplica la copertura
+  per `k(knob)` (0,4 al 0%, 1,0 al 50%, 1,6 al 100%, risultato limitato a
+  1) per sanità (knob 6: ospedale), istruzione (knob 7: scuole, college,
+  università, biblioteche, musei) e parchi e cultura (knob 8: parchi,
+  piazze, teatri, stadi, zoo, marina, parchi sportivi, parco giochi,
+  fontana, stagno, cattedrale, torre TV, ruota, piramide); al 50% `k` vale
+  1 e i numeri restano quelli di sempre; polizia e vigili restano con la
+  loro formula (0,5 + 0,5 × budget) in `serviceEfficacy`. Il pannello
+  Expenditures aggiorna la nota («il budget di ogni dipartimento moltiplica
+  costo ed efficacia: 40% allo 0%, pieno al 50%, fino al 160% al 100%»).
+- **Verifica**: sonda su una città con scuola, ospedale e parco che coprono
+  metà delle zone — al 50%: uscite 536 §/giorno, istruzione 46, vita media
+  79, aura 39, approvazione 46; al 100%: uscite 693, istruzione 58, vita 85,
+  aura 45, approvazione 53, EQ giovani 37 → 55; allo 0%: uscite 379,
+  istruzione 33, vita 74, aura 32, approvazione 39, EQ giovani 18. Su Town
+  grid (scuola già a copertura piena): allo 0% uscite 658 → 601, istruzione
+  70 → 43, EQ giovani 73 → 33, aura 30 → 24, approvazione 34 → 28; al 100%
+  uscite 722 e istruzione 70 (copertura già al tetto di 1).
+- **Test**: 491 test motore con «budget: sanità, istruzione e parchi al
+  100% danno più copertura, allo 0% meno» e «budget: al 50% la copertura
+  resta quella di prima»; i casi HEA e «servizi civici» restano verdi al
+  50%.
+- **Schede**: `finance.md` (regola del budget e costo/efficacia),
+  `hea.md` (budget dei dipartimenti, formule, casi limite e test),
+  `planning.md` (valore e aura con le coperture a budget), `ui.md` (nota
+  del pannello), `sc3000-analysis.md` (revisione 46).
 
 ### 4. Regalo del reattore a fusione: si posa dove vuole il sindaco, una volta sola — ⬜
 
@@ -308,7 +318,7 @@ scenari, prestiti, budget, chiamate invariate).
 
 1. Tesoro: bilancio giornaliero intero — ✅ Fatto
 2. Fondi controllati in ogni acquisto — ✅ Fatto
-3. Budget dei servizi: efficacia legata al budget.
+3. Budget dei servizi: efficacia legata al budget — ✅ Fatto
 4. Regalo del reattore a fusione: posa scelta e una volta sola.
 5. Prestiti: rata entro il 25% dei ricavi.
 6. Petizione e Impact Analysis coerenti con il motore.

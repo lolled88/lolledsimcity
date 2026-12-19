@@ -63,7 +63,7 @@ Development pp. 174-195; Land Value pp. 197-213.
 | Crescita al giorno | da 1 a 28 tentativi = `round(domanda × 16)` |
 | Declassamento | ogni 5 giorni, 25% di probabilità se manca energia o acqua |
 | Turismo/merci | +0,05 per aeroporto (max 0,25), +0,06 per porto (max 0,25) |
-| Valore del terreno | base 0,28 + parchi (max 0,22, 0,025 l'uno; ponderati: parco piccolo 0,5, grande 1,6, fontana/stagno 0,4, parco giochi 0,6, zoo 1,3, parco sportivo 1,1, marina 0,6) + reti (0,16) − inquinamento 0,45 − traffico 0,12 + turismo 0,1 + (1 − tasse) 0,05 + centro del lotto (fino a 0,16 entro 160 tile) + cultura − rifiuti 0,4 − business 0,03 + aura 0,12 + clean 0,07 − NIMBY (carcere 0,02, discarica 0,025, aeroporto 0,02, porto 0,015, termovalorizzatore 0,02, inceneritore 0,015) |
+| Valore del terreno | base 0,28 + parchi (max 0,22, 0,025 l'uno; ponderati: parco piccolo 0,5, grande 1,6, fontana/stagno 0,4, parco giochi 0,6, zoo 1,3, parco sportivo 1,1, marina 0,6) + reti (0,16) − inquinamento 0,45 − traffico 0,12 + turismo 0,1 + (1 − tasse) 0,05 + centro del lotto (fino a 0,16 entro 160 tile) + cultura − rifiuti 0,4 − business 0,03 + aura 0,12 + clean 0,07 − NIMBY (carcere 0,02, discarica 0,025, aeroporto 0,02, porto 0,015, termovalorizzatore 0,02, inceneritore 0,015); aura, clean e cultura usano le coperture di parchi (knob 8) e istruzione (knob 7) moltiplicate per `k(knob)` |
 
 La domanda mostrata in barra (`City.rci[0]`) usa `max(60, lavoro × 0,8)` al
 posto di `max(80, lavoro × 0,6)`.

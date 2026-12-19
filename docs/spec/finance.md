@@ -14,6 +14,14 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   del giorno e paga le uscite (`City.settleDay()`), entrambe §/giorno come le
   mostra il Budget; la proiezione di fine anno usa gli stessi numeri. Solo le
   uscite possono portare i fondi sotto zero.
+- **Budget dei servizi**: `k(knob) = 0,4 + knob/100 × 1,2` (0,4 al 0%, 1,0
+  al 50%, 1,6 al 100%) moltiplica costi **e copertura** di sanità (knob 6:
+  ospedale), istruzione (knob 7: scuole, college, università, biblioteche,
+  musei) e parchi e cultura (knob 8: parchi, piazze, teatri, stadi, zoo,
+  marina, parchi sportivi, parco giochi, fontana, stagno, cattedrale, torre
+  TV, ruota, piramide); la copertura resta limitata a 1 e al 50% i numeri
+  sono quelli di sempre. Polizia (knob 4) e vigili (knob 5) usano la loro
+  formula 0,5 + 0,5 × budget per raggio ed efficacia; sotto il 20% sciopero.
 - **Acquisti**: ogni opera controlla i fondi prima di applicarsi (strade,
   zone, cavi, tubi, binario metro, paesaggio, zona speciale, de-zone, ruspa,
   edifici e progetti dell'architetto); il costo si scala subito dopo ogni
@@ -47,6 +55,7 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Tesoro giornaliero | `City.settleDay()`: `funds += income − expenses` a ogni giorno simulato (valori §/giorno); il ciclo di `CityGame` lo chiama dopo `simulate` |
 | Acquisti | costo scalato a ogni opera riuscita in `City.apply`; ogni ramo di `applySingle`/`editTerrain` rifiuta con «Insufficient funds (N)» se `funds < costo` |
 | Costo vivo (anteprima) | `City.opCost(op, roadSet)` e `City.opsCost(ops)`: stesso costo di `apply` (0 se l'opera non cambia il tile o non è valida); il trascinamento mostra «N tile · § costo» o «Not enough funds · need § M more» |
+| Budget dei servizi | `coverageOf(key)` = `min(1, zoneCoverageOf(key) × k(knob))` per sanità (6), istruzione (7) e parchi e cultura (8); polizia e vigili restano `0,5 + 0,5 × budget` |
 | Spese di servizio | `costo × (0,4 + knob/100 × 1,2)` (polizia 55, vigili 55, ospedale 160, scuola 90, università 300, parco 12) |
 | Manutenzione | centrali e rete elettrica `0,04 × capacità`, acqua `0,12 × capacità`, popolazione `0,02 × abitanti × knob Welfare`, università `0,02 × tasse × knob`, rifiuti/trasporti/porto/aeroporto dal catalogo |
 | Sussidi | quota domanda: edilizia 0,25, commercio 0,25, industria 0,35 (knob 10–12) |
@@ -103,6 +112,8 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 `tests/engine.test.ts`: «tesoro: ogni giorno aggiunge entrate − uscite del
 bilancio» (due giorni di `settleDay()` sommano il bilancio intero, non 1/24) e
 «tesoro: senza impianti le uscite base superano le entrate e il tesoro scende»;
+«budget: sanità, istruzione e parchi al 100% danno più copertura, allo 0% meno»
+e «budget: al 50% la copertura resta quella di prima»;
 «fondi: le strade costano solo se il tesoro basta (mai sotto zero)», «fondi: le
 zone si posano solo con i fondi necessari», «fondi: cavo e tubo si pagano a
 tile e si fermano quando il tesoro è corto», «fondi: il paesaggio (alzare,

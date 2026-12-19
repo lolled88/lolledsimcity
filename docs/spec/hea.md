@@ -21,6 +21,11 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
   università, biblioteche, musei, parchi e parco giochi; **forza lavoro**
   qualificata e **attrattiva** della città (`desirability`) da valore del
   terreno, aura, inquinamento, criminalità, istruzione, rifiuti e servizi.
+- **Budget dei dipartimenti**: la manutenzione di sanità (knob 6), istruzione
+  (knob 7: scuole, college, università, biblioteche, musei) e parchi e cultura
+  (knob 8) moltiplica anche la loro copertura con `k = 0,4 + knob/100 × 1,2`
+  (0,4 al 0%, 1,0 al 50%, 1,6 al 100%, copertura limitata a 1): al 50% i
+  numeri non cambiano.
 - **Regali dei Sims**: con l'aura del quartiere almeno 60 e senza altri
   dialoghi aperti, ogni 600 giorni i cittadini offrono un regalo (dialogo
   `gift_cash`, 10.000 §).
@@ -41,8 +46,8 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
 | Playground / Zoo / Sports Park | 400 § / 8, raggio 16; 9.000 § / 240, raggio 56, posti 160, capacità 1.200; 3.500 § / 90, raggio 40, posti 50, capacità 600 |
 | Marina | taglia 2, 5.000 § / 120, energia −10, acqua −8, raggio 36, posti 60, capacità 200 (vuole acqua accanto) |
 | Cultura | stadio 0,5 + museo 0,4 + teatro 0,35 + biblioteca 0,3 + cattedrale 0,3 + piazza 0,25 + torre TV 0,2 + zoo 0,3 + parco sportivo 0,22 + parco giochi 0,08 (per copertura) |
-| Salute | `0,35 + copertura ospedale × 0,6` |
-| Istruzione | `0,25 + scuola × 0,45 + college × 0,3 + università × 0,3 + biblioteca × 0,22 + museo × 0,22` |
+| Salute | `0,35 + copertura ospedale × 0,6` (copertura × k(6), knob 6) |
+| Istruzione | `0,25 + scuola × 0,45 + college × 0,3 + università × 0,3 + biblioteca × 0,22 + museo × 0,22` (coperture × k(7), knob 7) |
 | Criminalità | `0,6 − polizia × 0,5 − knob Polizia × 0,08 − carcere × 0,3 + business × 0,08` |
 | Vita media | `59 + (salute + copertura ospedale × 0,05 + eqAdult × 0,04) × 31` (tra 59 e 90 anni) |
 | EQ giovani | `scuola × 0,55 + biblioteca × 0,2 + parco giochi × 0,12 + (parco piccolo + grande) × 0,1 + istruzione × 0,25` |
@@ -58,6 +63,13 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
 
 ## Casi limite
 - Nessun servizio: salute 0,35, istruzione 0,25, criminalità 0,6.
+- Budget al 0%: sanità, istruzione e parchi coprono il 40% (istruzione 0,25
+  in una città con una scuola che copre metà delle zone: 33 invece di 46);
+  al 100% coprono fino a 1,6 volte, con il tetto di 1 (58 nella stessa
+  città); al 50% restano i valori di sempre.
+- Test motore: «budget: sanità, istruzione e parchi al 100% danno più
+  copertura, allo 0% meno» e «budget: al 50% la copertura resta quella di
+  prima».
 - Ospedale/scuola su tile occupati o su acqua: rifiutati dal catalogo.
 - Aura e clean: `clamp` tra 0 e 1 prima del ×100.
 - `approvalBias` della difficoltà: +6 (Easy), 0 (Normal), −6 (Hard).

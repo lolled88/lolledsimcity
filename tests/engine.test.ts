@@ -3276,6 +3276,58 @@ async function main() {
       beforeP - pc.funds === est, [est, got.cost, beforeP - pc.funds]);
   }
 
+  // punto 3 gameplay (terza tornata): budget dei servizi con efficacia
+  {
+    const bc = new City('regione-test', 21, 10);
+    const ba = findBuildable(bc, 30, 90);
+    for (let r = ba.r - 2; r < ba.r + 32; r++) for (let c = ba.c - 2; c < ba.c + 92; c++) {
+      bc.terrain.tiles[r * MAP_W + c] = T.GRASS;
+      bc.terrain.height[r * MAP_W + c] = 0.2;
+    }
+    bc.funds = 1000000;
+    const bOps: Op[] = [];
+    for (let dr = 0; dr < 3; dr++) for (let dc = 0; dc < 9; dc++) {
+      bOps.push({ type: 'zone', zone: 'r', row: ba.r + 4 + dr, col: ba.c + 10 + dc });
+      bOps.push({ type: 'zone', zone: 'r', row: ba.r + 4 + dr, col: ba.c + 70 + dc });
+    }
+    // scuola, ospedale e parco accanto al primo gruppo: coprono solo metà delle zone
+    bOps.push({ type: 'school', row: ba.r + 5, col: ba.c + 13 });
+    bOps.push({ type: 'hospital', row: ba.r + 8, col: ba.c + 13 });
+    bOps.push({ type: 'park', row: ba.r + 2, col: ba.c + 15 });
+    const bRes = bc.apply(bOps);
+    const covSchool = bc.zoneCoverageOf('school');
+    const snapBudget = () => ({
+      exp: bc.stats.expenses, edu: bc.stats.education, life: bc.stats.lifeExpectancy,
+      aura: bc.stats.aura, appr: bc.stats.approval, eqY: bc.stats.eqYoung, eqA: bc.stats.eqAdult,
+    });
+    bc.knobs[6] = 50; bc.knobs[7] = 50; bc.knobs[8] = 50;
+    bc.simulate([], []);
+    const mid = snapBudget();
+    // al 50% k = 1,0: la copertura resta quella di sempre (base + scuola × 0,45)
+    check('budget: al 50% la copertura resta quella di prima',
+      bRes.changed && covSchool > 0.2 && covSchool < 0.8 &&
+      BALANCE.finance.knobMin + 0.5 * BALANCE.finance.knobRange === 1 &&
+      mid.edu === Math.round((0.25 + covSchool * 0.45) * 100) &&
+      mid.life > 59 && mid.life < 90,
+      [covSchool, mid]);
+    bc.knobs[6] = 100; bc.knobs[7] = 100; bc.knobs[8] = 100;
+    bc.simulate([], []);
+    const hi = snapBudget();
+    bc.knobs[6] = 0; bc.knobs[7] = 0; bc.knobs[8] = 0;
+    bc.simulate([], []);
+    const lo = snapBudget();
+    check('budget: sanità, istruzione e parchi al 100% danno più copertura, allo 0% meno',
+      hi.edu > mid.edu && mid.edu > lo.edu &&
+      hi.life > mid.life && mid.life > lo.life &&
+      hi.aura > mid.aura && mid.aura > lo.aura &&
+      hi.eqY > mid.eqY && hi.eqA > mid.eqA && lo.eqY < mid.eqY && lo.eqA < mid.eqA &&
+      hi.appr > mid.appr && mid.appr > lo.appr &&
+      hi.exp > mid.exp && mid.exp > lo.exp &&
+      hi.edu === Math.round((0.25 + 0.45 * Math.min(1, covSchool * 1.6)) * 100) &&
+      lo.edu === Math.round((0.25 + 0.45 * covSchool * 0.4) * 100),
+      [mid, hi, lo, covSchool]);
+  }
+
 
   // ------------------------------------------- WP-05: pianificazione, servizi civici e HEA
   {

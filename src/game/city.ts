@@ -3495,7 +3495,24 @@ export class City {
     s.landValue = Math.round(landValue * 100);
 
     // --- servizi civici
-    const coverageOf = (key: Exclude<BuildingKey, ZoneType>) => this.zoneCoverageOf(key);
+    // il budget di ogni dipartimento moltiplica costo ed efficacia (cap. 86-92):
+    // k(knob) = 0,4 al 0%, 1,0 al 50%, 1,6 al 100%; al 50% i numeri restano
+    // quelli di sempre. Sanità knob 6, istruzione knob 7 (scuole, college,
+    // università, biblioteche, musei), parchi e cultura knob 8. Polizia e
+    // vigili restano con la loro formula (0,5 + 0,5 × budget, raggio e forza).
+    const k = (i: number) => fin.knobMin + this.knobs[i] / 100 * fin.knobRange;
+    const budgetMul = (knob: number) => Math.max(0, k(knob));
+    const budgetKnobOf: Partial<Record<Exclude<BuildingKey, ZoneType>, number>> = {
+      hospital: 6,
+      school: 7, college: 7, university: 7, library: 7, museum: 7,
+      park: 8, plaza: 8, theater: 8, stadium: 8, cathedral: 8, tv_tower: 8, ferris: 8, pyramid: 8,
+      small_park: 8, large_park: 8, fountain: 8, park_pond: 8, playground: 8, marina: 8, zoo: 8, sports_park: 8,
+    };
+    const coverageOf = (key: Exclude<BuildingKey, ZoneType>) => {
+      const base = this.zoneCoverageOf(key);
+      const knob = budgetKnobOf[key];
+      return knob === undefined ? base : Math.min(1, base * budgetMul(knob));
+    };
     const cov = th.coverage;
     // polizia (WP-07): distretti con raggio ed efficacia dal budget (knob 4) e
     // sovrapposizione additiva; i vigili del fuoco usano il budget knob 5
@@ -3588,7 +3605,6 @@ export class City {
     const dealBusiness = fin.businessDealDaily * this.business;
     // prestiti: la rata si paga ogni 4 giorni (un mese)
     const loanDue = this.generated % 4 === 3 ? this.payLoansMonthly() : 0;
-    const k = (i: number) => fin.knobMin + this.knobs[i] / 100 * fin.knobRange;
     const count = (key: Exclude<BuildingKey, ZoneType>) => buildings2.filter((b) => b.key === key).length;
     const fixedExpenses: Record<string, true> = {
       police: true, fire: true, hospital: true, school: true, university: true, park: true,
