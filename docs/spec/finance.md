@@ -40,7 +40,10 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   (rata / 0,25).
 - **Ordinanze** (knob 13..31): ogni regolamento ha un costo e un eventuale
   incasso giornaliero; la percentuale si regola da 0 a 100% e a fine anno il
-  Budget mostra il costo annuo.
+  Budget mostra il costo e l'incasso annui sull'anno di gioco di 48 giorni
+  (12 mesi × 4 giorni, `GAME_DAYS_PER_YEAR` in `balance.ts`), non su 365
+  giorni: `ordinanceYearly(giornaliero, pct) = arrotonda(giornaliero × pct/100
+  × 48)`.
 - **Business deals** (casinò, prigione): ogni accordo attivo porta uno
   stipendio giornaliero.
 - **Accordi con i vicini** (cap. 25): vendita o acquisto di energia, acqua e
@@ -74,7 +77,7 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Prestiti | 1.000–50.000 §, tasso 6% annuo, 120 mesi, rata ≤ 25% dei ricavi (entrate §/giorno, anche a città nuova con reddito 0), massimo 3 prestiti; rata ogni 4 giorni (un mese); il rifiuto dice il reddito necessario (`rata / 0,25`) |
 | Proiezione di fine anno | `(entrate − uscite) × 4 giorni al mese × (12 − mese)` |
 | Business deals | `40 §/giorno × business` (casinò e prigione) |
-| Ordinanze | 19 voci (knob 13..31): costo e incasso giornalieri al 100%; es. Pubblicità turistica 35/15, Leggi telecomunicazioni 15/12, Rifiuti 28, Ambiente 18 (knob 23), Iniziative verdi 25 (knob 28) |
+| Ordinanze | 19 voci (knob 13..31): costo e incasso giornalieri al 100%, mostrati nel Budget come annui sull'anno di gioco (`ordinanceYearly`: giornaliero × 48 giorni); es. Pubblicità turistica 35/15, Leggi telecomunicazioni 15/12, Rifiuti 28 (1.344 §/anno), Ambiente 18 (knob 23), Iniziative verdi 25 (knob 28) |
 | Budget ottimale (marcatore) | 50% per ogni dipartimento (polizia, vigili, sanità, istruzione, parchi, trasporti, utility) |
 
 ## Casi limite
@@ -115,7 +118,9 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   `repayLoan` restituisce false; la rata mensile entra nelle uscite del giorno
   in cui `generated % 4 === 3`, il capitale cala di rata − interessi e a fine
   durata il prestito esce.
-- Ordinanze a 0%: costo e incasso zero; a 100%: costo e incasso pieni.
+- Ordinanze a 0%: costo e incasso zero; a 100%: costo e incasso pieni; il
+  valore annuo del Budget è sempre il giornaliero × 48 giorni di gioco (es.
+  Rifiuti 28 §/giorno = 1.344 §/anno, non 10.220 §).
 - Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
@@ -139,7 +144,9 @@ contratto lo rinnova», «accordi: comprare acqua aggiunge capacità e costa»,
 «accordi: alla scadenza il contratto si chiude con avviso», «accordi: annullare
 un contratto applica la penale», «accordi: massimo 6 contratti attivi», «accordi:
 i contratti restano nel salvataggio», «auto budget: il bilancio si apre solo se i
-fondi sono negativi», test su `ROAD_INFO`/`BALANCE` e sul catalogo.
+fondi sono negativi», «ordinanze: costo annuo = giornaliero × 48 giorni di
+gioco» (28 §/giorno → 1.344 §/anno, 50% → 672 §, ticket 15 → 720 §, 35 →
+1.680 §, mai × 365), test su `ROAD_INFO`/`BALANCE` e sul catalogo.
 In WP-09: «vicini: energia con linea elettrica, acqua con tubo, rifiuti con
 strada; senza collegamento niente contratto», «vicini: porto o aeroporto
 attivo, la strada al confine collega tutte le risorse», «termini degli accordi:

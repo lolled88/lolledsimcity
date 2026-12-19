@@ -72,7 +72,8 @@ pp. 63-65; View Data pp. 65-67.
   (50%): ogni budget (3..8) moltiplica costo ed efficacia (40% al 0%, 100% al
   50%, 160% al 100%; polizia e vigili regolano raggio e forza, sotto il 20%
   sciopero), come dice la nota del pannello, e le **19 ordinanze** (knob
-  13..31) con il costo annuo;
+  13..31) con il costo e l'incasso annui dell'anno di gioco (48 giorni, 12
+  mesi × 4, `ordinanceYearly`), non su 365 giorni;
   pannelli City data, Structures & costs, Advisors, News, Help, Scenario,
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
   `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
@@ -335,7 +336,8 @@ e «minimappa: colori del terreno (acqua, roccia, sabbia, bosco, prato)».
 In WP-04 si aggiungono le verifiche di rendering degli impianti nuovi (4 sprite),
 della discarica disegnata nella scena e dell'alone dorato delle linee
 elettriche nella vista sotterranea; il pannello Budget è verificato da tipi,
-lint e test del motore su prestiti, ordinanze e proiezione di fine anno.
+lint e test del motore su prestiti, ordinanze (costo annuo = giornaliero × 48
+giorni di gioco) e proiezione di fine anno.
 In WP-06 si aggiungono 8 test nel motore: «mappe dati: 15 mappe 64×64 (anche
 criminalità, densità, corrente, infiammabilità, acqua e zone) senza NaN»,
 «mappa acqua: il trattamento acque abbassa i valori», «query: zona (capacità,

@@ -334,9 +334,22 @@ const BUILDINGS_BALANCE: Record<BuildingBalanceKey, StructureBalance> = {
   ...PLANTS, ...SERVICES, ...UTILITIES, ...TRANSPORT_BUILDINGS,
 };
 
+/** Giorni di un anno di gioco: 12 mesi di 4 giorni (come DAYS_PER_MONTH). */
+export const GAME_DAYS_PER_YEAR = 48;
+
+/**
+ * Importo annuo di un'ordinanza nell'anno di gioco: giornaliero × percentuale
+ * × 48 giorni (12 mesi × 4 giorni). Il Budget mostra così il costo e l'incasso
+ * dell'anno di gioco, non di 365 giorni.
+ */
+export function ordinanceYearly(daily: number, pct: number): number {
+  return Math.round(daily * (pct / 100) * GAME_DAYS_PER_YEAR);
+}
+
 /**
  * Ordinanze (pp. 359-362, knob 13..31): costo e incasso giornalieri al 100%.
- * Nel Budget si mostra il costo annuo (× 365 × percentuale del regolamento).
+ * Nel Budget si mostra il costo annuo nell'anno di gioco (× 48 × percentuale
+ * del regolamento, `ordinanceYearly`).
  */
 const ORDINANCES: Record<number, { cost: number; income: number }> = {
   13: { cost: 15, income: 0 },  // Pollution Regulation

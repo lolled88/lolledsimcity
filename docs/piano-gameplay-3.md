@@ -313,15 +313,17 @@ problemi di economia, regole e feedback qui sotto.
 - **Schede**: `scenario-script.md` (tabella dei 17 target, casi limite,
   test), `sc3000-analysis.md` (revisione 50).
 
-### 8. Ordinanze: costo annuo nell'anno di gioco — ⬜
+### 8. Ordinanze: costo annuo nell'anno di gioco — ✅ Fatto
 
 - **Errore**: × 365 invece di × 48 (problema 8).
-- **Correzione**: costo e incasso annui = giornaliero × 48 (12 mesi × 4
-  giorni), in una funzione pura (es. `ordinanceYearly(cost, pct)` in
-  `balance.ts` o `city.ts`) usata dal Budget; scheda `finance.md` aggiornata.
+- **Correzione**: `GAME_DAYS_PER_YEAR = 48` e `ordinanceYearly(giornaliero, pct)`
+  in `balance.ts` (12 mesi × 4 giorni); il Budget di `CityGame.tsx` usa
+  `ordinanceYearly(o?.cost ?? 0, pct)` e `ordinanceYearly(o?.income ?? 0, pct)`
+  al posto di × 365.
 - **Verifica**: sonda — ordinanza Rifiuti al 100%: 28 §/giorno = 1.344 §/anno
-  di gioco (non 10.220 §).
-- **Test**: «ordinanze: costo annuo = giornaliero × 48 giorni di gioco».
+  di gioco (non 10.220 §); al 50% 672 §; ticket 15 → 720 §; 35 → 1.680 §.
+- **Test**: «ordinanze: costo annuo = giornaliero × 48 giorni di gioco»
+  (verifica anche `GAME_DAYS_PER_YEAR === 12 × DAYS_PER_MONTH`).
 - **Schede**: `finance.md`, `ui.md`.
 
 ### 9. Piccole correzioni e testi — ⬜
@@ -362,7 +364,7 @@ scenari, prestiti, budget, chiamate invariate).
 5. Prestiti: rata entro il 25% dei ricavi — ✅ Fatto
 6. Petizione e Impact Analysis coerenti con il motore — ✅ Fatto
 7. Scenari: niente vittorie al primo giorno — ✅ Fatto
-8. Ordinanze: costo annuo nell'anno di gioco.
+8. Ordinanze: costo annuo nell'anno di gioco — ✅ Fatto
 9. Piccole correzioni e testi.
 
 ## Criteri di accettazione

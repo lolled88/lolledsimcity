@@ -13,7 +13,7 @@ import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/b
 import { MAP_H, MAP_W } from '@/game/constants';
 import {
   BALANCE, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS, MAYOR_MAX, YEAR_MAX, YEAR_MIN,
-  inventedBy, nextInvention, parseCityOptions,
+  inventedBy, nextInvention, ordinanceYearly, parseCityOptions,
 } from '@/game/balance';
 import {
   ZOOM_MAX_PREF, ZOOM_MIN_PREF, getPrefs, resetPrefs, savePrefs, type Prefs,
@@ -3240,8 +3240,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       {Array.from({ length: KNOB_NAMES.length - 13 }, (_, j) => 13 + j).map((i) => {
                         const o = BALANCE.finance.ordinances[i];
                         const pct = Math.round(city.knobs[i] ?? 0);
-                        const annual = Math.round((o?.cost ?? 0) * (pct / 100) * 365);
-                        const yearly = Math.round((o?.income ?? 0) * (pct / 100) * 365);
+                        // costo e incasso dell'anno di gioco (48 giorni, non 365)
+                        const annual = ordinanceYearly(o?.cost ?? 0, pct);
+                        const yearly = ordinanceYearly(o?.income ?? 0, pct);
                         return knobRow(i, KNOB_NAMES[i][0], {
                           suffix: annual > 0 ? `−${annual.toLocaleString('en-US')} §/yr${yearly > 0 ? ` +${yearly.toLocaleString('en-US')} §/yr` : ''}` : '',
                         });

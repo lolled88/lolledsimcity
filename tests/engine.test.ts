@@ -6,8 +6,8 @@ import {
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import {
   BALANCE, DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOKS, LOOK_ORDER,
-  MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventedBy, inventionYear,
-  lookOf, nextInvention, parseCityOptions,
+  GAME_DAYS_PER_YEAR, MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventedBy, inventionYear,
+  lookOf, nextInvention, ordinanceYearly, parseCityOptions,
 } from '../src/game/balance';
 import { DEFAULT_PREFS, PREFS_KEY, ZOOM_MAX_PREF, ZOOM_MIN_PREF, cleanPrefs, getPrefs, resetPrefs, savePrefs, setPrefsStore } from '../src/game/prefs';
 import {
@@ -45,7 +45,7 @@ import { STARTER_TOWNS, starterTownFor } from '../src/game/starterTowns';
 import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf, type CityState } from '../src/game/persist';
-import { SCENARIOS, cleanScenarioDef, scenarioById, scenarioHasScript, scenarioProgress } from '../src/game/scenarios';
+import { DAYS_PER_MONTH, SCENARIOS, cleanScenarioDef, scenarioById, scenarioHasScript, scenarioProgress } from '../src/game/scenarios';
 import {
   DATA_SOURCE_KEYS, SCRIPT_LIMITS, SCRIPT_TEMPLATES, appendOp, describeScript, emptyScript, removeOpAt,
   scriptDialogs, scriptGoals, scriptRanks, scriptTickers, scriptVariables, validateScenarioScript,
@@ -5942,6 +5942,20 @@ async function main() {
       gh.d1 === 'active' && gh.status === 'won' && fa.d1 === 'active' && fa.status === 'won' &&
       fa.day >= 92 && fa.day <= 95,
       [lr, sch7, gh, fa]);
+  }
+
+  // punto 8 gameplay (terza tornata): costo annuo delle ordinanze nell'anno di gioco
+  {
+    const waste = BALANCE.finance.ordinances[18];
+    const tourism = BALANCE.finance.ordinances[19];
+    check('ordinanze: costo annuo = giornaliero × 48 giorni di gioco',
+      GAME_DAYS_PER_YEAR === 48 && GAME_DAYS_PER_YEAR === 12 * DAYS_PER_MONTH &&
+      !!waste && !!tourism && waste.cost === 28 && tourism.cost === 35 && tourism.income === 15 &&
+      ordinanceYearly(waste.cost, 100) === 1344 && ordinanceYearly(waste.cost, 50) === 672 &&
+      ordinanceYearly(waste.cost, 0) === 0 && ordinanceYearly(tourism.income, 100) === 720 &&
+      ordinanceYearly(tourism.cost, 100) === 1680 && ordinanceYearly(0, 100) === 0 &&
+      ordinanceYearly(waste.cost, 100) !== Math.round(waste.cost * 365),
+      [GAME_DAYS_PER_YEAR, ordinanceYearly(waste.cost, 100), ordinanceYearly(tourism.income, 100)]);
   }
 
   if (failures) {
