@@ -747,7 +747,6 @@ export class City {
    */
   impactAnalysis(dialog: DialogKind): ImpactLine[] {
     const s = this.stats;
-    const pop = s.population;
     const line = (role: string, metric: string, before: number, after: number, unit: string, text: string): ImpactLine => {
       const b = Math.round(before);
       const a = Math.round(after);
@@ -764,15 +763,20 @@ export class City {
     const pollution = (d: number, text: string) => line('Environment', 'Pollution', s.pollution, Math.max(0, Math.min(100, s.pollution + d)), '%', text);
     const traffic = (d: number, text: string) => line('Transport', 'Traffic', s.traffic, Math.max(0, Math.min(100, s.traffic + d)), '%', text);
     if (dialog === 'petition') {
-      // taglio delle tasse residenziali del 20%: meno incassi, più approvazione e valore
-      const taxCut = Math.max(1, Math.round(s.income * 0.2 * (pop > 0 ? 0.45 : 0.1)));
+      // effetti veri del motore: taglio delle tasse residenziali di 20 punti
+      // (meno incassi per la quota residenziale), +4 di approvazione subito
+      // dopo la risposta, +1 di valore del terreno dall'aliquota più bassa
+      // (quota 0,05); il giorno dopo la formula delle tasse aggiunge altri 3
+      // punti di approvazione. Traffico, inquinamento e criminalità non cambiano.
+      const lv = s.landValue / 100;
+      const taxCut = Math.max(1, Math.round(s.population * 0.55 * 0.2 * 2 * (0.8 + lv * 0.5)));
       return [
-        income(-taxCut, 'Residential taxes cut by 20%: the treasury takes in less each day.'),
-        traffic(1, 'Lower taxes keep commuters in town: a little more traffic.'),
-        pollution(1, 'More building activity can add a little smog.'),
-        landValue(3, 'Citizens like lower taxes: land value rises.'),
-        crime(-1, 'A happier city is quieter at night.'),
-        approval(4, 'Citizens thank the mayor with more approval.'),
+        income(-taxCut, 'Residential taxes cut by 20 points: the treasury takes in less each day.'),
+        same('Transport', 'Traffic', s.traffic, '%'),
+        same('Environment', 'Pollution', s.pollution, '%'),
+        landValue(1, 'Lower taxes lift the land value a little (tax share 0.05).'),
+        same('Safety', 'Crime', s.crime, '%'),
+        approval(4, 'Citizens thank the mayor with 4 more approval points.'),
         same('Utilities', 'Power', s.powered, '%'),
       ];
     }
@@ -798,7 +802,8 @@ export class City {
     if (dialog === 'police_strike') return [income(-Math.max(4, Math.round(s.income * 0.025)), 'Raising the police budget costs more each day.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Safer streets protect land value.'), crime(-4, 'Police back on duty: crime drops.'), approval(1, 'Citizens feel safer.'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog === 'fire_strike') return [income(-Math.max(4, Math.round(s.income * 0.025)), 'Raising the fire budget costs more each day.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Fire cover protects land value.'), line('Safety', 'Fires', s.fires, Math.max(0, s.fires - 2), 'tiles', 'Firefighters back on duty put fires out faster.'), approval(1, 'Citizens feel safer.'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog === 'deal_expired') return [income(-6, 'A trade contract has ended: part of the income stops.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
-    if (dialog === 'advice') return [income(-4, 'Lower residential taxes mean less income.'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), landValue(1, 'Fair taxes keep land value steady.'), same('Safety', 'Crime', s.crime, '%'), approval(3, 'Citizens appreciate the tax cut.'), same('Utilities', 'Power', s.powered, '%')];
+    // l'advisor consiglia soltanto: rispondere non cambia nulla nel motore
+    if (dialog === 'advice') return [same('Finance', 'Income', s.income, '§/day'), same('Transport', 'Traffic', s.traffic, '%'), same('Environment', 'Pollution', s.pollution, '%'), same('Planning', 'Land value', s.landValue, '%'), same('Safety', 'Crime', s.crime, '%'), same('Health & Education', 'Approval', s.approval, '%'), same('Utilities', 'Power', s.powered, '%')];
     if (dialog.startsWith('disaster_')) return [
       line('Finance', 'Funds', this.funds, this.funds - (dialog === 'disaster_meltdown' || dialog === 'disaster_ufo' || dialog === 'disaster_tornado' ? 1500 : 0), '§', 'Repairs and damages cost money.'),
       same('Transport', 'Traffic', s.traffic, '%'),
@@ -2294,7 +2299,10 @@ export class City {
       this.funds += 1200;
       this.dealsSince = this.generated;
     } else if (kind === 'petition') {
+      // il taglio dell'aliquota residenziale di 20 punti e i 4 punti di
+      // approvazione promessi dal dialogo e dall'Impact Analysis
       this.knobs[0] = Math.max(0, this.knobs[0] - 20);
+      this.stats.approval = Math.min(100, this.stats.approval + 4);
       dirtyAdjust = true;
     }
     if (dirtyAdjust) this.stats.approval = Math.max(0, Math.min(100, this.stats.approval));

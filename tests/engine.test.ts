@@ -4561,6 +4561,10 @@ async function main() {
     const newsIa = ia.impactAnalysis('news');
     const petFin = pet.find((l) => l.role === 'Finance');
     const petApp = pet.find((l) => l.role === 'Health & Education');
+    const petLv = pet.find((l) => l.metric === 'Land value');
+    const petTr = pet.find((l) => l.metric === 'Traffic');
+    const petCrime = pet.find((l) => l.metric === 'Crime');
+    const advIa = ia.impactAnalysis('advice');
     const offFin = off.find((l) => l.role === 'Finance');
     const garEnv = gar.find((l) => l.role === 'Environment');
     const apprBefore = ia.stats.approval;
@@ -4576,7 +4580,10 @@ async function main() {
     const rwPet = rw.find((r) => r.id === 'petition');
     check('Impact Analysis, Dismiss Petitioner e Rewards & Opportunities',
       pet.length === 7 && !!petFin && petFin.delta < 0 && petFin.metric === 'Income' &&
-      !!petApp && petApp.delta === 4 && !!offFin && offFin.delta === 5000 && offFin.metric === 'Funds' &&
+      !!petApp && petApp.delta === 4 && !!petLv && petLv.delta === 1 &&
+      !!petTr && petTr.delta === 0 && !!petCrime && petCrime.delta === 0 &&
+      advIa.length === 7 && advIa.every((l) => l.delta === 0) &&
+      !!offFin && offFin.delta === 5000 && offFin.metric === 'Funds' &&
       !!garEnv && garEnv.delta === 2 && newsIa.every((l) => l.delta === 0) &&
       dism && !dism2 && !ia.dialogs.includes('petition') && ia.dialogs.includes('offer') && ia.stats.approval === apprBefore &&
       rw.length === 9 && !!rwOffer && rwOffer.available && rwOffer.pending &&
@@ -4584,6 +4591,42 @@ async function main() {
       !!rwArco && rwArco.available && !!rwCasino && rwCasino.available && !!rwPrison && !rwPrison.available &&
       !!rwPet && rwPet.available && !rwPet.pending,
       [petFin, petApp, offFin, garEnv, dism, dism2, rwOffer, rwCash, rwGarbage, rwArco, rwCasino, rwPrison, rwPet]);
+
+    // petizione: accettare dà +4 di approvazione subito e taglia le tasse; rifiutare costa −4
+    const town = () => {
+      const c = new City('regione-test', 29, 16);
+      c.applyStarterTown('grid');
+      for (let d = 0; d < 40; d++) { c.simulate([], []); c.settleDay(); }
+      return c;
+    };
+    const pA = town();
+    const pB = town();
+    pA.stats.approval = 40; pB.stats.approval = 40;
+    const taxBefore = pB.knobs[0];
+    pB.dialogs.push('petition');
+    pB.resolveDialog('petition', true);
+    const apprNow = pB.stats.approval;
+    const taxNow = pB.knobs[0];
+    pA.simulate([], []); pB.simulate([], []);
+    check('petizione: accettare dà +4 di approvazione e taglia le tasse; rifiutare costa −4',
+      apprNow === 44 && taxNow === taxBefore - 20 && pB.dialogs.length === 0 &&
+      pB.stats.approval === pA.stats.approval + 3 &&
+      pB.stats.landValue === pA.stats.landValue + 1 &&
+      pB.stats.traffic === pA.stats.traffic && pB.stats.pollution === pA.stats.pollution &&
+      pB.stats.crime === pA.stats.crime,
+      [apprNow, taxNow, pA.stats.approval, pB.stats.approval, pA.stats.landValue, pB.stats.landValue]);
+    const pNo = new City('regione-test', 29, 18);
+    pNo.dialogs.push('petition');
+    const apprNo0 = pNo.stats.approval;
+    pNo.resolveDialog('petition', false);
+    const pMax = new City('regione-test', 29, 19);
+    pMax.stats.approval = 98;
+    pMax.dialogs.push('petition');
+    pMax.resolveDialog('petition', true);
+    check('petizione: rifiutare costa 4 punti e l\'approvazione non supera 100',
+      apprNo0 === 60 && pNo.stats.approval === 56 && pNo.knobs[0] === 50 &&
+      pNo.dialogs.length === 0 && pMax.stats.approval === 100,
+      [apprNo0, pNo.stats.approval, pNo.knobs[0], pMax.stats.approval]);
 
     // regalo della Fondazione (City Arch): si accetta, si posa dove si vuole e i messaggi finiscono
     const arc = new City('regione-test', 29, 4);

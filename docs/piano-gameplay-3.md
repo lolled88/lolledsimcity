@@ -256,23 +256,30 @@ problemi di economia, regole e feedback qui sotto.
 - **Schede**: `finance.md` (regola, numeri, casi limite, test),
   `sc3000-analysis.md` (revisione 48).
 
-### 6. Petizione e Impact Analysis coerenti con il motore — ⬜
+### 6. Petizione e Impact Analysis coerenti con il motore — ✅
 
 - **Errore**: effetti promessi e non dati (problema 6).
 - **Correzione**: `resolveDialog('petition', true)` taglia l'aliquota
-  residenziale di 20 punti **e** dà approvazione +4 (come dicono dialogo e
-  Impact Analysis); `impactAnalysis` per la petizione riporta solo effetti
-  veri (reddito, approvazione +4, valore del terreno dall'aliquota: +1),
-  toglie traffico/inquinamento/criminalità inventati; `advice` dichiara «nessun
-  effetto diretto» (consiglia e basta).
-- **Verifica**: sonda a coppie — con la petizione accettata approvazione +4
-  subito dopo la risposta (e +3 il giorno dopo per l'aliquota più bassa),
-  valore +1, traffico/inquinamento/criminalità invariati, come il pannello.
-- **Test**: aggiornare «Impact Analysis, Dismiss Petitioner e Rewards &
-  Opportunities» (petizione: approvazione +4 e valore +1, niente righe
-  inventate); nuovo «petizione: accettare dà +4 di approvazione e taglia le
-  tasse; rifiutare costa −4».
-- **Schede**: `neighbors.md`, `ui.md`.
+  residenziale di 20 punti **e** dà approvazione +4 (limitata a 100), come
+  dicono dialogo e Impact Analysis; `impactAnalysis` per la petizione riporta
+  solo effetti veri: reddito perso `pop × 0,55 × 0,2 × 2 × (0,8 + valore ×
+  0,5)`, approvazione +4, valore +1 (quota 0,05 delle tasse), traffico,
+  inquinamento e criminalità a 0; `advice` ha 7 righe con Δ 0 (consiglia e
+  basta).
+- **Verifica**: sonda a coppie su due città uguali (Town grid, 40 giorni) —
+  con la petizione accettata approvazione 40 → 44 subito dopo la risposta e
+  37 contro 34 il giorno dopo (+3 dall'aliquota 50 → 30), valore 67 contro 66
+  (+1), traffico 100, inquinamento 21 e criminalità 56 uguali; rifiutare 60 →
+  56 con l'aliquota ferma a 50; Impact Analysis della petizione: reddito
+  −1.344 §/giorno, approvazione +4, valore +1, resto 0; `advice`: tutto 0.
+- **Test**: 499 test motore — «Impact Analysis, Dismiss Petitioner e Rewards
+  & Opportunities» aggiornato (petizione: approvazione +4, valore +1, traffico
+  e criminalità 0; `advice` con Δ 0) e nuovi «petizione: accettare dà +4 di
+  approvazione e taglia le tasse; rifiutare costa −4» e «petizione: rifiutare
+  costa 4 punti e l'approvazione non supera 100».
+- **Schede**: `neighbors.md` (regola, tabella, casi limite, test), `ui.md`
+  (Impact Analysis con soli effetti veri), `sc3000-analysis.md` (revisione
+  49).
 
 ### 7. Scenari: niente vittorie al primo giorno — ⬜
 
@@ -341,7 +348,7 @@ scenari, prestiti, budget, chiamate invariate).
 3. Budget dei servizi: efficacia legata al budget — ✅ Fatto
 4. Regalo del reattore a fusione: posa scelta e una volta sola — ✅ Fatto
 5. Prestiti: rata entro il 25% dei ricavi — ✅ Fatto
-6. Petizione e Impact Analysis coerenti con il motore.
+6. Petizione e Impact Analysis coerenti con il motore — ✅ Fatto
 7. Scenari: niente vittorie al primo giorno.
 8. Ordinanze: costo annuo nell'anno di gioco.
 9. Piccole correzioni e testi.

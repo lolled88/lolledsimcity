@@ -14,8 +14,13 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
   **Briefings** (testo dell'advisor con i numeri chiave) e **Ordinances**
   (i regolamenti del ruolo, regolabili a passi del 10%).
 - **Petitioners**: la petizione dei cittadini si accetta, si rifiuta o si
-  **dismiss** (senza risposta e senza effetti); l'**Impact Analysis** mostra
-  per i 7 advisor il valore prima e dopo (Δ e testo).
+  **dismiss** (senza risposta e senza effetti). Accettare taglia le aliquote
+  residenziali di 20 punti e dà **+4 di approvazione** subito (il giorno dopo
+  la formula delle tasse ne aggiunge 3); rifiutare costa −4 di approvazione.
+  L'**Impact Analysis** mostra per i 7 advisor il valore prima e dopo (Δ e
+  testo) con soli effetti veri: la petizione riporta reddito negativo,
+  approvazione +4 e valore +1, il resto invariato; l'advisor `advice` ha
+  tutte le righe a 0 (consiglia e basta).
 - **Rewards & Opportunities**: premi e proposte della città (regali,
   donazione dei cittadini, offerta regionale, casinò, carcere, petizione,
   emergenza rifiuti, rinegoziazione) con stato **Available** / **Waiting** /
@@ -56,6 +61,7 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
 | Aggiornamento | ogni 30 giorni; `refreshIn` da 30 a 1 |
 | Rewards | 9 voci: City Arch (>3000 abitanti, una volta sola: rifiutato non torna, accettato si posa dove si vuole), Reactor (>4000, una volta sola: 60.000 § per i lavori e si posa dove si vuole, gratis), donazione (aura ≥ 60), offerta regionale (dopo 30 giorni), casinò (>2500), carcere (>6000), petizione (tasse > 62%), rifiuti (>70%), rinegoziazione |
 | Impact Analysis | 7 advisor (Finance, Transport, Environment, Planning, Safety, Health & Education, Utilities) con valore prima/dopo, Δ e testo |
+| Petizione | accettare: aliquota residenziale −20 punti, approvazione +4 subito (+3 il giorno dopo dalla formula), valore +1 (quota 0,05); rifiutare: approvazione −4; Dismiss: nessun effetto; reddito perso `pop × 0,55 × 0,2 × 2 × (0,8 + valore × 0,5)` (es. 3.500 abitanti, valore 0,5: −1.344 §/giorno) |
 | Ticker | voce breve dell'advisor più urgente (arancione, priorità 1) |
 
 ## Casi limite
@@ -81,6 +87,10 @@ Environmental garbage deals pp. 102-105; Utilities neighbor deals pp. 114-120.
   (`placeFusionGift`, lotto 4×4 libero; `fusionPending()` è vero finché non è
   costruito); rifiutato non torna più.
 - Impact Analysis di un dialogo neutro (notizie): 7 righe con Δ 0.
+- Petizione: l'approvazione non supera 100 (98 + 4 = 100); dopo la risposta
+  la formula delle tasse dà +3 di approvazione (34 → 37) e +1 di valore (66 →
+  67), con traffico, inquinamento e criminalità invariati; rifiutare dà 60 → 56
+  con l'aliquota che resta 50.
 - Ticker: senza problemi aperti resta il titolo di riserva; con problemi
   l'advisor più urgente (corrente, acqua, traffico, inquinamento, rifiuti,
   acqua sporca, criminalità, istruzione, valore, fondi, approvazione).
@@ -91,7 +101,11 @@ rifiuti con strada; senza collegamento niente contratto», «vicini: porto o
 aeroporto attivo, la strada al confine collega tutte le risorse», «termini
 degli accordi: si vende l'eccedenza, si compra la carenza, il vicino bisognoso
 alza quantità e prezzo», «Impact Analysis, Dismiss Petitioner e Rewards &
-Opportunities», «ticker: voce breve dell'advisor più urgente e notizia di
-riserva»; più i test esistenti degli accordi (ora con i collegamenti).
+Opportunities» (petizione: approvazione +4, valore +1, traffico e criminalità
+0; `advice` con Δ 0), «petizione: accettare dà +4 di approvazione e taglia le
+tasse; rifiutare costa −4», «petizione: rifiutare costa 4 punti e
+l'approvazione non supera 100», «ticker: voce breve dell'advisor più urgente
+e notizia di riserva»; più i test esistenti degli accordi (ora con i
+collegamenti).
 `tests/e2e.mjs`: «vicini e accordi: deal via API con collegamento presente o
 assente».

@@ -183,8 +183,11 @@ pp. 63-65; View Data pp. 65-67.
 - **Dialogo con Impact Analysis e Dismiss** (WP-09): nel dialogo il pulsante
   **📊 Impact Analysis** apre le 7 stime `Advisor · voce prima → dopo (Δ)` con
   il testo; per la petizione c'è anche **Dismiss** (chiude senza rispondere,
-  senza effetti); il ticker mostra una voce breve dell'advisor più urgente
-  quando non ci sono notizie.
+  senza effetti). Le righe dicono solo effetti che il motore fa davvero: la
+  petizione dà +4 di approvazione e taglia le aliquote residenziali di 20
+  punti (valore +1, traffico/inquinamento/criminalità invariati); l'advisor
+  `advice` ha tutte le righe a 0 (consiglia soltanto); il ticker mostra una
+  voce breve dell'advisor più urgente quando non ci sono notizie.
 - **Rewards & opportunities** (WP-09): pulsante **🏆 Rewards & opportunities**
   in City data; la finestra elenca i 9 premi/proposte con stato **Waiting**
   (in attesa), **Available** (condizioni soddisfatte) o **Locked** e **Open**
