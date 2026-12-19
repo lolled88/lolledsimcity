@@ -1122,7 +1122,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const c = cityRef.current;
       if (!c) return;
       c.simulate(neighborFlowsRef.current, neighborExportRef.current);
-      c.funds += (c.stats.income - c.stats.expenses) / 24;
+      // punto 1 gameplay: il tesoro riceve per intero il bilancio giornaliero
+      c.settleDay();
       // disastri: suono per il nuovo avviso e, con la preferenza, la vista va sul disastro
       const disCount = c.dialogs.filter((d) => d.startsWith('disaster_')).length;
       if (disCount > disasterSeenRef.current) playEffect('disaster');

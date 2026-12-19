@@ -10,6 +10,10 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Le uscite vengono dai **servizi** (polizia, vigili del fuoco, sanità,
   istruzione, parchi, trasporti, nettezza) e dalla **manutenzione** di centrali,
   tubi e strade; il livello del budget (0–100%) moltiplica costo ed efficacia.
+- **Tesoro**: a ogni giorno simulato il tesoro riceve per intero le entrate
+  del giorno e paga le uscite (`City.settleDay()`), entrambe §/giorno come le
+  mostra il Budget; la proiezione di fine anno usa gli stessi numeri. Solo le
+  uscite possono portare i fondi sotto zero.
 - **Sussidi** (edilizia, commercio, industria) e **regolamenti** (32 knob)
   spostano domanda, inquinamento, ricavi e spese.
 - **Budget ottimale**: per ogni dipartimento esiste un livello consigliato (il
@@ -34,6 +38,7 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Voce | Valore |
 | --- | --- |
 | Tasse | `(pop × 0,55 × aliquotaR × 2 + postiC × 0,9 × aliquotaC × 1,4 + postiI × 0,7 × aliquotaI × 1,2 + 60) × (0,8 + valore del terreno × 0,5)` |
+| Tesoro giornaliero | `City.settleDay()`: `funds += income − expenses` a ogni giorno simulato (valori §/giorno); il ciclo di `CityGame` lo chiama dopo `simulate` |
 | Spese di servizio | `costo × (0,4 + knob/100 × 1,2)` (polizia 55, vigili 55, ospedale 160, scuola 90, università 300, parco 12) |
 | Manutenzione | centrali e rete elettrica `0,04 × capacità`, acqua `0,12 × capacità`, popolazione `0,02 × abitanti × knob Welfare`, università `0,02 × tasse × knob`, rifiuti/trasporti/porto/aeroporto dal catalogo |
 | Sussidi | quota domanda: edilizia 0,25, commercio 0,25, industria 0,35 (knob 10–12) |
@@ -56,6 +61,9 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - `funds < 0`: con Auto Budget il bilancio si apre a fine anno
   (`City.endYear()`), altrimenti no; i fondi non vengono mai bloccati sotto zero
   dalle spese (solo gli acquisti controllano `funds < costo`).
+- Città senza impianti: le uscite base (capacità di riserva 1.200 di energia ×
+  0,04 e 700 d'acqua × 0,12, più le altre) superano le entrate; il tesoro
+  scende di ~209 §/giorno finché non si costruisce.
 - Contratto in scadenza: `daysLeft` scende ogni giorno, a 0 il contratto esce,
   arriva il dialogo `deal_expired` se non ci sono altri dialoghi aperti.
 - Rinegoziazione: proposta se ci sono accordi attivi, dopo 730 giorni
@@ -81,7 +89,10 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
-`tests/engine.test.ts`: «accordi: firma di un contratto di vendita energia»,
+`tests/engine.test.ts`: «tesoro: ogni giorno aggiunge entrate − uscite del
+bilancio» (due giorni di `settleDay()` sommano il bilancio intero, non 1/24) e
+«tesoro: senza impianti le uscite base superano le entrate e il tesoro scende»;
+«accordi: firma di un contratto di vendita energia»,
 «accordi: vendere l'eccedenza aumenta il ricavo», «accordi: firmare lo stesso
 contratto lo rinnova», «accordi: comprare acqua aggiunge capacità e costa»,
 «accordi: alla scadenza il contratto si chiude con avviso», «accordi: annullare

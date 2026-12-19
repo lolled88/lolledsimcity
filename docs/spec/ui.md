@@ -37,7 +37,8 @@ pp. 63-65; View Data pp. 65-67.
 
 ## Cosa c'è oggi
 - `CityGame.tsx`: barra in basso su **due righe** chiare: la prima con icona,
-  nome della città, settore, popolazione, data, fondi, entrate/uscite, RCI,
+  nome della città, settore, popolazione, data, fondi, entrate/uscite (§/giorno,
+  gli stessi valori che il ciclo aggiunge al tesoro con `City.settleDay()`), RCI,
   velocità e salvataggio; la seconda con i menu (Controls, Advisors, Neighbors,
   Architect, Exchange, Scenario, Budget, City options, Preferences, Layers,
   Snapshot, Hide UI) e a destra Region ed Exit. I pulsanti non si schiacciano

@@ -845,6 +845,19 @@ export class City {
   }
 
   /**
+   * Tesoro giornaliero (cap. 65-67, p. 91): ogni giorno simulato il tesoro
+   * riceve le entrate del giorno e paga le uscite, entrambe §/giorno come le
+   * mostra il Budget. Restituisce la variazione applicata. Solo le uscite
+   * possono portare i fondi sotto zero: gli acquisti controllano il tesoro a
+   * parte.
+   */
+  settleDay(): number {
+    const net = this.stats.income - this.stats.expenses;
+    this.funds += net;
+    return net;
+  }
+
+  /**
    * Chiede un prestito (cap. 88-89): importo tra 1.000 e 50.000 §, massimo 3
    * prestiti attivi, rata mensile entro il 25% delle entrate della città.
    */

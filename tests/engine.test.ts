@@ -149,7 +149,7 @@ function tick(city: City, days: number) {
   const t0 = performance.now();
   for (let d = 0; d < days; d++) {
     city.simulate([], []);
-    city.funds += (city.stats.income - city.stats.expenses) / 24;
+    city.settleDay();
     if (d % 4 === 3) {
       city.month = (city.month + 1) % 12;
       if (city.month === 0) city.year++;
@@ -2017,7 +2017,7 @@ async function main() {
       const found: string[] = [];
       for (let d = 0; d < days; d++) {
         c.simulate([], []);
-        c.funds += (c.stats.income - c.stats.expenses) / 24;
+        c.settleDay();
         if (d % 4 === 3) {
           c.month = (c.month + 1) % 12;
           if (c.month === 0) c.year++;
@@ -3145,6 +3145,40 @@ async function main() {
       back4.stats.garbageStored === lc.stats.garbageStored &&
       back4.stats.blackout === lc.stats.blackout,
       [back4.loans, back4.garbageFills.get(12345), back4.powerStress]);
+  }
+
+  // punto 1 gameplay (terza tornata): tesoro e bilancio giornaliero
+  {
+    // città di partenza: entrate sopra le uscite; due giorni di settleDay sommano il bilancio intero
+    const tc = new City('regione-test', 21, 5);
+    tc.applyStarterTown('hamlet');
+    // il paese cresce per 30 giorni: ora le entrate superano le uscite
+    for (let d = 0; d < 30; d++) { tc.simulate([], []); tc.settleDay(); }
+    tc.simulate([], []);
+    const start = tc.funds;
+    const net1 = tc.stats.income - tc.stats.expenses;
+    const applied1 = tc.settleDay();
+    const after1 = tc.funds;
+    tc.simulate([], []);
+    const net2 = tc.stats.income - tc.stats.expenses;
+    const applied2 = tc.settleDay();
+    check('tesoro: ogni giorno aggiunge entrate − uscite del bilancio',
+      net1 > 0 && applied1 === net1 && after1 === start + net1 &&
+      applied2 === net2 && Math.abs(tc.funds - (start + net1 + net2)) < 1e-6 &&
+      Math.abs(tc.funds - (start + (net1 + net2) / 24)) > 100,
+      [net1, net2, start, tc.funds]);
+    // città vuota: solo uscite base (capacità di riserva), il tesoro scende di giorno in giorno
+    const empty = new City('regione-test', 21, 6);
+    empty.simulate([], []);
+    const eStart = empty.funds;
+    const eNet = empty.stats.income - empty.stats.expenses;
+    const eApplied = empty.settleDay();
+    empty.simulate([], []);
+    const eFunds2 = empty.funds;
+    check('tesoro: senza impianti le uscite base superano le entrate e il tesoro scende',
+      eNet < 0 && eApplied === eNet && empty.funds === eStart + eNet &&
+      eFunds2 === empty.funds && empty.yearProjection() < 0,
+      [eNet, eStart, empty.funds, empty.yearProjection()]);
   }
 
 

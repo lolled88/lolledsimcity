@@ -109,25 +109,27 @@ problemi di economia, regole e feedback qui sotto.
 
 ## Punti del piano (in ordine)
 
-### 1. Tesoro: il bilancio giornaliero entra per intero — ⬜
+### 1. Tesoro: il bilancio giornaliero entra per intero — ✅
 
 - **Errore**: `/24` nel ciclo di simulazione (problema 1).
-- **Correzione**: funzione pura nel motore, `City.settleDay()` (aggiunge
-  `stats.income − stats.expenses` a `funds` e restituisce la differenza),
-  usata da `CityGame` al posto di `/24`; `simulate` resta com'è (i test che
-  chiamano solo `simulate` non cambiano).
-- **Verifica**: sonda su Hamlet — 30 giorni: tesoro 30.000 → ~43.900 §,
-  uguale alla somma delle entrate − uscite del Budget; 96 giorni ~204.000 §;
-  proiezione di fine anno e variazione reale coerenti; lista d'attesa per
-  prestiti e scenari ricalibrata (punto 5 e 7).
-- **Test**: caso motore «tesoro: ogni giorno aggiunge entrate − uscite del
-  bilancio» (città con entrate e uscite note: `settleDay()` porta il tesoro
-  di `income − expenses`; con uscite maggiori il tesoro scende; non cambia
-  il resto dello stato); aggiornare `tick()` dei test («/24» → `settleDay`)
-  e i casi che contano sui fondi dopo molti giorni (disastri casuali,
-  prestiti, scenari, fuzz).
-- **Schede**: `finance.md` (regola del tesoro giornaliero), `ui.md` (barra e
-  Budget coerenti), `sc3000-analysis.md`.
+- **Correzione**: `City.settleDay()` in `src/game/city.ts` aggiunge
+  `stats.income − stats.expenses` a `funds` e restituisce la differenza;
+  `CityGame.tsx` lo chiama dopo `simulate` al posto di `/24`. `simulate`
+  resta com'è (i test che chiamano solo `simulate` non cambiano).
+- **Verifica**: sonda dopo la correzione — Hamlet: 30 giorni 30.000 →
+  **43.900 §** (prima 31.442), 96 giorni 204.409 §, 365 giorni 847.371 §,
+  uguale alla somma dei bilanci giornalieri; Town grid: 30 giorni 62.052 §
+  (prima 32.198); città vuota: −209 §/giorno (uscite base 274 contro
+  entrate 65), la proiezione di fine anno è negativa; «Balanced Books»
+  passa da giorno 1 a giorno 31 (da rivedere al punto 7).
+- **Test**: 482 test motore con i nuovi «tesoro: ogni giorno aggiunge
+  entrate − uscite del bilancio» (due giorni di `settleDay()` sommano il
+  bilancio intero, non 1/24) e «tesoro: senza impianti le uscite base
+  superano le entrate e il tesoro scende»; `tick()` e il fuzz dei test ora
+  usano `settleDay()`.
+- **Schede**: `finance.md` (tesoro giornaliero, caso della città senza
+  impianti, test), `ui.md` (entrate/uscite §/giorno uguali a `settleDay`),
+  `sc3000-analysis.md` (revisione 44).
 
 ### 2. Fondi controllati in ogni acquisto — ⬜
 
@@ -288,7 +290,7 @@ scenari, prestiti, budget, chiamate invariate).
 
 ## Ordine
 
-1. Tesoro: bilancio giornaliero intero.
+1. Tesoro: bilancio giornaliero intero — ✅ Fatto
 2. Fondi controllati in ogni acquisto.
 3. Budget dei servizi: efficacia legata al budget.
 4. Regalo del reattore a fusione: posa scelta e una volta sola.
