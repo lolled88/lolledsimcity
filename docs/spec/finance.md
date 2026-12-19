@@ -14,6 +14,12 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   del giorno e paga le uscite (`City.settleDay()`), entrambe §/giorno come le
   mostra il Budget; la proiezione di fine anno usa gli stessi numeri. Solo le
   uscite possono portare i fondi sotto zero.
+- **Acquisti**: ogni opera controlla i fondi prima di applicarsi (strade,
+  zone, cavi, tubi, binario metro, paesaggio, zona speciale, de-zone, ruspa,
+  edifici e progetti dell'architetto); il costo si scala subito dopo ogni
+  opera riuscita, così un trascinamento o un elenco di opere non supera mai
+  il tesoro. Se i fondi non bastano l'opera è rifiutata con «Insufficient
+  funds (N)».
 - **Sussidi** (edilizia, commercio, industria) e **regolamenti** (32 knob)
   spostano domanda, inquinamento, ricavi e spese.
 - **Budget ottimale**: per ogni dipartimento esiste un livello consigliato (il
@@ -39,6 +45,8 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | --- | --- |
 | Tasse | `(pop × 0,55 × aliquotaR × 2 + postiC × 0,9 × aliquotaC × 1,4 + postiI × 0,7 × aliquotaI × 1,2 + 60) × (0,8 + valore del terreno × 0,5)` |
 | Tesoro giornaliero | `City.settleDay()`: `funds += income − expenses` a ogni giorno simulato (valori §/giorno); il ciclo di `CityGame` lo chiama dopo `simulate` |
+| Acquisti | costo scalato a ogni opera riuscita in `City.apply`; ogni ramo di `applySingle`/`editTerrain` rifiuta con «Insufficient funds (N)» se `funds < costo` |
+| Costo vivo (anteprima) | `City.opCost(op, roadSet)` e `City.opsCost(ops)`: stesso costo di `apply` (0 se l'opera non cambia il tile o non è valida); il trascinamento mostra «N tile · § costo» o «Not enough funds · need § M more» |
 | Spese di servizio | `costo × (0,4 + knob/100 × 1,2)` (polizia 55, vigili 55, ospedale 160, scuola 90, università 300, parco 12) |
 | Manutenzione | centrali e rete elettrica `0,04 × capacità`, acqua `0,12 × capacità`, popolazione `0,02 × abitanti × knob Welfare`, università `0,02 × tasse × knob`, rifiuti/trasporti/porto/aeroporto dal catalogo |
 | Sussidi | quota domanda: edilizia 0,25, commercio 0,25, industria 0,35 (knob 10–12) |
@@ -59,8 +67,11 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 ## Casi limite
 - Aliquote a 0%: restano le entrate della base (`+60`) e degli accordi.
 - `funds < 0`: con Auto Budget il bilancio si apre a fine anno
-  (`City.endYear()`), altrimenti no; i fondi non vengono mai bloccati sotto zero
-  dalle spese (solo gli acquisti controllano `funds < costo`).
+  (`City.endYear()`), altrimenti no; i fondi scendono sotto zero solo per le
+  uscite. Gli acquisti controllano `funds < costo` e si fermano con
+  «Insufficient funds (N)»: 10 strade con 35 § → 3 posate, 5 § restanti; due
+  centrali da 4.000 § in un solo `apply` con 6.000 § → una sola; con 0 §
+  de-zone e ruspa non toccano nulla.
 - Città senza impianti: le uscite base (capacità di riserva 1.200 di energia ×
   0,04 e 700 d'acqua × 0,12, più le altre) superano le entrate; il tesoro
   scende di ~209 §/giorno finché non si costruisce.
@@ -92,6 +103,12 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 `tests/engine.test.ts`: «tesoro: ogni giorno aggiunge entrate − uscite del
 bilancio» (due giorni di `settleDay()` sommano il bilancio intero, non 1/24) e
 «tesoro: senza impianti le uscite base superano le entrate e il tesoro scende»;
+«fondi: le strade costano solo se il tesoro basta (mai sotto zero)», «fondi: le
+zone si posano solo con i fondi necessari», «fondi: cavo e tubo si pagano a
+tile e si fermano quando il tesoro è corto», «fondi: il paesaggio (alzare,
+alberi) controlla il costo», «fondi: anche de-zone e ruspa controllano il
+tesoro», «fondi: due edifici in un solo apply non superano il tesoro» e «fondi:
+il costo dell'anteprima (opsCost) combacia con quanto paga apply»;
 «accordi: firma di un contratto di vendita energia»,
 «accordi: vendere l'eccedenza aumenta il ricavo», «accordi: firmare lo stesso
 contratto lo rinnova», «accordi: comprare acqua aggiunge capacità e costa»,

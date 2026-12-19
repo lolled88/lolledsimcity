@@ -166,6 +166,8 @@ function check(label: string, ok: boolean, detail?: unknown) {
 
 async function main() {
   const city = new City('regione-test', 0, 0);
+  // la città di prova è grande: il tesoro deve coprire tutte le opere (punto 2)
+  city.funds = 1000000;
   check('terreno generato (256x256)', city.terrain.tiles.length === 65536);
   const { A, T0, res } = buildCity(city);
   const bad = Object.entries(res).filter(([, r]) => !r.changed).map(([k, r]) => `${k}: ${r.message}`);
@@ -3179,6 +3181,99 @@ async function main() {
       eNet < 0 && eApplied === eNet && empty.funds === eStart + eNet &&
       eFunds2 === empty.funds && empty.yearProjection() < 0,
       [eNet, eStart, empty.funds, empty.yearProjection()]);
+  }
+
+  // punto 2 gameplay (terza tornata): fondi controllati in ogni acquisto
+  {
+    const fc = new City('regione-test', 21, 7);
+    const fa = findBuildable(fc, 16, 16);
+    for (let r = fa.r - 2; r < fa.r + 16; r++) for (let c = fa.c - 2; c < fa.c + 16; c++) {
+      fc.terrain.tiles[r * MAP_W + c] = T.GRASS;
+      fc.terrain.height[r * MAP_W + c] = 0.2;
+    }
+    // strade: con 35 § si posano 3 tratti da 10 § e il quarto è rifiutato
+    fc.funds = 35;
+    const rOps: Op[] = [];
+    for (let k = 0; k < 10; k++) rOps.push({ type: 'road', row: fa.r + 2, col: fa.c + k });
+    const rRes = fc.apply(rOps);
+    const roadsBuilt = rOps.filter((op) => fc.types[op.row * MAP_W + op.col] === CODE.road).length;
+    check('fondi: le strade costano solo se il tesoro basta (mai sotto zero)',
+      rRes.changed && rRes.cost === 30 && roadsBuilt === 3 && fc.funds === 5 &&
+      rRes.message === 'Insufficient funds (10)' && fc.funds >= 0,
+      [rRes, roadsBuilt, fc.funds]);
+    // zone: con 25 § si posano 2 zone da 10 §, la terza no
+    fc.funds = 25;
+    const zRes = fc.apply([
+      { type: 'zone', zone: 'r', row: fa.r + 3, col: fa.c },
+      { type: 'zone', zone: 'r', row: fa.r + 3, col: fa.c + 1 },
+      { type: 'zone', zone: 'r', row: fa.r + 3, col: fa.c + 2 },
+    ]);
+    const zBuilt = [0, 1, 2].filter((k) => isZoneCode(fc.types[(fa.r + 3) * MAP_W + fa.c + k])).length;
+    check('fondi: le zone si posano solo con i fondi necessari',
+      zRes.changed && zRes.cost === 20 && zBuilt === 2 && fc.funds === 5 &&
+      zRes.message === 'Insufficient funds (10)', [zRes, zBuilt, fc.funds]);
+    // reti: cavo e tubo a 5 § l'uno, solo finché il tesoro basta
+    fc.funds = 12;
+    const wRes = fc.apply([{ type: 'wire', row: fa.r + 4, col: fa.c }]);
+    const pRes = fc.apply([{ type: 'pipe', row: fa.r + 4, col: fa.c + 1 }]);
+    const w2Res = fc.apply([{ type: 'wire', row: fa.r + 4, col: fa.c + 2 }]);
+    check('fondi: cavo e tubo si pagano a tile e si fermano quando il tesoro è corto',
+      wRes.changed && wRes.cost === 5 && pRes.changed && pRes.cost === 5 && fc.funds === 2 &&
+      !w2Res.changed && w2Res.message === 'Insufficient funds (5)' &&
+      fc.wires[(fa.r + 4) * MAP_W + fa.c] === 1 && fc.pipes[(fa.r + 4) * MAP_W + fa.c + 1] === 1 &&
+      fc.wires[(fa.r + 4) * MAP_W + fa.c + 2] === 0, [wRes, pRes, w2Res, fc.funds]);
+    // paesaggio: alzare a 6 §, alberi a 12 §
+    fc.funds = 5;
+    const tRes = fc.apply([{ type: 'raise', row: fa.r + 6, col: fa.c }]);
+    fc.funds = 6;
+    const tRes2 = fc.apply([{ type: 'raise', row: fa.r + 6, col: fa.c }]);
+    const tTree = fc.terrainCheck('tree', fa.r + 7, fa.c);
+    check('fondi: il paesaggio (alzare, alberi) controlla il costo',
+      !tRes.changed && tRes.message === 'Insufficient funds (6)' &&
+      tRes2.changed && tRes2.cost === 6 && fc.funds === 0 &&
+      !tTree.ok && tTree.message === 'Insufficient funds (12)', [tRes, tRes2, tTree]);
+    // de-zone e ruspa: con 0 § non toccano nulla
+    fc.funds = 0;
+    const bRes = fc.apply([{ type: 'bulldoze', row: fa.r + 3, col: fa.c }]);
+    const dRes = fc.apply([{ type: 'dezone', row: fa.r + 3, col: fa.c }]);
+    check('fondi: anche de-zone e ruspa controllano il tesoro',
+      !bRes.changed && bRes.message === 'Insufficient funds (1)' &&
+      !dRes.changed && dRes.message === 'Insufficient funds (1)' && fc.funds === 0 &&
+      isZoneCode(fc.types[(fa.r + 3) * MAP_W + fa.c]), [bRes, dRes, fc.funds]);
+
+    // due edifici in un solo apply: il secondo non supera il tesoro
+    const dc = new City('regione-test', 21, 8);
+    const da = findBuildable(dc, 20, 20);
+    dc.funds = 6000;
+    const dRes2 = dc.apply([
+      { type: 'build', key: 'coal', row: da.r + 4, col: da.c + 4 },
+      { type: 'build', key: 'coal', row: da.r + 10, col: da.c + 10 },
+    ]);
+    check('fondi: due edifici in un solo apply non superano il tesoro',
+      dRes2.changed && dRes2.cost === 4000 && dc.countBuildings('coal') === 1 &&
+      dc.funds === 2000 && dRes2.message === 'Insufficient funds (4,000)',
+      [dRes2, dc.countBuildings('coal'), dc.funds]);
+
+    // costo vivo dell'anteprima (opsCost): combacia con quanto poi paga apply
+    const pc = new City('regione-test', 21, 9);
+    const pa = findBuildable(pc, 16, 16);
+    for (let r = pa.r - 2; r < pa.r + 16; r++) for (let c = pa.c - 2; c < pa.c + 16; c++) {
+      pc.terrain.tiles[r * MAP_W + c] = T.GRASS;
+      pc.terrain.height[r * MAP_W + c] = 0.2;
+    }
+    pc.funds = 100000;
+    const plan: Op[] = [
+      { type: 'road', row: pa.r + 2, col: pa.c }, { type: 'road', row: pa.r + 2, col: pa.c + 1 },
+      { type: 'zone', zone: 'r', row: pa.r + 3, col: pa.c }, { type: 'zone', zone: 'r', row: pa.r + 3, col: pa.c + 1 },
+      { type: 'wire', row: pa.r + 4, col: pa.c }, { type: 'pipe', row: pa.r + 4, col: pa.c + 1 },
+      { type: 'raise', row: pa.r + 6, col: pa.c },
+    ];
+    const est = pc.opsCost(plan);
+    const beforeP = pc.funds;
+    const got = pc.apply(plan);
+    check('fondi: il costo dell\'anteprima (opsCost) combacia con quanto paga apply',
+      est === got.cost && est === 10 + 10 + 10 + 10 + 5 + 5 + 6 &&
+      beforeP - pc.funds === est, [est, got.cost, beforeP - pc.funds]);
   }
 
 

@@ -131,31 +131,47 @@ problemi di economia, regole e feedback qui sotto.
   impianti, test), `ui.md` (entrate/uscite §/giorno uguali a `settleDay`),
   `sc3000-analysis.md` (revisione 44).
 
-### 2. Fondi controllati in ogni acquisto — ⬜
+### 2. Fondi controllati in ogni acquisto — ✅
 
 - **Errore**: costo scalato dopo il ciclo e nessun controllo in `applySingle`
   (problema 2).
-- **Correzione**: in `apply` scalare il costo **a ogni operazione riuscita**
-  (così il controllo fondi vede il tesoro già calato per le opere
-  precedenti); in `applySingle`/`editTerrain` controllare i fondi per strada,
-  street, avenue, highway, railtrack, zone, cavo, tubo, binario metro, zona
-  speciale, alza/abbassa/livella, alberi, stagno, de-zone e ruspa (messaggio
-  `Insufficient funds (N §)`), senza applicare nulla se non basta; le zone
-  speciali continuano a controllare il rettangolo intero in
-  `canPlaceSpecial`. In `CityGame` il trascinamento somma il costo e
-  l'anteprima mostra il costo e «Not enough funds» se il tesoro non basta
-  (stessa regola del fantasma degli edifici).
-- **Verifica**: sonde — 5 § e 10 strade: si posano solo le strade che il
-  tesoro copre (o nessuna, secondo la regola scelta: opera per opera fino a
-  esaurimento, messaggio con il costo mancante); 6.000 § e due centrali in un
-  `apply`: la seconda viene rifiutata (fondi mai sotto zero per gli
-  acquisti).
-- **Test**: «fondi: le strade costano solo se il tesoro basta (mai sotto
-  zero)», «fondi: due edifici in un solo apply non superano il tesoro»,
-  «fondi: zone, reti, paesaggio e ruspa chiedono i fondi», «fondi: la zona
-  speciale controlla il costo del rettangolo».
-- **Schede**: `finance.md` (casi limite), `ui.md` (anteprima e costo vivo),
-  `transport.md`, `planning.md`, `terrain.md`.
+- **Correzione**: in `apply` il costo si scala **a ogni operazione riuscita**
+  (così le opere seguenti vedono il tesoro già calato); in `applySingle` e
+  `editTerrain` i fondi si controllano per strada, street, avenue, highway,
+  railtrack, zone, cavo, tubo, binario metro, zona speciale, alza/abbassa/
+  livella, alberi, stagno, de-zone e ruspa (messaggio `Insufficient funds (N)`
+  con la stessa forma di `canPlaceBuilding`), senza applicare nulla se non
+  basta; le zone speciali continuano a controllare il rettangolo intero in
+  `canPlaceSpecial`. Nuovi `City.opCost(op, roadSet)` e `City.opsCost(ops)`
+  calcolano il costo di un'operazione o di un trascinamento senza applicarli
+  (stesse regole di `apply`, 0 se non cambia nulla); in `CityGame` il
+  trascinamento somma il costo, l'anteprima mostra «N tile · § costo» e, se
+  il tesoro non basta, diventa rossa con «Not enough funds · need § M more»;
+  anche il paesaggio e il binario metro segnalano i fondi corti.
+- **Verifica**: sonde — 35 § e 10 strade → 3 posate (30 §), 5 § restanti,
+  «Insufficient funds (10)»; 25 § e 3 zone → 2 posate; cavo e tubo si
+  fermano a 2 §; alzare (6 §) rifiutato con 5 §, albero rifiutato con 0 §;
+  de-zone e ruspa rifiutate con 0 §; 6.000 § e due centrali in un solo
+  `apply` → una sola, fondi 2.000; `opsCost` combacia con il costo pagato da
+  `apply`. Prova dal vivo (pagina temporanea `gp3-preview` con `CityGame` e
+  un finto server, poi tolta): trascinamento di 4 tile con 25 § → fantasma
+  rosso con «Not enough funds · need § 11.979 more» a tesoro negativo e,
+  in pausa con 25 §, due tratti di strada posati (20 §), tesoro § 5 e avviso
+  «Insufficient funds (10)»
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-2-anteprima-rossa-con-not-enough-funds-durante-il-tras.jpg),
+  [esito](freemilk://file?path=/scratchpad/screenshots/punto-2-drag-di-strada-con-25-in-pausa-posati-solo-i-tratti-.jpg)).
+- **Test**: 489 test motore con «fondi: le strade costano solo se il tesoro
+  basta (mai sotto zero)», «fondi: le zone si posano solo con i fondi
+  necessari», «fondi: cavo e tubo si pagano a tile e si fermano quando il
+  tesoro è corto», «fondi: il paesaggio (alzare, alberi) controlla il costo»,
+  «fondi: anche de-zone e ruspa controllano il tesoro», «fondi: due edifici
+  in un solo apply non superano il tesoro» e «fondi: il costo dell'anteprima
+  (opsCost) combacia con quanto paga apply»; la città di prova grande del
+  test principale parte con 1.000.000 § per coprire tutte le opere.
+- **Schede**: `finance.md` (regola degli acquisti, costo vivo, casi limite,
+  test), `ui.md` (anteprima e costo vivo del trascinamento), `transport.md`,
+  `planning.md`, `terrain.md` (fondi insufficienti), `sc3000-analysis.md`
+  (revisione 45).
 
 ### 3. Budget dei servizi: efficacia legata al budget — ⬜
 
@@ -291,7 +307,7 @@ scenari, prestiti, budget, chiamate invariate).
 ## Ordine
 
 1. Tesoro: bilancio giornaliero intero — ✅ Fatto
-2. Fondi controllati in ogni acquisto.
+2. Fondi controllati in ogni acquisto — ✅ Fatto
 3. Budget dei servizi: efficacia legata al budget.
 4. Regalo del reattore a fusione: posa scelta e una volta sola.
 5. Prestiti: rata entro il 25% dei ricavi.

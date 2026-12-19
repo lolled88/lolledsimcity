@@ -138,6 +138,8 @@ modificato entra nel blob solo se diverso da quello della regione
   opzioni e seed base.
 
 ## Casi limite
+- Fondi insufficienti: alzare, abbassare, livellare, alberi, stagno e ruspa
+  sono rifiutati con «Insufficient funds (N)».
 - `raise/lower/level` su tile occupato, acqua, roccia, neve, spiaggia, rotta
   regionale: rifiutati con messaggio (nessun addebito).
 - `pond` su tile con cavo o tubo: rifiutato; su `T.WATER`/`T.RIVER`:

@@ -69,6 +69,8 @@ La domanda mostrata in barra (`City.rci[0]`) usa `max(60, lavoro × 0,8)` al
 posto di `max(80, lavoro × 0,6)`.
 
 ## Casi limite
+- Fondi insufficienti: zona o zona speciale rifiutata con «Insufficient
+  funds (N)»; il trascinamento posa solo i tile che il tesoro copre.
 - Zona su acqua/roccia: rifiutata («You cannot build on water or rock»).
 - Zona su strada/cavo/tubo/edificio: rifiutata; l'edificio sostituisce la zona
   e azzera i livelli.

@@ -22,6 +22,13 @@ pp. 63-65; View Data pp. 65-67.
   elimina, ingrandisci.
 - **Hide toolbars**: nasconde le barre con un tasto o un'icona.
 - **Toolbar principale**: anteprima blu/rossa, costo vivo, annulla con Shift.
+  Il trascinamento di strade, zone, reti, de-zone e ruspa mostra il costo
+  vivo «N tile · § costo» con il fantasma giallo; se il tesoro non basta il
+  fantasma diventa rosso con la croce d'errore e l'etichetta «Not enough funds
+  · need § M more». Il paesaggio resta blu (valido) o rosso (divieto o fondi
+  corti); edifici e zone speciali mostrano costo e motivo del divieto. Il
+  rilascio applica solo le opere che il tesoro copre e avvisa con
+  «Insufficient funds (N)».
 - **Regalo della Fondazione (City Arch)**: il dialogo `gift_arco` si risolve
   una volta sola (`City.arcoGift`: `idle` → `accepted` o `refused`). Rifiutando
   non torna più; accettando si entra in **modalità di piazzamento** (`giftPlace`

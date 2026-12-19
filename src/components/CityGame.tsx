@@ -1758,7 +1758,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         ghost = paintPath(c, ui.preview.tool, ui.preview.a, ui.preview.b).map(([row, col]) => ({ row, col }));
         const pt = ui.preview.tool;
         if (pt === 'raise' || pt === 'lower' || pt === 'level' || pt === 'tree' || pt === 'pond') {
-          // paesaggio: blu se valido (costo vivo), rosso con il motivo del divieto
+          // paesaggio: blu se valido (costo vivo), rosso con il motivo del divieto o fondi corti
           let bad: string | null = null;
           let cost = 0;
           let n = 0;
@@ -1768,9 +1768,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             if (!r.ok) { if (!bad) bad = r.message ?? 'Cannot use this tool here'; }
             else { cost += r.cost; n++; }
           }
-          ghostOk = bad === null && n > 0;
           const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
-          ghostInfo = bad ?? (cancelling ? 'Release Shift to build' : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`);
+          const missing = cost - c.funds;
+          ghostOk = bad === null && n > 0 && missing <= 0;
+          ghostInfo = bad ?? (cancelling ? 'Release Shift to build'
+            : missing > 0 ? `Not enough funds · need § ${Math.ceil(missing)} more`
+              : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`);
         } else if (pt === 'subwayrail') {
           let n = 0;
           let cost = 0;
@@ -1781,9 +1784,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             cost += SUBWAY_INFO.cost;
           }
           const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
-          ghostOk = n > 0;
+          const missing = cost - c.funds;
+          ghostOk = n > 0 && missing <= 0;
           ghostInfo = n > 0
-            ? (cancelling ? 'Release Shift to build' : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`)
+            ? (cancelling ? 'Release Shift to build'
+              : missing > 0 ? `Not enough funds · need § ${Math.ceil(missing)} more`
+                : `${n} tile${n === 1 ? '' : 's'} · § ${cost}`)
             : 'Subway rail already here';
         } else if (pt in SPECIAL_TOOLS) {
           const sp = SPECIAL_TOOLS[pt as SpecialTool];
@@ -1793,6 +1799,24 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           ghostInfo = plan.ok
             ? (cancelling ? 'Release Shift to build' : `${plan.width}×${plan.height} · § ${plan.cost.toLocaleString('en-US')}`)
             : (plan.message ?? 'Cannot build this zone here');
+        } else if (pt !== 'pan' && pt !== 'query') {
+          // costo vivo del trascinamento (strade, zone, reti, ruspa, de-zone):
+          // giallo se si può costruire, rosso con «Not enough funds» se il tesoro non basta
+          const ops: Op[] = [];
+          for (const g of ghost) {
+            if (g.row < 0 || g.col < 0 || g.row >= MAP_H || g.col >= MAP_W) continue;
+            const op = opFor(pt, g.row, g.col);
+            if (op) ops.push(op);
+          }
+          const cost = c.opsCost(ops);
+          const n = ops.length;
+          const cancelling = dragRef.current?.mode === 'paint' && dragRef.current.cancel === true;
+          const missing = cost - c.funds;
+          ghostOk = n > 0 && missing > 0 ? false : undefined;
+          ghostInfo = n === 0 ? 'Nothing to build here'
+            : cancelling ? 'Release Shift to build'
+              : missing > 0 ? `Not enough funds · need § ${Math.ceil(missing)} more`
+                : cost > 0 ? `${n} tile${n === 1 ? '' : 's'} · § ${cost}` : undefined;
         }
       }
       let footprint: { row: number; col: number; size: number; ok: boolean; key?: string; customId?: number } | null = null;

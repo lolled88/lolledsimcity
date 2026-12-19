@@ -1935,7 +1935,8 @@ export class City {
         if (seen.has(k)) continue;
         seen.add(k);
         const r = this.applySingle(op, roadSet);
-        if (r.changed) { changed = true; cost += r.cost; }
+        // il costo si scala subito: le opere seguenti vedono il tesoro già calato
+        if (r.changed) { changed = true; cost += r.cost; this.funds -= r.cost; }
         message = r.message ?? message;
       } else {
         const bk = op.type === 'build' ? op.key : op.type;
@@ -1943,7 +1944,7 @@ export class City {
         if (seen.has(k)) continue;
         seen.add(k);
         const r = this.applySingle(op);
-        if (r.changed) { changed = true; cost += r.cost; }
+        if (r.changed) { changed = true; cost += r.cost; this.funds -= r.cost; }
         message = r.message ?? message;
       }
     }
@@ -1951,8 +1952,124 @@ export class City {
       this.invalidateBuildings();
       this.deckCache.clear();
     }
-    if (cost > 0) this.funds -= cost;
     return { changed, cost, message };
+  }
+
+  /** Rifiuto per fondi insufficienti: niente applicato e costo dell'opera nel messaggio. */
+  private noFunds(cost: number): { changed: false; cost: 0; message: string } {
+    return { changed: false, cost: 0, message: 'Insufficient funds (' + cost.toLocaleString('en-US') + ')' };
+  }
+
+  /**
+   * Costo di un'operazione di strumento senza applicarla (anteprima del
+   * trascinamento e del cursore): stesse regole di `applySingle`, 0 se
+   * l'operazione non cambia il tile o non è valida. `roadSet` serve ai ponti:
+   * di solito si passa quello di `opsCost`, che comprende tutte le strade del
+   * trascinamento.
+   */
+  opCost(op: Op, roadSet?: Set<number>): number {
+    const { row, col } = op;
+    if (!this.inBounds(row, col)) return 0;
+    const i = this.idx(row, col);
+    const cur = this.types[i];
+    const tt = this.terrain.tiles[i];
+    if (op.type === 'raise' || op.type === 'lower' || op.type === 'level' || op.type === 'tree' || op.type === 'pond') {
+      const r = this.editTerrain(op.type, i, true);
+      return r.changed ? r.cost : 0;
+    }
+    if (op.type === 'build') {
+      const plan = this.canPlaceBuilding(op.key, row, col);
+      return plan.ok ? buildingType(op.key).cost : 0;
+    }
+    if (op.type === 'dezone') {
+      if (isZoneCode(cur)) return 1;
+      if (isSpecialCode(cur)) {
+        if (cur === SPECIAL_CODES.landfill) {
+          const area = this.specialAreaAt(i);
+          if (area && (this.garbageFills.get(area.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) return 0;
+        }
+        return 1;
+      }
+      return 0;
+    }
+    if (op.type === 'special') {
+      if (cur !== 0 || !this.isBuildable(row, col) || tt === T.SNOW) return 0;
+      if (op.kind === 'airport' && this.year < INVENTIONS.airport) return 0;
+      return BALANCE.zones.special[op.kind].cost;
+    }
+    if (op.type === 'wire') {
+      if (this.wires[i] === 1 || tt === T.ROCK || tt === T.SNOW) return 0;
+      if (isRoadCode(cur) || tt === T.HIGHWAY || tt === T.RAIL) return 0;
+      return BALANCE.rules.wireCost;
+    }
+    if (op.type === 'pipe') {
+      if (this.pipes[i] === 1 || tt === T.WATER || tt === T.RIVER || tt === T.ROCK || tt === T.SNOW) return 0;
+      return BALANCE.rules.pipeCost;
+    }
+    if (op.type === 'subwayrail') return this.subway[i] === 1 ? 0 : SUBWAY_INFO.cost;
+    if (op.type === 'road' || op.type === 'street' || op.type === 'avenue' || op.type === 'highway' || op.type === 'railtrack') {
+      const kind = op.type as RoadVariant;
+      const targetCode = roadCodeOf(kind);
+      const info = ROAD_INFO[kind];
+      if (cur === targetCode || this.wires[i] === 1) return 0;
+      const water = !this.isLand(row, col);
+      const mountain = tt === T.ROCK || tt === T.SNOW;
+      if (mountain) {
+        if (kind === 'railtrack' && cur !== 0) return 0;
+        if (cur !== 0 && !isDriveCode(cur)) return 0;
+        return cur === 0 ? info.tunnel : info.cost;
+      }
+      if (kind === 'railtrack' && cur !== 0) return 0;
+      if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) return 0;
+      return water ? info.bridge : info.cost;
+    }
+    if (op.type === 'zone') return cur === 0 && this.isBuildable(row, col) ? BALANCE.zones.cost : 0;
+    if (op.type === 'bulldoze') {
+      if (isSpecialCode(cur)) return 1;
+      if (cur >= 7 && !isZoneCode(cur) && !isRoadCode(cur)) {
+        const bb = this.buildingAt(i);
+        if (!bb || this.historical.has(bb.o)) return 0;
+        if (bb.key === 'landfill' && (this.garbageFills.get(bb.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) return 0;
+        return 25;
+      }
+      if (isZoneCode(cur)) return 1;
+      if (cur === 0) {
+        if (this.fires.has(i)) return 2;
+        if (tt === T.TREES) return BALANCE.rules.terrain.clearTree;
+        if (tt === T.GIANT_TREE) return BALANCE.rules.terrain.clearGiantTree;
+        if (tt === T.WATER) return this.naturalWaterAt(i) ? 0 : BALANCE.rules.terrain.drain;
+        if (this.pipes[i] === 1 || this.wires[i] === 1) return 2;
+        if (this.subway[i] === 1) return 4;
+        return 0;
+      }
+      if (tt === T.HIGHWAY || tt === T.RAIL) return 0;
+      return 5;
+    }
+    return 0;
+  }
+
+  /**
+   * Costo totale di un elenco di operazioni senza applicarle (anteprima del
+   * trascinamento e del cursore): stesso ordine e stesse esclusioni di `apply`.
+   */
+  opsCost(ops: Op[]): number {
+    const isRoadOp = (t: string) => t === 'road' || t === 'street' || t === 'avenue' || t === 'highway' || t === 'railtrack';
+    let roadSet: Set<number> | undefined;
+    if (ops.some((op) => isRoadOp(op.type))) {
+      roadSet = new Set<number>();
+      for (let i = 0; i < TILE; i++) if (isDriveCode(this.types[i])) roadSet.add(i);
+      for (const op of ops) if (isRoadOp(op.type) && this.inBounds(op.row, op.col)) roadSet.add(this.idx(op.row, op.col));
+    }
+    const seen = new Set<string>();
+    let total = 0;
+    for (const op of ops) {
+      const k = op.type === 'special' ? `special:${op.kind}:${op.row}:${op.col}`
+        : op.type === 'build' ? `build:${op.key}:${op.row}:${op.col}` : `${op.type}:${op.row}:${op.col}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      total += this.opCost(op, roadSet);
+    }
+    return total;
   }
 
   /**
@@ -2158,15 +2275,18 @@ export class City {
     const tt = this.terrain.tiles[i];
     // de-zone: toglie la destinazione (R/C/I o zona speciale) senza demolire
     if (op.type === 'dezone') {
-      if (isZoneCode(cur)) { this.removeZone(i); return { changed: true, cost: 1 }; }
+      if (isZoneCode(cur)) {
+        if (this.funds < 1) return this.noFunds(1);
+        this.removeZone(i);
+        return { changed: true, cost: 1 };
+      }
       if (isSpecialCode(cur)) {
-        if (cur === SPECIAL_CODES.landfill) {
-          const area = this.specialAreaAt(i);
-          if (area && (this.garbageFills.get(area.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) {
-            return { changed: false, cost: 0, message: 'The landfill still holds garbage' };
-          }
-          if (area) this.garbageFills.delete(area.o);
+        const area = cur === SPECIAL_CODES.landfill ? this.specialAreaAt(i) : null;
+        if (area && (this.garbageFills.get(area.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) {
+          return { changed: false, cost: 0, message: 'The landfill still holds garbage' };
         }
+        if (this.funds < 1) return this.noFunds(1);
+        if (area) this.garbageFills.delete(area.o);
         this.dropSpecial(i);
         this.types[i] = 0;
         this.pushEmpty(i);
@@ -2182,6 +2302,7 @@ export class City {
         return { changed: false, cost: 0, message: `Not invented yet (available in ${INVENTIONS.airport})` };
       }
       const spec = BALANCE.zones.special[op.kind];
+      if (this.funds < spec.cost) return this.noFunds(spec.cost);
       this.removeEmpty(i);
       this.fires.delete(i);
       this.types[i] = SPECIAL_CODES[op.kind];
@@ -2195,21 +2316,26 @@ export class City {
       if (tt === T.ROCK || tt === T.SNOW) return { changed: false, cost: 0, message: 'Power lines cannot cross rock' };
       // l'elettricità non può stare sulla strada: i pali vanno su terreno, zone o edifici
       if (isRoadCode(cur) || tt === T.HIGHWAY || tt === T.RAIL) return { changed: false, cost: 0, message: 'Power lines cannot be on roads' };
+      const cost = BALANCE.rules.wireCost;
+      if (this.funds < cost) return this.noFunds(cost);
       this.wires[i] = 1;
       if (cur === 0) this.clearTrees(i);
-      return { changed: true, cost: BALANCE.rules.wireCost };
+      return { changed: true, cost };
     }
     if (op.type === 'pipe') {
       if (this.pipes[i] === 1) return { changed: false, cost: 0 };
       if (tt === T.WATER || tt === T.RIVER) return { changed: false, cost: 0, message: 'Water pipes must be laid on land' };
       if (tt === T.ROCK || tt === T.SNOW) return { changed: false, cost: 0, message: 'Water pipes cannot run through rock' };
+      const cost = BALANCE.rules.pipeCost;
+      if (this.funds < cost) return this.noFunds(cost);
       this.pipes[i] = 1;
       if (cur === 0) this.clearTrees(i);
-      return { changed: true, cost: BALANCE.rules.pipeCost };
+      return { changed: true, cost };
     }
     if (op.type === 'subwayrail') {
       // binario sotterraneo: passa sotto strade, zone, edifici e acqua
       if (this.subway[i] === 1) return { changed: false, cost: 0 };
+      if (this.funds < SUBWAY_INFO.cost) return this.noFunds(SUBWAY_INFO.cost);
       this.subway[i] = 1;
       return { changed: true, cost: SUBWAY_INFO.cost };
     }
@@ -2221,13 +2347,12 @@ export class City {
     }
     if (isSpecialCode(cur)) {
       if (op.type === 'bulldoze') {
-        if (cur === SPECIAL_CODES.landfill) {
-          const area = this.specialAreaAt(i);
-          if (area && (this.garbageFills.get(area.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) {
-            return { changed: false, cost: 0, message: 'The landfill still holds garbage' };
-          }
-          if (area) this.garbageFills.delete(area.o);
+        const area = cur === SPECIAL_CODES.landfill ? this.specialAreaAt(i) : null;
+        if (area && (this.garbageFills.get(area.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) {
+          return { changed: false, cost: 0, message: 'The landfill still holds garbage' };
         }
+        if (this.funds < 1) return this.noFunds(1);
+        if (area) this.garbageFills.delete(area.o);
         this.dropSpecial(i);
         this.types[i] = 0;
         this.pushEmpty(i);
@@ -2238,13 +2363,20 @@ export class City {
     if (cur >= 7 && !isZoneCode(cur) && !isRoadCode(cur)) {
       if (op.type === 'bulldoze') {
         const bb = this.buildingAt(i);
-        return this.bulldoze(bb ? bb.o : i);
+        if (!bb) return { changed: false, cost: 0, message: 'Nothing to demolish here' };
+        if (this.historical.has(bb.o)) return { changed: false, cost: 0, message: 'Historical buildings cannot be demolished' };
+        if (bb.key === 'landfill' && (this.garbageFills.get(bb.o) ?? 0) > BALANCE.rules.garbage.landfillBulldoze) {
+          return { changed: false, cost: 0, message: 'The landfill still holds garbage' };
+        }
+        if (this.funds < 25) return this.noFunds(25);
+        return this.bulldoze(bb.o);
       }
       return { changed: false, cost: 0 };
     }
     if (op.type === 'zone') {
       if (cur !== 0) return { changed: false, cost: 0 };
       if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
+      if (this.funds < BALANCE.zones.cost) return this.noFunds(BALANCE.zones.cost);
       this.fires.delete(i);
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
@@ -2265,11 +2397,13 @@ export class City {
       if (mountain) {
         if (kind === 'railtrack' && cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
         if (cur !== 0 && !isDriveCode(cur)) return { changed: false, cost: 0, message: 'A tunnel needs empty mountain tiles' };
+        const cost = cur === 0 ? info.tunnel : info.cost;
+        if (this.funds < cost) return this.noFunds(cost);
         this.removeEmpty(i);
         this.fires.delete(i);
         this.types[i] = targetCode;
         this.clearTrees(i);
-        return { changed: true, cost: cur === 0 ? info.tunnel : info.cost };
+        return { changed: true, cost };
       }
       if (kind === 'railtrack') {
         if (cur !== 0) return { changed: false, cost: 0, message: 'Rail tracks need open land' };
@@ -2277,64 +2411,78 @@ export class City {
         if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
           return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
         }
+        const cost = water ? info.bridge : info.cost;
+        if (this.funds < cost) return this.noFunds(cost);
         this.removeEmpty(i);
         this.fires.delete(i);
         this.types[i] = targetCode;
         this.clearTrees(i);
-        return { changed: true, cost: water ? info.bridge : info.cost };
+        return { changed: true, cost };
       }
       // ponti: solo dritti e con la terraferma (strada) ai due capi
       if (water && !this.bridgeOk(i, roadSet ?? new Set([i]))) {
         return { changed: false, cost: 0, message: 'A bridge must be straight and join land on both sides' };
       }
+      const cost = water ? info.bridge : info.cost;
+      if (this.funds < cost) return this.noFunds(cost);
       if (cur === 0) { this.removeEmpty(i); this.fires.delete(i); }
       else if (isZoneCode(cur)) this.dropZone(i);
       else if (isSpecialCode(cur)) this.dropSpecial(i);
       this.types[i] = targetCode;
       this.clearTrees(i);
-      return { changed: true, cost: water ? info.bridge : info.cost };
+      return { changed: true, cost };
     }
     if (cur === 0) {
       // il fuoco sul tile si ferma con la ruspa: tagliafuoco (firebreak, 2 §)
       if (this.fires.has(i)) {
+        if (this.funds < 2) return this.noFunds(2);
         this.fires.delete(i);
         return { changed: true, cost: 2 };
       }
       // alberi piantati dal sindaco (e alberi giganti): si abbattono con la ruspa
       const tt0 = this.terrain.tiles[i];
       if (tt0 === T.TREES || tt0 === T.GIANT_TREE) {
+        const cost = tt0 === T.GIANT_TREE ? BALANCE.rules.terrain.clearGiantTree : BALANCE.rules.terrain.clearTree;
+        if (this.funds < cost) return this.noFunds(cost);
         this.terrain.tiles[i] = T.GRASS;
         this.deckCache.clear();
-        return { changed: true, cost: tt0 === T.GIANT_TREE ? BALANCE.rules.terrain.clearGiantTree : BALANCE.rules.terrain.clearTree };
+        return { changed: true, cost };
       }
       // acqua scavata dall'editor: si prosciuga; laghi e fiumi della regione restano
       if (tt0 === T.WATER) {
         if (this.naturalWaterAt(i)) return { changed: false, cost: 0, message: 'Natural water cannot be drained' };
+        const cost = BALANCE.rules.terrain.drain;
+        if (this.funds < cost) return this.noFunds(cost);
         this.terrain.tiles[i] = T.GRASS;
         this.terrain.height[i] = 0;
         this.pushEmpty(i);
         this.deckCache.clear();
-        return { changed: true, cost: BALANCE.rules.terrain.drain };
+        return { changed: true, cost };
       }
       // reti sotterranee/lignee rimaste su un tile vuoto: la ruspa le rimuove
       if (this.pipes[i] === 1) {
+        if (this.funds < 2) return this.noFunds(2);
         this.pipes[i] = 0;
         return { changed: true, cost: 2 };
       }
       if (this.wires[i] === 1) {
+        if (this.funds < 2) return this.noFunds(2);
         this.wires[i] = 0;
         return { changed: true, cost: 2 };
       }
       if (this.subway[i] === 1) {
+        if (this.funds < 4) return this.noFunds(4);
         this.subway[i] = 0;
         return { changed: true, cost: 4 };
       }
       return { changed: false, cost: 0, message: 'Nothing to demolish here' };
     }
     if (isZoneCode(cur)) {
+      if (this.funds < 1) return this.noFunds(1);
       this.removeZone(i);
       return { changed: true, cost: 1 };
     }
+    if (this.funds < 5) return this.noFunds(5);
     this.types[i] = 0;
     this.pushEmpty(i);
     return { changed: true, cost: 5 };
@@ -2490,11 +2638,13 @@ export class City {
       if (t === T.GIANT_TREE) return lock('A giant tree already grows here');
       if (t === T.TREES) {
         if (occupied) return lock('The tile is occupied');
+        if (this.funds < tc.giantTree) return this.noFunds(tc.giantTree);
         if (!dry) { tiles[i] = T.GIANT_TREE; this.deckCache.clear(); }
         return { changed: true, cost: tc.giantTree };
       }
       if (t !== T.GRASS) return lock('Trees can only be planted on grass');
       if (occupied) return lock('The tile is occupied');
+      if (this.funds < tc.tree) return this.noFunds(tc.tree);
       if (!dry) { tiles[i] = T.TREES; this.deckCache.clear(); }
       return { changed: true, cost: tc.tree };
     }
@@ -2503,6 +2653,7 @@ export class City {
       if (t === T.ROCK || t === T.SNOW) return lock('Rock cannot be reshaped');
       if (t === T.HIGHWAY || t === T.RAIL) return lock('Regional routes cannot be reshaped');
       if (occupied) return lock('Needs empty land: roads, zones, buildings and networks stay dry');
+      if (this.funds < tc.pond) return this.noFunds(tc.pond);
       if (dry) return { changed: true, cost: tc.pond };
       const row = Math.floor(i / MAP_W), col = i % MAP_W;
       tiles[i] = T.WATER;
@@ -2561,6 +2712,7 @@ export class City {
     const nh = heightFor(target);
     if (stepOf(nh) !== target) return lock(mode === 'lower' ? 'The land is already at sea level' : 'The land is already at the top');
     const cost = mode === 'level' ? tc.level : mode === 'raise' ? tc.raise : tc.lower;
+    if (this.funds < cost) return this.noFunds(cost);
     if (dry) return { changed: true, cost };
     height[i] = nh;
     this.deckCache.clear();

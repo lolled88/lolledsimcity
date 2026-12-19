@@ -57,6 +57,9 @@ durante lo sciopero). Auto: `(min(lavoro, posti) × 0,6 + popolazione × 0,15 +
 posti I × 0,1) × (1 − quota mezzi × 0,5)`; traffico = auto / max(160, capacità).
 
 ## Casi limite
+- Fondi insufficienti: l'opera è rifiutata con «Insufficient funds (N)»;
+  il trascinamento posa solo i tratti che il tesoro copre e l'anteprima dice
+  «Not enough funds · need § M more».
 - Ponte non dritto o senza terra ai capi: rifiutato («A bridge must be straight
   and join land on both sides»).
 - Galleria: solo su roccia/neve; serve un tile d'ingresso libero o già strada;
