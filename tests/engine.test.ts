@@ -3044,6 +3044,8 @@ async function main() {
     // prestiti: importo, massimo 3, rata mensile, rimborso, quote sui ricavi e proiezione
     const lc = new City('regione-test', 20, 27);
     lc.funds = 20000;
+    // reddito della città: la rata non può superare il 25% dei ricavi
+    lc.stats.income = 1600;
     const tooSmall = lc.takeLoan(500);
     const tooBig = lc.takeLoan(60000);
     const l1 = lc.takeLoan(10000);
@@ -3075,6 +3077,23 @@ async function main() {
       expLoan > expPlain && projOk && !shareRefused.ok && /25%/.test(shareRefused.message ?? '') &&
       repaid && lc.funds === fundsBeforeRepay - principalBefore && lc.loans.length === 2,
       [tooSmall, tooBig, l1, l2, l3, l4, loan0, expLoan, expPlain, proj, shareRefused, repaid]);
+
+    // prestiti a città nuova: il reddito non è ancora stato calcolato (0 §/giorno)
+    const freshL = new City('regione-test', 20, 32);
+    const freshBig = freshL.takeLoan(50000);
+    const freshSmall = freshL.takeLoan(1000);
+    freshL.simulate([], []);
+    const freshInc = freshL.stats.income;
+    const dayLoan = freshL.takeLoan(1400);
+    const tooRisky = freshL.takeLoan(1500);
+    check('prestiti: a città nuova la rata oltre il 25% viene rifiutata',
+      !freshBig.ok && /no income yet/.test(freshBig.message ?? '') && /25%/.test(freshBig.message ?? '') &&
+      /2,220/.test(freshBig.message ?? '') && /raise income to/.test(freshBig.message ?? '') &&
+      !freshSmall.ok && /no income yet/.test(freshSmall.message ?? '') && /44/.test(freshSmall.message ?? '') &&
+      freshL.loans.length === 1 && freshInc === 65 && dayLoan.ok && !tooRisky.ok &&
+      /25%/.test(tooRisky.message ?? '') && /68/.test(tooRisky.message ?? '') &&
+      /raise income to/.test(tooRisky.message ?? ''),
+      [freshBig, freshSmall, freshInc, dayLoan, tooRisky]);
 
     // ordinanze, tasse col valore del terreno e business deals
     const plainF = new City('regione-test', 20, 29);

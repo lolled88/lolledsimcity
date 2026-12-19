@@ -880,9 +880,16 @@ export class City {
     const r = fl.rateAnnual / 12;
     const n = fl.months;
     const payment = Math.round((amount * (r * Math.pow(1 + r, n))) / (Math.pow(1 + r, n) - 1));
+    // la rata non può superare la quota dei ricavi (25%): vale anche a città
+    // nuova, quando il reddito non è ancora stato calcolato (income 0)
     const income = this.stats.income;
-    if (income > 0 && payment > income * fl.maxShareOfIncome) {
-      return { ok: false, message: `The monthly payment would exceed ${Math.round(fl.maxShareOfIncome * 100)}% of the city income` };
+    const share = Math.round(fl.maxShareOfIncome * 100);
+    const need = Math.ceil(payment / fl.maxShareOfIncome);
+    if (income <= 0 || payment > income * fl.maxShareOfIncome) {
+      const why = income > 0
+        ? `The monthly payment (${payment} §) would exceed ${share}% of the city income (${Math.round(income)} §/day)`
+        : `The city has no income yet: the monthly payment (${payment} §) would exceed ${share}% of the city income`;
+      return { ok: false, message: `${why}: raise income to ${need.toLocaleString('en-US')} §/day or borrow less` };
     }
     this.loans.push({ principal: amount, payment, monthsLeft: n, rate: fl.rateAnnual });
     this.funds += amount;

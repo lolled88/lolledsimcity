@@ -33,7 +33,11 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - **Budget ottimale**: per ogni dipartimento esiste un livello consigliato (il
   marcatore azzurro nella finestra Budget).
 - **Prestiti**: si chiedono e si rimborsano dal Budget, con tasso annuo,
-  durata in mesi e rata massima legata ai ricavi (25%).
+  durata in mesi e rata massima legata ai ricavi (25% delle entrate
+  giornaliere). La regola vale anche a città nuova, quando il reddito non è
+  ancora stato calcolato (0 §/giorno): ogni prestito è rifiutato con «The city
+  has no income yet…» e il messaggio dice il reddito giornaliero necessario
+  (rata / 0,25).
 - **Ordinanze** (knob 13..31): ogni regolamento ha un costo e un eventuale
   incasso giornaliero; la percentuale si regola da 0 a 100% e a fine anno il
   Budget mostra il costo annuo.
@@ -67,7 +71,7 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Vicino bisognoso | quota 0,5: quantità ×1,5 (fino al tetto) se gli serve ciò che vendi, prezzo ×1,25; se ha ciò che compri, costo ×0,75 |
 | Aggiornamento termini | ogni 30 giorni (`neighborTerms.refreshDays`), `refreshIn` = giorni al prossimo aggiornamento |
 | API accordi | `POST /api/cities/[id]/deals` con `{ neighborX, neighborY, resource, mode: 'sell' | 'buy' | 'terminate' }`: 400 se manca il collegamento per la risorsa, 404 se il vicino non è di bordo, 404 se non c'è il contratto da chiudere; `GET /api/cities/[id]` riporta per ogni vicino `connections: { power, water, garbage }` e `deals` |
-| Prestiti | 1.000–50.000 §, tasso 6% annuo, 120 mesi, rata ≤ 25% dei ricavi, massimo 3 prestiti; rata ogni 4 giorni (un mese) |
+| Prestiti | 1.000–50.000 §, tasso 6% annuo, 120 mesi, rata ≤ 25% dei ricavi (entrate §/giorno, anche a città nuova con reddito 0), massimo 3 prestiti; rata ogni 4 giorni (un mese); il rifiuto dice il reddito necessario (`rata / 0,25`) |
 | Proiezione di fine anno | `(entrate − uscite) × 4 giorni al mese × (12 − mese)` |
 | Business deals | `40 §/giorno × business` (casinò e prigione) |
 | Ordinanze | 19 voci (knob 13..31): costo e incasso giornalieri al 100%; es. Pubblicità turistica 35/15, Leggi telecomunicazioni 15/12, Rifiuti 28, Ambiente 18 (knob 23), Iniziative verdi 25 (knob 28) |
@@ -101,6 +105,12 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Prestito fuori misura (meno di 1.000 o più di 50.000 §), quarto prestito o
   rata oltre il 25% delle entrate: rifiutato con un messaggio, i fondi non
   cambiano.
+- Città nuova (`income` 0 prima del primo giorno simulato): ogni prestito è
+  rifiutato con «The city has no income yet: the monthly payment (555 §) would
+  exceed 25% of the city income: raise income to 2,220 §/day or borrow less».
+  Dopo un giorno (`income` 65 §/giorno) il massimo accettato ha rata ≤ 16
+  §/mese (1.400 § ≈ 16 § sì, 1.500 § ≈ 17 § no: serve un reddito di 68
+  §/giorno).
 - Rimborso: si paga subito il capitale residuo se i fondi bastano, altrimenti
   `repayLoan` restituisce false; la rata mensile entra nelle uscite del giorno
   in cui `generated % 4 === 3`, il capitale cala di rata − interessi e a fine
@@ -109,7 +119,10 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
-`tests/engine.test.ts`: «tesoro: ogni giorno aggiunge entrate − uscite del
+`tests/engine.test.ts`: «prestiti: a città nuova la rata oltre il 25% viene
+rifiutata» (città nuova: 50.000 § rifiutato con «no income yet» e 2,220 §/giorno
+necessari; dopo un giorno: 1.400 § sì, 1.500 § no, servono 68 §/giorno);
+«tesoro: ogni giorno aggiunge entrate − uscite del
 bilancio» (due giorni di `settleDay()` sommano il bilancio intero, non 1/24) e
 «tesoro: senza impianti le uscite base superano le entrate e il tesoro scende»;
 «budget: sanità, istruzione e parchi al 100% danno più copertura, allo 0% meno»

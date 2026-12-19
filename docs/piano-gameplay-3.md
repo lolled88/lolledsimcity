@@ -238,18 +238,23 @@ problemi di economia, regole e feedback qui sotto.
   (Rewards e casi limite), `architect.md` (stato versione 8 con `fusionGift`),
   `sc3000-analysis.md` (revisione 47).
 
-### 5. Prestiti: rata entro il 25% dei ricavi anche a città nuova — ⬜
+### 5. Prestiti: rata entro il 25% dei ricavi anche a città nuova — ✅
 
 - **Errore**: controllo saltato con `stats.income` a 0 (problema 5).
-- **Correzione**: `takeLoan` rifiuta quando la rata supera il 25% del
-  reddito (anche se il reddito è 0: «The city has no income yet: the monthly
-  payment would be too high»), con il messaggio che dice quanto manca.
-- **Verifica**: sonda — città nuova: `takeLoan(50000)` rifiutato; dopo un
-  giorno di simulazione (`income` 65 §/giorno) il prestito massimo accettato
-  è quello con rata ≤ 16 §/mese.
-- **Test**: «prestiti: a città nuova la rata oltre il 25% viene rifiutata»,
-  aggiornare il caso «prestiti: 1.000–50.000 § …» con il reddito reale.
-- **Schede**: `finance.md`.
+- **Correzione**: `takeLoan` rifiuta quando la rata supera il 25% delle
+  entrate giornaliere anche con reddito 0: «The city has no income yet: the
+  monthly payment (555 §) would exceed 25% of the city income: raise income
+  to 2,220 §/day or borrow less»; con reddito insufficiente il messaggio
+  dice il reddito necessario (`rata / 0,25`).
+- **Verifica**: sonda — città nuova: `takeLoan(50000)` e `takeLoan(1000)`
+  rifiutati (555 § → servono 2.220 §/giorno; 11 § → 44 §/giorno); dopo un
+  giorno di simulazione (`income` 65 §/giorno) 1.400 § accettato (rata 16 §)
+  e 1.500 § rifiutato (rata 17 §, servono 68 §/giorno).
+- **Test**: 497 test motore con «prestiti: a città nuova la rata oltre il
+  25% viene rifiutata»; il caso «prestiti: 1.000–50.000 § …» imposta il
+  reddito della città (1.600 §/giorno) prima dei prestiti.
+- **Schede**: `finance.md` (regola, numeri, casi limite, test),
+  `sc3000-analysis.md` (revisione 48).
 
 ### 6. Petizione e Impact Analysis coerenti con il motore — ⬜
 
@@ -335,7 +340,7 @@ scenari, prestiti, budget, chiamate invariate).
 2. Fondi controllati in ogni acquisto — ✅ Fatto
 3. Budget dei servizi: efficacia legata al budget — ✅ Fatto
 4. Regalo del reattore a fusione: posa scelta e una volta sola — ✅ Fatto
-5. Prestiti: rata entro il 25% dei ricavi.
+5. Prestiti: rata entro il 25% dei ricavi — ✅ Fatto
 6. Petizione e Impact Analysis coerenti con il motore.
 7. Scenari: niente vittorie al primo giorno.
 8. Ordinanze: costo annuo nell'anno di gioco.
