@@ -218,6 +218,38 @@ export const BAKE = {
   parkedCarChance: 0.5,
 } as const;
 
+/** Acqua animata (punto 5 della grafica avanzata): caustiche, onde, battigia, riflessi e scintillii. */
+export const WATER_FX = {
+  /** onde del mare/lago e tono del fiume */
+  wave: [214, 240, 255] as Rgb,
+  riverWave: [200, 234, 250] as Rgb,
+  waveAlpha: 0.12,
+  waveLen: 0.5,
+  /** caustiche su due strati: lento e rapido in controluce */
+  causticA: [214, 238, 255] as Rgb,
+  causticB: [236, 250, 255] as Rgb,
+  causticAlpha: 0.16,
+  /** battigia: due righe di schiuma (chiara e in ombra), che sale e scende */
+  foamLight: [236, 248, 255] as Rgb,
+  riverFoamLight: [224, 242, 255] as Rgb,
+  foamShade: [176, 214, 242] as Rgb,
+  foamAlpha: 0.62,
+  foamShadeAlpha: 0.3,
+  foamRise: 0.085,
+  /** riflessi del cielo, scintillii del sole e increspature */
+  reflect: [214, 238, 255] as Rgb,
+  glint: [240, 252, 255] as Rgb,
+  glintAlpha: 0.8,
+  ripple: [210, 238, 255] as Rgb,
+  rippleAlpha: 0.24,
+  /** frame del ciclo, varianti dei tile interni, maschere delle rive e velocità */
+  frames: 6,
+  variants: 4,
+  shoreMasks: 16,
+  cycle: 0.85,
+  waveShift: 0.22,
+} as const;
+
 /** Paesaggio (Fase 2): specie di alberi per ambiente, arbusti, canne, sabbia bagnata e neve. */
 export const LANDSCAPE = {
   /** ombra a terra e tronco degli alberi */

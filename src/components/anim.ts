@@ -8,6 +8,7 @@ import {
   actorAngleIndex, actorSpriteLod, getBlimpSprite, getBoatSprite, getCarSprite, getPedSprite, getPlaneSprite,
   getTrainSprite, pedDirectionIndex, pedLook, pedWalkFrame,
 } from './actorSprites';
+import { getWaterSprite, waterFrameAt, waterSpritesFor, waterVariant } from './waterSprites';
 import { carShare, localActivity, pedShare } from '@/game/traffic';
 import { blockOrigin, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import { getPrefs } from '@/game/prefs';
@@ -130,6 +131,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   const rot = (((input.rot ?? 0) % 4) + 4) % 4;
   const zoom = cam.zoom;
   const actorLod = actorSpriteLod(zoom);
+  // sotto 1,55× l'acqua animata usa gli sprite (sopra resta il vettoriale nitido)
+  const spriteWater = waterSpritesFor(zoom);
   // preferenze (pp. 35-36): soglie di zoom per auto e pedoni, animazioni non essenziali
   const prefs = getPrefs();
   const level = animState.level;
@@ -227,6 +230,16 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
       const t = tiles[i];
       if (t !== T.WATER && t !== T.RIVER) continue;
       const [sx, sy] = projRC(R, C, r, c);
+      if (spriteWater) {
+        // sprite dell'acqua animata: caustiche, onde, battigia, riflessi e scintillii in un blit
+        const shore = (!isWaterR(R - 1, C) ? 1 : 0) | (!isWaterR(R, C + 1) ? 2 : 0) |
+          (!isWaterR(R + 1, C) ? 4 : 0) | (!isWaterR(R, C - 1) ? 8 : 0);
+        const kind = t === T.RIVER ? 'river' : 'water';
+        const frame = waterFrameAt(time, hash2i(c, r, 301));
+        const variant = waterVariant(hash2i(c, r, 303));
+        blit(ctx, getWaterSprite(kind, shore, variant, frame), sx, sy, zoom);
+        continue;
+      }
       // onde morbide e lunghe solo su alcuni tile
       const phase = hash2i(c, r, 301) * 6.283;
       const wave = Math.sin(time * 0.75 + phase + (R + C) * 0.11);

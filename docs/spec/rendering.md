@@ -797,3 +797,61 @@ dipinte e alberi» e «bake: pixel di zona, lotti ed edifici entro i tetti»
 (203 verifiche); verifica visiva a zoom 1× e 2,2× di case, palazzine,
 negozi, uffici, torri, capannoni, impianti e lotti 2×2/3×3/4×4
 (anteprima `screenshots/dettagli-nel-bake-zone-lotti-ed-edifici-a-zoom-1x-e-2-2x.jpg`).
+
+
+## Grafica avanzata, punto 5 — acqua, onde e battigia in sprite animati
+
+Blocco `WATER_FX` in `src/game/renderSpec.ts` (onde e tono del fiume,
+caustiche su due strati, schiuma chiara e in ombra, riflessi, scintillii,
+increspature, 6 frame, 4 varianti dei tile interni, 16 maschere, velocità
+del ciclo 0,85). Modulo `src/components/waterSprites.ts` (cache LRU
+condivisa `waterCache` su `RENDER_BUDGET.waterPx` 2M pixel):
+`getWaterSprite(kind, mask, variant, frame)` con `kind` water/river,
+`waterSpriteKey`, `waterSpritesFor(zoom)` (LOD 1,55×), `waterFrameAt(time,
+hash)` (frame 0..5 da tempo e sorteggio del tile, deterministico, nessuno
+stato casuale), `waterVariant(hash)` (0..3, solo maschera 0),
+`waterSpriteInfo()`, `clearWaterSprites()`, `WATER_SPRITE_FRAMES` 228. Ogni
+frame è un canvas 128×64 px (scala 2) che copre esattamente il rombo del
+tile con ancora al centro: 228 frame = 1.867.776 pixel (89% del tetto).
+In `anim.ts` (`drawAnimations`) il passaggio acqua sotto 1,55× fa un solo
+`blit` per tile d'acqua o fiume con la maschera di riva derivata da
+`isWaterR` (bit 0..3 per i lati di terra: N, E, S, W, come lo sprite del
+terreno); sopra 1,55× resta il vettoriale nitido. Il budget adattivo resta
+attivo (al livello 2 salta `deco`, come prima).
+
+Dentro i frame: caustiche su due strati (lento e rapido in controluce),
+onde lunghe che scorrono, battigia con due righe di schiuma (chiara
+`rgb(236, 248, 255)` e in ombra) che sale e scende lungo ogni lato di
+terra, riflessi del cielo, scintillii del sole che pulsano, increspature a
+fasi alterne; per il fiume onde e schiuma hanno toni propri
+(`riverWave`, `riverFoamLight`). Tutto è ritagliato al rombo del tile e
+resta dentro i bordi: nessuna cucitura.
+
+Misure (banco temporaneo `water-preview`, poi tolto; lago 7×9 tile con
+isola, spiaggia e fiume; stessa sessione, passaggio vettoriale e in
+sprite):
+
+| Voce | Vettoriale | Acqua in sprite |
+| --- | --- | --- |
+| chiamate `drawAnimations` zoom 1, lago e fiume | 725 | **250** (−66%; `drawImage` 185) |
+| chiamate `drawAnimations` zoom 2,2 | 598 | 598 (vettoriale) |
+| `drawAnimations` zoom 1, DPR 1× / 2× | 0,40 / 0,20 ms | 0,20 / 0,20 ms |
+| `drawAnimations` zoom 2,2 | 0,17 ms | 0,17 ms |
+| primo frame a freddo (cache acqua vuota) | — | 1,0 ms |
+| cache acqua nel lago | — | 92 frame / 753.664 px su 2M |
+| cache acqua con tutti i 228 frame | — | 228 frame / 1.867.776 px su 2M (89%) |
+
+Nella città densa del punto 3 (lago fuori vista) le chiamate restano
+2.726 e il tempo 1,33 ms (invariati); l'obiettivo ≤ 6.000 chiamate e
+≤ 2,5 ms resta raggiunto. Test: `tests/engine.test.ts` «prestazioni:
+sprite dell'acqua animata (tetto di pixel, LRU, chiave stabile)» e
+«rendering: acqua animata (caustiche, onde, battigia, riflessi e
+scintillii)» (473 test); `scenecheck.js` «sprite: budget dell'acqua
+animata rispettato», «acqua: frame animati sotto 1,55× e vettoriale
+sopra», «acqua: sopra 1,55× torna il vettoriale nitido», «acqua: la
+battigia segue le rive (maschere e due righe di schiuma)», «acqua: tile
+interno con maschera 0 e bordo con il lato di terra giusto» e «acqua: 228
+frame nella cache entro il tetto di 2M pixel» (209 verifiche); verifica
+visiva di lago, isola, spiaggia e fiume a zoom 1× (sprite) e 2,2×
+(vettoriale), di giorno e in inverno (anteprima
+`screenshots/acqua-animata-in-sprite-lago-con-isola-e-fiume-di-giorno-e-i.jpg`).

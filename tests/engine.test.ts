@@ -28,6 +28,10 @@ import {
   boatSpriteKey, carSpriteKey, clearActorSprites, pedDirectionIndex, pedLook, pedSpriteKey, pedWalkFrame, planeSpriteKey,
   trainSpriteKey,
 } from '../src/components/actorSprites';
+import {
+  WATER_FRAMES, WATER_INNER_VARIANTS, WATER_SHORE_MASKS, WATER_SPRITE_FRAMES, clearWaterSprites, waterFrameAt,
+  waterSpriteInfo, waterSpriteKey, waterSpritesFor, waterVariant,
+} from '../src/components/waterSprites';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
   DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
@@ -56,7 +60,7 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, ROAD, SHADOW, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, PALETTE, PARTICLES, RENDER_BUDGET, REFERENCE_AVERAGES, ROAD, SHADOW, WATER_FX, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
   luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
 } from '../src/game/renderSpec';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
@@ -5302,6 +5306,41 @@ async function main() {
         BAKE.flowerBedChance > 0 && BAKE.flowerBedChance < 1 && BAKE.parkedCarChance > 0 && BAKE.parkedCarChance < 1 &&
         SPRITE_CACHE_BUDGET.lot === 20 * 1024 * 1024,
         BAKE);
+      // acqua animata: frame, chiave stabile, LOD, battigia e tetto di pixel
+      const wk = waterSpriteKey('water', 5, 2, 1);
+      check('prestazioni: sprite dell\'acqua animata (tetto di pixel, LRU, chiave stabile)',
+        RENDER_BUDGET.waterPx === 2 * 1024 * 1024 && WATER_FX.frames === 6 && WATER_FX.variants === 4 &&
+        WATER_FX.cycle > 0 && WATER_FX.cycle <= 2 &&
+        WATER_FRAMES === 6 && WATER_INNER_VARIANTS === 4 && WATER_SHORE_MASKS === 16 && WATER_SPRITE_FRAMES === 228 &&
+        waterSpritesFor(0.65) && waterSpritesFor(1) && waterSpritesFor(RENDER_BUDGET.spriteMaxZoom) &&
+        !waterSpritesFor(RENDER_BUDGET.spriteMaxZoom + 0.001) && !waterSpritesFor(2.2) &&
+        wk === waterSpriteKey('water', 5, 2, 1) && wk === waterSpriteKey('water', 5, 0, 1) &&
+        wk !== waterSpriteKey('water', 6, 2, 1) && wk !== waterSpriteKey('water', 5, 2, 2) &&
+        wk !== waterSpriteKey('river', 5, 2, 1) &&
+        waterSpriteKey('water', 0, 2, 1) !== waterSpriteKey('water', 0, 0, 1) &&
+        waterSpriteKey('water', 0, 2, 1) === waterSpriteKey('water', 0, 2, 1) &&
+        waterSpriteKey('river', 99, 9, 9) === waterSpriteKey('river', 3, 0, 3) &&
+        waterFrameAt(0, 0) === 0 && waterFrameAt(0, 0.5) === 3 && waterFrameAt(1, 0) === 5 &&
+        waterFrameAt(1 / (WATER_FX.cycle * 4), 0) === 1 && waterFrameAt(1 / WATER_FX.cycle, 0) === 0 &&
+        waterFrameAt(2.345, 0.37) === waterFrameAt(2.345, 0.37) &&
+        Array.from({ length: 20 }, (_, k) => waterFrameAt(k * 0.137, 0.21)).every((f) => f >= 0 && f < 6) &&
+        waterVariant(0) === 0 && waterVariant(0.999) === 3 && waterVariant(0.5) === 2 &&
+        waterVariant(-1) === 0 && waterVariant(Number.NaN) === 0 &&
+        waterSpriteInfo().maxPixels === RENDER_BUDGET.waterPx && waterSpriteInfo().size === 0 &&
+        waterSpriteInfo().pixels === 0,
+        [wk, waterFrameAt(0, 0.5), waterVariant(0.5), waterSpriteInfo()]);
+      clearWaterSprites();
+      check('rendering: acqua animata (caustiche, onde, battigia, riflessi e scintillii)',
+        WATER_FX.causticAlpha === 0.16 && WATER_FX.waveAlpha === 0.12 &&
+        WATER_FX.foamAlpha === 0.62 && WATER_FX.foamShadeAlpha === 0.3 &&
+        WATER_FX.glintAlpha === 0.8 && WATER_FX.rippleAlpha === 0.24 &&
+        WATER_FX.foamRise > 0 && WATER_FX.foamRise < 0.2 && WATER_FX.waveLen > 0.2 && WATER_FX.waveLen < 0.9 &&
+        WATER_FX.waveShift > 0 && WATER_FX.waveShift < 0.5 &&
+        WATER_FX.wave.every((c) => c >= 0 && c <= 255) && WATER_FX.riverWave.every((c) => c >= 0 && c <= 255) &&
+        WATER_FX.foamLight.every((c) => c >= 0 && c <= 255) && WATER_FX.riverFoamLight.every((c) => c >= 0 && c <= 255) &&
+        WATER_FX.wave.join(',') !== WATER_FX.riverWave.join(',') &&
+        WATER_FX.foamLight.join(',') !== WATER_FX.riverFoamLight.join(','),
+        WATER_FX);
     }
     check('rendering: edifici (mattoni, cornice, parapetto, tetto piano, lotti lastricati)',
       FACADE.courseStep > 1 && FACADE.courseStep < 5 &&
