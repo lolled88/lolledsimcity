@@ -107,9 +107,31 @@ pp. 185-193; preparazione p. 193; FAQ pp. 195-197); Exchange pp. 198-200.
 
 ## Numeri nostri
 - `DAYS_PER_MONTH` = 4; scadenza = `months × 4` giorni.
-- Scenari pronti: 13 (`SCENARIOS`), di cui 7 con script; fino a 8 scenari
+- Scenari pronti: 17 (`SCENARIOS`), di cui 8 con script; fino a 8 scenari
   salvati per città nella libreria (`scenarioLibrary`); uno scenario attivo
-  per città.
+  per città. Target rivisti sul banco delle città di partenza (Hamlet, Town
+  grid, Station square, un giorno simulato): nessuno vinto o perso il primo
+  giorno e ognuno si vince giocando entro i mesi.
+
+| Scenario | Goal | Target | Mesi | Note |
+| --- | --- | --- | --- | --- |
+| Boomtown | population | 3.000 | 60 | |
+| Metropolis | population | 10.000 | 96 | |
+| Balanced Books | funds | 60.000 § | 72 | con il tesoro giornaliero (punto 1) si vince in ~31 giorni su 288 |
+| Working City | jobs | 3.500 | 60 | |
+| Clean and Green | clean | 65% | 48 | approvazione ≥ 65 con inquinamento ≤ 30 |
+| Land Rush | landvalue | **95%** | 48 | al giorno 1 valore 86–91; con parchi, piazza e inceneritore sale a 100 |
+| City of Scholars | education | **85%** | 48 | al giorno 1 istruzione 25–70; una biblioteca porta a 92, college e università a 100 |
+| A Long Life | health | 75 anni | 60 | |
+| Charming City | aura | 60 | 60 | |
+| First Steps | script | pop ≥ 250, approvazione ≥ 50 | 36 | |
+| Flood Alert | script | approvazione ≥ 50 e **92 giorni** di tenuta | 60 | `start` letto in Add Goals, `dy` = giorno − inizio; incendi al giorno ~46, tornado ~91 |
+| Power Crunch | script | eccedenza energia ≥ 100, approvazione ≥ 60 | 48 | |
+| Green Horizon | script | aura **≥ 65**, inquinamento aria ≤ 30 | 48 | al giorno 1 aura 37–56 |
+| Tidy Town | script | rifiuti ≤ 40, approvazione ≥ 55 | 48 | |
+| Growth Spurt | script | popolazione ≥ 5.000 | 72 | |
+| Quiet Streets | script | traffico ≤ 30, popolazione ≥ 3.000 | 48 | |
+| Park Paradise | script | 6 parchi, popolazione ≥ 2.000 | 48 | |
 - Tetti dello script (`SCRIPT_LIMITS`): 160 comandi per script, 12 goal, 16
   variabili, 8 ticker, 4 rank, `after` fino a 3600 giorni, 8 argomenti per
   condizione, annidamento comandi 4, condizioni 6 livelli.
@@ -141,6 +163,15 @@ pp. 185-193; preparazione p. 193; FAQ pp. 195-197); Exchange pp. 198-200.
   caratteri); un nome troppo corto mostra il messaggio di errore.
 - `disasters: false` nella città: i disastri lanciati dallo script restano.
 - Script senza comandi: lo scenario si comporta come semplice (goal classico).
+- Flood Alert: senza giocare l'approvazione scende (rifiuti, traffico,
+  criminalità) e allo scadere si perde; con i servizi e l'approvazione al
+  50% fino al giorno 92 si vince dopo il tornado.
+- Land Rush e City of Scholars: con le città di partenza il valore del
+  terreno (86–91%) e l'istruzione (70%) non bastano più; si vincono con
+  parchi e monumenti (valore 95–100%) o con biblioteche, college e
+  università (istruzione 92–100%).
+- Green Horizon: l'aura delle città di partenza (37–56) resta sotto 65 e
+  sale con parchi e musei (fino a 100).
 - Codice `M3K1-S2-…` con base64 rotto: rifiutato (`decodeShare` → null).
 - Salvataggio con più di 8 scenari in libreria: restano i primi 8; voci con
   id duplicato o dati rotti vengono scartate.
@@ -171,6 +202,9 @@ script», «scenario script: chiuso il dialogo dello script il testo si svuota»
 scenario della libreria con script, goal di Add Goals e rank», «scenario
 script: il goal dello scenario segue i dati della città», «scenario script:
 evento After di uno scenario della libreria chiede velocità e vista»,
+«scenari: nessuno è vinto o perso il primo giorno (banco delle città di
+partenza)», «scenari: Land Rush, City of Scholars, Green Horizon e Flood
+Alert non si vincono al giorno 1 e sì giocando»,
 «scenario script: cleanScenarioDef rifiuta valori e script non validi»,
 «scenario script: cleanScenarioDef tiene script, presentatore e testo dei
 risultati», «scenario script: codice M3K1-S2- per gli scenari con script»,

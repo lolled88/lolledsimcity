@@ -5027,19 +5027,22 @@ async function main() {
     const floodOk = flood.startScenario('floodalert');
     const fInfo = flood.scenarioInfo();
     check('scenario script: scenario della libreria con script, goal di Add Goals e rank',
-      floodOk && flood.scenario?.status === 'active' && flood.scenarioRuntime?.goals.length === 1 &&
-      flood.scenarioRuntime?.goals[0].text.startsWith('Keep approval') && flood.scenarioRuntime?.ranks.length === 1 &&
-      fInfo?.goals?.length === 1 && fInfo?.def.presenter === 'Advisor' && fInfo?.result === null,
+      floodOk && flood.scenario?.status === 'active' && flood.scenarioRuntime?.goals.length === 2 &&
+      flood.scenarioRuntime?.goals[0].text.startsWith('Keep approval') &&
+      flood.scenarioRuntime?.goals[1].text.startsWith('Hold on') && flood.scenarioRuntime?.ranks.length === 1 &&
+      fInfo?.goals?.length === 2 && fInfo?.def.presenter === 'Advisor' && fInfo?.result === null,
       [fInfo, flood.scenarioRuntime]);
     flood.simulate([], []);
-    const floodWon = flood.stats.approval >= 50;
+    const floodApprOk = flood.stats.approval >= 50;
     check('scenario script: il goal dello scenario segue i dati della città',
       flood.scenarioRuntime?.vars.ap === flood.stats.approval &&
-      flood.scenarioRuntime?.goals[0].done === floodWon &&
-      flood.scenario?.status === (floodWon ? 'won' : 'active') &&
-      flood.scenarioRuntime?.timers['main.3'] === flood.generated + 45 &&
-      flood.scenarioRuntime?.timers['main.4'] === flood.generated + 90 &&
-      flood.scenarioRuntime?.timers['main.5'] === flood.generated + 120,
+      flood.scenarioRuntime?.vars.start === 0 && flood.scenarioRuntime?.vars.dy === 1 &&
+      flood.scenarioRuntime?.goals[0].done === floodApprOk &&
+      flood.scenarioRuntime?.goals[1].done === false &&
+      flood.scenario?.status === 'active' &&
+      flood.scenarioRuntime?.timers['main.6'] === flood.generated + 45 &&
+      flood.scenarioRuntime?.timers['main.7'] === flood.generated + 90 &&
+      flood.scenarioRuntime?.timers['main.8'] === flood.generated + 120,
       [flood.stats.approval, flood.scenarioRuntime, flood.scenario]);
     const grow = new City('regione-test', 29, 15);
     const growOk = grow.startScenario('growthspurt');
@@ -5863,6 +5866,82 @@ async function main() {
       NIGHT.lampLightAlpha > 0 && NIGHT.lampLightAlpha < 1 &&
       NIGHT.lampHeight > 0 && NIGHT.lampRadius > 0,
       NIGHT);
+  }
+
+  // punto 7 gameplay (terza tornata): scenari senza vittorie al primo giorno
+  {
+    // banco degli scenari: nessuno vinto o perso al primo giorno con le città di partenza
+    const day1bad: string[] = [];
+    for (const sc of SCENARIOS) {
+      for (const st of ['hamlet', 'grid', 'station'] as const) {
+        const c = new City('regione-test', 21, 20);
+        c.applyStarterTown(st);
+        c.startScenario(sc.id);
+        c.simulate([], []); c.settleDay();
+        if (c.scenario?.status !== 'active') day1bad.push(`${sc.id}/${st}:${c.scenario?.status}`);
+      }
+    }
+    const addGoalsOf = (id: string) => (scenarioById(id)?.script?.addGoals ?? []).filter((o) => o.op === 'goalAdd');
+    check('scenari: nessuno è vinto o perso il primo giorno (banco delle città di partenza)',
+      day1bad.length === 0 && SCENARIOS.length === 17 &&
+      scenarioById('landrush')?.target === 95 && scenarioById('scholars')?.target === 85 &&
+      scenarioById('greenhorizon')?.target === 65 &&
+      addGoalsOf('floodalert').length === 2 &&
+      addGoalsOf('greenhorizon').some((o) => o.op === 'goalAdd' && o.text.includes('65')),
+      [day1bad.slice(0, 8), SCENARIOS.length]);
+
+    // si vincono giocando: Land Rush, City of Scholars, Green Horizon e Flood Alert
+    const placeAt = (c: City, key: Exclude<BuildingKey, ZoneType>, ring: number, a: number): boolean => {
+      const bs = [...c.buildings.values()];
+      const ar = Math.round(bs.reduce((sum, b) => sum + Math.floor(b.o / MAP_W), 0) / bs.length);
+      const ac = Math.round(bs.reduce((sum, b) => sum + (b.o % MAP_W), 0) / bs.length);
+      const row = ar + Math.round(Math.sin((a / 12) * Math.PI * 2) * ring);
+      const col = ac + Math.round(Math.cos((a / 12) * Math.PI * 2) * ring);
+      return c.apply([{ type: 'build', key, row, col }]).changed;
+    };
+    const placeRing = (c: City, key: Exclude<BuildingKey, ZoneType>, n: number, ring: number): number => {
+      let done = 0;
+      for (let r = ring; r < ring + 24 && done < n; r += 3) {
+        for (let a = 0; a < 12 && done < n; a++) if (placeAt(c, key, r, a)) done++;
+      }
+      return done;
+    };
+    const play = (id: string, setup: (c: City) => void): { d1: string; status: string; day: number } => {
+      const c = new City('regione-test', 21, 21);
+      c.applyStarterTown('grid');
+      c.funds = 1000000;
+      c.startScenario(id);
+      c.simulate([], []); c.settleDay();
+      const d1 = c.scenario?.status ?? 'none';
+      setup(c);
+      let day = 1;
+      for (let d = 1; d < 260 && c.scenario?.status === 'active'; d++) {
+        c.simulate([], []); c.settleDay(); day = d + 1;
+        for (const dlg of [...c.dialogs]) if (!dlg.startsWith('scenario_')) c.resolveDialog(dlg, true);
+      }
+      return { d1, status: c.scenario?.status ?? 'none', day };
+    };
+    const lr = play('landrush', (c) => {
+      placeRing(c, 'park', 4, 16); placeRing(c, 'plaza', 1, 20); placeRing(c, 'incinerator', 1, 24);
+      c.knobs[0] = 30; c.knobs[1] = 30; c.knobs[2] = 30;
+    });
+    const sch7 = play('scholars', (c) => { placeRing(c, 'library', 1, 16); });
+    const gh = play('greenhorizon', (c) => { placeRing(c, 'park', 3, 16); placeRing(c, 'museum', 1, 22); });
+    const fa = play('floodalert', (c) => {
+      placeRing(c, 'park', 4, 16); placeRing(c, 'plaza', 1, 22); placeRing(c, 'cathedral', 1, 26);
+      placeRing(c, 'museum', 1, 30); placeRing(c, 'tv_tower', 1, 26); placeRing(c, 'ferris', 1, 30); placeRing(c, 'pyramid', 1, 34);
+      placeRing(c, 'library', 1, 18); placeRing(c, 'college', 1, 22); placeRing(c, 'university', 1, 26);
+      placeRing(c, 'hospital', 1, 18); placeRing(c, 'police', 2, 22); placeRing(c, 'fire', 1, 24); placeRing(c, 'jail', 1, 26);
+      placeRing(c, 'incinerator', 3, 22); placeRing(c, 'recycling', 1, 26); placeRing(c, 'wte', 1, 30);
+      placeRing(c, 'subway', 2, 22); placeRing(c, 'busstop', 3, 22);
+      c.knobs[0] = 30; c.knobs[1] = 30; c.knobs[2] = 30; c.knobs[4] = 100; c.knobs[5] = 100;
+      c.knobs[6] = 100; c.knobs[7] = 100; c.knobs[8] = 100;
+    });
+    check('scenari: Land Rush, City of Scholars, Green Horizon e Flood Alert non si vincono al giorno 1 e sì giocando',
+      lr.d1 === 'active' && lr.status === 'won' && sch7.d1 === 'active' && sch7.status === 'won' &&
+      gh.d1 === 'active' && gh.status === 'won' && fa.d1 === 'active' && fa.status === 'won' &&
+      fa.day >= 92 && fa.day <= 95,
+      [lr, sch7, gh, fa]);
   }
 
   if (failures) {

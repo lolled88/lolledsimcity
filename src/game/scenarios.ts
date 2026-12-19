@@ -63,13 +63,13 @@ export const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'landrush', name: 'Land Rush',
-    brief: 'Push the average land value to 70%.',
-    goal: 'landvalue', target: 70, months: 48, reward: 14000, medal: 'bronze',
+    brief: 'Push the average land value to 95%.',
+    goal: 'landvalue', target: 95, months: 48, reward: 14000, medal: 'bronze',
   },
   {
     id: 'scholars', name: 'City of Scholars',
-    brief: 'Raise the education level of the city to 70%.',
-    goal: 'education', target: 70, months: 48, reward: 15000, medal: 'silver',
+    brief: 'Raise the education level of the city to 85%.',
+    goal: 'education', target: 85, months: 48, reward: 15000, medal: 'silver',
   },
   {
     id: 'longlife', name: 'A Long Life',
@@ -108,18 +108,24 @@ export const SCENARIOS: ScenarioDef[] = [
   // --- WP-10: scenari con script a comandi (originali, dalla libreria)
   {
     id: 'floodalert', name: 'Flood Alert',
-    brief: 'Keep the city safe through a rough year: hold approval at 50% or more while fires and storms break out.',
+    brief: 'Keep the city safe through a rough year: hold approval at 50% or more through the fires and storms for 92 days.',
     goal: 'approval', target: 50, months: 60, reward: 18000, medal: 'gold', presenter: 'Advisor',
     resultsText: 'The city stood firm through the storms.',
     script: withGoals(
       [
         { op: 'set', v: 'target', value: 50 },
+        { op: 'get', v: 'start', src: 'day' },
+        { op: 'set', v: 'hold', value: 92 },
         { op: 'goalAdd', id: 'approval', text: 'Keep approval at 50% or more', target: { v: 'target' } },
+        { op: 'goalAdd', id: 'survive', text: 'Hold on through the fires and storms (92 days)', target: { v: 'hold' } },
       ],
       [{ op: 'rankAdd', name: 'Steady Hand', text: 'Kept the city calm through the storms' }],
       [
         { op: 'get', v: 'ap', src: 'approval' },
+        { op: 'get', v: 'dy', src: 'day' },
+        { op: 'sub', v: 'dy', a: { v: 'start' } },
         { op: 'if', cond: { a: { v: 'ap' }, cmp: 'ge', b: { v: 'target' } }, ops: [{ op: 'goalDone', id: 'approval' }], elseOps: [{ op: 'goalDone', id: 'approval', ok: false }] },
+        { op: 'if', cond: { a: { v: 'dy' }, cmp: 'ge', b: { v: 'hold' } }, ops: [{ op: 'goalDone', id: 'survive' }], elseOps: [{ op: 'goalDone', id: 'survive', ok: false }] },
         { op: 'if', cond: { allGoals: true }, ops: [{ op: 'end', won: true, text: 'Approval held: the city is safe through the storms!' }] },
         { op: 'after', days: 45, ops: [{ op: 'disaster', kind: 'disaster_fire' }] },
         { op: 'after', days: 90, ops: [{ op: 'disaster', kind: 'disaster_tornado' }] },
@@ -152,14 +158,14 @@ export const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'greenhorizon', name: 'Green Horizon',
-    brief: 'Make the city clean and green: reach 55 aura while keeping air pollution at 30% or less.',
-    goal: 'aura', target: 55, months: 48, reward: 22000, medal: 'gold', presenter: 'Environment',
+    brief: 'Make the city clean and green: reach 65 aura while keeping air pollution at 30% or less.',
+    goal: 'aura', target: 65, months: 48, reward: 22000, medal: 'gold', presenter: 'Environment',
     resultsText: 'Clean air and proud neighborhoods.',
     script: withGoals(
       [
-        { op: 'set', v: 'auraGoal', value: 55 },
+        { op: 'set', v: 'auraGoal', value: 65 },
         { op: 'set', v: 'pollGoal', value: 30 },
-        { op: 'goalAdd', id: 'aura', text: 'Reach 55 aura', target: { v: 'auraGoal' } },
+        { op: 'goalAdd', id: 'aura', text: 'Reach 65 aura', target: { v: 'auraGoal' } },
         { op: 'goalAdd', id: 'air', text: 'Keep air pollution at 30% or less', target: { v: 'pollGoal' } },
       ],
       [{ op: 'rankAdd', name: 'Green Mayor', text: 'Clean air and a proud neighborhood' }],

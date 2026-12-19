@@ -281,25 +281,37 @@ problemi di economia, regole e feedback qui sotto.
   (Impact Analysis con soli effetti veri), `sc3000-analysis.md` (revisione
   49).
 
-### 7. Scenari: niente vittorie al primo giorno — ⬜
+### 7. Scenari: niente vittorie al primo giorno — ✅
 
 - **Errore**: «Land Rush» e «City of Scholars» vinti con 36 abitanti
-  (problema 7).
-- **Correzione**: banco comune (città di partenza «Town grid» e «Hamlet» con
-  il tesoro del punto 1) per rivedere i target: valore del terreno e
-  istruzione di partenza sono già a 86% e 70%, quindi i target salgono
-  (valore ≥ 90% per Land Rush; istruzione ≥ 85% per City of Scholars) o il
-  goal misura una crescita (valore medio, nuovi edifici); riverificare
-  «Balanced Books» con il tesoro giornaliero (oggi 31 giorni su 288) e gli
-  scenari con approvazione/aura/traffico sui valori raggiungibili (misure
-  nella scheda `scenario-script.md`); ogni scenario deve poter essere perso
-  e vinto giocando.
-- **Verifica**: sonda su tutti i 15 scenari: nessuno vinto o perso al giorno
-  1; il giocatore che costruisce servizi e zone li vince entro i mesi.
-- **Test**: «scenari: nessuno è vinto o perso il primo giorno (banco delle
-  città di partenza)», aggiornare i target nei casi «scenari: obiettivi
-  education, health e aura…» e «scenario script: scenario della libreria…».
-- **Schede**: `scenario-script.md` (tabella dei target), `sc3000-analysis.md`.
+  (problema 7); la sonda su tutti gli scenari e le tre città di partenza
+  trova anche «Flood Alert» (approvazione 53 ≥ 50 a Station square) e
+  «Green Horizon» (aura 56 ≥ 55, inquinamento 1 ≤ 30) vinti al primo giorno.
+- **Correzione**: banco comune (Hamlet, Town grid, Station square, con il
+  tesoro del punto 1) e target rivisti: Land Rush 70 → **95%**, City of
+  Scholars 70 → **85%**, Green Horizon aura 55 → **65%**; Flood Alert ha un
+  secondo goal «Hold on through the fires and storms (92 days)»: in Add Goals
+  legge `start` dal giorno corrente e in Main calcola `dy = giorno − start`,
+  così si vince solo tenendo l'approvazione al 50% dopo gli incendi (~46) e
+  il tornado (~91). «Balanced Books» resta 60.000 § (con il tesoro giornaliero
+  si vince in ~31 giorni su 288).
+- **Verifica**: banco su 17 scenari × 3 città di partenza: tutti `active` al
+  giorno 1 (nessuno vinto o perso); «senza giocare» Land Rush, City of
+  Scholars, Green Horizon e Flood Alert si perdono alla scadenza; giocando:
+  Land Rush con 4 parchi, piazza e inceneritore (valore 100%), City of
+  Scholars con una biblioteca (istruzione 92%), Green Horizon con 3 parchi e
+  museo (aura 71, inquinamento 6%), Flood Alert con il set completo di
+  servizi, trasporti e budget al 100% (approvazione minima 61, vinto al
+  giorno 92).
+- **Test**: 501 test motore con «scenari: nessuno è vinto o perso il primo
+  giorno (banco delle città di partenza)» e «scenari: Land Rush, City of
+  Scholars, Green Horizon e Flood Alert non si vincono al giorno 1 e sì
+  giocando»; aggiornati i casi «scenario script: scenario della libreria con
+  script, goal di Add Goals e rank» (2 goal, timer `main.6`/`main.7`/`main.8`)
+  e «scenario script: il goal dello scenario segue i dati della città»
+  (`start`, `dy`, goal `survive`).
+- **Schede**: `scenario-script.md` (tabella dei 17 target, casi limite,
+  test), `sc3000-analysis.md` (revisione 50).
 
 ### 8. Ordinanze: costo annuo nell'anno di gioco — ⬜
 
@@ -349,7 +361,7 @@ scenari, prestiti, budget, chiamate invariate).
 4. Regalo del reattore a fusione: posa scelta e una volta sola — ✅ Fatto
 5. Prestiti: rata entro il 25% dei ricavi — ✅ Fatto
 6. Petizione e Impact Analysis coerenti con il motore — ✅ Fatto
-7. Scenari: niente vittorie al primo giorno.
+7. Scenari: niente vittorie al primo giorno — ✅ Fatto
 8. Ordinanze: costo annuo nell'anno di gioco.
 9. Piccole correzioni e testi.
 
