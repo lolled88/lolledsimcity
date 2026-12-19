@@ -1,0 +1,313 @@
+# Piano di correzione del gameplay (terza tornata) — Metropoli 3000
+
+Richiesta: analizzare a fondo il gioco per trovare le problematiche del
+gameplay e preparare un piano per sistemarle. Metodo: lettura del motore
+(`src/game/city.ts`, `src/game/balance.ts`, `src/game/scenarios.ts`,
+`src/game/persist.ts`, `src/game/neighbors.ts`) e dell'interfaccia
+(`src/components/CityGame.tsx`, `src/components/Regions.tsx`) confrontata con
+le schede (`docs/spec/*.md`), sonde sul motore compilato (`./tests/run.sh`
+scrive in `/tmp/sc3js`) e fuzz di 3 seed × 600 giorni con azioni casuali
+(zone, strade, reti, ruspa, de-zone, alberi, stagni, edifici), dialoghi
+risolti a caso, prestiti, disastri, knob cambiati e invarianti dopo ogni
+giorno (zoneTiles coerenti con `types`, statistiche 0..100 e finite, fondi e
+popolazione finiti). Il fuzz non trova errori di coerenza; le sonde isolano i
+problemi di economia, regole e feedback qui sotto.
+
+## Problemi trovati (con prova)
+
+1. **Il tesoro riceve 1/24 del bilancio mostrato** — `CityGame.tsx` riga
+   1125: `c.funds += (c.stats.income - c.stats.expenses) / 24;` a ogni giorno
+   simulato (un tick = 1 giorno: `generated` cresce di 1, il mese avanza ogni
+   4). Il Budget mostra entrate e uscite **giornaliere** (`+2.164 §` /
+   `−549 §`), la proiezione di fine anno le moltiplica per 4 giorni al mese e
+   per i mesi rimasti (`City.yearProjection`), la scheda `finance.md` dice la
+   stessa cosa. La sonda su Hamlet (città di partenza gratuita): dopo 30
+   giorni il tesoro va da 30.000 a **31.442 §** (+1.442) mentre la somma
+   giornaliera di entrate − uscite è **+13.000 §**; la proiezione di fine
+   anno del Budget (× 4 giorni al mese × i mesi rimasti) promette 32.300 §
+   per i 5 mesi che restano, cioè ~77.500 § l'anno. Con il `/24` le tasse
+   valgono 24 volte meno del
+   mostrato e la manutenzione è quasi gratis: il Budget non è affidabile e
+   ogni scelta economica (tasse, budget, prestiti, ordinanze) si basa su
+   numeri falsi.
+2. **Gli acquisti non controllano i fondi** — `apply` (`city.ts` riga 1941)
+   scala il costo totale **dopo** il ciclo delle operazioni, e solo
+   `canPlaceBuilding`, `canPlaceCustomBuilding` e `canPlaceSpecial` guardano
+   `funds < costo`. Strade, zone, cavi, tubi, binario metro, paesaggio,
+   de-zone, ruspa e i singoli tile di zona speciale (`applySingle`) non
+   controllano nulla; una serie di edifici in un solo `apply` supera il
+   controllo perché i fondi calano solo alla fine. Sonda: con 5 § si posano
+   10 strade (100 §) → fondi **−95**; con 6.000 § due centrali a carbone
+   (4.000 l'una) in un solo `apply` → fondi **−2.000**; con 2 § si alza la
+   terra (6 §), si posa un tubo (5 §) e si zappa. La scheda `finance.md`
+   dice «solo gli acquisti controllano `funds < costo`»: oggi i fondi
+   scendono sotto zero per gli acquisti.
+3. **I budget di sanità, istruzione e parchi non cambiano l'efficacia** —
+   `simulate` scala le uscite con `k(4)`..`k(8)` (`k(i) = 0,4 + knob/100 ×
+   1,2`) ma l'efficacia dipende dal budget solo per polizia (knob 4) e
+   vigili (knob 5, `serviceEfficacy`). La copertura di ospedale, scuole,
+   università, biblioteche, musei, parchi e cultura (`coverageOf` →
+   `zoneCoverageOf`) ignora il budget. Sonda su Station square: knob 6, 7 e 8
+   al 100% → uscite 793 §/giorno; al 0% → 672 §/giorno (**−121 §/giorno**)
+   con istruzione 70, vita media 70, EQ giovani 72, EQ adulti 22, aura 53–54,
+   valore 83 e approvazione 47 **identici**. Contraddice `finance.md` («il
+   livello del budget (0–100%) moltiplica costo ed efficacia») e il
+   marcatore del 50% nel Budget: azzerare sanità, istruzione e parchi è un
+   risparmio senza conseguenze.
+4. **Il regalo del reattore a fusione si incassa all'infinito** —
+   `resolveDialog('gift_fusion', true)` (`city.ts` righe 2081-2085) prova a
+   posare l'impianto in un punto fisso (8,8): se la posa fallisce rimette il
+   dialogo in coda **ma paga lo stesso** `funds = prima + 60.000`. Sonda con
+   la strada su (8,8): fondi 0 → **60.000** → **120.000** e nessun impianto;
+   il dialogo torna, quindi si può ripetere. Inoltre il punto (8,8) è fisso e
+   non scelto dal sindaco (il City Arch è già stato portato alla posa scelta
+   con lo stato `arcoGift`); su città con acqua, roccia o strada in (8,8) il
+   regalo non si posa mai.
+5. **Prestiti: la rata oltre il 25% dei ricavi passa a città nuova** —
+   `takeLoan` (`city.ts` riga 863) salta il controllo quando `stats.income`
+   è 0 (prima del primo giorno simulato): sonda, città appena fondata →
+   `takeLoan(50000)` accettato con rata **555 §/mese** e reddito reale
+   65 §/giorno (25% = 16 §/giorno). La regola della scheda (`finance.md`) e
+   del pannello («rata ≤ 25% dei ricavi») vale solo da quando il reddito è
+   già calcolato.
+6. **Petizione e Impact Analysis promettono effetti che il motore non fa** —
+   il dialogo `petition` e `impactAnalysis` dicono «approvazione +4, valore
+   +3, traffico +1, inquinamento +1, criminalità −1»; `resolveDialog` taglia
+   solo l'aliquota residenziale di 20 punti (righe 2105-2108). Sonda con due
+   città uguali, 40 giorni: senza petizione approvazione 34, valore 66,
+   traffico 100, inquinamento 21, criminalità 56; con petizione accettata
+   approvazione **37** (+3), valore **67** (+1), traffico/inquinamento/
+   criminalità **invariati**. Anche `advice` dichiara nel Impact Analysis
+   taglio delle tasse e +3 di approvazione, ma risolvere `advice` non cambia
+   nulla.
+7. **Scenari vinti il primo giorno** — con la città di partenza «Town grid»
+   (gratuita) e un solo `simulate`: «Land Rush» target 70% → valore **86**,
+   **vinto**; «City of Scholars» target 70% → istruzione **70**, **vinto**.
+   Il valore del terreno parte già a 86% (base 0,28 + reti 0,32 + centro 0,16
+   + …) e l'istruzione a 70% (base 0,25 + scuola 0,45): due scenari si
+   chiudono senza giocare. Dopo la correzione del punto 1, anche «Balanced
+   Books» (60.000 §) si apre in ~31 giorni; gli altri scenari vanno riprovati
+   sullo stesso banco.
+8. **Ordinanze: costo annuo su 365 giorni invece che sull'anno di gioco** —
+   il Budget (`CityGame.tsx` righe 3175-3176) mostra `costo × % × 365 §/yr`,
+   ma l'anno di gioco dura **48 giorni** (12 mesi × 4 giorni, come
+   `DAYS_PER_MONTH` e la proiezione di fine anno): il costo annuo mostrato è
+   7,6 volte quello vero (e la scheda `finance.md` documenta il × 365).
+9. **Piccole incoerenze** — (a) la fermata bus ha capacità **120** nel
+   catalogo (`BALANCE.transport.busstop.capacity`) e **150** nella capacità
+   di traffico (`BALANCE.transit.busCapacity`) e nella scheda `transport.md`
+   (tabella 120, formula 150); (b) il dialogo `advice` entra in coda senza
+   controllare se c'è già (`city.ts` riga 3643): sonda, 460 giorni con
+   l'aliquota al 90% → tre voci `advice` accumulate; (c) `City.roadStep`
+   (`city.ts` riga 2448) ripete `bankStep(row, col + 1)` al posto di
+   `bankStep(row + 1, col)` nel ramo senza tratto d'acqua; (d) il tutorial
+   (passo 5) dice di collegare la centrale con le linee elettriche, mentre
+   la centrale copre 96 tile da sola e le linee servono oltre quel raggio;
+   (e) `emptyLand` non viene tolto quando una zona si posa su un tile libero
+   (resta un elenco parallelo non aggiornato, mai letto: da togliere o
+   tenere in pari).
+
+## Punti del piano (in ordine)
+
+### 1. Tesoro: il bilancio giornaliero entra per intero — ⬜
+
+- **Errore**: `/24` nel ciclo di simulazione (problema 1).
+- **Correzione**: funzione pura nel motore, `City.settleDay()` (aggiunge
+  `stats.income − stats.expenses` a `funds` e restituisce la differenza),
+  usata da `CityGame` al posto di `/24`; `simulate` resta com'è (i test che
+  chiamano solo `simulate` non cambiano).
+- **Verifica**: sonda su Hamlet — 30 giorni: tesoro 30.000 → ~43.900 §,
+  uguale alla somma delle entrate − uscite del Budget; 96 giorni ~204.000 §;
+  proiezione di fine anno e variazione reale coerenti; lista d'attesa per
+  prestiti e scenari ricalibrata (punto 5 e 7).
+- **Test**: caso motore «tesoro: ogni giorno aggiunge entrate − uscite del
+  bilancio» (città con entrate e uscite note: `settleDay()` porta il tesoro
+  di `income − expenses`; con uscite maggiori il tesoro scende; non cambia
+  il resto dello stato); aggiornare `tick()` dei test («/24» → `settleDay`)
+  e i casi che contano sui fondi dopo molti giorni (disastri casuali,
+  prestiti, scenari, fuzz).
+- **Schede**: `finance.md` (regola del tesoro giornaliero), `ui.md` (barra e
+  Budget coerenti), `sc3000-analysis.md`.
+
+### 2. Fondi controllati in ogni acquisto — ⬜
+
+- **Errore**: costo scalato dopo il ciclo e nessun controllo in `applySingle`
+  (problema 2).
+- **Correzione**: in `apply` scalare il costo **a ogni operazione riuscita**
+  (così il controllo fondi vede il tesoro già calato per le opere
+  precedenti); in `applySingle`/`editTerrain` controllare i fondi per strada,
+  street, avenue, highway, railtrack, zone, cavo, tubo, binario metro, zona
+  speciale, alza/abbassa/livella, alberi, stagno, de-zone e ruspa (messaggio
+  `Insufficient funds (N §)`), senza applicare nulla se non basta; le zone
+  speciali continuano a controllare il rettangolo intero in
+  `canPlaceSpecial`. In `CityGame` il trascinamento somma il costo e
+  l'anteprima mostra il costo e «Not enough funds» se il tesoro non basta
+  (stessa regola del fantasma degli edifici).
+- **Verifica**: sonde — 5 § e 10 strade: si posano solo le strade che il
+  tesoro copre (o nessuna, secondo la regola scelta: opera per opera fino a
+  esaurimento, messaggio con il costo mancante); 6.000 § e due centrali in un
+  `apply`: la seconda viene rifiutata (fondi mai sotto zero per gli
+  acquisti).
+- **Test**: «fondi: le strade costano solo se il tesoro basta (mai sotto
+  zero)», «fondi: due edifici in un solo apply non superano il tesoro»,
+  «fondi: zone, reti, paesaggio e ruspa chiedono i fondi», «fondi: la zona
+  speciale controlla il costo del rettangolo».
+- **Schede**: `finance.md` (casi limite), `ui.md` (anteprima e costo vivo),
+  `transport.md`, `planning.md`, `terrain.md`.
+
+### 3. Budget dei servizi: efficacia legata al budget — ⬜
+
+- **Errore**: knob 6, 7 e 8 cambiano solo le uscite (problema 3).
+- **Correzione**: in `simulate` la copertura di ogni dipartimento con
+  budget (sanità knob 6; istruzione knob 7 per scuole, college, università,
+  biblioteche e musei; parchi e cultura knob 8) si moltiplica per
+  `k(knob)` (0,4 al 0%, 1,0 al 50%, 1,6 al 100%, copertura limitata a 1),
+  così al 50% i numeri restano quelli di oggi e il marcatore del Budget ha
+  senso; polizia e vigili restano con la loro formula (0,5 + 0,5 × budget).
+  Il pannello Expenditures aggiorna la nota («il budget di ogni
+  dipartimento moltiplica costo ed efficacia»).
+- **Verifica**: sonda su Station square — knob 6/7/8 al 100%: uscite 793
+  §/giorno con vita media, EQ, aura e valore più alti; allo 0%: uscite
+  672 §/giorno con efficacia al 40% (vita media e istruzione più basse);
+  al 50%: stessi valori di oggi.
+- **Test**: aggiornare i casi HEA e «servizi civici» al 50%; nuovi «budget:
+  sanità, istruzione e parchi al 100% danno più copertura, allo 0% meno»,
+  «budget: al 50% la copertura resta quella di prima».
+- **Schede**: `finance.md`, `hea.md`, `planning.md`, `ui.md`.
+
+### 4. Regalo del reattore a fusione: si posa dove vuole il sindaco, una volta sola — ⬜
+
+- **Errore**: posa fissa a (8,8), pagamento ripetuto a ogni accettazione
+  (problema 4).
+- **Correzione**: come per il City Arch: stato `fusionGift: 'idle' |
+  'accepted' | 'refused'` (salvato nello stato), `fusionPending()`; accettare
+  eroga il contributo **una volta** (o solo il reattore: la scheda dice
+  «offre il reattore», quindi niente 60.000 § a ogni clic) e accende la
+  modalità di posa in `CityGame` (banner, fantasma 4×4, impronta, Esc per
+  interrompere, ripresa al ricaricamento); rifiutare chiude il regalo;
+  `rewards()` segna il regalo non più disponibile; il dialogo non torna.
+- **Verifica**: sonda — (8,8) occupato: accettare non paga nulla, chiede la
+  posa; posando in un punto libero l'impianto entra e il regalo finisce;
+  rifiutando non torna; salvataggio e ricarica conservano lo stato.
+- **Test**: «regalo reattore: accettare non posa al centro e non paga due
+  volte», «regalo reattore: si posa dove vuole il sindaco e il regalo è
+  concluso», «regalo reattore: rifiutare chiude per sempre», «salvataggio:
+  il regalo del reattore resta dopo il reload».
+- **Schede**: `ui.md`, `neighbors.md`, `sc3000-analysis.md`.
+
+### 5. Prestiti: rata entro il 25% dei ricavi anche a città nuova — ⬜
+
+- **Errore**: controllo saltato con `stats.income` a 0 (problema 5).
+- **Correzione**: `takeLoan` rifiuta quando la rata supera il 25% del
+  reddito (anche se il reddito è 0: «The city has no income yet: the monthly
+  payment would be too high»), con il messaggio che dice quanto manca.
+- **Verifica**: sonda — città nuova: `takeLoan(50000)` rifiutato; dopo un
+  giorno di simulazione (`income` 65 §/giorno) il prestito massimo accettato
+  è quello con rata ≤ 16 §/mese.
+- **Test**: «prestiti: a città nuova la rata oltre il 25% viene rifiutata»,
+  aggiornare il caso «prestiti: 1.000–50.000 § …» con il reddito reale.
+- **Schede**: `finance.md`.
+
+### 6. Petizione e Impact Analysis coerenti con il motore — ⬜
+
+- **Errore**: effetti promessi e non dati (problema 6).
+- **Correzione**: `resolveDialog('petition', true)` taglia l'aliquota
+  residenziale di 20 punti **e** dà approvazione +4 (come dicono dialogo e
+  Impact Analysis); `impactAnalysis` per la petizione riporta solo effetti
+  veri (reddito, approvazione +4, valore del terreno dall'aliquota: +1),
+  toglie traffico/inquinamento/criminalità inventati; `advice` dichiara «nessun
+  effetto diretto» (consiglia e basta).
+- **Verifica**: sonda a coppie — con la petizione accettata approvazione +4
+  subito dopo la risposta (e +3 il giorno dopo per l'aliquota più bassa),
+  valore +1, traffico/inquinamento/criminalità invariati, come il pannello.
+- **Test**: aggiornare «Impact Analysis, Dismiss Petitioner e Rewards &
+  Opportunities» (petizione: approvazione +4 e valore +1, niente righe
+  inventate); nuovo «petizione: accettare dà +4 di approvazione e taglia le
+  tasse; rifiutare costa −4».
+- **Schede**: `neighbors.md`, `ui.md`.
+
+### 7. Scenari: niente vittorie al primo giorno — ⬜
+
+- **Errore**: «Land Rush» e «City of Scholars» vinti con 36 abitanti
+  (problema 7).
+- **Correzione**: banco comune (città di partenza «Town grid» e «Hamlet» con
+  il tesoro del punto 1) per rivedere i target: valore del terreno e
+  istruzione di partenza sono già a 86% e 70%, quindi i target salgono
+  (valore ≥ 90% per Land Rush; istruzione ≥ 85% per City of Scholars) o il
+  goal misura una crescita (valore medio, nuovi edifici); riverificare
+  «Balanced Books» con il tesoro giornaliero (oggi 31 giorni su 288) e gli
+  scenari con approvazione/aura/traffico sui valori raggiungibili (misure
+  nella scheda `scenario-script.md`); ogni scenario deve poter essere perso
+  e vinto giocando.
+- **Verifica**: sonda su tutti i 15 scenari: nessuno vinto o perso al giorno
+  1; il giocatore che costruisce servizi e zone li vince entro i mesi.
+- **Test**: «scenari: nessuno è vinto o perso il primo giorno (banco delle
+  città di partenza)», aggiornare i target nei casi «scenari: obiettivi
+  education, health e aura…» e «scenario script: scenario della libreria…».
+- **Schede**: `scenario-script.md` (tabella dei target), `sc3000-analysis.md`.
+
+### 8. Ordinanze: costo annuo nell'anno di gioco — ⬜
+
+- **Errore**: × 365 invece di × 48 (problema 8).
+- **Correzione**: costo e incasso annui = giornaliero × 48 (12 mesi × 4
+  giorni), in una funzione pura (es. `ordinanceYearly(cost, pct)` in
+  `balance.ts` o `city.ts`) usata dal Budget; scheda `finance.md` aggiornata.
+- **Verifica**: sonda — ordinanza Rifiuti al 100%: 28 §/giorno = 1.344 §/anno
+  di gioco (non 10.220 §).
+- **Test**: «ordinanze: costo annuo = giornaliero × 48 giorni di gioco».
+- **Schede**: `finance.md`, `ui.md`.
+
+### 9. Piccole correzioni e testi — ⬜
+
+- **Fermata bus**: capacità 150 nel catalogo (`balance.ts`), nella formula e
+  nella tabella di `transport.md` (oggi 120 contro 150).
+- **`advice` in coda una volta sola**: `!this.dialogs.includes('advice')` e
+  niente doppioni (test: 460 giorni con l'aliquota al 90% → una sola voce).
+- **`City.roadStep`**: il quarto controllo del ramo senza acqua è
+  `bankStep(row + 1, col)` (non di nuovo `row, col + 1`); test sulla quota
+  del ponte di un tile.
+- **Tutorial** (passo 5): «la centrale copre 96 tile; le linee elettriche
+  portano la corrente oltre quel raggio» (e passo 7 sui tubi: la torre copre
+  40 tile, i tubi servono per le zone dense e oltre il raggio).
+- **`emptyLand`**: tolto da `applySingle` quando una zona prende il tile
+  (o eliminato se resta inutilizzato); test che l'elenco resta pari a
+  contare i tile liberi.
+- **Schede**: `transport.md`, `tutorial` (in `ui.md`), `utilities.md`,
+  `planning.md`.
+
+## Verifiche
+
+A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
+`npx tsc -p /tmp/scenecheck.tsconfig.json` + `scenecheck.js` (se tocca il
+disegno; i punti 1–8 non lo toccano), `run_app`, verifica dal vivo della
+parte toccata (pagina temporanea con `CityGame` e un finto server, poi
+tolta), commit, push e e2e live 12/12. A ogni punto si aggiornano le schede
+indicate e `docs/sc3000-analysis.md` (revisione nuova); il piano si chiude
+con il quadro finale delle misure (stessa sessione: fondi giornalieri,
+scenari, prestiti, budget, chiamate invariate).
+
+## Ordine
+
+1. Tesoro: bilancio giornaliero intero.
+2. Fondi controllati in ogni acquisto.
+3. Budget dei servizi: efficacia legata al budget.
+4. Regalo del reattore a fusione: posa scelta e una volta sola.
+5. Prestiti: rata entro il 25% dei ricavi.
+6. Petizione e Impact Analysis coerenti con il motore.
+7. Scenari: niente vittorie al primo giorno.
+8. Ordinanze: costo annuo nell'anno di gioco.
+9. Piccole correzioni e testi.
+
+## Criteri di accettazione
+
+- Ogni problema dei nove ha il suo caso motore (e dove serve la verifica dal
+  vivo) e la scheda aggiornata; `tests/run.sh` verde.
+- Il tesoro cambia di entrate − uscite per ogni giorno simulato e coincide
+  con il Budget; gli acquisti non portano mai i fondi sotto zero; a 50% di
+  budget i numeri di sanità, istruzione e parchi restano quelli di oggi.
+- Nessuno scenario è vinto o perso il primo giorno; ogni regalo si riceve una
+  volta sola; i prestiti rispettano il 25%; il costo annuo delle ordinanze
+  usa i 48 giorni dell'anno di gioco.
+- Chiamate e tempi di gioco e di disegno restano quelli del punto 7 della
+  grafica avanzata (nessuna regressione: `drawScene` 1.40 ms, `drawAnimations`
+  1.40 ms, 480 test motore, 216 verifiche `scenecheck.js`, e2e 12/12).
