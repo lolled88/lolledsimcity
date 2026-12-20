@@ -239,6 +239,7 @@ export default function ScenarioCreator({ city, onNotice, onStarted, onShare, on
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
+            aria-pressed={tab === t.id}
             className={`rounded border px-2 py-1 text-[10px] font-semibold transition ${tab === t.id ? 'border-[#2b5f8f] bg-[#2b5f8f] text-white' : 'border-[#9fb0e0] bg-white/60 text-[#1b2852] hover:bg-white'}`}
           >
             {t.label}

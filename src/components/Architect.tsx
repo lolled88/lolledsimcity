@@ -242,7 +242,7 @@ export default function Architect({ city, onNotice, onPlace, onShare, onChange }
       {/* editor a blocchi */}
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <div className="rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
-          <canvas ref={previewRef} className="h-40 w-full rounded border border-[#9fb0e0] bg-gradient-to-b from-[#dfe8fb] to-[#b9c8ea]" />
+          <canvas ref={previewRef} aria-label="Building preview" className="h-40 w-full rounded border border-[#9fb0e0] bg-gradient-to-b from-[#dfe8fb] to-[#b9c8ea]" />
           <div className="mt-1.5 flex flex-wrap gap-1">
             {(DESIGN_PLANES.map((pn, i) => i as 0 | 1 | 2)).map((i) => (
               <button

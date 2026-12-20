@@ -302,26 +302,33 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (tasti, preferenza e dialoghi, test, verifica dal
   vivo), `sc3000-analysis.md` (revisione 60).
 
-### 9. Finestre con ruolo e nome — ⬜
+### 9. Finestre con ruolo e nome — ✅ Fatto
 
 - **Errore**: nessun `role="dialog"`, chiusure senza nome, canvas e select
   senza nome, ticker doppio, toggle senza stato (problema 9).
-- **Correzione**: `role="dialog" aria-modal="true"` e un nome (`aria-label`
-  o `aria-labelledby`) sui 21 contenitori modali di `CityGame.tsx`,
-  `Regions.tsx` e `Workspace.tsx`; `aria-label` sulle quattro ✕ mancanti
-  (Budget, Advisors, Layers, Snapshot); `aria-label` sulla canvas della
-  mappa e sul select della mappa dati; `aria-hidden="true"` sulla seconda
-  copia animata del ticker; `aria-pressed` su Map/3D delle regioni e sulle
-  schede di Exchange, Help, Income/Expenditures; `aria-label` sugli input di
-  ricerca (Help, Exchange) che oggi hanno solo il placeholder.
-- **Verifica**: sonda `scratchpad/uicheck.js` che legge `src/components`:
-  ogni ✕ ha `aria-label`, ogni finestra con overlay ha `role="dialog"` e
-  `aria-modal`, canvas, select e ricerche hanno nome, il ticker ha una sola
-  copia leggibile, i toggle hanno `aria-pressed` → 0 mancanti; live: DOM con
-  `[role="dialog"][aria-modal="true"]` sulle finestre aperte.
+- **Correzione**: `role="dialog" aria-modal="true"` e un `aria-label` sui 21
+  contenitori modali di `CityGame.tsx` (17), `Regions.tsx` (2) e
+  `Workspace.tsx` (2); `aria-label` su Budget, Advisors, Layers e Snapshot;
+  `aria-label` sulla canvas della mappa della città e su quella della
+  regione, `aria-hidden="true"` sulla miniatura della regione, `aria-label`
+  sull'anteprima dell'architetto; `aria-label="City data map"` sul select
+  della mappa dati; `aria-hidden` sulla seconda copia animata del ticker;
+  `aria-pressed` su Map/3D, sulle schede di Exchange, Help e Scenario
+  Creator e su Income/Expenditures; `aria-label` sulle ricerche di Help ed
+  Exchange.
+- **Verifica**: sonda `scratchpad/uicheck.js` che legge `src/components`
+  (finestre, chiusure ✕, canvas, select, ticker, schede, ricerche): 7
+  controlli, 0 mancanti; live (pagine temporanee `ui-preview` e
+  `ui-preview/regions`, poi tolte): nel DOM le finestre Help, Snapshot
+  album, Region builder, Found city, Exchange e Help delle regioni hanno
+  `role="dialog"`, `aria-modal="true"` e il loro `aria-label`; le chiusure e
+  le ricerche hanno l'`aria-label`; Income/Expenditures, le schede di Help
+  ed Exchange e Map/3D cambiano `aria-pressed`; la canvas della mappa ha il
+  nome; la seconda copia del ticker è `aria-hidden`.
 - **Test**: sonda `uicheck.js` (come `scenecheck.js` per il disegno) e prova
-  dal vivo; e2e live 12/12 invariato.
-- **Schede**: `ui.md` (accessibilità: ruolo e nome delle finestre).
+  dal vivo (componenti React); 511 test motore invariati; e2e live 12/12.
+- **Schede**: `ui.md` (accessibilità: ruolo e nome delle finestre, casi
+  limite, verifica dal vivo), `sc3000-analysis.md` (revisione 61).
 
 ### 10. Exchange: pagina oltre l'ultima riportata all'ultima — ⬜
 
@@ -379,7 +386,7 @@ nessuna regressione di disegno).
 6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ✅ Fatto
 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ✅ Fatto
 8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ✅ Fatto
-9. Finestre con ruolo e nome.
+9. Finestre con ruolo e nome — ✅ Fatto
 10. Exchange: pagina oltre l'ultima riportata all'ultima.
 11. Numeri del bilancio nei testi dei pannelli.
 

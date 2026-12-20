@@ -467,6 +467,7 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
           <button
             key={t.id}
             onClick={() => pickTab(t.id)}
+            aria-pressed={tab === t.id}
             className={`rounded border px-2.5 py-1 text-[11px] font-semibold transition ${tab === t.id ? 'border-[#2b5f8f] bg-[#2b5f8f] text-white' : 'border-[#9fb0e0] bg-white/60 text-[#1b2852] hover:bg-white'}`}
           >
             {t.icon} {t.label}
@@ -537,6 +538,7 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
           value={query}
           onChange={(e) => { setQuery(e.target.value); setPage(1); }}
           maxLength={40}
+          aria-label={`Search ${tab === 'city' ? 'cities' : tab === 'scenario' ? 'scenarios' : 'buildings'}`}
           placeholder={`Search ${tab === 'city' ? 'cities' : tab === 'scenario' ? 'scenarios' : 'buildings'}…`}
           className={`${INPUT} min-w-0 flex-1`}
         />

@@ -251,7 +251,7 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
       )}
 
       {wizard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Region builder">
           <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
@@ -690,6 +690,7 @@ function RegionThumb({ seed }: { seed: string }) {
   return (
     <canvas
       ref={ref}
+      aria-hidden="true"
       width={256}
       height={256}
       className="aspect-square w-full rounded-xl border border-white/10 shadow-inner"
@@ -1435,6 +1436,7 @@ function RegionCanvas({ seed, cities, selected, selectedLot, selectedCity, lots,
     <div className="relative">
       <canvas
         ref={canvasRef}
+        aria-label="Region map: click a sector, drag to pan, scroll to zoom"
         width={MAP_CANVAS}
         height={MAP_CANVAS}
         onPointerDown={(e) => {
@@ -1966,12 +1968,14 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
             <div className="absolute right-3 top-3 z-10 flex overflow-hidden rounded-lg border border-white/15 bg-slate-950/70 text-[11px] shadow-lg backdrop-blur">
               <button
                 onClick={() => setViewMode('map')}
+                aria-pressed={viewMode === 'map'}
                 className={`px-2.5 py-1.5 font-semibold transition ${viewMode === 'map' ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}
               >
                 Map
               </button>
               <button
                 onClick={() => setViewMode('3d')}
+                aria-pressed={viewMode === '3d'}
                 className={`px-2.5 py-1.5 font-semibold transition ${viewMode === '3d' ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}
               >
                 3D relief
@@ -2157,7 +2161,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       </aside>
 
       {found && selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Found city">
           <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>

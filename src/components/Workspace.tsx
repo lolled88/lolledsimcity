@@ -56,7 +56,7 @@ export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout
               🌐 Exchange
             </button>
             {exchangeOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setExchangeOpen(false)}>
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setExchangeOpen(false)} role="dialog" aria-modal="true" aria-label="Exchange">
                 <div className="flex max-h-[90%] w-[min(96%,46rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                     <span className="text-sm font-bold text-white">🌐 Exchange</span>
@@ -90,7 +90,7 @@ export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout
         </div>
       </header>
       {helpOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setHelpOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setHelpOpen(false)} role="dialog" aria-modal="true" aria-label="Help: controls, glossary and FAQ">
           <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
               <span className="text-sm font-semibold text-white">Help · controls, glossary and FAQ</span>

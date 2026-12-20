@@ -330,10 +330,24 @@ pp. 63-65; View Data pp. 65-67.
 - Coordinate del cursore: il riquadro `tile (r, c)` resta leggibile su
   qualunque terreno (neve compresa): testo `#e6edff` su `bg-slate-950/80`,
   contrasto da 10:1 (neve) a 17:1 (fondo scuro).
+- Accessibilità: le 21 finestre modali (CityGame, Regions, Workspace) hanno
+  `role="dialog" aria-modal="true"` e un `aria-label`; ogni pulsante ✕ ha
+  l'`aria-label`; le canvas (mappa della città, mappa della regione,
+  minimappa, editor del terreno, anteprima dell'architetto) hanno un nome e la
+  miniatura della regione è `aria-hidden="true"`; il select della mappa dati
+  ha `aria-label="City data map"`; la seconda copia animata del ticker è
+  `aria-hidden`; schede e interruttori (Exchange, Help, Scenario Creator,
+  Income/Expenditures, Map/3D) hanno `aria-pressed`; le ricerche di Help ed
+  Exchange hanno `aria-label`. La sonda `scratchpad/uicheck.js` legge i
+  sorgenti di `src/components` e verifica tutto (0 mancanti).
 - Tutorial: «Skip tour» al passo 3 → `{"done":true,"step":2}` e il tour non
   riappare alla città dopo; «▶ Start tutorial» in Help riporta lo stato a
   `{"done":false,"step":0}` e riparte dal passo 1 di 11; finito l'ultimo
   passo lo stato è `{"done":true,"step":0}`.
+- Accessibilità: le finestre modali si annunciano come dialoghi con il loro
+  nome; i pulsanti ✕ hanno un nome (chiusura del pannello o della finestra);
+  le ricerche hanno un'etichetta anche se mostrano solo il placeholder; lo
+  stato premuto di schede e interruttori è in `aria-pressed`.
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -477,4 +491,12 @@ server, con una città da 3.360 abitanti pronta per il casinò): Help → Contro
 mostra `? or / · < or >` e nessun `÷`; Preferenze mostra «A short controls
 tip and the guided tutorial when a city opens.»; il dialogo del casinò dice
 «approval drops by 2» e il suo Impact Analysis mostra `Approval 24% → 22%
-(−2)`. Il motore ha 511 test dopo il punto 8.
+(−2)`. La sonda `scratchpad/uicheck.js` (7 controlli sui sorgenti di
+`src/components`: finestre, chiusure, canvas, select, ticker, schede e
+ricerche) passa con 0 mancanti, e la prova dal vivo nelle pagine temporanee
+conferma nel DOM le finestre `[role="dialog"][aria-modal="true"]` con il loro
+nome (Help, Snapshot album, Region builder, Found city, Exchange, Help delle
+regioni), le chiusure con `aria-label`, il select «City data map», le
+`aria-pressed` di Income/Expenditures, delle schede di Help ed Exchange e di
+Map/3D, e la ricerca con `aria-label` («Search the glossary», «Search
+cities»). Il motore ha 511 test dopo il punto 9.

@@ -42,6 +42,7 @@ export default function HelpPanel({ onStartTutorial, initialTab = 'controls' }: 
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
+            aria-pressed={tab === t.id}
             className={`rounded border px-2.5 py-1 text-[11px] font-semibold transition ${tab === t.id ? 'border-[#8a6a3a] bg-[#e3d2ae] text-[#3a2c1c]' : 'border-[#c8b58a] bg-[#fbf4e2] text-[#5b3f1c] hover:bg-white/60'}`}
           >
             {t.label}
@@ -65,6 +66,7 @@ export default function HelpPanel({ onStartTutorial, initialTab = 'controls' }: 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={40}
+            aria-label={tab === 'glossary' ? 'Search the glossary' : 'Search the FAQ'}
             placeholder={tab === 'glossary' ? 'Search the glossary…' : 'Search the FAQ…'}
             className="min-w-0 flex-1 rounded border border-[#c8b58a] bg-white/80 px-2 py-1 text-xs text-[#3a2c1c] outline-none focus:border-[#a27a30]"
           />

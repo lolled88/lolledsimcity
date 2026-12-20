@@ -746,7 +746,7 @@ function PopulationChart({ history, onClose }: { history: number[]; onClose: () 
   const linePath = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
   const areaPath = pts.length ? `${linePath} L${pts[pts.length - 1][0].toFixed(1)} ${y1} L${pts[0][0].toFixed(1)} ${y1} Z` : '';
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={onClose}>
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="Population trend">
       <div className="w-[min(96%,36rem)] rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
           <span className="text-sm font-bold text-white">📈 Population trend</span>
@@ -2556,6 +2556,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         <div ref={wrapRef} className="absolute inset-0" data-tut="map">
           <canvas
             ref={canvasRef}
+            aria-label="City map: drag to pan, scroll to zoom"
             tabIndex={-1}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -2959,7 +2960,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Sostituzione (WP-08): progetti della stessa misura, Revert e Peek-a-boo */}
         {replaceKey && replaceBt && !hideUi && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4" onClick={closeReplace}>
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4" onClick={closeReplace} role="dialog" aria-modal="true" aria-label="Replace building design">
               <div className="flex max-h-[80%] w-[min(94%,27rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                   <span className="text-sm font-bold text-white">🔄 Replace · {replaceBt.label} ({replaceN}×{replaceN})</span>
@@ -3062,7 +3063,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             <div className="flex max-h-[calc(100vh-9rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/96 to-[#cfd9f8]/96 text-xs text-[#17244c] shadow-[0_4px_16px_rgba(20,30,70,0.5)]">
               <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="font-semibold text-white">Budget &amp; ordinances</span>
-                <button onClick={() => setBudgetOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
+                <button onClick={() => setBudgetOpen(false)} aria-label="Close budget" className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -3078,12 +3079,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <div className="grid grid-cols-2 overflow-hidden rounded border border-[#5f78b8]/50 text-[10px] font-semibold">
                   <button
                     onClick={() => setBudgetTab('income')}
+                    aria-pressed={budgetTab === 'income'}
                     className={`py-1 ${budgetTab === 'income' ? 'bg-[#f3c75b] text-[#1c3046]' : 'bg-white/55 text-[#2c3a60] hover:bg-white/85'}`}
                   >
                     Income
                   </button>
                   <button
                     onClick={() => setBudgetTab('expenses')}
+                    aria-pressed={budgetTab === 'expenses'}
                     className={`py-1 ${budgetTab === 'expenses' ? 'bg-[#f3c75b] text-[#1c3046]' : 'bg-white/55 text-[#2c3a60] hover:bg-white/85'}`}
                   >
                     Expenditures
@@ -3291,6 +3294,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-[#5b3f1c]">City data</span>
                 <select
+                  aria-label="City data map"
                   value={overlay}
                   onChange={(e) => pickOverlay(e.target.value as OverlayKind)}
                   className="rounded border border-[#5f78b8]/45 bg-white/60 px-1.5 py-0.5 text-[11px] text-[#18264f] outline-none"
@@ -3432,7 +3436,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           >
             <span className="ticker-track">
               {[0, 1].map((k) => (
-                <span key={k} className="px-6">
+                <span key={k} className="px-6" aria-hidden={k === 1 || undefined}>
                   {ticker.kind === 'emergency' ? '🚨 ' : ticker.kind === 'advisor' ? '🟢 ' : ticker.kind === 'status' ? '⏸ ' : '📰 '}
                   {ticker.text}{ticker.dialog ? ' (click to open)' : ticker.row !== undefined ? ' (click to view)' : ''}
                 </span>
@@ -3451,7 +3455,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Comandi stile SimCity 3000 */}
         {helpOpen && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setHelpOpen(false)}>
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setHelpOpen(false)} role="dialog" aria-modal="true" aria-label="Help: controls, glossary and FAQ">
             <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
                 <span className="text-sm font-semibold text-white">Help · controls, glossary and FAQ</span>
@@ -3466,7 +3470,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Notizia cliccabile (stile news ticker SC3000) */}
         {newsOpen && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setNewsOpen(false)}>
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setNewsOpen(false)} role="dialog" aria-modal="true" aria-label="Metropolis News">
             <div className="w-[min(92%,28rem)] rounded-lg border-2 border-[#8a6a3a] bg-[#f7eed8] p-5 text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8a6a3a]">Metropolis News · {news.advisor}</div>
               <h3 className="mt-1 text-lg font-bold leading-snug text-[#4a3214]">{news.headline}</h3>
@@ -3505,7 +3509,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             ['Transport', 'transport'], ['Civic services', 'civic'], ['Landmarks & gifts', 'gift'],
           ];
           return (
-            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setStructuresOpen(false)}>
+            <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setStructuresOpen(false)} role="dialog" aria-modal="true" aria-label="Structures & costs">
               <div className="flex max-h-[90%] w-[min(96%,52rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                   <span className="text-sm font-bold text-white">🏢 Structures — quantity, cost and benefit</span>
@@ -3601,7 +3605,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Neighbors (WP-09): collegamenti per risorsa, termini degli accordi, contratti e Meet */}
         {neighborsOpen && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setNeighborsOpen(false)}>
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setNeighborsOpen(false)} role="dialog" aria-modal="true" aria-label="Neighbors">
             <div className="flex max-h-[88%] w-[min(94%,36rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🤝 Neighbors</span>
@@ -3718,7 +3722,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Meet with neighbor (WP-09): News Topics, Briefings e Ordinances per ogni advisor */}
         {meetOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setMeetOpen(null)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setMeetOpen(null)} role="dialog" aria-modal="true" aria-label="Meet with neighbor">
             <div className="flex max-h-[88%] w-[min(94%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
                 <span className="text-sm font-semibold text-white">🤝 Meet with {meetOpen.name ?? 'neighbor'}</span>
@@ -3788,7 +3792,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Rewards & Opportunities (WP-09): premi e proposte, disponibili o in attesa */}
         {rewardsOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setRewardsOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setRewardsOpen(false)} role="dialog" aria-modal="true" aria-label="Rewards & opportunities">
             <div className="flex max-h-[88%] w-[min(94%,34rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🏆 Rewards &amp; opportunities</span>
@@ -3827,11 +3831,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Pannello dei 7 advisor */}
         {advisorsOpen && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setAdvisorsOpen(false)}>
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setAdvisorsOpen(false)} role="dialog" aria-modal="true" aria-label="Advisors">
             <div className="flex max-h-[86%] w-[min(92%,34rem)] flex-col rounded-lg border-2 border-[#5b4a2a] bg-[#f4ead2] text-[#3a2c1c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#c8b58a] bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-4 py-2.5">
                 <span className="text-sm font-semibold text-white">The mayor&apos;s advisors</span>
-                <button onClick={() => setAdvisorsOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
+                <button onClick={() => setAdvisorsOpen(false)} aria-label="Close advisors" className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
                 {ADVISORS.map((a) => (
@@ -3859,7 +3863,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         {/* Building Architect Plus (cap. 34): progetta e piazza edifici personalizzati */}
         {/* Opzioni della città (pp. 28-30, 68-71): difficoltà, anno, disastri, auto budget, grafica */}
         {optionsOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setOptionsOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setOptionsOpen(false)} role="dialog" aria-modal="true" aria-label="City options">
             <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">⚙️ City options</span>
@@ -4005,7 +4009,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Preferenze del giocatore (pp. 35-36): performance, generali, suono */}
         {prefsOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setPrefsOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setPrefsOpen(false)} role="dialog" aria-modal="true" aria-label="Preferences">
             <div className="flex max-h-[88%] w-[min(94%,32rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">⚙️ Preferences</span>
@@ -4125,7 +4129,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
 
         {architectOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setArchitectOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setArchitectOpen(false)} role="dialog" aria-modal="true" aria-label="Building Architect Plus">
             <div className="flex max-h-[90%] w-[min(96%,48rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🏗️ Building Architect Plus</span>
@@ -4167,7 +4171,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Scenari (cap. 32): obiettivi a tempo con medaglia e premio */}
         {scenarioOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setScenarioOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setScenarioOpen(false)} role="dialog" aria-modal="true" aria-label="Scenarios">
             <div className="flex max-h-[86%] w-[min(94%,30rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🎯 Scenarios</span>
@@ -4455,7 +4459,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Scenario Creator (cap. 33, WP-10): script a comandi, libreria e condivisione */}
         {creatorOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setCreatorOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setCreatorOpen(false)} role="dialog" aria-modal="true" aria-label="Scenario Creator">
             <div className="flex max-h-[90%] w-[min(96%,44rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">✎ Scenario Creator</span>
@@ -4481,7 +4485,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Exchange (cap. 30, WP-11): condivisione di città, scenari ed edifici */}
         {exchangeOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setExchangeOpen(false)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onClick={() => setExchangeOpen(false)} role="dialog" aria-modal="true" aria-label="Exchange">
             <div className="flex max-h-[90%] w-[min(96%,46rem)] flex-col rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between rounded-t-md border-b border-[#7fb2d8]/40 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
                 <span className="text-sm font-bold text-white">🌐 Exchange</span>
@@ -4545,7 +4549,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           </div>
         )}
         {connectAsk && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setConnectAsk(null)}>
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setConnectAsk(null)} role="dialog" aria-modal="true" aria-label="Connect to neighbor">
             <div className="w-[min(92%,25rem)] rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f7f9ff] to-[#d8e2fb] p-4 text-[#17244c] shadow-2xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center gap-2 border-b border-[#9fb0e0] pb-2 text-[10px] font-bold uppercase tracking-wide text-[#3a4a78]">
                 <span>{connectAsk.kind === 'road' ? '🛣️ Road connection' : connectAsk.kind === 'wire' ? '⚡ Power connection' : '💧 Water connection'}</span>
@@ -4587,7 +4591,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           <div className="absolute right-[18rem] top-2 z-30 w-64 rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f2f5ff]/97 to-[#cfd9f8]/97 text-[11px] text-[#17244c] shadow-[0_6px_20px_rgba(20,30,70,0.5)]">
             <div className="flex items-center justify-between border-b border-[#7fb2d8]/25 bg-gradient-to-b from-[#2b5f8f] to-[#204b74] px-3 py-2">
               <span className="font-semibold text-white">View City Layers</span>
-              <button onClick={() => setLayersOpen(false)} className="text-[#cfe4f6] hover:text-white">✕</button>
+              <button onClick={() => setLayersOpen(false)} aria-label="Close layers" className="text-[#cfe4f6] hover:text-white">✕</button>
             </div>
             <div className="max-h-[calc(100vh-12rem)] space-y-2 overflow-y-auto p-2">
               <div>
@@ -4678,14 +4682,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
         {/* Snapshot album (cap. 63-65): misura, didascalia, scatto, cronologia, elimina */}
         {snapOpen && !hideUi && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setSnapOpen(false)}>
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 p-4" onClick={() => setSnapOpen(false)} role="dialog" aria-modal="true" aria-label="Snapshot album">
             <div
               className="max-h-[90vh] w-[min(94%,36rem)] overflow-y-auto rounded-lg border-2 border-[#4a64a8] bg-gradient-to-b from-[#f3f6ff] to-[#cfd9f8] p-3 text-xs text-[#17244c] shadow-2xl"
               onClick={(ev) => ev.stopPropagation()}
             >
               <div className="mb-2 flex items-center justify-between border-b border-[#7fb2d8]/25 pb-1">
                 <span className="text-sm font-bold text-[#1b2852]">📷 Snapshot album</span>
-                <button onClick={() => setSnapOpen(false)} className="text-[#2b5f8f] hover:text-[#17244c]">✕</button>
+                <button onClick={() => setSnapOpen(false)} aria-label="Close snapshots" className="text-[#2b5f8f] hover:text-[#17244c]">✕</button>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {(['small', 'medium', 'large'] as const).map((s) => (
