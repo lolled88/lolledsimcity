@@ -266,7 +266,11 @@ pp. 63-65; View Data pp. 65-67.
   stessa promessa (`savingPromiseRef`); le modifiche arrivate durante il
   salvataggio restano segnate da salvare (`dirtyRef` torna vero in caso di
   errore) e la simulazione si ferma mentre si esce; con modifiche non
-  salvate `beforeunload` chiede conferma al browser.
+  salvate `beforeunload` chiede conferma al browser. Il pulsante Save dice
+  «Saved ✓» solo se non ci sono modifiche pendenti (`editSeq === cleanSeq`,
+  contatori delle modifiche e dell'ultimo salvataggio riuscito, `markDirty`
+  le conta): con modifiche pendenti torna «💾 Save» e, se l'ultimo tentativo
+  è fallito, resta «Retry save».
 - Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
   blackout, rifiuti > 70, inquinamento acqua > 65, sciopero dei trasporti,
   incendi accesi con posizione, sciopero di polizia o pompieri), stato 3
@@ -290,6 +294,9 @@ pp. 63-65; View Data pp. 65-67.
   l'avviso e «Retry save» e le modifiche restano da salvare; chiudere o
   ricaricare la scheda con modifiche pendenti chiede conferma
   (`beforeunload`), dopo un salvataggio riuscito senza modifiche nuove no.
+  Il pulsante non dice «Saved ✓» con modifiche pendenti: torna «💾 Save» alla
+  prima modifica e «Saved ✓» solo dopo un salvataggio riuscito (o il giro
+  automatico) che copra tutte le modifiche.
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -386,6 +393,8 @@ e Dismiss nel dialogo, voce breve dell'advisor nel ticker (test motore
 dedicati, vedi `neighbors.md`).
 La verifica dal vivo (pagina temporanea con `CityGame` e un finto server)
 copre la UI: uscita con salvataggio fallito (si resta con l'avviso e «Retry
-save», poi si esce quando la PUT torna a 200) e `beforeunload` con modifiche
+save», poi si esce quando la PUT torna a 200), `beforeunload` con modifiche
 non salvate (annullato con modifiche pendenti o dopo un errore, non dopo un
-salvataggio riuscito).
+salvataggio riuscito) e pulsante Save (salva → «Saved ✓»; una strada posata
+lo riporta a «💾 Save»; salva ancora → «Saved ✓»; PUT in errore → «Retry
+save», poi «Saved ✓»).

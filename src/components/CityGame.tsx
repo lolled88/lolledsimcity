@@ -986,6 +986,16 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const savingPromiseRef = useRef<Promise<boolean> | null>(null);
   const leavingRef = useRef(false);
   const dirtyRef = useRef(false);
+  // modifiche fatte e ultimo salvataggio riuscito: il pulsante Save dice
+  // «Saved ✓» solo quando coincidono (nessuna modifica pendente)
+  const editSeqRef = useRef(0);
+  const [editSeq, setEditSeq] = useState(0);
+  const [cleanSeq, setCleanSeq] = useState(0);
+  const markDirty = useCallback(() => {
+    dirtyRef.current = true;
+    editSeqRef.current += 1;
+    setEditSeq(editSeqRef.current);
+  }, []);
   const neighborFlowsRef = useRef<CityFlows[]>([]);
   const neighborExportRef = useRef<NeighborFlow[]>([]);
   const neighborCitiesRef = useRef<CityNeighbor[]>([]);
@@ -1050,14 +1060,14 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             enriched = true;
           }
         }
-        if (enriched) dirtyRef.current = true;
+        if (enriched) markDirty();
         // collegamenti in arrivo: entra un pezzo di rete dal confine e il cartello
         if (data.incoming && data.incoming.length > 0) {
           let got = false;
           for (const inc of data.incoming) {
             if (c.receiveConnection(inc)) got = true;
           }
-          if (got) dirtyRef.current = true;
+          if (got) markDirty();
         }
         cityRef.current = c;
         // se un regalo è accettato ma l'opera non è ancora posata (anche dopo
@@ -1078,7 +1088,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       }
     })();
     return () => { alive = false; };
-  }, [cityId, bump]);
+  }, [cityId, bump, markDirty]);
 
   // ------------------------------------------------------------- dimensioni
   useEffect(() => {
@@ -1164,11 +1174,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           }
         }
       }
-      dirtyRef.current = true;
+      markDirty();
       setVersion((v) => v + 1);
     }, ms);
     return () => clearInterval(id);
-  }, [city, runSpeed, showNotice]);
+  }, [city, runSpeed, showNotice, markDirty]);
 
   // ------------------------------------------------- rotazione della vista di 90°
   const rotateView = (dir: 1 | -1) => {
@@ -1185,6 +1195,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     if (!c) return Promise.resolve(false);
     // un salvataggio già in corso: si aspetta quello e se ne riceve l'esito
     if (savingPromiseRef.current) return savingPromiseRef.current;
+    const seq = editSeqRef.current;
     const run = (async (): Promise<boolean> => {
       setSaveState('saving');
       // le modifiche arrivate durante il salvataggio restano segnate da salvare
@@ -1200,10 +1211,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
           const j = (await res.json().catch(() => ({}))) as { error?: string };
           throw new Error(j.error ?? 'Save failed.');
         }
+        setCleanSeq(seq);
         setSaveState('saved');
         return true;
       } catch (e) {
-        dirtyRef.current = true;
+        markDirty();
         setSaveState('error');
         showNotice(e instanceof Error ? e.message : 'Save failed.');
         return false;
@@ -1213,7 +1225,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     })();
     savingPromiseRef.current = run;
     return run;
-  }, [cityId, showNotice]);
+  }, [cityId, showNotice, markDirty]);
 
   useEffect(() => {
     if (!city) return;
@@ -1344,7 +1356,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
             const c = cityRef.current;
             if (!c) return;
             const res = c.applyCheat(code);
-            if (res.ok) { dirtyRef.current = true; bump(); }
+            if (res.ok) { markDirty(); bump(); }
             showNotice(res.message);
             return;
           }
@@ -1426,7 +1438,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [city, save, rot, bump, showNotice]);
+  }, [city, save, rot, bump, showNotice, markDirty]);
 
 
   const applyOps = useCallback((ops: Op[]) => {
@@ -1435,11 +1447,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const res = c.apply(ops);
     if (res.changed) {
       playEffect('build');
-      dirtyRef.current = true;
+      markDirty();
       setVersion((v) => v + 1);
     }
     if (res.message) showNotice(res.message);
-  }, [showNotice]);
+  }, [showNotice, markDirty]);
 
   /**
    * Se il tracciato appena disegnato tocca il confine dove c'è una città
@@ -1529,7 +1541,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     setConnectAsk(null);
     if (!ask || !c) return;
     if (!c.connect(ask.dir, ask.kind, ask.neighbor, ask.tiles)) return;
-    dirtyRef.current = true;
+    markDirty();
     bump();
     const what = connWhat(ask.kind);
     if (ask.pending) {
@@ -1539,7 +1551,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       showNotice(`Connected to ${name}: a sign with the city name goes up at the border and the ${what} now enters ${name}.`);
     }
     void save();
-  }, [connectAsk, bump, showNotice, save]);
+  }, [connectAsk, bump, showNotice, save, markDirty]);
 
   const resolveDialog = useCallback((kind: DialogKind, accept: boolean) => {
     const c = cityRef.current;
@@ -1568,18 +1580,18 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       showNotice('Fusion reactor gift accepted: click a free 4×4 area to place it, or press Esc to cancel.');
     }
     setTickerDialog((t) => (t === kind ? null : t));
-    dirtyRef.current = true;
+    markDirty();
     bump();
-  }, [bump, showNotice, setPreview]);
+  }, [bump, showNotice, setPreview, markDirty]);
 
   /** Cambia un regolamento di 10 punti (Meet · Ordinances, WP-09). */
   const changeKnob = useCallback((i: number, delta: number) => {
     const c = cityRef.current;
     if (!c) return;
     c.knobs[i] = Math.max(0, Math.min(100, Math.round((c.knobs[i] ?? 50) + delta)));
-    dirtyRef.current = true;
+    markDirty();
     bump();
-  }, [bump]);
+  }, [bump, markDirty]);
 
   // ------------------------------------------------- comunità (cap. 35): codici di condivisione
   const copyShare = useCallback((code: string, what: string) => {
@@ -1618,7 +1630,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         ...(d.design ? { design: d.design } : {}),
       });
       if (!res.ok) { showNotice(res.message ?? 'Could not import the building.'); return; }
-      dirtyRef.current = true;
+      markDirty();
       setVersion((v) => v + 1);
       setShareCode('');
       showNotice(`Building imported: ${d.name}.`);
@@ -1639,12 +1651,12 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       ...(typeof d.resultsText === 'string' && d.resultsText ? { resultsText: d.resultsText } : {}),
     });
     if (!ok) { showNotice('Invalid scenario code.'); return; }
-    dirtyRef.current = true;
+    markDirty();
     setVersion((v) => v + 1);
     setShareCode('');
     setArchitectOpen(false);
     showNotice(`Scenario imported and started: ${d.name ?? 'Shared scenario'}.`);
-  }, [shareCode, showNotice]);
+  }, [shareCode, showNotice, markDirty]);
 
   // uscita sicura: si esce solo se il salvataggio riesce (altrimenti si resta
   // in città con l'avviso e «Retry save»); le modifiche arrivate mentre si
@@ -1981,7 +1993,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const res = c.placeFusionGift(t.row, t.col);
       if (res.changed) {
         playEffect('build');
-        dirtyRef.current = true;
+        markDirty();
         bump();
         setFusionPlace(false);
         if (c.arcoPending()) setGiftPlace(true);
@@ -1998,7 +2010,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       const res = c.apply([{ type: 'build', key: 'arco', row: t.row, col: t.col }]);
       if (res.changed) {
         playEffect('build');
-        dirtyRef.current = true;
+        markDirty();
         bump();
         setGiftPlace(false);
         if (c.fusionPending()) setFusionPlace(true);
@@ -2013,7 +2025,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       if (!c) return;
       const res = c.placeCustomBuilding(architectPlace, t.row, t.col);
       if (res.changed) {
-        dirtyRef.current = true;
+        markDirty();
         bump();
         const nm = c.customBuildings.find((b) => b.id === architectPlace)?.name ?? 'building';
         showNotice(`Placed ${nm} (−${res.cost} §). Click another tile or press Esc to stop.`);
@@ -2157,6 +2169,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   }
 
   const s = city.stats;
+  // il pulsante Save dice «Saved ✓» solo se non ci sono modifiche pendenti
+  const saveClean = saveState === 'saved' && editSeq === cleanSeq;
   const news = cityNews(s, city);
   const details = hoverTool
     ? toolDetails(hoverTool)
@@ -2250,7 +2264,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         : kind === 'police' && !c.activeDisaster
           ? 'No emergency for the police: dispatch them during riots, tornadoes, UFOs or space junk'
           : 'Not available or not enough funds');
-    if (ok) { dirtyRef.current = true; setVersion((v) => v + 1); }
+    if (ok) { markDirty(); setVersion((v) => v + 1); }
   };
   /** Vista sul centro del disastro in corso (Go to Disaster). */
   const goToDisaster = () => {
@@ -2267,7 +2281,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const real = c.siren();
     playEffect('siren');
     showNotice(real ? 'Warning siren: fires are burning in the city' : 'Warning siren: false alarm, no fires in the city');
-    dirtyRef.current = true;
+    markDirty();
     setVersion((v) => v + 1);
   };
   /** Crop duster: irrora il riquadro attorno al centro della vista durante le locuste. */
@@ -2285,7 +2299,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         : c.dustersUsed >= cd.max
           ? `All ${cd.max} crop dusters have already flown in this swarm`
           : 'Not enough funds for a crop duster');
-    if (ok) { dirtyRef.current = true; setVersion((v) => v + 1); }
+    if (ok) { markDirty(); setVersion((v) => v + 1); }
   };
   /** Fa partire un disastro scelto: la velocità torna a 1 e resta bloccata fino alla fine. */
   const startDisaster = (kind: DialogKind) => {
@@ -2294,7 +2308,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     c.disaster(kind);
     setSpeed((sp) => (sp > 1 ? 1 : sp));
     showNotice(`${DIALOG_TEXT[kind].title} started: the simulation runs at normal speed until it is over`);
-    dirtyRef.current = true;
+    markDirty();
     setVersion((v) => v + 1);
   };
   const clickPalette = (g: PaletteGroup) => {
@@ -2359,7 +2373,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     c.options = parsed.options;
     // l'anno iniziale cambia solo prima del primo giorno simulato
     if (c.generated === 0) c.year = parsed.options.startYear;
-    dirtyRef.current = true;
+    markDirty();
     setVersion((v) => v + 1);
     setOptError(null);
     setOptionsOpen(false);
@@ -2417,7 +2431,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               const c = cityRef.current;
               if (!c) return;
               c.knobs[i] = Number(e.target.value);
-              dirtyRef.current = true;
+              markDirty();
               setVersion((v) => v + 1);
             }}
             className="h-1.5 w-full accent-sky-400"
@@ -2918,7 +2932,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                         if (!c) return;
                         if (c.makeHistorical(queryTile.row, queryTile.col)) {
                           playEffect('build');
-                          dirtyRef.current = true;
+                          markDirty();
                           setVersion((v) => v + 1);
                           showNotice(`${b.label} is now historical: the bulldozer will not remove it.`);
                         }
@@ -2967,7 +2981,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                           const c = cityRef.current;
                           if (!c) return;
                           const ok = c.revertReplacement(replaceKey);
-                          dirtyRef.current = true;
+                          markDirty();
                           bump();
                           showNotice(ok ? `${replaceBt.label} is back to its original look.` : 'Nothing to revert.');
                         }}
@@ -3009,7 +3023,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                             if (!c) return;
                             const res = c.replaceBuilding(replaceKey, cb.id);
                             if (!res.ok) { showNotice(res.message ?? 'Could not replace the building.'); return; }
-                            dirtyRef.current = true;
+                            markDirty();
                             bump();
                             showNotice(`${replaceBt.label} now looks like ${cb.name}.`);
                           }}
@@ -3024,7 +3038,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                             if (!c) return;
                             const count = c.replaceAllOfSize(cb.id);
                             if (!count) { showNotice('Not available: the design is not active.'); return; }
-                            dirtyRef.current = true;
+                            markDirty();
                             bump();
                             showNotice(`${cb.name} now replaces ${count} building types of ${cb.size}×${cb.size}.`);
                           }}
@@ -3111,7 +3125,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                   if (!c) return;
                                   c.deals[k] = v;
                                   c.dealsSince = c.generated;
-                                  dirtyRef.current = true;
+                                  markDirty();
                                   setVersion((x) => x + 1);
                                 }}
                                 className={`px-1.5 py-0.5 ${city.deals[k] === v ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
@@ -3161,7 +3175,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                               showNotice('At most 6 business deals can be active: cancel one first.');
                                               return;
                                             }
-                                            dirtyRef.current = true;
+                                            markDirty();
                                             setVersion((v) => v + 1);
                                           }}
                                           className={`px-1.5 py-0.5 transition ${active ? 'bg-[#f3c75b] font-semibold text-[#1c3046]' : 'bg-[#8ea5e8] text-white hover:bg-[#a7baf2]'}`}
@@ -3202,7 +3216,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                   playEffect('click');
                                   showNotice(`Loan repaid: ${Math.round(ln.principal).toLocaleString('en-US')} §`);
                                 } else showNotice('Not enough funds to repay the loan.');
-                                dirtyRef.current = true;
+                                markDirty();
                                 setVersion((v) => v + 1);
                               }}
                               className="rounded border border-[#5f78b8]/50 bg-[#8ea5e8] px-1.5 py-0.5 text-[10px] text-white transition hover:bg-[#a7baf2]"
@@ -3231,7 +3245,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                               playEffect('click');
                               showNotice(`Loan taken: +${loanAmount.toLocaleString('en-US')} § at ${Math.round(BALANCE.finance.loans.rateAnnual * 100)}% a year.`);
                             } else showNotice(r.message ?? 'The loan was refused.');
-                            dirtyRef.current = true;
+                            markDirty();
                             setVersion((v) => v + 1);
                           }}
                           className="shrink-0 rounded border border-[#5f78b8]/50 bg-[#8ea5e8] px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-[#a7baf2]"
@@ -3658,7 +3672,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                   const c = cityRef.current;
                                   if (!c) return;
                                   if (!c.cancelDeal(nb.sector_x, nb.sector_y, res)) return;
-                                  dirtyRef.current = true;
+                                  markDirty();
                                   bump();
                                   showNotice(`Deal terminated with ${nb.name ?? 'the neighbor'} (−${BALANCE.finance.cancelDealFee} § fee).`);
                                 }}
@@ -3683,7 +3697,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                         showNotice('At most 6 business deals can be active: terminate one first.');
                                         return;
                                       }
-                                      dirtyRef.current = true;
+                                      markDirty();
                                       bump();
                                       showNotice(`${DEAL_LABEL[res]} deal (${m}) signed with ${nb.name ?? 'the neighbor'}.`);
                                     }}
@@ -3939,7 +3953,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                       <button
                         onClick={() => {
                           city.activateAllCustom();
-                          dirtyRef.current = true;
+                          markDirty();
                           bump();
                         }}
                         className="rounded border border-[#7f95d4] bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#1b2852] transition hover:bg-white"
@@ -3966,7 +3980,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                   const cur = city.customBuildings.filter((b) => city.customActive(b.id)).map((b) => b.id);
                                   const next = e.target.checked ? [...cur, cb.id] : cur.filter((id) => id !== cb.id);
                                   city.setActiveCustom(next);
-                                  dirtyRef.current = true;
+                                  markDirty();
                                   bump();
                                 }}
                                 className="accent-sky-500"
@@ -4130,7 +4144,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   onNotice={showNotice}
                   onPlace={(id) => { setArchitectOpen(false); setGiftPlace(false); setArchitectPlace(id); }}
                   onShare={copyShare}
-                  onChange={() => { dirtyRef.current = true; setVersion((v) => v + 1); }}
+                  onChange={() => { markDirty(); setVersion((v) => v + 1); }}
                 />
                 <div className="mt-2 rounded-lg border border-[#9fb0e0] bg-white/65 p-2.5">
                   <div className="mb-1 text-xs font-bold text-[#142040]">Community share codes</div>
@@ -4232,7 +4246,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                         <button
                           onClick={() => {
                             city.stopScenario();
-                            dirtyRef.current = true;
+                            markDirty();
                             setVersion((v) => v + 1);
                             showNotice(sc.status === 'active' ? 'Scenario abandoned.' : 'Scenario cleared.');
                           }}
@@ -4282,7 +4296,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                   <button
                                     onClick={() => {
                                       city.startLibraryScenario(def.id);
-                                      dirtyRef.current = true;
+                                      markDirty();
                                       setVersion((v) => v + 1);
                                       showNotice(`Scenario started: ${def.name}`);
                                     }}
@@ -4293,7 +4307,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                                   <button
                                     onClick={() => {
                                       if (!city.removeScenarioFromLibrary(def.id)) return;
-                                      dirtyRef.current = true;
+                                      markDirty();
                                       setVersion((v) => v + 1);
                                       showNotice(`Removed from the city library: ${def.name}.`);
                                     }}
@@ -4322,7 +4336,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                             <button
                               onClick={() => {
                                 city.startScenario(def.id);
-                                dirtyRef.current = true;
+                                markDirty();
                                 setVersion((v) => v + 1);
                                 showNotice(`Scenario started: ${def.name}`);
                               }}
@@ -4417,7 +4431,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                               showNotice('Check the scenario values: target, months and reward must be valid.');
                               return;
                             }
-                            dirtyRef.current = true;
+                            markDirty();
                             setVersion((v) => v + 1);
                             showNotice(`Custom scenario started: ${def.name}`);
                           }}
@@ -4462,10 +4476,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   onStarted={() => {
                     setCreatorOpen(false);
                     setScenarioOpen(true);
-                    dirtyRef.current = true;
+                    markDirty();
                     setVersion((v) => v + 1);
                   }}
-                  onChange={() => { dirtyRef.current = true; setVersion((v) => v + 1); }}
+                  onChange={() => { markDirty(); setVersion((v) => v + 1); }}
                 />
               </div>
             </div>
@@ -4487,7 +4501,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   city={city}
                   cityName={meta?.name}
                   regionId={meta?.regionId}
-                  onChanged={() => { dirtyRef.current = true; bump(); }}
+                  onChanged={() => { markDirty(); bump(); }}
                 />
               </div>
             </div>
@@ -4750,7 +4764,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               if (!c) return;
               const def = id;
               if (!c.startScenario(def)) { showNotice('Scenario not found.'); return; }
-              dirtyRef.current = true;
+              markDirty();
               bump();
               setScenarioOpen(true);
               showNotice(`Scenario started: ${def === 'firststeps' ? 'First Steps' : def}`);
@@ -4778,7 +4792,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     if (!c) return;
                     const ok = c.dismissPetitioner();
                     setTickerDialog((t) => (t === 'petition' ? null : t));
-                    dirtyRef.current = true;
+                    markDirty();
                     bump();
                     showNotice(ok ? 'Petitioner dismissed: no answer and no effect.' : 'No petitioner to dismiss.');
                   }}
@@ -4860,11 +4874,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
               onClick={() => void save()}
               className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold leading-none transition ${
                 saveState === 'error' ? 'border-rose-400 bg-rose-100 text-rose-800'
-                  : saveState === 'saved' ? 'border-emerald-500/60 bg-emerald-100 text-emerald-800'
+                  : saveClean ? 'border-emerald-500/60 bg-emerald-100 text-emerald-800'
                     : 'border-[#4a64a8]/55 bg-gradient-to-b from-[#f2f6ff] to-[#b3c3f0] text-[#14224c] hover:from-white hover:to-[#cbd7fa]'
               }`}
             >
-              {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved ✓' : saveState === 'error' ? 'Retry save' : '💾 Save'}
+              {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Retry save' : saveClean ? 'Saved ✓' : '💾 Save'}
             </button>
           </div>
         </div>

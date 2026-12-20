@@ -140,16 +140,25 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (regola dell'uscita e del salvataggio automatico, casi
   limite, verifica dal vivo), `sc3000-analysis.md` (revisione 53).
 
-### 2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ⬜
+### 2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ✅ Fatto
 
 - **Errore**: «Saved ✓» fisso fino al giro successivo (problema 2).
-- **Correzione**: nell'etichetta del pulsante (4836-4845) «Saved ✓» vale
-  solo se `!dirtyRef.current`; con modifiche pendenti mostra «💾 Save» (colore
-  normale) e, se l'ultimo tentativo è fallito, resta «Retry save».
-- **Verifica**: live con la pagina temporanea: salva → «Saved ✓»; posa una
-  strada → torna «💾 Save»; salva ancora → «Saved ✓».
-- **Test**: prova dal vivo; e2e live 12/12 invariato.
-- **Schede**: `ui.md`.
+- **Correzione**: `markDirty()` (in `CityGame.tsx`, al posto delle scritture
+  dirette di `dirtyRef`) segna la modifica e conta le modifiche
+  (`editSeqRef` + stato `editSeq`); `save()` prende il numero all'inizio e
+  sul successo lo copia in `cleanSeq`; l'etichetta e il colore del pulsante
+  usano `saveClean = saveState === 'saved' && editSeq === cleanSeq`: «Saved
+  ✓» solo senza modifiche pendenti, «💾 Save» (colore normale) appena si
+  modifica la città, «Retry save» se l'ultimo tentativo è fallito.
+- **Verifica**: prova dal vivo (pagina temporanea `ui-preview` con `CityGame`
+  e un finto server, poi tolta): con la simulazione in pausa, «💾 Save» →
+  «Saved ✓» (verde); posata una strada (tesoro 20.000 → 19.990 §) il pulsante
+  torna «💾 Save» (blu); «💾 Save» → «Saved ✓»; con la PUT a 500 «💾 Save» →
+  «Retry save» con l'avviso, poi con la PUT a 200 «Retry save» → «Saved ✓».
+- **Test**: prova dal vivo (componente React); 507 test motore invariati; e2e
+  live 12/12.
+- **Schede**: `ui.md` (regola del pulsante, casi limite, verifica dal vivo),
+  `sc3000-analysis.md` (revisione 54).
 
 ### 3. Esc chiude ogni finestra, anche nelle regioni — ⬜
 
@@ -333,7 +342,7 @@ nessuna regressione di disegno).
 ## Ordine
 
 1. Uscita dalla città: si esce solo a salvataggio riuscito — ✅ Fatto
-2. Pulsante Save: torna «💾 Save» con modifiche non salvate.
+2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ✅ Fatto
 3. Esc chiude ogni finestra, anche nelle regioni.
 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco.
 5. Coordinate del cursore leggibili.
