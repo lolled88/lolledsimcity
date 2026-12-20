@@ -644,6 +644,23 @@ function toolDetails(tool: Tool) {
   return { title: bt.label, desc: bt.desc, lines };
 }
 
+/**
+ * Vero se il fuoco è su un pulsante o legame raggiunto da tastiera
+ * (`:focus-visible`): lì Spazio lo attiva e non centra la mappa.
+ */
+function spaceForControl(): boolean {
+  const a = document.activeElement;
+  if (!(a instanceof HTMLElement)) return false;
+  const control = a instanceof HTMLButtonElement || a instanceof HTMLAnchorElement ||
+    a.tagName === 'SUMMARY' || a.getAttribute('role') === 'button';
+  if (!control) return false;
+  try {
+    return a.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+}
+
 type DragState =
   | { mode: 'pan'; startX: number; startY: number; cam: Camera }
   | { mode: 'paint'; start: TileCoord; current: TileCoord; tool: Tool; cancel?: boolean }
@@ -1115,7 +1132,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement;
     };
     const down = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || isField()) return;
+      if (e.code !== 'Space' || isField() || spaceForControl()) return;
       spaceRef.current = true;
       e.preventDefault();
     };
@@ -1374,6 +1391,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         return;
       }
       if (key === ' ' || e.code === 'Space') {
+        // con il fuoco da tastiera su un pulsante o legame, Spazio lo attiva
+        if (spaceForControl()) return;
         const h = hoverRef.current;
         if (h) setCam((c) => clampCamera({ ...c, cx: h.col, cy: h.row }));
         return;
@@ -1965,6 +1984,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
 
   function onPointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (!cityRef.current) return;
+    // il click sulla mappa porta il fuoco sulla canvas: Spazio e frecce restano suoi
+    e.currentTarget.focus();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntatore non attivo */ }
     const p = pointerPos(e);
     const placing = architectPlace !== null || giftPlace || fusionPlace;
@@ -2561,6 +2582,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         <div ref={wrapRef} className="absolute inset-0" data-tut="map">
           <canvas
             ref={canvasRef}
+            tabIndex={-1}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}

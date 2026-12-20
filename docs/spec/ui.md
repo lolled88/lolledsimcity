@@ -278,6 +278,13 @@ pp. 63-65; View Data pp. 65-67.
   fuoco in un campo di testo (input, textarea, select o contentEditable) non
   chiude nulla. Nelle regioni la conferma in sospeso si annulla come Cancel e
   il Region builder non si chiude mentre la creazione è in corso (`pending`).
+- Spazio e fuoco: la canvas della mappa è focalizzabile (`tabIndex={-1}`) e
+  prende il fuoco al `pointerdown`; Spazio centra la vista sul tile del
+  cursore (annulla il default della pagina) quando il fuoco è sulla canvas,
+  sul body o su un pulsante non raggiunto da tastiera; con il fuoco da
+  tastiera (`:focus-visible`) su un pulsante o legame (`button`, `a`,
+  `summary`, `[role="button"]`) Spazio attiva l'elemento (nessun
+  `preventDefault`, `spaceForControl`) e la vista non si muove.
 - Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
   blackout, rifiuti > 70, inquinamento acqua > 65, sciopero dei trasporti,
   incendi accesi con posizione, sciopero di polizia o pompieri), stato 3
@@ -307,6 +314,10 @@ pp. 63-65; View Data pp. 65-67.
 - Esc con il fuoco in un campo (nome regione, nome città, ricerca di Help o
   Glossary) non chiude la finestra; con il fuoco fuori dai campi sì (anche
   Query, domanda di collegamento e zoom dello snapshot in città).
+- Spazio con il fuoco da tastiera su un pulsante (per esempio «💰 Budget»
+  dopo Tab): il pulsante si attiva e la vista resta ferma; con il fuoco sulla
+  mappa (dopo un click sul canvas) o sul body centra la vista sul cursore;
+  con il fuoco in un campo di testo non tocca nulla.
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -410,4 +421,7 @@ lo riporta a «💾 Save»; salva ancora → «Saved ✓»; PUT in errore → «
 save», poi «Saved ✓»). La stessa pagina copre Esc: chiude Query, domanda di
 collegamento, zoom dello snapshot, Region builder, Found city, conferma Delete
 region, Exchange e Help; con il fuoco in un campo (nome regione, ricerca di
-Help) non chiude.
+Help) non chiude. Spazio: con il fuoco da tastiera su «💰 Budget» attiva il
+pulsante (Budget aperto, evento non annullato); il click sulla mappa porta il
+fuoco sulla canvas e Spazio centra la vista sul tile del cursore (evento
+annullato; la Query al centro legge il tile vicino a quello del cursore).

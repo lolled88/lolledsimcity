@@ -184,26 +184,29 @@ confermerà e la scheda che lo documenta.
   verifica dal vivo), `exchange.md` (Esc chiude Exchange e Help),
   `sc3000-analysis.md` (revisione 55).
 
-### 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ⬜
+### 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ✅ Fatto
 
 - **Errore**: Spazio annullato sempre, pulsanti non attivabili da tastiera,
   canvas non focalizzabile (problema 4).
-- **Correzione**: la canvas della mappa diventa focalizzabile
-  (`tabIndex={-1}`) e riceve il fuoco al `pointerdown`
-  (`e.currentTarget.focus()`); Spazio resta della mappa (annulla il default e
-  centra la vista sul cursore) quando il fuoco è sulla canvas, sul body o su
-  un pulsante non raggiunto da tastiera; quando invece il fuoco è su un
-  pulsante o legame (`button`, `a`, `summary`, `[role="button"]`) raggiunto
-  da tastiera (`:focus-visible`) il gestore `down` (1105-1108) non chiama
-  `preventDefault` e il ramo Spazio di `onKey` (1349-1352) non centra la
-  vista, così il pulsante si attiva.
-- **Verifica**: live: Tab fino a «💰 Budget» → Spazio apre il Budget (evento
-  non annullato); click sulla mappa → `document.activeElement` è la canvas;
-  Spazio centra la vista sul tile del cursore (evento annullato); `run_app`
-  senza errori.
-- **Test**: prova dal vivo; e2e live 12/12 invariato.
-- **Schede**: `ui.md` (regola dei tasti e del fuoco). La riga Controls
-  «Arrows · Space — Pan view · center on cursor» resta quella.
+- **Correzione**: la canvas della mappa è focalizzabile (`tabIndex={-1}`) e
+  riceve il fuoco al `pointerdown` (`e.currentTarget.focus()`); la funzione
+  `spaceForControl()` in `CityGame.tsx` riconosce il fuoco da tastiera
+  (`:focus-visible`) su un pulsante o legame (`button`, `a`, `summary`,
+  `[role="button"]`): lì il gestore `down` non chiama `preventDefault` e il
+  ramo Spazio di `onKey` non centra la vista, così il pulsante si attiva;
+  altrimenti Spazio resta della mappa e centra la vista sul tile del cursore.
+- **Verifica**: prova dal vivo (pagina temporanea `ui-preview` con `CityGame`
+  e un finto server, poi tolta): con il fuoco su «💰 Budget» (da script,
+  `:focus-visible` vero) l'evento Spazio non è annullato e la pressione reale
+  apre il Budget; il click sulla mappa porta `document.activeElement` sulla
+  canvas; con la canvas focalizzata Spazio è annullato e la Query al centro
+  dello schermo legge `Tile (100, 181)`, accanto al tile del cursore
+  `(99, 180)` su cui la vista si è centrata.
+- **Test**: prova dal vivo (componente React); 507 test motore invariati; e2e
+  live 12/12.
+- **Schede**: `ui.md` (regola dei tasti e del fuoco, casi limite, verifica
+  dal vivo), `sc3000-analysis.md` (revisione 56). La riga Controls «Arrows ·
+  Space — Pan view · center on cursor» resta quella.
 
 ### 5. Coordinate del cursore leggibili — ⬜
 
@@ -349,7 +352,7 @@ nessuna regressione di disegno).
 1. Uscita dalla città: si esce solo a salvataggio riuscito — ✅ Fatto
 2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ✅ Fatto
 3. Esc chiude ogni finestra, anche nelle regioni — ✅ Fatto
-4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco.
+4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ✅ Fatto
 5. Coordinate del cursore leggibili.
 6. Mini-mappa: la mappa dati si spegne tornando a Normal map.
 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1.
