@@ -101,6 +101,16 @@ modificato entra nel blob solo se diverso da quello della regione
   strade/viali e zone attorno al centro del lotto; `applySingle` scarta da solo
   i tile occupati (acqua, roccia, strade già presenti) quindi il terreno non
   viene mai sovrascritto (salvo togliere gli alberi sotto strade e zone).
+  Gli edifici si posano sul **posto libero più vicino** al centro: se
+  `canPlaceBuilding(key, row, col)` non è valido, `City.starterBuildingSpot`
+  prova gli anelli attorno (raggio 1…64 tile, prima i lati dritti, limitato al
+  riquadro della terra edificabile) senza coprire le strade della pianta; il
+  risultato è `{ changed, placed, missing }` con le chiavi che non hanno
+  trovato posto (lotto tutto d'acqua o stretto; le piante restano gratuite).
+  Nel wizard, `plantStarter()` mostra il riquadro rosso con i nomi mancanti
+  («Starter town planted without Coal Power Plant, School: no free land. Build
+  them before you start.») e il riepilogo Confirm ha la riga «Starter town —
+  Without …: no free land».
 - **Autostrade regionali dritte con angoli** (`hwSegCenter`, `onHwRow`,
   `onHwCol`, `hwRowPath`, `hwColPath`): le basi sono i settori 16 e 48. Una
   regione è lunga 64 settori: `HW_RUN_W`/`HW_RUN_H` = 16 settori (4.096 tile)
@@ -165,7 +175,9 @@ modificato entra nel blob solo se diverso da quello della regione
   non nasce nessuna isola: il terreno resta quello della regione.
 - Starter town in un lotto quasi tutto d'acqua o roccia: piazza quello che
   può, `placed` può essere minore; se non piazza nulla: «No room for this
-  starter town».
+  starter town». Gli edifici senza posto libero (lotto tutto d'acqua, stretto o
+  con terra lontana oltre 64 tile) sono elencati in `missing` e mostrati nel
+  wizard; le strade della pianta non vengono coperte dagli edifici spostati.
 - Anno iniziale 1850: la città di partenza salta carbone (1900) e ogni altro
   edificio non ancora inventato; restano strade, zone e servizi senza anno.
 - Lotto 4×4 settori (1024×1024 tile): la generazione e la mini-mappa scalano
@@ -186,7 +198,10 @@ riceve l'isola edificabile al centro, deterministica, bordo della regione
 intatto, strada, zona R, centrale e torre dell'acqua con crescita dopo 60
 giorni; gli altri terreni predefiniti; cursori a zero dove c'è terra, nessuna
 isola); città di partenza (terreno e fondi intatti, carbone nel
-1850 assente e nel 2000 presente, tutte le piante, dopo l'avvio rifiutata);
+1850 assente e nel 2000 presente, tutte le piante, dopo l'avvio rifiutata;
+edifici su terra libera vicino al centro su 12 lotti veri dei quattro terreni
+con `missing` vuoto; su un lotto stretto di 6×6 tile in mezzo all'acqua
+scuola e parco sono elencati in `missing`);
 terreni predefiniti (opzioni valide, seed esadecimali, `encodeRegionSeed`).
 `scratchpad/scenecheck.js`: albero gigante (tronco e chioma a tre piani), tile
 d'acqua in blu, anteprima blu con costo vivo, anteprima rossa con motivo del

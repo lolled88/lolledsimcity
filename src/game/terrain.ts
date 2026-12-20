@@ -672,14 +672,16 @@ function hashText(text: string): number {
 }
 
 /**
- * Vero se il terreno ha almeno un tile edificabile: non acqua, roccia,
- * neve o rotta regionale. Serve ai lotti di città in mezzo al mare.
+ * Vero se il tile del terreno si può costruire: non acqua, roccia, neve o
+ * rotta regionale. Serve ai lotti di città in mezzo al mare.
  */
+export function isBuildableTerrain(t: number): boolean {
+  return t !== T.WATER && t !== T.RIVER && t !== T.ROCK && t !== T.SNOW && t !== T.HIGHWAY && t !== T.RAIL;
+}
+
+/** Vero se il terreno ha almeno un tile edificabile (`isBuildableTerrain`). */
 export function hasBuildableTile(terrain: Pick<Terrain, 'tiles'>): boolean {
-  for (let i = 0; i < terrain.tiles.length; i++) {
-    const t = terrain.tiles[i];
-    if (t !== T.WATER && t !== T.RIVER && t !== T.ROCK && t !== T.SNOW && t !== T.HIGHWAY && t !== T.RAIL) return true;
-  }
+  for (let i = 0; i < terrain.tiles.length; i++) if (isBuildableTerrain(terrain.tiles[i])) return true;
   return false;
 }
 

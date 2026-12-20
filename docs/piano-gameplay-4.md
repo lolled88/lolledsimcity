@@ -48,7 +48,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
 | Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (ma le ordinanze partono accese: punti 4–6) |
 | Ordinanze | 19 knob 13..31 | ⚠️ 12 senza effetto, 16 accese all'avvio, Welfare e University Budget scambiati (punti 4–6) |
-| Città di partenza | 824 città di partenza su 4 terreni predefiniti e lotti veri | ⚠️ 489 con edifici mancanti, 407 senza centrale (punto 2) |
+| Città di partenza | 824 città di partenza su 4 terreni predefiniti e lotti veri | ✅ dopo il punto 2 gli edifici si posano su terra libera (`missing` vuoto sui 48 lotti con terra); i mancanti sono elencati (175 su 824) |
 | Salvataggio e caricamento | `encodeCitySave` + `decodeCitySave` + `stateOf` + `applyState` su due semi diversi: stato identico e giorno dopo identico | ✅ ok |
 
 ## Problemi trovati (con prova)
@@ -253,35 +253,57 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   `city-options.md` (passo 7 Terrain), `README.md` (`terrain.ts`),
   `sc3000-analysis.md` (revisione 65).
 
-### 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ⬜
+### 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ✅
 
 - **Errore**: gli edifici della città di partenza cadono su acqua o roccia
   e spariscono senza avviso (problema 2): 489/824 città di partenza con
   almeno un edificio mancante, 407/824 senza centrale.
-- **Correzione**: `City.applyStarterTown` (`src/game/city.ts` righe
-  2833–2849) posa gli edifici con una ricerca del posto libero più vicino:
-  se `canPlaceBuilding(key, row, col)` non è valido, prova gli anelli
-  attorno (raggio 1…64 tile, prima i lati dritti) e posa sul primo tile
-  libero dentro il lotto; se non lo trova, mette la chiave in `missing`.
-  Il risultato diventa `{ changed, placed, missing }` (le piante restano
-  gratuite e non toccano il terreno). In `Regions.tsx` `plantStarter()`
-  mostra il riquadro rosso anche quando `res.changed` è vero ma
-  `res.missing` non è vuoto: «Starter town planted without Coal Power
-  Plant, Water Tower: no free land. Build them before you start.». Il
-  controllo è anche nel riepilogo del passo Confirm.
-- **Verifica**: sonda sugli stessi 824 abbinamenti (4 terreni × 206 lotti ×
-  4 piante): tutti gli edifici posati (missing vuoto in 824 su 824) o
-  elencati in `missing`; l'esempio Archipelago (60,0) 1×3 con Town grid
-  posa centrale, scuola, torre dell'acqua e parco; `city-probe-C` con Town
-  grid posa la centrale su terra libera e dopo 40 giorni la città cresce.
-- **Test**: nuovi casi motore «città di partenza: gli edifici si posano su
-  terra libera vicino al centro» (su 12 lotti veri dei quattro terreni
-  tutte le piante pongono tutti gli edifici, `missing` vuoto) e «città di
-  partenza: su un lotto stretto gli edifici che non entrano sono elencati
-  in `missing`»; aggiornato «città di partenza: tutte le piante si
-  applicano» (ora anche `missing` vuoto).
+- **Correzione**: `City.applyStarterTown` (`src/game/city.ts`) posa gli
+  edifici con una ricerca del posto libero più vicino: se
+  `canPlaceBuilding(key, row, col)` non è valido, `starterBuildingSpot`
+  prova gli anelli attorno (raggio 1…64 tile, prima i lati dritti, limitato
+  al riquadro dei tile edificabili `isBuildableTerrain`) e posa sul primo
+  tile libero dentro il lotto senza coprire le strade della pianta; se non lo
+  trova, mette la chiave in `missing`. Il risultato diventa `{ changed,
+  placed, missing }` (le piante restano gratuite e non toccano il terreno).
+  In `Regions.tsx` `plantStarter()` mostra il riquadro rosso anche quando
+  `res.changed` è vero ma `res.missing` non è vuoto: «Starter town planted
+  without Coal Power Plant, School: no free land. Build them before you
+  start.»; il riepilogo del passo Confirm ha la riga «Starter town —
+  Without …: no free land». Con la città di partenza completa Station
+  square vinceva Charming City al giorno 1 (aura 64): il target sale a 70.
+- **Verifica**: sonda sugli stessi 824 abbinamenti sul terreno grezzo dei
+  quattro terreni (206 lotti × 4 piante): **175 con edifici mancanti
+  elencati in `missing` (734 edifici), 649 senza mancanti** (prima 489 con
+  mancanti e 1.904 edifici); i mancanti restano nei lotti senza terra
+  (31 lotti su 206 del campione, 124 abbinamenti) o con terra oltre 64 tile
+  (51). Sui **12 lotti veri con terra × 4 piante (48 prove) `missing` è
+  vuoto in 48 su 48**. `city-probe-C` con Town grid: 4 edifici (centrale,
+  scuola, torre dell'acqua, parco), `missing` vuoto, dopo 40 giorni
+  popolazione 4.068, corrente e acqua al 100% (prima senza centrale e
+  popolazione 0). Archipelago (60,0) 1×3 con l'isola del punto 1 e Town
+  grid: 1.093 opere, `missing` vuoto, dopo 60 giorni popolazione 9.528.
+  Lotto stretto di 6×6 tile in mezzo all'acqua: centrale e torre dell'acqua
+  posate, scuola e parco in `missing` (2). Prova dal vivo (pagina temporanea
+  `ui-preview/regions` con `RegionView` e un finto `/api/regions/1`, poi
+  tolta): settore (46,1) → lotto 1×2 → wizard fino a Terrain → Town grid →
+  «Starter town planted without Coal Power Plant, School: no free land. Build
+  them before you start.», e in Confirm la riga «Starter town — Without Coal
+  Power Plant, School: no free land»
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-2-riepilogo-confirm-del-wizard-found-city-su-un-lotto-.jpg)).
+- **Test**: 521 test motore — nuovi «città di partenza: gli edifici si
+  posano su terra libera vicino al centro» (12 lotti veri dei quattro
+  terreni: tutte le piante pongono tutti gli edifici, `missing` vuoto) e
+  «città di partenza: su un lotto stretto gli edifici che non entrano sono
+  elencati in `missing`» (6×6 tile: scuola e parco); aggiornati «città di
+  partenza: tutte le piante si applicano» (ora anche `missing` vuoto) e
+  «scenari: nessuno è vinto o perso il primo giorno» (Charming City 70);
+  sistemati «petizione» (il dialogo `petition` sparisce, non tutti i
+  dialoghi: con la città completa arrivano i regali) e «scenari: obiettivi
+  education, health e aura» (target 70).
 - **Schede**: `terrain.md` (applyStarterTown, casi limite, test),
-  `city-options.md` (wizard, passo Terrain).
+  `scenario-script.md` (Charming City 70), `README.md` (`starterTowns.ts`),
+  `sc3000-analysis.md` (revisione 66).
 
 ### 3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
 
@@ -540,7 +562,7 @@ salvataggio).
 ## Ordine
 
 1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ✅
-2. Città di partenza: edifici su terra libera e mancanti dichiarati — ⬜
+2. Città di partenza: edifici su terra libera e mancanti dichiarati — ✅
 3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
 4. Ordinanze spente all'avvio — ⬜
 5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜

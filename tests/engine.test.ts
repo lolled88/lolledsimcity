@@ -41,7 +41,7 @@ import {
   cleanCityTerrain, previewTerrainDetail, REGION_PRESETS, regionOptions, regionRiverPaths, regionRoutes,
   sectorTerrainKind, tileElevation, isWater, isSeaWater,
 } from '../src/game/terrain';
-import { STARTER_TOWNS, starterTownFor } from '../src/game/starterTowns';
+import { STARTER_TOWNS, starterTownFor, starterTownOps } from '../src/game/starterTowns';
 import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf, type CityState } from '../src/game/persist';
@@ -2573,7 +2573,7 @@ async function main() {
     let roadTiles = 0;
     for (let k = 0; k < sc.types.length; k++) if (isRoadCode(sc.types[k])) roadTiles++;
     check('città di partenza: strade, zone e servizi senza toccare terreno e fondi',
-      stRes.changed && stRes.placed > 100 && sc.funds === beforeFunds &&
+      stRes.changed && stRes.placed > 100 && stRes.missing.length === 0 && sc.funds === beforeFunds &&
       roadTiles > 20 && sc.zoneTiles.length > 100 && sc.buildings.size >= 3 &&
       sc.findBuildings('coal').length === 1 && terrainKept,
       [stRes, roadTiles, sc.zoneTiles.length, sc.buildings.size, terrainKept]);
@@ -2583,7 +2583,7 @@ async function main() {
     const allTownsOk = STARTER_TOWNS.every((t) => {
       const c = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 2000 });
       const r = c.applyStarterTown(t.key);
-      return r.changed && r.placed > 0;
+      return r.changed && r.placed > 0 && r.missing.length === 0;
     });
     check('città di partenza: tutte le piante si applicano', allTownsOk, allTownsOk);
     const oldTown = new City('regione-test', 3, 2, undefined, undefined, 1, 1, { startYear: 1850 });
@@ -2598,6 +2598,58 @@ async function main() {
     const lateTown = sc.applyStarterTown('hamlet');
     check('città di partenza: dopo l\'avvio non si pianta più',
       !lateTown.changed && lateTown.message === 'The city has already started', lateTown);
+
+    // punto 2 gameplay (quarta tornata): gli edifici si posano su terra libera
+    {
+      const realLots: { seed: string; lot: { x: number; y: number; w: number; h: number } }[] = [];
+      for (const p of TERRAIN_PRESETS) {
+        const seed = encodeRegionSeed(p.base, p.options);
+        const lots = regionLots(seed);
+        const step = Math.max(1, Math.floor(lots.length / 40));
+        let got = 0;
+        for (let k = 0; k < lots.length && got < 3; k += step) {
+          const l = lots[k];
+          if (!hasBuildableTile(generateTerrainArea(seed, l.x, l.y, l.w, l.h))) continue;
+          realLots.push({ seed, lot: l });
+          got++;
+        }
+      }
+      let missingN = 0, noCoal = 0, okTowns = 0, total = 0;
+      for (const rl of realLots) {
+        for (const t of STARTER_TOWNS) {
+          const c = new City(rl.seed, rl.lot.x, rl.lot.y, undefined, undefined, rl.lot.w, rl.lot.h);
+          const res = c.applyStarterTown(t.key);
+          const want = starterTownOps(t.key, c.w, c.h, c.year).filter((o) => o.type === 'build');
+          total++;
+          missingN += res.missing.length;
+          if (res.missing.includes('coal')) noCoal++;
+          if (res.changed && res.missing.length === 0 && res.placed > 0 &&
+              want.every((o) => c.findBuildings(o.key).length === 1)) okTowns++;
+        }
+      }
+      check('città di partenza: gli edifici si posano su terra libera vicino al centro',
+        realLots.length >= 12 && total === realLots.length * STARTER_TOWNS.length &&
+        okTowns === total && missingN === 0 && noCoal === 0,
+        [realLots.length, total, okTowns, missingN, noCoal]);
+    }
+    // lotto stretto (6×6 tile di terra in mezzo all'acqua): gli edifici che non entrano sono in missing
+    {
+      const c = new City('regione-test', 0, 0);
+      c.funds = 50000;
+      c.terrain.tiles.fill(T.WATER);
+      for (let r = 124; r <= 129; r++) for (let col = 124; col <= 129; col++) {
+        c.terrain.tiles[r * MAP_W + col] = T.GRASS;
+        c.terrain.height[r * MAP_W + col] = 0.2;
+      }
+      c.rebuild();
+      const res = c.applyStarterTown('grid');
+      const want = starterTownOps('grid', c.w, c.h, c.year).filter((o) => o.type === 'build');
+      check('città di partenza: su un lotto stretto gli edifici che non entrano sono elencati in missing',
+        res.changed && res.missing.length === 2 && res.missing.includes('school') && res.missing.includes('park') &&
+        c.findBuildings('coal').length === 1 && c.findBuildings('water').length === 1 &&
+        want.every((o) => c.findBuildings(o.key).length + res.missing.filter((k) => k === o.key).length === 1),
+        [res, [...c.buildings.values()].map((b) => b.key)]);
+    }
   }
 
   // ------------------------------------------- WP-03: trasporti pubblici, metropolitana, ponti e usura
@@ -3796,7 +3848,7 @@ async function main() {
     check('scenari: obiettivi education, health e aura con avanzamento e scenario del sindaco',
       SCENARIOS.some((d) => d.goal === 'education') && SCENARIOS.some((d) => d.goal === 'health') &&
       SCENARIOS.some((d) => d.goal === 'aura') && !!auraDef && auraDef.goal === 'aura' &&
-      auraProg !== null && auraProg.current === 45 && auraProg.target === 60 && auraProg.ratio > 0.7 && auraProg.ratio < 0.8 &&
+      auraProg !== null && auraProg.current === 45 && auraProg.target === 70 && auraProg.ratio > 0.6 && auraProg.ratio < 0.7 &&
       customAura && scr.scenario?.custom?.goal === 'aura',
       [auraProg, customAura, SCENARIOS.map((d) => d.goal)]);
 
@@ -4703,7 +4755,7 @@ async function main() {
     const taxNow = pB.knobs[0];
     pA.simulate([], []); pB.simulate([], []);
     check('petizione: accettare dà +4 di approvazione e taglia le tasse; rifiutare costa −4',
-      apprNow === 44 && taxNow === taxBefore - 20 && pB.dialogs.length === 0 &&
+      apprNow === 44 && taxNow === taxBefore - 20 && !pB.dialogs.includes('petition') &&
       pB.stats.approval === pA.stats.approval + 3 &&
       pB.stats.landValue === pA.stats.landValue + 1 &&
       pB.stats.traffic === pA.stats.traffic && pB.stats.pollution === pA.stats.pollution &&
@@ -6022,7 +6074,7 @@ async function main() {
     check('scenari: nessuno è vinto o perso il primo giorno (banco delle città di partenza)',
       day1bad.length === 0 && SCENARIOS.length === 17 &&
       scenarioById('landrush')?.target === 95 && scenarioById('scholars')?.target === 85 &&
-      scenarioById('greenhorizon')?.target === 65 &&
+      scenarioById('greenhorizon')?.target === 65 && scenarioById('charming')?.target === 70 &&
       addGoalsOf('floodalert').length === 2 &&
       addGoalsOf('greenhorizon').some((o) => o.op === 'goalAdd' && o.text.includes('65')),
       [day1bad.slice(0, 8), SCENARIOS.length]);

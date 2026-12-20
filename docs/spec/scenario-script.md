@@ -123,7 +123,7 @@ pp. 185-193; preparazione p. 193; FAQ pp. 195-197); Exchange pp. 198-200.
 | Land Rush | landvalue | **95%** | 48 | al giorno 1 valore 86–91; con parchi, piazza e inceneritore sale a 100 |
 | City of Scholars | education | **85%** | 48 | al giorno 1 istruzione 25–70; una biblioteca porta a 92, college e università a 100 |
 | A Long Life | health | 75 anni | 60 | |
-| Charming City | aura | 60 | 60 | |
+| Charming City | aura | **70** | 60 | al giorno 1 aura 38–64 con le città di partenza complete; con parchi e musei sale a 100 |
 | First Steps | script | pop ≥ 250, approvazione ≥ 50 | 36 | |
 | Flood Alert | script | approvazione ≥ 50 e **92 giorni** di tenuta | 60 | `start` letto in Add Goals, `dy` = giorno − inizio; incendi al giorno ~46, tornado ~91 |
 | Power Crunch | script | eccedenza energia ≥ 100, approvazione ≥ 60 | 48 | |
@@ -172,6 +172,9 @@ pp. 185-193; preparazione p. 193; FAQ pp. 195-197); Exchange pp. 198-200.
   università (istruzione 92–100%).
 - Green Horizon: l'aura delle città di partenza (37–56) resta sotto 65 e
   sale con parchi e musei (fino a 100).
+- Charming City: con le città di partenza complete (edifici su terra libera)
+  Station square dà aura 64 al giorno 1, contro il target di 70; sale con
+  parchi e musei (fino a 100).
 - Codice `M3K1-S2-…` con base64 rotto: rifiutato (`decodeShare` → null).
 - Salvataggio con più di 8 scenari in libreria: restano i primi 8; voci con
   id duplicato o dati rotti vengono scartate.

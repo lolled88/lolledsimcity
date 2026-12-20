@@ -2,7 +2,7 @@ import {
   MAP_W, MAP_H, TILE, POWER_CAPACITY, WATER_CAPACITY_KCU, LEVELS, INDUSTRIAL_LEVELS, METERS_PER_TILE,
   SECTOR_W, SECTOR_H, MAX_PLOT, setCitySize,
 } from './constants';
-import { T, generateTerrainArea, isSeaWater, isWater, tileElevation, type Terrain } from './terrain';
+import { T, generateTerrainArea, isBuildableTerrain, isSeaWater, isWater, tileElevation, type Terrain } from './terrain';
 import { starterTownOps, type StarterTownKey } from './starterTowns';
 import { buildingType, type BuildingType } from './buildingTypes';
 import { type BuildingDesign } from './design';
@@ -2829,21 +2829,88 @@ export class City {
     return true;
   }
 
-  /** Pianta una città di partenza (cap. 4): gratis e solo prima di fondare. */
-  applyStarterTown(key: StarterTownKey): { changed: boolean; placed: number; message?: string } {
-    if (this.generated > 0) return { changed: false, placed: 0, message: 'The city has already started' };
+  /**
+   * Posto libero per un edificio della città di partenza: prova il tile scelto
+   * e poi gli anelli attorno (raggio 1…64 tile, prima i lati dritti), col primo
+   * tile su cui `canPlaceBuilding` è valido e che non copre le strade della
+   * pianta (`blocked`), così il reticolo resta intero.
+   */
+  private starterBuildingSpot(
+    key: Exclude<BuildingKey, ZoneType>, row: number, col: number, blocked: Set<number>, reach = 64,
+  ): { row: number; col: number } | null {
+    const ok = (r: number, c: number) => {
+      if (!this.canPlaceBuilding(key, r, c).ok) return false;
+      if (blocked.size === 0) return true;
+      const n = buildingType(key).size;
+      for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) {
+        if (blocked.has((r + dy) * MAP_W + c + dx)) return false;
+      }
+      return true;
+    };
+    if (ok(row, col)) return { row, col };
+    for (let rad = 1; rad <= reach; rad++) {
+      for (const [dr, dc] of [[-rad, 0], [rad, 0], [0, -rad], [0, rad]] as const) {
+        if (ok(row + dr, col + dc)) return { row: row + dr, col: col + dc };
+      }
+      for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== rad || dr === 0 || dc === 0) continue;
+        if (ok(row + dr, col + dc)) return { row: row + dr, col: col + dc };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Pianta una città di partenza (cap. 4): gratis e solo prima di fondare.
+   * Gli edifici si posano sul posto libero più vicino al centro (senza toccare
+   * il terreno); quelli che non entrano sono elencati in `missing`.
+   */
+  applyStarterTown(key: StarterTownKey): {
+    changed: boolean; placed: number; missing: Exclude<BuildingKey, ZoneType>[]; message?: string;
+  } {
+    if (this.generated > 0) return { changed: false, placed: 0, missing: [], message: 'The city has already started' };
     const ops = starterTownOps(key, this.w, this.h, this.year);
-    if (!ops.length) return { changed: false, placed: 0, message: 'Unknown starter town' };
-    let placed = 0;
+    if (!ops.length) return { changed: false, placed: 0, missing: [], message: 'Unknown starter town' };
+    // le strade della pianta restano intere: gli edifici non si posano sopra
+    const blocked = new Set<number>();
     for (const op of ops) {
-      const r = this.applySingle(op);
+      if (op.type !== 'road' && op.type !== 'street' && op.type !== 'avenue' && op.type !== 'highway' && op.type !== 'railtrack') continue;
+      if (this.inBounds(op.row, op.col)) blocked.add(this.idx(op.row, op.col));
+    }
+    let placed = 0;
+    const missing: Exclude<BuildingKey, ZoneType>[] = [];
+    // terra edificabile: riquadro dei tile (per fermare la ricerca presto)
+    let rMin = this.h, rMax = -1, cMin = this.w, cMax = -1;
+    for (let i = 0; i < TILE; i++) {
+      if (!isBuildableTerrain(this.terrain.tiles[i])) continue;
+      const r = Math.floor(i / MAP_W), c = i % MAP_W;
+      if (r < rMin) rMin = r;
+      if (r > rMax) rMax = r;
+      if (c < cMin) cMin = c;
+      if (c > cMax) cMax = c;
+    }
+    const anyLand = rMax >= 0;
+    for (const op of ops) {
+      if (op.type !== 'build') {
+        const r = this.applySingle(op);
+        if (r.changed) placed++;
+        continue;
+      }
+      // lotto senza terra edificabile (tutta acqua, roccia o neve): niente da cercare
+      const reach = anyLand
+        ? Math.min(64, Math.max(Math.abs(op.row - rMin), Math.abs(op.row - rMax), Math.abs(op.col - cMin), Math.abs(op.col - cMax)))
+        : 0;
+      const spot = anyLand ? this.starterBuildingSpot(op.key, op.row, op.col, blocked, reach) : null;
+      if (!spot) { missing.push(op.key); continue; }
+      const r = this.applySingle({ ...op, row: spot.row, col: spot.col });
       if (r.changed) placed++;
+      else missing.push(op.key);
     }
     if (placed > 0) {
       this.deckCache.clear();
       this.rebuild();
     }
-    return { changed: placed > 0, placed, message: placed ? undefined : 'No room for this starter town' };
+    return { changed: placed > 0, placed, missing, message: placed ? undefined : 'No room for this starter town' };
   }
 
   /** Acqua e fiumi generati dalla regione (non si possono prosciugare). */

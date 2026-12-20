@@ -78,8 +78,8 @@ export const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'charming', name: 'Charming City',
-    brief: 'Make the neighborhoods charming: reach 60 aura.',
-    goal: 'aura', target: 60, months: 60, reward: 18000, medal: 'gold',
+    brief: 'Make the neighborhoods charming: reach 70 aura.',
+    goal: 'aura', target: 70, months: 60, reward: 18000, medal: 'gold',
   },
   // --- WP-11: scenario guidato del tutorial (script originale)
   {

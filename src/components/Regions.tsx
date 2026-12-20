@@ -9,6 +9,8 @@ import {
   type CityTerrainOptions, type RegionOptions, type RegionRoutes, type TerrainPreview,
 } from '@/game/terrain';
 import { City, isRoadCode, isZoneCode, zoneOfCode, type TerrainOp } from '@/game/city';
+import { buildingType } from '@/game/buildingTypes';
+import type { BuildingKey, ZoneType } from '@/game/types';
 import { STARTER_TOWNS, type StarterTownKey } from '@/game/starterTowns';
 import { bytesToBase64, encodeCitySave, stateOf } from '@/game/persist';
 import { TERRAIN_PRESETS } from '@/game/terrainPresets';
@@ -1524,6 +1526,8 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
   const [draftTool, setDraftTool] = useState<TerrainOp | 'demolish'>('raise');
   const [draftPatches, setDraftPatches] = useState<DraftPatch[]>([]);
   const [draftEdited, setDraftEdited] = useState(false);
+  /** edifici della città di partenza senza posto libero (avviso nel riquadro rosso e in Confirm) */
+  const [starterMissing, setStarterMissing] = useState<Exclude<BuildingKey, ZoneType>[]>([]);
   const [foundedId, setFoundedId] = useState<string | null>(null);
   const draftCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftDragRef = useRef(false);
@@ -1595,6 +1599,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     setDraftShape(null);
     setDraftPatches([]);
     setDraftEdited(false);
+    setStarterMissing([]);
     setFoundedId(null);
     setFound({ ...NEW_FOUND });
   }
@@ -1604,6 +1609,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     draftRef.current = null;
     setDraftShape(null);
     setDraftPatches([]);
+    setStarterMissing([]);
     setFoundedId(null);
   }
   // Esc chiude il wizard «Found city» o la conferma in sospeso
@@ -1665,6 +1671,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       setDraftShape({ w: c.w, h: c.h });
       setDraftPatches([]);
       setDraftEdited(edited);
+      setStarterMissing([]);
       setFoundedId(null);
       setFound({ ...w, step: 6 });
       setDraftVersion((v) => v + 1);
@@ -1806,6 +1813,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     setFound({ ...found, salt });
     setDraftPatches([]);
     setDraftEdited(true);
+    setStarterMissing([]);
     setDraftVersion((v) => v + 1);
   }
   /** Pianta la città di partenza scelta sulla bozza (gratis, solo su terra libera). */
@@ -1813,13 +1821,21 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     const dc = draftRef.current;
     if (!dc || !found || !found.starter) return;
     const res = dc.applyStarterTown(found.starter);
+    setStarterMissing(res.missing);
     if (res.changed) {
       setDraftPatches([]);
       setDraftEdited(true);
       setDraftVersion((v) => v + 1);
-      setError(null);
-    } else if (res.message) {
+    }
+    if (res.missing.length > 0) {
+      const names = res.missing.map((k) => buildingType(k).label).join(', ');
+      setError(res.changed
+        ? `Starter town planted without ${names}: no free land. Build them before you start.`
+        : `Starter town without ${names}: ${res.message ?? 'no room for this starter town'}`);
+    } else if (!res.changed && res.message) {
       setError(res.message);
+    } else {
+      setError(null);
     }
   }
   // disegna la mini-mappa del terreno della bozza
@@ -2475,7 +2491,7 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Starter town</div>
                       <select
                         value={found.starter}
-                        onChange={(e) => setFound({ ...found, starter: e.target.value as StarterTownKey | '' })}
+                        onChange={(e) => { setFound({ ...found, starter: e.target.value as StarterTownKey | '' }); setStarterMissing([]); }}
                         className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400"
                       >
                         <option value="">None</option>
@@ -2545,6 +2561,14 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
                     <dt className="text-slate-500">Terrain</dt>
                     <dd className="text-slate-200">{draftEdited ? 'Edited in the terrain editor' : 'Region terrain'}</dd>
                   </div>
+                  {starterMissing.length > 0 && (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-500">Starter town</dt>
+                      <dd className="text-right text-rose-300">
+                        Without {starterMissing.map((k) => buildingType(k).label).join(', ')}: no free land
+                      </dd>
+                    </div>
+                  )}
                 </dl>
               </div>
             )}
