@@ -23,7 +23,7 @@ import { clearOverrideImages, loadOverrideFiles, localOverrideAvailable, overrid
 import Exchange from './Exchange';
 import HelpPanel from './HelpPanel';
 import TutorialGuide from './Tutorial';
-import { readTutorial } from '@/game/tutorial';
+import { readTutorial, restartTutorial, writeTutorial } from '@/game/tutorial';
 import { advisorQaFor } from '@/game/glossary';
 import { applyState, base64ToBytes, bytesToBase64, decodeCitySave, encodeCitySave, stateOf } from '@/game/persist';
 import { T } from '@/game/terrain';
@@ -3487,7 +3487,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <button onClick={() => setHelpOpen(false)} aria-label="Close help" className="text-[#cfe4f6] hover:text-white">✕</button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col p-3">
-                <HelpPanel onStartTutorial={() => { setHelpOpen(false); setTutorialOpen(true); }} />
+                <HelpPanel onStartTutorial={() => { writeTutorial(restartTutorial()); setHelpOpen(false); setTutorialOpen(true); }} />
               </div>
             </div>
           </div>

@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from 'react';
 import {
-  TUTORIAL_SCENARIO_ID, TUTORIAL_STEPS, cleanTutorial, readTutorial, tutorialStep, writeTutorial,
+  TUTORIAL_SCENARIO_ID, TUTORIAL_STEPS, finishTutorial, readTutorial, skipTutorial, tutorialStep, writeTutorial,
 } from '@/game/tutorial';
 
 export interface TutorialGuideProps {
@@ -48,13 +48,18 @@ export default function TutorialGuide({ onClose, onStartScenario }: TutorialGuid
     };
   }, [cur.target]);
 
-  const finish = (done: boolean) => {
-    // finito: si riparte dal primo passo; saltato: si riprende dal passo corrente
-    writeTutorial(cleanTutorial({ done, step: done ? 0 : step }));
+  const finish = () => {
+    // tour finito: done e si riparte dal primo passo
+    writeTutorial(finishTutorial());
+    onClose();
+  };
+  const skip = () => {
+    // tour saltato: done, non riappare da solo (Start tutorial riparte dal passo 1)
+    writeTutorial(skipTutorial({ done: false, step }));
     onClose();
   };
   const next = () => {
-    if (last) { finish(true); return; }
+    if (last) { finish(); return; }
     const n = step + 1;
     setStep(n);
     writeTutorial({ done: false, step: n });
@@ -93,7 +98,7 @@ export default function TutorialGuide({ onClose, onStartScenario }: TutorialGuid
         </div>
         <div className="mt-2.5 flex items-center justify-between gap-2">
           <button
-            onClick={() => finish(false)}
+            onClick={skip}
             className="rounded border border-[#c8b58a] bg-[#fbf4e2] px-2.5 py-1 text-[11px] font-semibold text-[#5b3f1c] transition hover:bg-white/60"
           >
             Skip tour
@@ -102,7 +107,7 @@ export default function TutorialGuide({ onClose, onStartScenario }: TutorialGuid
             {last && (
               <button
                 onClick={() => {
-                  writeTutorial({ done: true, step: 0 });
+                  writeTutorial(finishTutorial());
                   onClose();
                   onStartScenario(TUTORIAL_SCENARIO_ID);
                 }}

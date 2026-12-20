@@ -109,6 +109,21 @@ export function cleanTutorial(raw: unknown): TutorialState {
   };
 }
 
+/** Tour finito: done e si riparte dal primo passo. */
+export function finishTutorial(): TutorialState {
+  return { done: true, step: 0 };
+}
+
+/** Tour saltato: done (non riappare da solo) conservando il passo corrente. */
+export function skipTutorial(state: TutorialState): TutorialState {
+  return { done: true, step: cleanTutorial(state).step };
+}
+
+/** Start tutorial: si riparte dal primo passo, done falso finché non finisce. */
+export function restartTutorial(): TutorialState {
+  return { done: false, step: 0 };
+}
+
 /** Avanzamento salvato nel browser (localStorage); senza browser: tutorial nuovo. */
 export function readTutorial(): TutorialState {
   if (typeof window === 'undefined') return freshTutorial();

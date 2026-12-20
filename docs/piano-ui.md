@@ -254,7 +254,7 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (regola e casi limite, test, verifica dal vivo),
   `sc3000-analysis.md` (revisione 58).
 
-### 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ⬜
+### 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ✅ Fatto
 
 - **Errore**: Skip scrive `done: false`; Start riprende dal passo vecchio
   (problema 7).
@@ -262,16 +262,21 @@ confermerà e la scheda che lo documenta.
   `finishTutorial()` → `{ done: true, step: 0 }`,
   `skipTutorial(state)` → `{ done: true, step: cleanTutorial(state).step }`,
   `restartTutorial()` → `{ done: false, step: 0 }`; `Tutorial.tsx` usa
-  `finishTutorial`/`skipTutorial` al posto di `finish(...)`; l'apertura da
-  Help (`CityGame.tsx` 3431) scrive `restartTutorial()` prima di aprire, così
-  il tour riparte dal passo 1; l'apertura automatica (973) resta. Il
-  commento di `TutorialState` (`tutorial.ts` 91-92) resta valido.
-- **Verifica**: sonda motore; live: Skip alla prima città → alla città dopo
-  il tutorial non riappare; Help → «Start tutorial» → parte dal passo 1 di 11.
+  `finishTutorial`/`skipTutorial` (pulsanti Skip, Finish e Try First Steps);
+  l'apertura da Help in `CityGame.tsx` scrive `restartTutorial()` prima di
+  aprire, così il tour riparte dal passo 1; l'apertura automatica resta. Il
+  commento di `TutorialState` resta valido.
+- **Verifica**: sonda motore; live (pagina temporanea `ui-preview` con
+  `CityGame` e un finto server, poi tolta): con «Show tips at startup»
+  attivo il tutorial si apre al passo 1 di 11; due volte «Next →» porta a
+  3 di 11; «Skip tour» lo chiude e scrive `{"done":true,"step":2}`; dopo il
+  ricaricamento non riappare; «❔ Controls» → «▶ Start tutorial (11 steps)»
+  lo riapre al passo 1 di 11 con `{"done":false,"step":0}`.
 - **Test**: engine «tutorial: salta e finito segnano done, Start riparte dal
-  primo passo» (le tre funzioni e `cleanTutorial` invariato).
+  primo passo» (le tre funzioni e `cleanTutorial` invariato); 509 test
+  motore; e2e live 12/12.
 - **Schede**: `ui.md` (tutorial: Skip chiude, Start riparte dal passo 1; casi
-  limite).
+  limite; test; verifica dal vivo), `sc3000-analysis.md` (revisione 59).
 
 ### 8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ⬜
 
@@ -368,7 +373,7 @@ nessuna regressione di disegno).
 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ✅ Fatto
 5. Coordinate del cursore leggibili — ✅ Fatto
 6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ✅ Fatto
-7. Tutorial: Skip chiude il tour, Start riparte dal passo 1.
+7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ✅ Fatto
 8. Testi allineati al codice: velocità, suggerimenti e dialoghi.
 9. Finestre con ruolo e nome.
 10. Exchange: pagina oltre l'ultima riportata all'ultima.

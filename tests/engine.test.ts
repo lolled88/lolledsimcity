@@ -55,7 +55,8 @@ import {
   ADVISOR_QA, ADVISOR_ROLES, FAQ, GLOSSARY, advisorQaFor, cleanSearch, isAdvisorRole, searchFaq, searchGlossary,
 } from '../src/game/glossary';
 import {
-  TUTORIAL_KEY, TUTORIAL_SCENARIO_ID, TUTORIAL_STEPS, cleanTutorial, freshTutorial, tutorialStep,
+  TUTORIAL_KEY, TUTORIAL_SCENARIO_ID, TUTORIAL_STEPS, cleanTutorial, finishTutorial, freshTutorial, restartTutorial,
+  skipTutorial, tutorialStep,
 } from '../src/game/tutorial';
 import {
   EXCHANGE_LIMITS, buildCityShare, cleanExchangeQuery, cleanSharedCityState, isExchangeKind, likePattern,
@@ -5192,6 +5193,13 @@ async function main() {
       cleanStep.done && cleanStep.step === 4 && !badStep.done && badStep.step === 0 &&
       noneStep.done === false && noneStep.step === 0 && freshTutorial().step === 0,
       [cleanStep, badStep, noneStep]);
+    const skipped = skipTutorial({ done: false, step: 4 });
+    const skippedBad = skipTutorial(cleanTutorial({ step: 99 }));
+    check('tutorial: salta e finito segnano done, Start riparte dal primo passo',
+      skipped.done && skipped.step === 4 && skippedBad.done && skippedBad.step === 0 &&
+      finishTutorial().done && finishTutorial().step === 0 &&
+      !restartTutorial().done && restartTutorial().step === 0 && cleanTutorial(skipped).step === 4,
+      [skipped, skippedBad, finishTutorial(), restartTutorial()]);
     const guide = scenarioById('firststeps');
     const gc = new City('regione-test', 30, 1);
     const gStart = gc.startScenario('firststeps');

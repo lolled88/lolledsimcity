@@ -327,6 +327,10 @@ pp. 63-65; View Data pp. 65-67.
 - Coordinate del cursore: il riquadro `tile (r, c)` resta leggibile su
   qualunque terreno (neve compresa): testo `#e6edff` su `bg-slate-950/80`,
   contrasto da 10:1 (neve) a 17:1 (fondo scuro).
+- Tutorial: «Skip tour» al passo 3 → `{"done":true,"step":2}` e il tour non
+  riappare alla città dopo; «▶ Start tutorial» in Help riporta lo stato a
+  `{"done":false,"step":0}` e riparte dal passo 1 di 11; finito l'ultimo
+  passo lo stato è `{"done":true,"step":0}`.
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -356,9 +360,13 @@ pp. 63-65; View Data pp. 65-67.
   scenari ed edifici dalla pagina delle regioni chiede prima regione e città.
 - **Tutorial e Help** (WP-11): il tutorial di 11 passi si apre da solo alla
   prima città se «Show tips at startup» è attivo e il tutorial non è finito
-  (localStorage `m3k-tutorial-v1`, non nel salvataggio); i passi senza
-  controllo visibile mostrano solo la scheda; i testi dicono i raggi veri
-  (passo 5: la centrale copre 96 tile e le linee elettriche portano la
+  (localStorage `m3k-tutorial-v1`, non nel salvataggio); **Skip tour** segna
+  `done: true` conservando il passo (`skipTutorial`) e il tour non riappare
+  da solo alla città dopo; finire l'ultimo passo segna `done: true` e passo
+  0 (`finishTutorial`); **▶ Start tutorial** in Help riscrive
+  `restartTutorial()` (`done: false`, passo 0) e riparte dal passo 1; i passi
+  senza controllo visibile mostrano solo la scheda; i testi dicono i raggi
+  veri (passo 5: la centrale copre 96 tile e le linee elettriche portano la
   corrente oltre quel raggio; passo 7: la torre dell'acqua copre 40 tile e i
   tubi servono per le zone dense e oltre il raggio); Help ha tre schede
   (Controls, Glossary, FAQ) con ricerca; le domande degli advisor si aprono
@@ -368,7 +376,8 @@ pp. 63-65; View Data pp. 65-67.
 `tests/engine.test.ts`: «glossario: voci complete, uniche e ricerca per
 parola», «FAQ: domande uniche, ricerca e advisor Q&A per ruolo», «tutorial:
 undici passi con id unici, testi e controlli da evidenziare», «tutorial: stato
-salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: la
+salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: salta e
+finito segnano done, Start riparte dal primo passo», «tutorial: la
 centrale copre 96 tile, la torre dell'acqua 40 e linee e tubi vanno oltre il
 raggio», «tutorial: scenario
 guidato First Steps con goal, rank e presentatore», «tutorial: il dialogo
@@ -447,4 +456,9 @@ La mini-mappa è verificata dal vivo con i pixel del suo canvas: con
 «Pollution» e «Use as mini-map» l'immagine cambia; scegliendo «Normal map»
 (o con `M` da aura, o con le barre RCI fino a `none`) torna identica a
 quella normale e la casella «Use as mini-map» appare spenta e disabilitata.
-Il motore ha 508 test dopo il punto 6.
+Il tutorial è verificato dal vivo (pagina temporanea con `CityGame` e un finto
+server): con «Show tips at startup» attivo si apre al passo 1 di 11; due
+volte «Next →» porta a 3 di 11; «Skip tour» lo chiude e scrive
+`{"done":true,"step":2}`; ricaricando non riappare; «❔ Controls» → «▶ Start
+tutorial (11 steps)» lo riapre al passo 1 di 11 con
+`{"done":false,"step":0}`. Il motore ha 509 test dopo il punto 7.
