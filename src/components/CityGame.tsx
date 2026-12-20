@@ -38,7 +38,7 @@ import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { animBudgetInfo, drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
 import { rotateTile, turnView, unrotateTile } from '@/game/view';
-import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor } from '@/game/minimap';
+import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor, nextMiniLayer } from '@/game/minimap';
 import {
   clampCamera, drawNightVeil, drawPreview, drawScene, MAX_ZOOM, MIN_ZOOM, screenToTile, TH, TW, tileElevationPx,
   type Camera, type OverlayKind, type OverlayMax, type TileCoord, type ViewLayers,
@@ -891,6 +891,11 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   const [layersOpen, setLayersOpen] = useState(false);
   const [viewLayers, setViewLayers] = useState<ViewLayers>({ transport: true, wires: true, flora: true, zoned: true, buildings: true, zones: true, subway: true, pipes: true });
   const [miniLayer, setMiniLayer] = useState<OverlayKind | 'normal'>('normal');
+  // cambio di mappa dati: la mini-mappa torna normale quando la vista torna a Normal map
+  const pickOverlay = useCallback((next: OverlayKind) => {
+    setOverlay(next);
+    setMiniLayer((m) => nextMiniLayer(m, next));
+  }, []);
   const [hideUi, setHideUi] = useState(false);
   const [snapOpen, setSnapOpen] = useState(false);
   const [snapSize, setSnapSize] = useState<'small' | 'medium' | 'large'>('medium');
@@ -1441,11 +1446,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
       }
       if (key === '<' || key === ',') { setSpeed((sp) => (sp > 1 ? ((sp - 1) as 1 | 2 | 3) : 1)); return; }
       if (key === 'm') {
-        setOverlay((o) => {
-          const list: OverlayKind[] = ['none', 'net', 'lv', 'pol', 'tr', 'rci', 'rciR', 'rciC', 'rciI', 'aura'];
-          const i = list.indexOf(o);
-          return list[(i + 1) % list.length];
-        });
+        const list: OverlayKind[] = ['none', 'net', 'lv', 'pol', 'tr', 'rci', 'rciR', 'rciC', 'rciI', 'aura'];
+        pickOverlay(list[(list.indexOf(overlay) + 1) % list.length]);
         return;
       }
       if (e.code === 'Space') return;
@@ -1458,7 +1460,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [city, save, rot, bump, showNotice, markDirty]);
+  }, [city, save, rot, bump, showNotice, markDirty, overlay, pickOverlay]);
 
 
   const applyOps = useCallback((ops: Op[]) => {
@@ -2353,7 +2355,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   /** Ciclo rapido dalle barre RCI: tutte le aree, R, C, I, normale. */
   const cycleDemandOverlay = () => {
     setOpenGroup(null);
-    setOverlay((o) => (o === 'rci' ? 'rciR' : o === 'rciR' ? 'rciC' : o === 'rciC' ? 'rciI' : o === 'rciI' ? 'none' : 'rci'));
+    const next: OverlayKind = overlay === 'rci' ? 'rciR' : overlay === 'rciR' ? 'rciC' : overlay === 'rciC' ? 'rciI' : overlay === 'rciI' ? 'none' : 'rci';
+    pickOverlay(next);
   };
   // opzioni della città: bozza del pannello, invenzioni all'anno scelto e fondi della difficoltà
   const optYearNum = Number(optYear);
@@ -3318,11 +3321,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 <span className="font-semibold text-[#5b3f1c]">City data</span>
                 <select
                   value={overlay}
-                  onChange={(e) => {
-                    const v = e.target.value as OverlayKind;
-                    setOverlay(v);
-                    if (miniLayer !== 'normal' && v !== 'none') setMiniLayer(v);
-                  }}
+                  onChange={(e) => pickOverlay(e.target.value as OverlayKind)}
                   className="rounded border border-[#5f78b8]/45 bg-white/60 px-1.5 py-0.5 text-[11px] text-[#18264f] outline-none"
                 >
                   <option value="none">Normal map</option>
@@ -4656,8 +4655,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     <button
                       key={k}
                       onClick={() => {
-                        setOverlay(k as OverlayKind);
-                        if (miniLayer !== 'normal') setMiniLayer(k as OverlayKind);
+                        pickOverlay(k as OverlayKind);
                       }}
                       className={`rounded border px-1 py-0.5 text-[10px] ${
                         overlay === k ? 'border-[#d8a52a] bg-[#f3c75b] font-semibold text-[#1c3046]' : 'border-[#7f95d4] bg-white/65 text-[#1b2852] hover:bg-white'

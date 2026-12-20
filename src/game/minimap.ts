@@ -43,3 +43,16 @@ export function minimapOverlayColor(code: number): string | null {
   if (code >= 7) return MINIMAP_COLORS.building;
   return null;
 }
+
+/** Mappa dati della vista (overlay) o sovrapposta alla minimappa. */
+export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'rciR' | 'rciC' | 'rciI' | 'net' | 'aura' | 'crime' | 'dens' | 'power' | 'flam' | 'water' | 'zones';
+
+/**
+ * Mappa dati della minimappa dopo un cambio di vista: torna 'normal' quando
+ * la vista torna a Normal map (`none`), segue la vista se la mini-mappa è
+ * attiva (non 'normal'), altrimenti resta 'normal'.
+ */
+export function nextMiniLayer(mini: OverlayKind | 'normal', overlay: OverlayKind): OverlayKind | 'normal' {
+  if (overlay === 'none') return 'normal';
+  return mini === 'normal' ? 'normal' : overlay;
+}

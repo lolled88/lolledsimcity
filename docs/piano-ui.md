@@ -227,27 +227,32 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (regola dell'impaginazione, casi limite, verifica dal
   vivo), `sc3000-analysis.md` (revisione 57).
 
-### 6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ⬜
+### 6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ✅ Fatto
 
 - **Errore**: `miniLayer` resta acceso (problema 6).
-- **Correzione**: in `src/game/minimap.ts` (che già possiede colori e
-  sovrapposizioni della minimappa) si sposta il tipo `OverlayKind` (ora in
-  `iso.ts`, che lo riesporta) e si aggiunge la funzione pura
+- **Correzione**: il tipo `OverlayKind` ora vive in `src/game/minimap.ts`
+  (`iso.ts` lo importa e lo riesporta) insieme alla funzione pura
   `nextMiniLayer(mini, overlay)`: torna `'normal'` quando `overlay === 'none'`
-  e `overlay` quando la mini-mappa è attiva (`mini !== 'normal'`); è usata
-  dalla scelta della mappa dati (3262-3264), dal tasto `M` (1397-1401),
-  dalle barre RCI (2297) e dal pannello Layers (4598-4601). Default View
-  resta com'è (azzera già entrambi).
-- **Verifica**: sonda motore; live: attiva «Pollution» e «Use as mini-map»,
-  poi scegli «Normal map»: la minimappa torna normale, la casella appare
-  spenta e disabilitata; lo stesso con `M` e con le barre RCI fino a `none`.
+  e `overlay` quando la mini-mappa è attiva (`mini !== 'normal'`); in
+  `CityGame.tsx` `pickOverlay(next)` imposta la vista e chiama `nextMiniLayer`
+  ed è usata dalla scelta della mappa dati, dal tasto `M`, dalle barre RCI e
+  dal pannello Layers. Default View resta com'è (azzera già entrambi).
+- **Verifica**: sonda motore; live (pagina temporanea `ui-preview` con
+  `CityGame` e un finto server, poi tolta) confrontando i pixel del canvas
+  della minimappa: con «Pollution» e «Use as mini-map» l'immagine cambia;
+  scegliendo «Normal map» torna identica a quella normale (casella spenta e
+  disabilitata); lo stesso con `M` da aura (`aura` → `none`) e con le barre
+  RCI (`rci`, `rciR`, `rciC`, `rciI`, `none`).
 - **Test**: engine «minimappa: tornando a Normal map la sovrapposizione si
   spegne» (`nextMiniLayer('pol', 'none') === 'normal'`,
   `nextMiniLayer('pol', 'pol') === 'pol'`,
   `nextMiniLayer('normal', 'tr') === 'normal'`,
   `nextMiniLayer('aura', 'none') === 'normal'`,
-  `nextMiniLayer('normal', 'none') === 'normal'`).
-- **Schede**: `ui.md` (regola e casi limite).
+  `nextMiniLayer('normal', 'none') === 'normal'`,
+  `nextMiniLayer('water', 'crime') === 'crime'`); 508 test motore; e2e live
+  12/12.
+- **Schede**: `ui.md` (regola e casi limite, test, verifica dal vivo),
+  `sc3000-analysis.md` (revisione 58).
 
 ### 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ⬜
 
@@ -362,7 +367,7 @@ nessuna regressione di disegno).
 3. Esc chiude ogni finestra, anche nelle regioni — ✅ Fatto
 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ✅ Fatto
 5. Coordinate del cursore leggibili — ✅ Fatto
-6. Mini-mappa: la mappa dati si spegne tornando a Normal map.
+6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ✅ Fatto
 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1.
 8. Testi allineati al codice: velocità, suggerimenti e dialoghi.
 9. Finestre con ruolo e nome.

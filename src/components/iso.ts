@@ -11,6 +11,7 @@ import {
 } from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
 import { lotCandidates } from '@/game/lots';
+import type { OverlayKind } from '@/game/minimap';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, ZONE_STYLES, ZONE_THEMES, zoneVariant, type Sprite } from './sprites';
@@ -35,7 +36,7 @@ export const MAX_ZOOM = ISO.maxZoom;
 const ELEV_STEP = ISO.elevStep;
 const ELEV_LEVELS = ISO.elevLevels;
 
-export type OverlayKind = 'none' | 'pol' | 'lv' | 'tr' | 'rci' | 'rciR' | 'rciC' | 'rciI' | 'net' | 'aura' | 'crime' | 'dens' | 'power' | 'flam' | 'water' | 'zones';
+export type { OverlayKind };
 
 export interface Camera {
   cx: number;

@@ -131,7 +131,10 @@ pp. 63-65; View Data pp. 65-67.
   viale, superstrada, binario), zone di **tutte** le densità con il loro
   colore (R verde, C azzurro, I giallo, anche codici 40..45), edifici grigi e
   pallini di tubi e linee elettriche; con **Use as mini-map** la mappa dati
-  scelta si sovrappone alle celle.
+  scelta si sovrappone alle celle; tornando a **Normal map** (`none`), col
+  tasto `M` o con le barre RCI fino a `none`, la sovrapposizione si spegne:
+  `nextMiniLayer` in `minimap.ts` torna `'normal'` quando la vista è `none`,
+  altrimenti segue la vista se la mini-mappa è attiva (o resta `'normal'`).
 - **Snapshot album** (WP-06): pannello `📷 Snapshot album` con misura
   **small** 480 px, **medium** 800 px, **large** 1200 px, didascalia (max 80
   caratteri), **Take snapshot** (`canvas.toDataURL('image/jpeg', 0.72)`),
@@ -336,7 +339,9 @@ pp. 63-65; View Data pp. 65-67.
   be demolished`), ma può andare in abbandono e crollare; senza edificio i
   pulsanti Make Historical/Replace non compaiono.
 - View layers: tutti attivi di default; Default View riporta overlay, layer e
-  mini-mappa normali; Use as mini-map richiede una mappa dati attiva.
+  mini-mappa normali; Use as mini-map richiede una mappa dati attiva e, con
+  la vista su Normal map, torna spenta e disabilitata (la mini-mappa è di
+  nuovo normale).
 - Disastro attivo: la velocità resta a 1 (tasti 2 e 3 spenti e `>` ignorato da
   tastiera) finché il disastro non finisce; il banner rosso mostra giorni e
   soccorsi; senza disastro Go to Disaster avvisa e non muove la vista.
@@ -386,7 +391,10 @@ In WP-05 si aggiungono 7 verifiche: sprite di carcere e college, parchi e verde
 sportivo, piastrelle di discarica, aeroporto e porto a zona, anteprima blu/rossa
 della zona speciale con misura e costo.
 Casi «minimappa: zone di ogni densità con il loro colore (bassa, media e alta)»
-e «minimappa: colori del terreno (acqua, roccia, sabbia, bosco, prato)».
+e «minimappa: colori del terreno (acqua, roccia, sabbia, bosco, prato)»; in
+punto 6 del piano UI si aggiunge «minimappa: tornando a Normal map la
+sovrapposizione si spegne» (`nextMiniLayer`: `'normal'` da `none`, segue la
+vista solo se la mini-mappa è attiva).
 In WP-04 si aggiungono le verifiche di rendering degli impianti nuovi (4 sprite),
 della discarica disegnata nella scena e dell'alone dorato delle linee
 elettriche nella vista sotterranea; il pannello Budget è verificato da tipi,
@@ -435,3 +443,8 @@ Il riquadro delle coordinate è verificato dal vivo con una schermata e con il
 calcolo del contrasto dai colori calcolati (testo `rgb(230, 237, 255)` su
 `bg-slate-950/80`: 10:1 sopra la neve, 13,5:1 sull'erba, 17,4:1 sul nero;
 prima `#2c3a60` su `bg-slate-950/75`: 1,2–1,8:1).
+La mini-mappa è verificata dal vivo con i pixel del suo canvas: con
+«Pollution» e «Use as mini-map» l'immagine cambia; scegliendo «Normal map»
+(o con `M` da aura, o con le barre RCI fino a `none`) torna identica a
+quella normale e la casella «Use as mini-map» appare spenta e disabilitata.
+Il motore ha 508 test dopo il punto 6.

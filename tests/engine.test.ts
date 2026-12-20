@@ -76,7 +76,7 @@ import { cornerLifts, crosswalk, dragTiles, laneArms, NO_LIFT, surfacePoint, wal
 import { lotCandidates } from '../src/game/lots';
 import { regionLots } from '../src/game/regionLots';
 import { blockOrigin, pickTile, rotateTile, unrotateTile } from '../src/game/view';
-import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor } from '../src/game/minimap';
+import { MINIMAP_COLORS, minimapOverlayColor, minimapTerrainColor, nextMiniLayer } from '../src/game/minimap';
 
 /**
  * Test del motore di gioco (senza browser): lanciare con `npm test`.
@@ -3849,6 +3849,11 @@ async function main() {
       minimapTerrainColor(T.GIANT_TREE) === MINIMAP_COLORS.forest && minimapTerrainColor(T.GRASS) === MINIMAP_COLORS.grass &&
       new Set([MINIMAP_COLORS.water, MINIMAP_COLORS.rock, MINIMAP_COLORS.sand, MINIMAP_COLORS.forest, MINIMAP_COLORS.grass]).size === 5,
       [minimapTerrainColor(T.WATER), minimapTerrainColor(T.GRASS), minimapTerrainColor(T.SAND)]);
+    check('minimappa: tornando a Normal map la sovrapposizione si spegne',
+      nextMiniLayer('pol', 'none') === 'normal' && nextMiniLayer('pol', 'pol') === 'pol' &&
+      nextMiniLayer('normal', 'tr') === 'normal' && nextMiniLayer('aura', 'none') === 'normal' &&
+      nextMiniLayer('normal', 'none') === 'normal' && nextMiniLayer('water', 'crime') === 'crime',
+      [nextMiniLayer('pol', 'none'), nextMiniLayer('pol', 'pol'), nextMiniLayer('normal', 'tr')]);
 
     // Query: zona, strada, edificio, storico e abbandono
     const qc = new City('regione-test', 26, 2);
