@@ -2103,6 +2103,7 @@ export class City {
         const k = this.zoneTiles.indexOf(i);
         if (k >= 0) this.zoneTiles.splice(k, 1);
       }
+      this.removeEmpty(i);
       this.types[i] = code;
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
       this.clearTrees(i);
@@ -2431,6 +2432,7 @@ export class City {
       if (cur !== 0) return { changed: false, cost: 0 };
       if (!this.isBuildable(row, col)) return { changed: false, cost: 0, message: 'You cannot build on water or rock' };
       if (this.funds < BALANCE.zones.cost) return this.noFunds(BALANCE.zones.cost);
+      this.removeEmpty(i);
       this.fires.delete(i);
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
@@ -2660,7 +2662,7 @@ export class City {
     if (waterRoad(row, col - 1) || waterRoad(row, col + 1)) deck = Math.max(deck, span(0, 1));
     if (waterRoad(row - 1, col) || waterRoad(row + 1, col)) deck = Math.max(deck, span(1, 0));
     if (deck === 0) {
-      deck = Math.max(bankStep(row, col - 1), bankStep(row, col + 1), bankStep(row - 1, col), bankStep(row, col + 1));
+      deck = Math.max(bankStep(row, col - 1), bankStep(row, col + 1), bankStep(row - 1, col), bankStep(row + 1, col));
     }
     deck = Math.max(1, deck);
     this.deckCache.set(i, deck);
@@ -3880,7 +3882,7 @@ export class City {
     }
     if (this.generated > BALANCE.rules.offerFrom && this.generated % BALANCE.rules.offerEvery === 0 &&
         !this.dialogs.includes('offer') && rng() < diff.eventRate) this.dialogs.push('offer');
-    if (this.knobs[0] > 78 && this.generated % 150 === 0 && pop > 0) this.dialogs.push('advice');
+    if (this.knobs[0] > 78 && this.generated % 150 === 0 && pop > 0 && !this.dialogs.includes('advice')) this.dialogs.push('advice');
     if (this.dialogs.length === 0 && transit.strike && this.generated % 200 === 100) {
       this.dialogs.push('transport_strike');
     }

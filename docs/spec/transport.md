@@ -45,7 +45,7 @@ per mese), moltiplicata per il budget Trasporti `k(3) = 0,4 + knob 3 / 100 × 1,
 | --- | --- | --- | --- | --- | --- | --- |
 | Train Station | — | 2.200 | 70 | −5 | 120 (+45 pendolari esterni) | porta domanda residenziale |
 | Subway Station | 1912 | 3.000 | 90 | −10 | 80 | raggio 44; vuole un binario accanto; capacità traffico +1.800, −inquinamento auto |
-| Bus Stop | — | 150 | 12 | 0 | 0 | raggio 10, capacità 120; vuole una strada (street/road/avenue) accanto |
+| Bus Stop | — | 150 | 12 | 0 | 0 | raggio 10, capacità 150 (`BALANCE.transit.busCapacity`); vuole una strada (street/road/avenue) accanto |
 | Subway-to-Rail | — | 900 | 30 | −4 | 10 | vuole una rotaia e un binario metro accanto |
 | On-Ramp | — | 300 | 20 | 0 | 0 | angolo tra superstrada e strada (o superstrada e superstrada) |
 | Seaport | — | 6.000 | 180 | −20 | 300 | su acqua; +0,06 domanda I per porto (max 0,25) |
@@ -184,6 +184,10 @@ coprono le zone e riducono traffico, inquinamento e aumentano le spese; sciopero
 con budget basso (dialogo `transport_strike`, traffico che risale, spese
 minori); usura che cresce con gli anni e il budget basso con buche; causeway e
 sospeso (span 6 e 12, primo/ultimo, costo impalcato, salvataggio).
+In punto 9 (terza tornata gameplay): «fermata bus: capacità 150 nel catalogo
+e nella formula del traffico» (catalogo e `BALANCE.transit.busCapacity`
+uguali) e «ponti: l'impalcato di un ponte di un tile segue anche la riva
+sotto» (`City.roadStep` guarda tutti e quattro i vicini).
 `scratchpad/scenecheck.js`: ponte sospeso con torri e cavi; sprite di fermata
 bus e on-ramp; vista sotterranea con binario viola e alone della stazione;
 anteprima viola del binario in posa.

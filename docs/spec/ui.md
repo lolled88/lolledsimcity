@@ -187,8 +187,10 @@ pp. 63-65; View Data pp. 65-67.
   senza effetti). Le righe dicono solo effetti che il motore fa davvero: la
   petizione dà +4 di approvazione e taglia le aliquote residenziali di 20
   punti (valore +1, traffico/inquinamento/criminalità invariati); l'advisor
-  `advice` ha tutte le righe a 0 (consiglia soltanto); il ticker mostra una
-  voce breve dell'advisor più urgente quando non ci sono notizie.
+  `advice` ha tutte le righe a 0 (consiglia soltanto) e entra in coda una
+  volta sola finché resta aperto (460 giorni al 90% → una sola voce); il
+  ticker mostra una voce breve dell'advisor più urgente quando non ci sono
+  notizie.
 - **Rewards & opportunities** (WP-09): pulsante **🏆 Rewards & opportunities**
   in City data; la finestra elenca i 9 premi/proposte con stato **Waiting**
   (in attesa), **Available** (condizioni soddisfatte) o **Locked** e **Open**
@@ -304,17 +306,23 @@ pp. 63-65; View Data pp. 65-67.
 - **Tutorial e Help** (WP-11): il tutorial di 11 passi si apre da solo alla
   prima città se «Show tips at startup» è attivo e il tutorial non è finito
   (localStorage `m3k-tutorial-v1`, non nel salvataggio); i passi senza
-  controllo visibile mostrano solo la scheda; Help ha tre schede (Controls,
-  Glossary, FAQ) con ricerca; le domande degli advisor si aprono nel pannello
-  Advisors.
+  controllo visibile mostrano solo la scheda; i testi dicono i raggi veri
+  (passo 5: la centrale copre 96 tile e le linee elettriche portano la
+  corrente oltre quel raggio; passo 7: la torre dell'acqua copre 40 tile e i
+  tubi servono per le zone dense e oltre il raggio); Help ha tre schede
+  (Controls, Glossary, FAQ) con ricerca; le domande degli advisor si aprono
+  nel pannello Advisors.
 
 ## Test
 `tests/engine.test.ts`: «glossario: voci complete, uniche e ricerca per
 parola», «FAQ: domande uniche, ricerca e advisor Q&A per ruolo», «tutorial:
 undici passi con id unici, testi e controlli da evidenziare», «tutorial: stato
-salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: scenario
+salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: la
+centrale copre 96 tile, la torre dell'acqua 40 e linee e tubi vanno oltre il
+raggio», «tutorial: scenario
 guidato First Steps con goal, rank e presentatore», «tutorial: il dialogo
-guidato arriva il secondo giorno (evento After)», «Exchange: parametri di
+guidato arriva il secondo giorno (evento After)», «advisor: l'avviso di aliquota
+alta entra in coda una sola volta (460 giorni al 90%)», «Exchange: parametri di
 ricerca e pagina ripuliti», «Exchange: scenario caricato con codice M3K1-S2- e
 riepilogo», «Exchange: caricamenti non validi rifiutati con un messaggio»,
 «Exchange: edificio semplice e a blocchi validati», «Exchange: città condivisa

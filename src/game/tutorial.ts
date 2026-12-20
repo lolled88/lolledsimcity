@@ -43,7 +43,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'power',
     title: '5 · Power',
-    text: 'Open Utilities: place a power plant near your zones and connect it with power lines (L). Power runs along a chain of wires and lights a small halo around each line.',
+    text: 'Open Utilities: place a power plant: it powers the tiles within 96 tiles of its radius. Power lines (L) carry power beyond that radius to any distance and light a small halo around each line.',
     target: '[data-tut="utilities"]',
   },
   {
@@ -55,7 +55,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'water',
     title: '7 · Water and garbage',
-    text: 'Add a water tower and water pipes (I), and keep trash under control with a landfill or an incinerator. Check power, water and garbage in the City data panel.',
+    text: 'Add a water tower: it waters the tiles within 40 tiles. Water pipes (I) carry water beyond that radius and are needed by medium and high density zones. Keep trash under control with a landfill or an incinerator, and check power, water and garbage in the City data panel.',
     target: '[data-tut="data"]',
   },
   {

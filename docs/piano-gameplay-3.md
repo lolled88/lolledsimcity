@@ -326,23 +326,27 @@ problemi di economia, regole e feedback qui sotto.
   (verifica anche `GAME_DAYS_PER_YEAR === 12 × DAYS_PER_MONTH`).
 - **Schede**: `finance.md`, `ui.md`.
 
-### 9. Piccole correzioni e testi — ⬜
+### 9. Piccole correzioni e testi — ✅ Fatto
 
-- **Fermata bus**: capacità 150 nel catalogo (`balance.ts`), nella formula e
-  nella tabella di `transport.md` (oggi 120 contro 150).
-- **`advice` in coda una volta sola**: `!this.dialogs.includes('advice')` e
-  niente doppioni (test: 460 giorni con l'aliquota al 90% → una sola voce).
+- **Fermata bus**: capacità 150 nel catalogo (`BALANCE.buildings.busstop`)
+  come nella formula (`BALANCE.transit.busCapacity`); scheda `transport.md`
+  aggiornata (tabella 150, non 120).
+- **`advice` in coda una volta sola**: `!this.dialogs.includes('advice')` in
+  `simulate` (riga 3885), niente doppioni (test: 460 giorni con l'aliquota al
+  90% → una sola voce).
 - **`City.roadStep`**: il quarto controllo del ramo senza acqua è
-  `bankStep(row + 1, col)` (non di nuovo `row, col + 1`); test sulla quota
-  del ponte di un tile.
-- **Tutorial** (passo 5): «la centrale copre 96 tile; le linee elettriche
-  portano la corrente oltre quel raggio» (e passo 7 sui tubi: la torre copre
-  40 tile, i tubi servono per le zone dense e oltre il raggio).
-- **`emptyLand`**: tolto da `applySingle` quando una zona prende il tile
-  (o eliminato se resta inutilizzato); test che l'elenco resta pari a
-  contare i tile liberi.
-- **Schede**: `transport.md`, `tutorial` (in `ui.md`), `utilities.md`,
-  `planning.md`.
+  `bankStep(row + 1, col)` (non più `row, col + 1`); test sulla quota
+  dell'impalcato di un ponte di un tile (segue la riva sotto, 3 contro 1).
+- **Tutorial**: passo 5 «la centrale copre 96 tile; le linee elettriche
+  portano la corrente oltre quel raggio» e passo 7 «la torre dell'acqua copre
+  40 tile; i tubi servono per le zone dense e oltre il raggio»; scheda `ui.md`
+  aggiornata.
+- **`emptyLand`**: tolto in `applySingle` quando una zona o un edificio
+  prendono il tile (`placeBuildingAt` compreso); test che l'elenco resta pari
+  ai tile liberi (zona, parco, stagno, de-zone, drenaggio).
+- **Schede**: `transport.md`, `ui.md` (tutorial e advisor), `planning.md`
+  (`emptyLand`), `utilities.md` già allineata; `sc3000-analysis.md`
+  (revisione 52).
 
 ## Verifiche
 
@@ -365,7 +369,7 @@ scenari, prestiti, budget, chiamate invariate).
 6. Petizione e Impact Analysis coerenti con il motore — ✅ Fatto
 7. Scenari: niente vittorie al primo giorno — ✅ Fatto
 8. Ordinanze: costo annuo nell'anno di gioco — ✅ Fatto
-9. Piccole correzioni e testi.
+9. Piccole correzioni e testi — ✅ Fatto
 
 ## Criteri di accettazione
 
@@ -380,3 +384,25 @@ scenari, prestiti, budget, chiamate invariate).
 - Chiamate e tempi di gioco e di disegno restano quelli del punto 7 della
   grafica avanzata (nessuna regressione: `drawScene` 1.40 ms, `drawAnimations`
   1.40 ms, 480 test motore, 216 verifiche `scenecheck.js`, e2e 12/12).
+
+## Quadro finale — ✅
+
+Tutti i nove punti del piano sono chiusi e verificati con casi motore e
+schede aggiornate; `tests/run.sh` è verde (507 test) e l'e2e live è 12/12.
+
+| Punto | Fatto principale | Verifica |
+| --- | --- | --- |
+| 1 — tesoro | `City.settleDay()` somma entrate − uscite per ogni giorno | «tesoro: ogni giorno aggiunge entrate − uscite del bilancio» |
+| 2 — fondi | `opCost`/`opsCost` e controllo fondi per ogni opera | 7 casi «fondi: …», anteprima costo vivo |
+| 3 — budget servizi | `coverageOf` = copertura × `k(knob)` per sanità, istruzione e parchi | 2 casi «budget: …» (100%, 50%, 0%) |
+| 4 — regalo reattore | `fusionGift`, `placeFusionGift` e posa scelta gratuita | 5 casi «regalo reattore: …» e salvataggio |
+| 5 — prestiti | `takeLoan` chiede rata ≤ 25% dei ricavi anche a reddito 0 | «prestiti: a città nuova la rata oltre il 25% viene rifiutata» |
+| 6 — petizione | +4 approvazione, taglio aliquota e Impact Analysis veritiero | «petizione: accettare…» e «petizione: rifiutare…» |
+| 7 — scenari | target rivisti (95, 85, 65) e Flood Alert con goal a 92 giorni | banco 17 scenari × 3 città di partenza |
+| 8 — ordinanze | costo e incasso annui × 48 giorni (`ordinanceYearly`) | «ordinanze: costo annuo = giornaliero × 48 giorni di gioco» |
+| 9 — piccole correzioni | fermata bus 150, `advice` una volta, `roadStep`, testi tutorial, `emptyLand` | 5 nuovi casi motore e schede allineate |
+
+Le misure di riferimento restano quelle del punto 7 della grafica avanzata
+(`drawScene` 1,40 ms, `drawAnimations` 1,40 ms, 216 verifiche
+`scenecheck.js`, e2e 12/12); i nove punti toccano solo regole e testi, non il
+disegno.

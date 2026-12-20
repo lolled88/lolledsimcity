@@ -315,7 +315,7 @@ const TRANSPORT_BUILDINGS = {
   airport: { cost: 15000, upkeep: 450, power: -40, water: 0, pollution: 0.5, radius: 6, jobs: 500, year: INVENTIONS.airport },
   rail: { cost: 2200, upkeep: 70, power: -5, water: 0, pollution: 0, radius: 30, jobs: 120 },
   subway: { cost: 3000, upkeep: 90, power: -10, water: 0, pollution: 0, radius: 44, jobs: 80, year: INVENTIONS.subway },
-  busstop: { cost: 150, upkeep: 12, power: 0, water: 0, pollution: 0, radius: 10, capacity: 120 },
+  busstop: { cost: 150, upkeep: 12, power: 0, water: 0, pollution: 0, radius: 10, capacity: 150 },
   subway_rail: { cost: 900, upkeep: 30, power: -4, water: 0, pollution: 0, radius: 0, jobs: 10 },
   onramp: { cost: 300, upkeep: 20, power: 0, water: 0, pollution: 0, radius: 0 },
 } satisfies Record<string, StructureBalance>;

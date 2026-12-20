@@ -5958,6 +5958,109 @@ async function main() {
       [GAME_DAYS_PER_YEAR, ordinanceYearly(waste.cost, 100), ordinanceYearly(tourism.income, 100)]);
   }
 
+  // punto 9 gameplay (terza tornata): piccole correzioni e testi
+  {
+    // fermata bus: capacita 150 nel catalogo, come nella formula del traffico
+    const bsCap = BALANCE.buildings.busstop.capacity;
+    const btCap = buildingType('busstop').capacity;
+    check('fermata bus: capacità 150 nel catalogo e nella formula del traffico',
+      bsCap === 150 && BALANCE.transit.busCapacity === 150 && btCap === 150 && bsCap === BALANCE.transit.busCapacity,
+      [bsCap, BALANCE.transit.busCapacity, btCap]);
+
+    // tutorial: raggi della centrale (96) e della torre dell'acqua (40)
+    const pwStep = tutorialStep(4), wtStep = tutorialStep(6);
+    check('tutorial: la centrale copre 96 tile, la torre dell\'acqua 40 e linee e tubi vanno oltre il raggio',
+      pwStep.id === 'power' && pwStep.text.includes('96 tiles') && pwStep.text.includes('Power lines') &&
+      wtStep.id === 'water' && wtStep.text.includes('40 tiles') && wtStep.text.includes('pipes') &&
+      wtStep.text.includes('medium and high density') &&
+      BALANCE.buildings.coal.radius === 96 && BALANCE.buildings.water.radius === 40,
+      [pwStep.text, wtStep.text]);
+
+    // advisor: l'avviso di aliquota alta entra in coda una sola volta
+    const ac = new City('regione-test', 0, 0);
+    ac.funds = 1000000;
+    buildCity(ac);
+    ac.knobs[0] = 90;
+    let sawAdvice = false;
+    for (let d = 0; d < 460; d++) {
+      ac.simulate([], []);
+      if (ac.dialogs.includes('advice')) sawAdvice = true;
+      for (const dlg of [...ac.dialogs]) if (dlg !== 'advice') ac.resolveDialog(dlg, false);
+    }
+    const adviceCount = ac.dialogs.filter((d) => d === 'advice').length;
+    check('advisor: l\'avviso di aliquota alta entra in coda una sola volta (460 giorni al 90%)',
+      sawAdvice && adviceCount === 1 && ac.generated === 460 && ac.stats.population > 0,
+      [adviceCount, ac.dialogs, ac.generated, ac.stats.population]);
+
+    // ponte di un tile: l'impalcato guarda anche la riva sotto
+    const dc = new City('regione-test', 9, 10);
+    dc.funds = 100000;
+    const DB = findBuildable(dc, 16, 24);
+    const dr = DB.r + 8, dcol = DB.c + 3;
+    for (let dy = -1; dy <= 2; dy++) for (let dx = 0; dx <= 11; dx++) {
+      const j = (dr + dy) * MAP_W + dcol + dx;
+      dc.terrain.tiles[j] = T.GRASS;
+      dc.terrain.height[j] = 0.2;
+    }
+    const bridgeIdx = dr * MAP_W + dcol + 5;
+    dc.terrain.tiles[bridgeIdx] = T.WATER;
+    dc.terrain.height[bridgeIdx] = 0;
+    const underIdx = (dr + 1) * MAP_W + dcol + 5;
+    dc.terrain.height[underIdx] = 0.5;
+    dc.rebuild();
+    const sideOps: Op[] = [{ type: 'road', row: dr + 1, col: dcol + 5 }];
+    for (const dx of [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]) sideOps.push({ type: 'road', row: dr, col: dcol + dx });
+    const landRoads = dc.apply(sideOps);
+    // ponte di un solo tile (posato dove prima c'era un varco d'acqua)
+    dc.types[bridgeIdx] = CODE.road;
+    dc.rebuild();
+    const deckTile = dc.roadStep(dr, dcol + 5);
+    const sideBanks = [dc.roadStep(dr, dcol + 4), dc.roadStep(dr, dcol + 6)];
+    const underBank = dc.roadStep(dr + 1, dcol + 5);
+    check('ponti: l\'impalcato di un ponte di un tile segue anche la riva sotto',
+      landRoads.changed && dc.terrain.tiles[bridgeIdx] === T.WATER && dc.types[bridgeIdx] === CODE.road &&
+      underBank > Math.max(sideBanks[0], sideBanks[1]) && deckTile === underBank && deckTile === 3,
+      [deckTile, underBank, sideBanks, landRoads]);
+
+    // emptyLand: resta pari ai tile liberi (zona ed edificio prendono il tile)
+    const el = new City('regione-test', 9, 10);
+    el.funds = 100000;
+    const EB = findBuildable(el, 16, 20);
+    const er = EB.r + 8, ec0 = EB.c + 5;
+    const freeOk = (c: City) => {
+      const free: number[] = [];
+      for (let i = 0; i < TILE; i++) {
+        if (c.types[i] !== 0) continue;
+        const t = c.terrain.tiles[i];
+        if (t !== T.WATER && t !== T.RIVER && t !== T.ROCK) free.push(i);
+      }
+      if (free.length !== c.emptyLand.length) return false;
+      const got = new Set(c.emptyLand);
+      return free.every((i) => got.has(i));
+    };
+    const el0 = freeOk(el);
+    const elRoad = el.apply([{ type: 'road', row: er, col: ec0 }, { type: 'road', row: er, col: ec0 + 1 }, { type: 'road', row: er, col: ec0 + 2 }]);
+    const elZone = el.apply([{ type: 'zone', zone: 'r', row: er - 1, col: ec0 }, { type: 'zone', zone: 'r', row: er - 1, col: ec0 + 1 }]);
+    const zi = (er - 1) * MAP_W + ec0;
+    const zoneGone = !el.emptyLand.includes(zi);
+    const elBld = el.apply([{ type: 'build', key: 'park', row: er + 1, col: ec0 }]);
+    const bi = (er + 1) * MAP_W + ec0;
+    const bldGone = !el.emptyLand.includes(bi);
+    const elPond = el.apply([{ type: 'pond', row: er + 2, col: ec0 + 4 }]);
+    const pi = (er + 2) * MAP_W + ec0 + 4;
+    const pondGone = !el.emptyLand.includes(pi);
+    const elMid = freeOk(el);
+    const elDezone = el.apply([{ type: 'dezone', row: er - 1, col: ec0 }]);
+    const zoneBack = el.emptyLand.includes(zi);
+    const elDrain = el.apply([{ type: 'bulldoze', row: er + 2, col: ec0 + 4 }]);
+    const pondBack = el.emptyLand.includes(pi);
+    const elEnd = freeOk(el);
+    check('zone: l\'elenco del terreno libero resta pari ai tile liberi (zona ed edificio tolgono il tile)',
+      el0 && elRoad.changed && elZone.changed && zoneGone && elBld.changed && bldGone &&
+      elPond.changed && pondGone && elMid && elDezone.changed && zoneBack && elDrain.changed && pondBack && elEnd,
+      [el0, elRoad, elZone, zoneGone, elBld, bldGone, elPond, pondGone, elMid, elDezone, zoneBack, elDrain, pondBack, elEnd]);
+  }
+
   if (failures) {
     console.log(`\n${failures} test falliti`);
     throw new Error('test falliti');

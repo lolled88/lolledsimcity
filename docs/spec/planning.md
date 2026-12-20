@@ -76,6 +76,10 @@ posto di `max(80, lavoro × 0,6)`.
   e azzera i livelli.
 - Zona senza energia **o** senza acqua: capacità ridotta (0,12 e 0,15) e
   declassamento.
+- Terreno libero (`emptyLand`): un tile che prende una zona, un edificio o uno
+  stagno esce dall'elenco e de-zone, ruspa e drenaggio ce lo rimettono;
+  l'elenco resta sempre pari ai tile di tipo 0 senza acqua, fiume o roccia
+  (anche dopo ricarica e `rebuild`).
 - Domanda negativa: nessuna crescita, la domanda scende fino al minimo.
 - Zona di densità alta: il livello arriva a 4 (R/C, torri) o 3 (I, impianto)
   solo con densità 2; bassa e media si fermano un livello prima (R/C 2 e 3;
@@ -110,3 +114,5 @@ terreno…», «de-zone: toglie la zona senza toccare strada e tubo», «salvata
 la discarica a zona resta nel blob e con i rifiuti nello stato»; in
 `scenecheck.js`: «discarica a zona», «aeroporto a zona», «porto a zona» e
 «anteprima zona speciale».
+In punto 9 (terza tornata gameplay): «zone: l'elenco del terreno libero resta
+pari ai tile liberi (zona ed edificio tolgono il tile)».
