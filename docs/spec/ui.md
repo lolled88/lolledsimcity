@@ -76,7 +76,8 @@ pp. 63-65; View Data pp. 65-67.
   mesi × 4, `ordinanceYearly`), non su 365 giorni;
   pannelli City data, Structures & costs, Advisors, News, Help, Scenario,
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
-  `M`, pausa/velocità con `?`/`<`/`>`, salvataggio con `F2`/`Ctrl+S`,
+  `M`, pausa/velocità con `?` o `/`, `<` o `,`, `>` o `.` (Help: `? or / · < or >`),
+  salvataggio con `F2`/`Ctrl+S`,
   anteprima dell'impronta con costo e motivo del divieto, notifiche in alto.
 - **Exchange, tutorial e Help** (WP-11): pulsante **🌐 Exchange** nella barra
   in alto in città e nella pagina delle regioni, con ricerca, pagine, upload,
@@ -253,6 +254,8 @@ pp. 63-65; View Data pp. 65-67.
 
 ## Numeri e regole di interfaccia
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
+  I dialoghi stanno in `src/game/dialogText.ts` (dati puri); casinò e prigione
+  dicono anche «approval drops by 2», come l'Impact Analysis (approvazione −2).
 - Impaginazione: la mappa (canvas, palette, pannello dati, minimappa, ticker,
   riquadri di aiuto e finestre) sta in un'area che finisce sopra il **footer**;
   il footer è in flusso a colonna con due righe (`flex-wrap` in ciascuna), non
@@ -360,7 +363,11 @@ pp. 63-65; View Data pp. 65-67.
   scenari ed edifici dalla pagina delle regioni chiede prima regione e città.
 - **Tutorial e Help** (WP-11): il tutorial di 11 passi si apre da solo alla
   prima città se «Show tips at startup» è attivo e il tutorial non è finito
-  (localStorage `m3k-tutorial-v1`, non nel salvataggio); **Skip tour** segna
+  (localStorage `m3k-tutorial-v1`, non nel salvataggio); la preferenza «Show
+  tips at startup» accende sia il consiglio «Tip: drag to pan…» all'avvio sia
+  l'apertura del tutorial, e la sua descrizione in Preferenze lo dice («A
+  short controls tip and the guided tutorial when a city opens.»);
+  **Skip tour** segna
   `done: true` conservando il passo (`skipTutorial`) e il tour non riappare
   da solo alla città dopo; finire l'ultimo passo segna `done: true` e passo
   0 (`finishTutorial`); **▶ Start tutorial** in Help riscrive
@@ -377,7 +384,10 @@ pp. 63-65; View Data pp. 65-67.
 parola», «FAQ: domande uniche, ricerca e advisor Q&A per ruolo», «tutorial:
 undici passi con id unici, testi e controlli da evidenziare», «tutorial: stato
 salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: salta e
-finito segnano done, Start riparte dal primo passo», «tutorial: la
+finito segnano done, Start riparte dal primo passo», «help: i controlli della
+velocità dicono ? e / (non ÷)» (`CONTROLS` in `src/game/helpControls.ts`),
+«dialoghi: casino e prigione dicono −2 di approvazione come l'Impact
+Analysis» (`DIALOG_TEXT` in `src/game/dialogText.ts`), «tutorial: la
 centrale copre 96 tile, la torre dell'acqua 40 e linee e tubi vanno oltre il
 raggio», «tutorial: scenario
 guidato First Steps con goal, rank e presentatore», «tutorial: il dialogo
@@ -461,4 +471,10 @@ server): con «Show tips at startup» attivo si apre al passo 1 di 11; due
 volte «Next →» porta a 3 di 11; «Skip tour» lo chiude e scrive
 `{"done":true,"step":2}`; ricaricando non riappare; «❔ Controls» → «▶ Start
 tutorial (11 steps)» lo riapre al passo 1 di 11 con
-`{"done":false,"step":0}`. Il motore ha 509 test dopo il punto 7.
+`{"done":false,"step":0}`.
+I testi sono verificati dal vivo (pagina temporanea con `CityGame` e un finto
+server, con una città da 3.360 abitanti pronta per il casinò): Help → Controls
+mostra `? or / · < or >` e nessun `÷`; Preferenze mostra «A short controls
+tip and the guided tutorial when a city opens.»; il dialogo del casinò dice
+«approval drops by 2» e il suo Impact Analysis mostra `Approval 24% → 22%
+(−2)`. Il motore ha 511 test dopo il punto 8.

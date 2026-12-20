@@ -278,25 +278,29 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (tutorial: Skip chiude, Start riparte dal passo 1; casi
   limite; test; verifica dal vivo), `sc3000-analysis.md` (revisione 59).
 
-### 8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ⬜
+### 8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ✅ Fatto
 
 - **Errore**: `÷`, «Show tips at startup», casino e prigione senza −2 di
   approvazione (problema 8).
-- **Correzione**: (a) `HelpPanel.tsx` 40 → `'? or / · < or >'` (o
-  `'? / · < >'`), niente `÷`; (b) descrizione della preferenza (4030) →
-  «A short controls tip and the guided tutorial when a city opens.»; (c)
-  testi `casino` e `prison` → aggiungere «approval drops by 2»; per provarli,
-  `DIALOG_TEXT` passa in `src/game/dialogText.ts` (puro, esporta
-  `DIALOG_TEXT`), importato da `CityGame.tsx` e dai test.
-- **Verifica**: sonda motore — `CONTROLS` (già esportato da `HelpPanel.tsx`)
-  non contiene `÷` e la riga della velocità ha `?` e `/`; per `casino` e
-  `prison` `impactAnalysis` dà approvazione −2 e `DIALOG_TEXT` nomina
-  «approval»; live: Help → Controls mostra la riga nuova, Preferenze la
-  descrizione nuova, il dialogo casino con Impact Analysis combacia.
+- **Correzione**: (a) la riga dei controlli della velocità ora è
+  `'? or / · < or >'` (niente `÷`) e la tabella `CONTROLS` vive in
+  `src/game/helpControls.ts` (dati puri, usati da `HelpPanel.tsx` e dai
+  test); (b) descrizione della preferenza → «A short controls tip and the
+  guided tutorial when a city opens.»; (c) i testi `casino` e `prison` dicono
+  «approval drops by 2»; `DIALOG_TEXT` passa in `src/game/dialogText.ts`
+  (puro), importato da `CityGame.tsx` e dai test.
+- **Verifica**: sonda motore (`CONTROLS` senza `÷`, riga della velocità con
+  `?` e `/`; `impactAnalysis` dà approvazione −2 e `DIALOG_TEXT` nomina
+  «approval drops by 2»); live (pagina temporanea `ui-preview` con `CityGame`
+  e un finto server, con una città da 3.360 abitanti): Help → Controls mostra
+  `? or / · < or >` e nessun `÷`; Preferenze mostra la descrizione nuova; il
+  dialogo del casinò dice «approval drops by 2» e il suo Impact Analysis
+  riporta `Approval 24% → 22% (−2)`.
 - **Test**: engine «help: i controlli della velocità dicono ? e / (non ÷)» e
   «dialoghi: casino e prigione dicono −2 di approvazione come l'Impact
-  Analysis».
-- **Schede**: `ui.md` (tasti, preferenza e dialoghi).
+  Analysis»; 511 test motore; e2e live 12/12.
+- **Schede**: `ui.md` (tasti, preferenza e dialoghi, test, verifica dal
+  vivo), `sc3000-analysis.md` (revisione 60).
 
 ### 9. Finestre con ruolo e nome — ⬜
 
@@ -374,7 +378,7 @@ nessuna regressione di disegno).
 5. Coordinate del cursore leggibili — ✅ Fatto
 6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ✅ Fatto
 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ✅ Fatto
-8. Testi allineati al codice: velocità, suggerimenti e dialoghi.
+8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ✅ Fatto
 9. Finestre con ruolo e nome.
 10. Exchange: pagina oltre l'ultima riportata all'ultima.
 11. Numeri del bilancio nei testi dei pannelli.

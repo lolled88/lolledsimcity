@@ -58,6 +58,8 @@ import {
   TUTORIAL_KEY, TUTORIAL_SCENARIO_ID, TUTORIAL_STEPS, cleanTutorial, finishTutorial, freshTutorial, restartTutorial,
   skipTutorial, tutorialStep,
 } from '../src/game/tutorial';
+import { DIALOG_TEXT } from '../src/game/dialogText';
+import { CONTROLS } from '../src/game/helpControls';
 import {
   EXCHANGE_LIMITS, buildCityShare, cleanExchangeQuery, cleanSharedCityState, isExchangeKind, likePattern,
   validateExchangeUpload,
@@ -5214,6 +5216,23 @@ async function main() {
     check('tutorial: il dialogo guidato arriva il secondo giorno (evento After)',
       gDay1 === 2 && gc.dialogs.includes('news') && (gc.scenarioRuntime?.dialogText ?? '').startsWith('Welcome, mayor'),
       [gDay1, gc.dialogs, gc.scenarioRuntime?.dialogText]);
+    // help: riga della velocità con ? e / (niente ÷)
+    const speedRow = CONTROLS.find(([, desc]) => desc === 'Pause · game speed');
+    check('help: i controlli della velocità dicono ? e / (non ÷)',
+      !!speedRow && speedRow[0].includes('?') && speedRow[0].includes('/') &&
+      !CONTROLS.some(([keys, desc]) => keys.includes('÷') || desc.includes('÷')),
+      speedRow ?? CONTROLS.map(([keys]) => keys));
+    // dialoghi: casino e prigione dicono −2 di approvazione come l'Impact Analysis
+    const dh = new City('regione-test', 30, 1);
+    dh.funds = 50000;
+    const apCasino = dh.impactAnalysis('casino').find((l) => l.metric === 'Approval');
+    const apPrison = dh.impactAnalysis('prison').find((l) => l.metric === 'Approval');
+    check('dialoghi: casino e prigione dicono −2 di approvazione come l\'Impact Analysis',
+      !!apCasino && apCasino.delta === -2 && !!apPrison && apPrison.delta === -2 &&
+      /approval drops by 2/i.test(DIALOG_TEXT.casino.body) && /approval drops by 2/i.test(DIALOG_TEXT.prison.body) &&
+      /15,000/.test(DIALOG_TEXT.casino.body) && /12,000/.test(DIALOG_TEXT.prison.body) &&
+      Object.keys(DIALOG_TEXT).length >= 27,
+      [apCasino, apPrison, DIALOG_TEXT.casino.body, DIALOG_TEXT.prison.body]);
   }
   {
     // Exchange: parametri di ricerca e validazione di scenari, edifici e città
