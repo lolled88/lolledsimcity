@@ -1,0 +1,553 @@
+# Piano di verifica del gameplay completo (quarta tornata) — Metropoli 3000
+
+Richiesta: verificare il gameplay completo costruendo una città da zero —
+lotti, strade, zone, elettricità, acqua, rifiuti, servizi, bilancio — e
+correggere gli errori trovati. Metodo: sonde in Node sul motore compilato
+(`./tests/run.sh` scrive in `/tmp/sc3js`) che fondano una città nuova
+(30.000 §, difficoltà normal, anno 3000), cercano un'area pianeggiante,
+posano una griglia di strade, zone R/C/I, una centrale con le linee, una
+torre dell'acqua con i tubi, una discarica, scuola, polizia, vigili,
+ospedale e parco, e simulano 400 giorni con `simulate`, `settleDay` e il
+mese che avanza ogni 4 giorni come in `CityGame.tsx`. A questa partita si
+aggiungono sonde a coppie (ordinanze 13..31 da 0% a 100%, città di
+partenza su 4 terreni predefiniti × lotti veri, densità 0/1/2 con carbone o
+eolico, blackout e sovraccarico, capacità dell'acqua, salvataggio e
+caricamento, lotti 2×2 e 1×2, `regionLots`) e il confronto con le schede
+(`docs/spec/*.md`) e con `src/game/balance.ts`. Ogni punto del piano si
+chiude con test motore, scheda aggiornata, commit, push ed e2e live.
+
+## Metodo
+
+- **Partita di verifica**: città nuova sul lotto 1×1 (256×256), terreno
+  spianato a prato in un'area 120×120, griglia di strade ogni 8–10 tile,
+  zone R/C/I a bassa densità lungo le strade, centrale a carbone con linea
+  elettrica, torre dell'acqua con tubi, discarica 2×2, scuola, polizia,
+  vigili, ospedale e parco; 400 giorni con `simulate([], [])` +
+  `settleDay()` e `month = (month + 1) % 12` ogni 4 giorni.
+- **Sonde a coppie**: due città identiche (stesso seed, stesse opere, stessi
+  giorni) che differiscono per una sola cosa (un knob di ordinanza 0% contro
+  100%, una centrale a carbone contro una turbina eolica, la presenza di
+  parchi, il carico elettrico sopra o sotto la capacità, il tipo di città di
+  partenza, il salvataggio e il ricaricamento); si confrontano le statistiche
+  di `stats` e le mappe di `City`.
+- **Lotti**: `regionLots(seed)` e `generateTerrainArea` sui quattro terreni
+  predefiniti (Archipelago, Green valley, Highland, Coastal desert), conteggio
+  dei tile d'acqua/roccia per lotto, fondazione su lotti 2×2 (512×512) e 1×2
+  (256×512), salvataggio e caricamento.
+
+## Esito della verifica per area
+
+| Area | Prova | Esito |
+| --- | --- | --- |
+| Lotti della regione | `regionLots` sui 4 terreni predefiniti: 1.830–1.919 lotti, misure 1×1 … 4×1, area ≤ 6 settori, coprono tutto il 64×64; città su lotto 2×2 (512×512) e 1×2 (256×512): fondazione, 60 giorni, salvataggio e caricamento | ⚠️ molti lotti sono tutti d'acqua (punto 1) |
+| Strade e accesso | griglia 6×6 (612 opere, 576 tratti distinti): 5.760 § (10 § a tratto da `ROAD_INFO.road.cost`), accesso alle zone entro 3 tile | ✅ ok |
+| Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ⚠️ la densità media resta ferma con la centrale a carbone (punto 3) |
+| Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ⚠️ il blackout non pesa su crescita e approvazione (punto 7); cache dei conteggi non svuotata (punto 10) |
+| Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ⚠️ la capacità non limita l'erogazione (punto 8) |
+| Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
+| Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
+| Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (ma le ordinanze partono accese: punti 4–6) |
+| Ordinanze | 19 knob 13..31 | ⚠️ 12 senza effetto, 16 accese all'avvio, Welfare e University Budget scambiati (punti 4–6) |
+| Città di partenza | 824 città di partenza su 4 terreni predefiniti e lotti veri | ⚠️ 489 con edifici mancanti, 407 senza centrale (punto 2) |
+| Salvataggio e caricamento | `encodeCitySave` + `decodeCitySave` + `stateOf` + `applyState` su due semi diversi: stato identico e giorno dopo identico | ✅ ok |
+
+## Problemi trovati (con prova)
+
+1. **Lotti tutti d'acqua: nessun tile su cui costruire** —
+   `generateTerrainArea` (`src/game/terrain.ts` riga 508) e
+   `generateCityTerrain` (riga 682) lasciano il lotto com'è: l'acqua
+   regionale non si tocca e `generateCityTerrain` modifica solo i tile di
+   terra (`if (!land(t0)) continue`, riga 712) o aggiunge acqua (righe
+   738–790), mai terra. Sui terreni veri: **Archipelago 508 lotti su 1.830
+   tutti d'acqua (27,8%) e 699 (38,2%) con almeno il 95% d'acqua; Green
+   valley 44 su 1.908 (2,3%) e 79 (4,1%); Coastal desert 121 su 640 lotti
+   di un campione (18,9%) e 178 (27,8%); Highland 4 su 631 (0,6%) e 9
+   (1,4%)**. Esempio: Archipelago, lotto (60,0) 1×3 settori, 196.608 tile
+   su 196.608 d'acqua; `apply` di strada (128,128), strada (128,129) e
+   zona R (128,130) → `{"changed":false,"cost":0,"message":"You cannot
+   build on water or rock"}`; `canPlaceBuilding('desalination', 128, 128)`
+   → «You cannot build on water»; la pompa → «A pumping station needs
+   fresh water»; l'editor pre-partita (`editTerrain`, riga 2745) → «Cannot
+   reshape water» e `demolish` sull'acqua naturale (riga 2800) → «Natural
+   water cannot be drained». Il sindaco fonda la città e non può costruire
+   nulla: popolazione 0 per sempre.
+2. **Città di partenza senza centrale e senza servizi sul terreno della
+   regione** — `starterTownOps` (`src/game/starterTowns.ts` righe 34–46)
+   mette gli edifici a posizioni fisse attorno al centro del lotto;
+   `City.applyStarterTown` (`src/game/city.ts` righe 2833–2849) chiama
+   `applySingle` per ogni opera, che scarta i tile occupati (acqua, roccia,
+   strade) e i divieti, ma **ignora i messaggi** e torna solo `placed`: se
+   almeno un'opera entra, `message` è `undefined`. `plantStarter()`
+   (`src/components/Regions.tsx` righe 1806–1818) mostra l'errore rosso
+   solo quando `res.changed` è falso. Prova su 4 terreni predefiniti e
+   lotti veri (824 città di partenza: 206 lotti × 4 piante): **489 (59,3%)
+   con almeno un edificio mancante, 407 (49,4%) senza centrale**; per
+   pianta: Hamlet 120/206 con mancanti e 104 senza centrale, Crossroads
+   116 e 108, Town grid 128 e 93, Station square 125 e 102; edifici
+   mancanti: parco 431, torre dell'acqua 428, centrale 407, scuola 314,
+   polizia 109, piazza 107, stazione 108. Esempi: Archipelago (60,0) 1×3
+   con Town grid → tutti e quattro gli edifici mancanti (dopo 60 giorni
+   popolazione 0, corrente 0%, acqua 0%, fondi 21.960 §, nessun edificio);
+   `city-probe-C` con Town grid → la centrale a (108,108) cade sull'acqua
+   (`You cannot build on water`), 612 opere posate su 690, dopo 40 giorni
+   popolazione 0, corrente 0%, 493 zone e solo parco, scuola e torre.
+3. **Le zone a densità media non crescono con una centrale a carbone** —
+   `updateLocalValue` (`src/game/city.ts` riga 1548) dà a ogni edificio
+   inquinante una penalità locale pari a `-0,32 × inquinamento` sul raggio
+   dell'edificio in blocchi 8×8 (riga 1541: `ceil(raggio / 8)`): la
+   centrale a carbone (inquinamento 0,75, raggio 96) toglie **0,24** a ogni
+   blocco entro 96 tile; la miscela con il valore globale (riga 1569:
+   `v × 0,72 + globale × 0,38`) porta `valueAt` a **0,322** contro la
+   soglia **0,40** della densità media (`balance.ts` riga 429, `city.ts`
+   righe 3267–3269). Sonda: centrale a carbone, strade, tubi, torre
+   dell'acqua e zone R/C a densità media, 60 giorni → **livello massimo 0,
+   nessun tile cresciuto, popolazione 0, `valueAt` 0,322**; con una
+   turbina eolica al posto del carbone `valueAt` 0,458 → livello 3, 125
+   tile cresciuti, popolazione 6.820, posti 5.985. Con 2 parchi accanto
+   alla centrale a carbone `valueAt` 1,000 → livello 4, popolazione 5.280.
+   Anche la densità alta con l'eolico e senza parchi resta a 0 (0,458 <
+   0,50): serve un parco, come vuole la scheda.
+4. **Dodici ordinanze su diciannove non hanno alcun effetto** —
+   `ORDINANCES` (`src/game/balance.ts` righe 354–373) dà a tutte e 19 un
+   costo (e a due un incasso), e `simulate` le somma in `ordinanceCost` e
+   `ordinanceIncome` (righe 3652–3660), ma i knob 13, 14, 15, 16, 17, 20,
+   25, 26, 27, 29, 30 e 31 non entrano in nessun'altra formula: si pagano
+   e basta. La sonda a coppie su Town grid (60 giorni, poi 8 giorni con il
+   knob a 0% e a 100%) mostra per 13, 14, 15, 16, 17, 20, 26, 27, 29, 30 e
+   31 solo `expenses` diverso (il loro costo), per 25 solo `income` (12 §
+   al giorno × 48) e `expenses`; nessun'altra statistica cambia. Hanno un
+   effetto solo 19 (pubblicità turistica: reddito, approvazione, valore,
+   attrattiva), 22 (energia: inquinamento, valore, aura, pulizia), 23
+   (ambiente: aura, pulizia, approvazione, valore), 24 (limiti alle
+   fabbriche: inquinamento dell'aria e dell'acqua), 28 (iniziative verdi:
+   pulizia, aura, approvazione, valore) e 18 (rifiuti: con una discarica e
+   un inceneritore il knob 18 al 100% riempie la discarica di 1 unità in 4
+   giorni contro 0 al 100% di knob a 0). La 21 (University Budget) cambia
+   solo una spesa (problema 6). Il glossario (`src/game/glossary.ts` riga
+   50) promette: «Every ordinance has a daily cost or income and can change
+   approval, pollution or demand».
+5. **Sedici ordinanze sono accese al 50–60% dalla fondazione** —
+   `DEFAULT_KNOBS` (`src/game/city.ts` riga 165) mette i knob 13..31 a
+   `[50, 60, 50, 50, 50, 50, 0, 50, 50, 50, 0, 50, 50, 50, 50, 0, 50, 50,
+   50]`: 16 ordinanze su 19 sono già attive, 14 delle quali senza effetto.
+   Sonda a città nuova: giorno 1 entrate 65 §/giorno, uscite **274
+   §/giorno**; con i knob 13..31 a zero entrate 59 e uscite **132**: le
+   ordinanze costano **142 §/giorno** (più della metà delle uscite) a chi
+   non le ha mai accese, e 12 di loro non cambiano nulla. La scheda
+   `finance.md` (righe 91–93) cita ~209 §/giorno di calo del tesoro per una
+   città senza impianti: sono 73 §/giorno senza ordinanze e 209 con quelle
+   accese.
+6. **Welfare & Pensions e University Budget: knob 9 mai regolabile, 2% delle
+   tasse nascosto sul 21** — `simulate` (`src/game/city.ts` riga 3684)
+   calcola `pop × 0,02 × knob 9 / 100 + taxIncome × knob 21 / 100 × 0,02`.
+   Il pannello Budget (`src/components/CityGame.tsx`) mostra Taxes 0–2
+   (riga 3025), Subsidies 10–12 (3029), Services 3–8 (3184) e Ordinances
+   13–31 (3194): **il knob 9 non c'è**, resta a 0 e la riga «popolazione ×
+   0,02 × knob Welfare» vale sempre 0; il 2% delle tasse è invece legato al
+   knob 21 «University Budget», che nel Budget mostra solo il suo costo di
+   catalogo (`ordinanceYearly(25, 100)` = 1.200 §/anno). Sonda su Town
+   grid dopo 60 giorni: knob 21 da 0 a 100 → uscite 594 → **820** (+226 §/
+   giorno), cioè 25 § di catalogo più **≈ 201 §/giorno** (2% delle tasse),
+   mentre il pannello ne dichiara 25. Inoltre il knob 21 non tocca le
+   università: la copertura dell'università è del budget istruzione (knob
+   7, `budgetKnobOf` riga 3563).
+7. **Il blackout non cambia la crescita né l'approvazione** —
+   `simulate` (`src/game/city.ts` righe 3398–3407) calcola `powerStress`,
+   `blackout` e `supplyFactor` (35% al giorno 120), ma `supplyFactor` entra
+   solo in `s.power.supplied`: la crescita usa `siteOk` = `powered` (riga
+   3203) che viene dalla copertura, e la formula dell'approvazione (righe
+   3512–3520) non ha né blackout né fornitura. Sonda: centrale a carbone
+   (capacità 2.389) e 18 file di zone R/C/I (domanda 3.586–3.862), 200
+   giorni — dal giorno 10 `powerStress` sale di 1 al giorno, dal 60
+   `blackout` è vero fino al 120: popolazione **8.718 al giorno 60 →
+   15.036 al giorno 120** (cresce durante il blackout), `powered` 98% per
+   tutto, `supplied` 3.522 → **1.327** (37%); al giorno 120 esplode la
+   centrale (capacità 2.389 → 1.197, `powered` 0%, popolazione 15.036 →
+   1.322 al giorno 130) e al 132 è ricostruita. L'approvazione scende da
+   27 a 2 per rifiuti e traffico, non per il blackout.
+8. **La capacità dell'acqua non limita nulla** — `simulate`
+   (`src/game/city.ts` righe 3358–3379 e 3406) calcola `waterCap` e
+   `s.water.supplied = min(domanda, capacità) × quota annaffiata`, ma
+   `wateredZones` viene da `siteLayers()` (righe 3100–3145: solo copertura
+   di torri, pompe, dissalatori e tubi) e la popolazione usa
+   `wateredZones[i] ? 1 : 0,15` senza guardare la capacità. Sonda: una
+   torre dell'acqua e una centrale a carbone, nove isolati R/C/I a bassa
+   densità dentro il raggio della torre — giorno 30: popolazione 3.042,
+   acqua 672/675 su capacità 1.199; giorno 60: popolazione 9.024, acqua
+   **1.193/2.176** su 1.197; giorno 120: popolazione 9.072, acqua
+   **1.190/2.738** su 1.195, `watered` 100%. La domanda è più del doppio
+   della capacità e la città cresce come se nulla fosse.
+9. **RCI: `stats.rci` fermo a [10, 0, 0] e testi dell'advisor sbagliati** —
+   `City.rci` si aggiorna ogni giorno (riga 3308) ma `stats.rci` no:
+   `blankStats` (righe 494 e 1580) lo mette a `[10, 0, 0]` e nessuno lo
+   riscrive. Sonda: `city.rci` 0,12 / 0,09 / 0,09 dopo 5 giorni, `stats.rci`
+   10 / 0 / 0; `stateOf` (`src/game/persist.ts` riga 203) salva `stats` con
+   il valore fermo e i test lo confrontano (righe 198 e 239) senza
+   accorgersene. In `CityGame.tsx` il testo dell'advisor mostra i decimali
+   grezzi (`city.rci.join(' / ')`, righe 311 e 341: «0.7 / 0.77 / 0.09»)
+   mentre barre e tooltip moltiplicano per 100, e la soglia della domanda
+   residenziale forte è `city.rci[0] > 60` (riga 369) su valori −0,4..1: non
+   è mai vera.
+10. **Piccole incoerenze** — (a) `bulldoze` (`src/game/city.ts` righe
+    3009–3036) non chiama `invalidateBuildings()`: dopo l'esplosione di una
+    centrale (riga 3415) `countBuildings('coal')` resta 1 dal giorno 120 al
+    131 mentre la capacità è calata da 2.389 a 1.197 e `powered` è 0%
+    (sonda del problema 7), e i pulsanti di soccorso (`CityGame.tsx` righe
+    2441–2444) e le fermate bus (`anim.ts` riga 146) leggono quel
+    conteggio; (b) l'avviso dei rifiuti (`city.ts` riga 3862) entra in coda
+    solo se `dialogs.length === 0` e `generated % 160 === 0`: su Town grid
+    400 giorni con rifiuti al 100% dal giorno 80 e i dialoghi `gift_arco`,
+    `gift_fusion` e `offer` in coda, il dialogo `garbage` non arriva mai
+    (giorni 160 e 320 compresi); su Hamlet lo fermano `casino` e `offer`.
+
+## Punti del piano (in ordine)
+
+### 1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ⬜
+
+- **Errore**: i lotti che cadono in mezzo al mare non hanno tile
+  edificabili (problema 1): 508 lotti su 1.830 in Archipelago, 44 su 1.908
+  in Green valley, 121 su 640 in Coastal desert (campione); la città si
+  fonda ma non si costruisce nulla.
+- **Correzione**: in `generateCityTerrain` (`src/game/terrain.ts`), quando
+  il terreno del lotto non ha nemmeno un tile edificabile (tutta acqua,
+  roccia o neve), alza un'isola tonda al centro del lotto: cerchio di
+  raggio `0,18 × lato minore` con bordo irregolare dal rumore `nWet`, prato
+  in mezzo, sabbia sulla riva, quota 0,2, niente alberi né roccia; il
+  calcolo è deterministico da `seedNum` e resta un'isola vera anche con i
+  cursori a zero e `Re-generate` (fascia di bordo `region` rispettata:
+  l'isola non tocca i bordi). In `Regions.tsx`, entrando nel passo Terrain,
+  se la bozza non ha tile edificabili (`dc.emptyLand.length === 0`) si
+  rigenera subito con `generateCityTerrain(..., found.terrain, 0)` e si
+  segna il terreno come modificato, così l'isola compare nella mini-mappa e
+  nel salvataggio.
+- **Verifica**: sonda su un lotto tutto d'acqua di Archipelago (60,0) 1×3:
+  dopo la correzione `generateCityTerrain` dà un'isola con almeno 2.000
+  tile edificabili al centro, `apply` di strada e zona R riesce, la centrale
+  a carbone si posa, dopo 60 giorni la popolazione cresce; su 20 lotti tutti
+  d'acqua dei quattro terreni predefiniti nessuno resta senza tile
+  edificabili.
+- **Test**: casi motore «lotti: un lotto tutto d'acqua riceve un'isola
+  edificabile al centro (rigenerazione)» e «lotti: i cursori a zero lasciano
+  il terreno della regione com'è (nessuna isola dove c'è terra)»; il caso
+  «terreno: i quattro terreni predefiniti» resta verde.
+- **Schede**: `terrain.md` (isola per i lotti senza terra, casi limite,
+  test), `planning.md` (lotti della regione), `city-options.md` (passo
+  Terrain).
+
+### 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ⬜
+
+- **Errore**: gli edifici della città di partenza cadono su acqua o roccia
+  e spariscono senza avviso (problema 2): 489/824 città di partenza con
+  almeno un edificio mancante, 407/824 senza centrale.
+- **Correzione**: `City.applyStarterTown` (`src/game/city.ts` righe
+  2833–2849) posa gli edifici con una ricerca del posto libero più vicino:
+  se `canPlaceBuilding(key, row, col)` non è valido, prova gli anelli
+  attorno (raggio 1…64 tile, prima i lati dritti) e posa sul primo tile
+  libero dentro il lotto; se non lo trova, mette la chiave in `missing`.
+  Il risultato diventa `{ changed, placed, missing }` (le piante restano
+  gratuite e non toccano il terreno). In `Regions.tsx` `plantStarter()`
+  mostra il riquadro rosso anche quando `res.changed` è vero ma
+  `res.missing` non è vuoto: «Starter town planted without Coal Power
+  Plant, Water Tower: no free land. Build them before you start.». Il
+  controllo è anche nel riepilogo del passo Confirm.
+- **Verifica**: sonda sugli stessi 824 abbinamenti (4 terreni × 206 lotti ×
+  4 piante): tutti gli edifici posati (missing vuoto in 824 su 824) o
+  elencati in `missing`; l'esempio Archipelago (60,0) 1×3 con Town grid
+  posa centrale, scuola, torre dell'acqua e parco; `city-probe-C` con Town
+  grid posa la centrale su terra libera e dopo 40 giorni la città cresce.
+- **Test**: nuovi casi motore «città di partenza: gli edifici si posano su
+  terra libera vicino al centro» (su 12 lotti veri dei quattro terreni
+  tutte le piante pongono tutti gli edifici, `missing` vuoto) e «città di
+  partenza: su un lotto stretto gli edifici che non entrano sono elencati
+  in `missing`»; aggiornato «città di partenza: tutte le piante si
+  applicano» (ora anche `missing` vuoto).
+- **Schede**: `terrain.md` (applyStarterTown, casi limite, test),
+  `city-options.md` (wizard, passo Terrain).
+
+### 3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
+
+- **Errore**: la penalità locale della centrale a carbone manda il valore
+  del quartiere a 0,322, sotto la soglia 0,40 della densità media
+  (problema 3).
+- **Correzione**: in `updateLocalValue` (`src/game/city.ts` righe 1541 e
+  1548) la penalità degli edifici inquinanti diventa `-0,16 × inquinamento`
+  (la centrale a carbone toglie 0,12 invece di 0,24) e il raggio locale si
+  ferma a 6 blocchi (`Math.min(6, ceil(raggio / 8))`): la penalità resta
+  locale attorno all'impianto e il valore del quartiere delle zone vicine
+  arriva a 0,408 senza parchi, sopra 0,40; la densità alta resta sopra
+  0,50 solo con parchi o servizi, come vuole la scheda; la soglia e la
+  miscela con il valore globale restano quelle di prima.
+- **Verifica**: sonda dopo la correzione — carbone e densità media senza
+  parchi: `valueAt` 1,000 dopo 120 giorni, livello 3, 125 tile cresciuti,
+  popolazione 6.820, posti 5.985; carbone e densità alta senza parchi:
+  `valueAt` 0,408 < 0,50, crescita 0; con 2 parchi: livello 4, popolazione
+  5.280; eolico e densità alta con parchi: livello 4, popolazione 14.880. Il
+  caso motore esistente «densità: le zone ad alta densità crescono solo
+  dove il valore del quartiere è alto (parco)» resta verde (senza parco la
+  torre dà 0,46 < 0,50).
+- **Test**: casi motore «densità: con la centrale a carbone le zone a
+  densità media crescono (valore 0,41)» e «densità: la centrale a carbone
+  non toglie più di 6 blocchi di valore (penalità locale 0,12)».
+- **Schede**: `planning.md` (riga della densità, numeri del valore locale,
+  casi limite), `utilities.md` (inquinamento delle centrali).
+
+### 4. Ordinanze spente all'avvio — ⬜
+
+- **Errore**: 16 ordinanze su 19 partono al 50–60% e costano 142 §/giorno
+  dalla fondazione (problema 5).
+- **Correzione**: `DEFAULT_KNOBS` (`src/game/city.ts` riga 165) porta i
+  knob 13..31 a zero: `[50 × 9, 0 × 23]` (tasse 50, budget dei servizi 50,
+  welfare e sussidi 0, ordinanze spente); una città nuova spende solo le
+  uscite base (132 §/giorno, entrate 59, calo 73 §/giorno) e il sindaco
+  accende le ordinanze che vuole dal Budget. I salvataggi esistenti tengono
+  i loro knob.
+- **Verifica**: sonda a città nuova: giorno 1 entrate 59 §/giorno, uscite
+  132, calo 73 §/giorno (prima 274 e 209 con le ordinanze accese); nessuna
+  ordinanza nel costo del giorno 1; `yearProjection()` negativa come prima.
+- **Test**: nuovo caso motore «ordinanze: a città nuova tutte le 19 ordinanze
+  sono spente (knob 13..31 a zero) e il costo del giorno 1 è quello base»;
+  aggiornato «tesoro: senza impianti le uscite base superano le entrate e
+  il tesoro scende» (uscite 132, entrate 59).
+- **Schede**: `finance.md` (numeri del tesoro senza impianti, ordinanze,
+  casi limite), `ui.md` (pannello Ordinances all'avvio).
+
+### 5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
+
+- **Errore**: 12 ordinanze su 19 si pagano e basta (problema 4).
+- **Correzione**: in `simulate` (`src/game/city.ts`) ognuna delle dodici
+  entra in una formula, con i pesi in `BALANCE` (`thresholds` e `rules`),
+  così che dal Budget (0%) al 100% cambi una statistica oltre a costo e
+  incasso:
+
+  | Knob | Ordinanza | Effetto al 100% |
+  | --- | --- | --- |
+  | 13 | Pollution Regulation | inquinamento dell'aria −20% (`pollution` × (1 − 0,20 × knob/100)) |
+  | 14 | Land Elasticity | valore del terreno +0,08 (`lvT.elasticity`) |
+  | 15 | Building Code | propagazione degli incendi −40% (`fsT.chance` × (1 − 0,40 × knob/100)) |
+  | 16 | Fire Prevention | infiammabilità −40% (`flammabilityAt` × (1 − 0,40 × knob/100)) |
+  | 17 | Parks Regulation | bonus dei parchi sul valore +50% (`parks × parkBonus` × (1 + 0,50 × knob/100)) |
+  | 20 | Traffic Regulation | traffico −15% (`traffic` × (1 − 0,15 × knob/100)) |
+  | 25 | Telecom Laws | posti di lavoro commerciali +10% (`jobsC` × (1 + 0,10 × knob/100)) |
+  | 26 | Development Costs | domanda R/C/I +0,05 (`+ knobs[26]/100 × 0,05` nelle tre domande) |
+  | 27 | Tax Evasion | tasse −15% (`taxIncome` × (1 − 0,15 × knob/100)) |
+  | 29 | Port Regulation | merci del porto +25% (`freight` × (1 + 0,25 × knob/100)) |
+  | 30 | Aviation Regulation | turismo dell'aeroporto +25% (`tourism` × (1 + 0,25 × knob/100)) |
+  | 31 | Growth Code | crescita +25% (`n` × (1 + 0,25 × knob/100)) |
+
+  La 18 (Waste Management) resta sullo smaltimento dei rifiuti (con
+  discarica o inceneritore), la 19 sul turismo, la 22 sull'inquinamento
+  delle centrali, la 23 sull'aura, la 24 sulle fabbriche, la 28 sulla
+  pulizia, la 21 sull'università (punto 6). Il glossario e la scheda
+  `finance.md` ricevono la tabella completa.
+- **Verifica**: sonda a coppie su una città con parchi, strade, centrali,
+  discarica e inceneritore: per ognuno dei knob 13..31 il passaggio da 0% a
+  100% cambia almeno una statistica oltre a costo/incasso (inquinamento,
+  valore, infiammabilità, traffico, posti, domanda, tasse, aura, pulizia,
+  crescita); rifiuti con la 18: discarica riempita più in fretta; i 12 casi
+  della vecchia sonda non finiscono più in «NESSUN EFFETTO».
+- **Test**: nuovo caso motore «ordinanze: ognuna delle 19 cambia una
+  statistica oltre a costo e incasso (0% contro 100%)»; casi singoli per le
+  più visibili («ordinanza 16: prevenzione incendi abbassa l'infiammabilità
+  del 40%», «ordinanza 20: regolazione del traffico abbassa il traffico»,
+  «ordinanza 27: evasione fiscale abbassa le tasse», «ordinanza 31: codice
+  della crescita alza la crescita»).
+- **Schede**: `finance.md` (tabella delle 19 ordinanze con effetti e pesi,
+  casi limite, test), `glossary.ts` (testo dell'ordinanza), `environment.md`
+  (regolamenti), `safety.md` (prevenzione incendi), `transport.md` (porto e
+  aeroporto).
+
+### 6. Welfare & Pensions e University Budget al posto giusto — ⬜
+
+- **Errore**: il 2% delle tasse è sul knob 21 «University Budget» e
+  mostra solo 25 §/giorno nel Budget, mentre il knob 9 «Welfare & Pensions»
+  non è regolabile e la sua riga di manutenzione vale sempre 0 (problema 6).
+- **Correzione**: in `simulate` (`src/game/city.ts` riga 3684) il 2% delle
+  tasse si lega al knob 9: `taxIncome × knobs[9]/100 × fin.welfare` (con il
+  knob 9 a zero la città nuova non paga welfare); il pannello Budget
+  (`CityGame.tsx`, sezione Services, riga 3184) mostra anche il knob 9
+  «Welfare & Pensions» (percentuale, senza marcatore di ottimo) e la nota
+  della sezione dice che costa il 2% delle tasse e il 2% della popolazione;
+  il knob 21 «University Budget» alza la copertura dell'università:
+  `coverageOf('university') × (1 + 0,50 × knobs[21]/100)` limitata a 1.
+- **Verifica**: sonda — con il knob 9 a 100% e tasse 10.000 §/giorno le
+  uscite crescono di 200 §/giorno + 2% della popolazione; con il knob 21 a
+  100% la copertura dell'università cresce (educazione e EQ adulti più
+  alti), a parità di costo di catalogo (25 §/giorno); il Budget mostra il
+  knob 9 e il costo del 21 combacia con `stats.expenses`.
+- **Test**: nuovi casi motore «welfare: il knob 9 paga il 2% delle tasse e
+  il 2% della popolazione», «ordinanza 21: il budget dell'università alza la
+  copertura dell'università» e «ordinanze: il costo del 21 nel Budget
+  combacia con le uscite»; `uicheck.js` controlla che il pannello mostri il
+  knob 9.
+- **Schede**: `finance.md` (manutenzione, ordinanze, Budget), `hea.md`
+  (università), `ui.md` (pannello Budget, sezione Services).
+
+### 7. Blackout con conseguenze su crescita e approvazione — ⬜
+
+- **Errore**: durante il blackout `supplyFactor` cambia solo
+  `s.power.supplied`: la città continua a crescere e l'approvazione non ne
+  risente (problema 7).
+- **Correzione**: in `simulate` (`src/game/city.ts`) `powerDemand`,
+  `powerCap`, `powerStress` e `supplyFactor` si calcolano all'inizio del
+  giorno (stesse formule, prima della crescita e della popolazione): la
+  capacità delle zone alimentate diventa `pw = poweredZones[i] ?
+  supplyFactor : 0,12`, la crescita giornaliera `n` si moltiplica per
+  `supplyFactor`, e l'approvazione perde `(1 − supplyFactor) × 0,12` (nuova
+  voce `blackout: 0.12` in `BALANCE.thresholds.approval`): al 35% di
+  fornitura la popolazione cala del 65%, la crescita si ferma quasi e
+  l'approvazione perde ~8 punti; il ticker continua a segnalare «Blackout:
+  the power grid is overloaded».
+- **Verifica**: sonda — con capacità 2.389 e domanda 3.862: al giorno 60
+  (inizio blackout) popolazione 8.718, fornitura 3.522; al giorno 110
+  fornitura 1.735, popolazione 15.036 → circa 5.300; approvazione −8 punti
+  rispetto a prima; al giorno 120 esplode la centrale e la popolazione crolla
+  a 1.322 come prima; una città con capacità sufficiente non cambia nulla.
+- **Test**: nuovi casi motore «blackout: la fornitura ridotta abbassa
+  popolazione e posti», «blackout: l'approvazione perde punti con la
+  fornitura ridotta» e «blackout: con capacità sufficiente popolazione e
+  approvazione non cambiano».
+- **Schede**: `utilities.md` (sovraccarico, blackout, casi limite, test),
+  `finance.md` (approvazione), `hea.md` (approvazione).
+
+### 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
+
+- **Errore**: la capacità dell'acqua non entra nella popolazione né nella
+  crescita (problema 8): fornitura 1.190 su domanda 2.738 e `watered` 100%.
+- **Correzione**: in `simulate` (`src/game/city.ts`) `waterDemand` e
+  `waterCap` si calcolano prima della crescita e della popolazione (stesse
+  formule, con `ageFactor`, `wear` e `pumpEff`); la quota d'acqua per le
+  zone annaffiate diventa `waterFactor = domanda > 0 ? min(1, capacità /
+  domanda) : 1`, usata in `wt = wateredZones[i] ? waterFactor : 0,15` e in
+  crescita (`n` × `waterFactor`); `s.watered = arrotonda(quota annaffiata ×
+  waterFactor × 100)` (la riga Water mostra la copertura effettiva); il
+  ticker aggiunge «Water supply is short: build pumps and towers» quando la
+  fornitura è sotto il 99% e la copertura non basta.
+- **Verifica**: sonda — con una torre (capacità 1.199) e domanda 2.738:
+  giorno 60 popolazione 9.024 × 0,55 ≈ 4.960; giorno 120 popolazione
+  9.072 × 0,43 ≈ 3.900, `watered` 43% (non più 100%), `supplied` 1.190;
+  con due torri (capacità 2.398) la popolazione torna a 9.072 e `watered`
+  100%; una città senza zone dense ma con capacità sufficiente non cambia.
+- **Test**: nuovi casi motore «acqua: la domanda oltre la capacità riduce
+  popolazione e copertura annaffiata», «acqua: con capacità sufficiente la
+  popolazione non cambia» e «acqua: il ticker segnala la fornitura corta».
+- **Schede**: `utilities.md` (acqua, capacità, casi limite, test),
+  `planning.md` (crescita e servizi).
+
+### 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
+
+- **Errore**: `stats.rci` resta [10, 0, 0] (problema 9), i testi
+  dell'advisor mostrano decimali grezzi e la soglia `city.rci[0] > 60` non
+  è mai vera.
+- **Correzione**: in `simulate` (`src/game/city.ts`, dopo la riga 3312)
+  `s.rci = [this.rci[0], this.rci[1], this.rci[2]]`; il valore iniziale di
+  `rci` diventa `[0,1, 0, 0]` in `City` (riga 494) e in `blankStats` (riga
+  1580), come i valori −0,4..1 della domanda; in `CityGame.tsx` i testi
+  dell'advisor (`advisorTopics` riga 311 e `advisorBriefing` riga 341)
+  mostrano `city.rci.map((v) => Math.round(v * 100)).join(' / ')` e la
+  soglia della domanda residenziale forte (riga 369) è `city.rci[0] > 0,6`
+  («Strong residential demand: zone new areas.»).
+- **Verifica**: sonda — dopo 5 giorni `stats.rci` combacia con `city.rci`
+  (0,12 / 0,09 / 0,09) e resta aggiornato a ogni giorno; dopo il
+  salvataggio e il caricamento combacia ancora; con la domanda R a 1,0 il
+  testo dell'advisor dice «Strong residential demand».
+- **Test**: nuovi casi motore «RCI: `stats.rci` segue `city.rci` ogni
+  giorno e dopo il salvataggio» e «RCI: il valore iniziale è 0,1 / 0 / 0
+  (scala −0,4..1)»; `uicheck.js` o un test motore sulle stringhe
+  dell'advisor controlla i numeri in percentuale e la soglia 0,6.
+- **Schede**: `ui.md` (City data, advisor, RCI), `planning.md` (domanda
+  RCI), `finance.md` (RCI nel salvataggio).
+
+### 10. Piccole incoerenze — ⬜
+
+- **Cache dei conteggi**: `bulldoze` (`src/game/city.ts` righe 3009–3036)
+  chiama `this.invalidateBuildings()` (e azzera `deckCache`): dopo
+  l'esplosione di una centrale `countBuildings('coal')` torna 0, i pulsanti
+  di soccorso e `anim.ts` leggono il conteggio giusto; test «ruspa: i
+  conteggi degli edifici si aggiornano subito (centrale esplosa)».
+- **Avviso rifiuti**: in `simulate` (`city.ts` riga 3862) il dialogo
+  `garbage` entra in coda quando `this.garbage > gb.alert` e non è già in
+  coda, senza aspettare `dialogs.length === 0` né il multiplo di 160 giorni
+  (con un solo dialogo alla volta, resta in coda dietro agli altri e arriva
+  appena si libera il posto): sonda su Town grid 400 giorni → il dialogo
+  `garbage` arriva; test «rifiuti: l'avviso entra in coda appena i rifiuti
+  superano la soglia, anche con altri dialoghi aperti».
+- **Schede**: `ui.md` (avvisi e dialoghi, ruspa), `environment.md`
+  (rifiuti), `sc3000-analysis.md` (revisione nuova).
+
+### 11. Banco di verifica del gameplay completo — ⬜
+
+- **Banco**: nuovi casi motore in `tests/engine.test.ts` che costruiscono una
+  città da zero con le stesse mosse della partita di verifica e controllano
+  il ciclo completo:
+  - «gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e
+    servizi cresce e resta coerente» — fondazione (30.000 §), griglia di
+    strade, zone R/C/I a bassa densità, centrale a carbone con linea, torre
+    dell'acqua con tubi, discarica, scuola, polizia, vigili e parco; dopo
+    180 giorni: popolazione > 1.000, corrente e acqua al 100%, rifiuti < 100%,
+    entrate > 0, tesoro = somma dei bilanci giornalieri, livelli entro
+    `zoneLevelCap`, nessun edificio abbandonato, `stats.rci` uguale a
+    `city.rci`;
+  - «gameplay: densità media e alta, ordinanze e bilancio sotto controllo» —
+    con la centrale a carbone le zone a densità media crescono; ogni
+    ordinanza 13..31 accesa cambia qualcosa; a città nuova nessuna ordinanza
+    è accesa;
+  - «gameplay: blackout, capacità dell'acqua e lotti senza terra» — il
+    blackout abbassa popolazione e approvazione; la capacità corta
+    dell'acqua riduce `watered`; un lotto tutto d'acqua di Archipelago
+    riceve l'isola e si costruisce;
+  - «gameplay: salvataggio e caricamento in mezzo alla partita» — dopo 90
+    giorni `encodeCitySave` + `stateOf` → `decodeCitySave` + `applyState`:
+    stato identico e stesso giorno successivo (popolazione, entrate, uscite,
+    approvazione);
+  - «gameplay: città di partenza su lotti veri» — 12 lotti dei quattro
+    terreni: tutte le piante pongono tutti gli edifici (`missing` vuoto) e
+    la città cresce in 120 giorni.
+- **Verifica**: `./tests/run.sh` verde con i nuovi casi; sonda della partita
+  completa rifatta dopo i punti 1–10 con gli stessi numeri del banco.
+- **Schede**: `planning.md`, `utilities.md`, `finance.md`, `environment.md`,
+  `terrain.md` (riferimento ai casi del banco).
+
+## Verifiche
+
+A ogni punto: `npx tsc --noEmit`, `npx eslint src tests`, `./tests/run.sh`,
+`npx tsc -p /tmp/scenecheck.tsconfig.json` + `scenecheck.js` (se tocca il
+disegno), `run_app`, verifica dal vivo della parte toccata (pagina temporanea
+con `CityGame` e un finto server, poi tolta), commit, push e e2e live 12/12.
+A ogni punto si aggiornano le schede indicate e `docs/sc3000-analysis.md`
+(revisione nuova); il piano si chiude con il quadro finale delle misure
+(partita di verifica: popolazione, coperture, rifiuti, bilancio e
+salvataggio).
+
+## Ordine
+
+1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ⬜
+2. Città di partenza: edifici su terra libera e mancanti dichiarati — ⬜
+3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
+4. Ordinanze spente all'avvio — ⬜
+5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
+6. Welfare & Pensions e University Budget al posto giusto — ⬜
+7. Blackout con conseguenze su crescita e approvazione — ⬜
+8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
+9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
+10. Piccole incoerenze — ⬜
+11. Banco di verifica del gameplay completo — ⬜
+
+## Criteri di accettazione
+
+- Ogni problema dei dieci ha il suo caso motore (e dove serve la verifica dal
+  vivo) e la scheda aggiornata; `tests/run.sh` verde.
+- Sui quattro terreni predefiniti nessun lotto resta senza terra e ogni
+  città di partenza posa tutti i suoi edifici o li dichiara in `missing`.
+- Con la centrale a carbone le zone a densità media crescono; con parchi e
+  servizi cresce la densità alta.
+- Tutte le 19 ordinanze cambiano una statistica oltre a costo e incasso; a
+  città nuova sono spente; il 2% delle tasse è del knob Welfare e il budget
+  dell'università alza la copertura dell'università.
+- Blackout e capacità dell'acqua riducono popolazione e crescita; `stats.rci`
+  segue `city.rci` ogni giorno; l'avviso dei rifiuti entra in coda appena
+  serve.
+- Il banco di verifica del gameplay costruisce una città da zero e controlla
+  lotti, strade, zone, elettricità, acqua, rifiuti, servizi, ordinanze,
+  bilancio e salvataggio; nessuna regressione sui tempi e sulle chiamate del
+  rendering (`drawScene` 1,40 ms, `drawAnimations` 1,40 ms, 216 verifiche
+  `scenecheck.js`, e2e 12/12).
