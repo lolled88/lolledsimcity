@@ -73,7 +73,11 @@ pp. 121-126; Tutorial pp. 9-23; Scenario tutorials pp. 24-26.
     dell'architetto; dalla pagina delle regioni: regione → città → contenuto),
     download (città: import nel primo lotto libero della regione scelta;
     scenario ed edificio: import diretto in città, oppure codice da copiare),
-    **Delete** per i propri elementi;
+    **Delete** per i propri elementi; se dopo un Delete la pagina chiesta
+    supera `pages`, l'elenco torna a `clampExchangePage(page, pages)` (ultima
+    pagina piena) e ricarica una volta; il contatore mostra la pagina
+    ripulita; «No shared … yet» compare solo a pagina 1 (a pagina oltre la
+    prima vuota «No more … on this page.»);
   - `src/components/Tutorial.tsx` — overlay con scheda del passo, evidenzia
     del controllo vero (`data-tut` su palette, mappa, velocità, Budget,
     Layers, City data), barra dei passi, Back / Next / Skip tour, **Try First
@@ -118,6 +122,10 @@ pp. 121-126; Tutorial pp. 9-23; Scenario tutorials pp. 24-26.
   diversa, con `exchangeId` non trovato o non di tipo città: 400/404; lotto
   già occupato: 409; regione di un altro utente: 404.
 - `DELETE` di un elemento non proprio o inesistente: 404.
+- Elenco: pagina chiesta oltre `pages` (per esempio dopo un Delete) →
+  l'elenco torna a `clampExchangePage(page, pages)` e ricarica; con una
+  ricerca attiva resta il messaggio «Nothing matches …». `pages` 0 o negativo
+  conta come 1, pagina 0 come 1.
 - Elenco o caricamento senza accesso: 401; database non configurato: 503.
 - Ricerca con `%` o `_`: trattati come caratteri letterali (LIKE escapato).
 - Tutorial: passo fuori intervallo o stato rotto → riparte dal passo 0; il
@@ -136,7 +144,9 @@ undici passi con id unici, testi e controlli da evidenziare», «tutorial: stato
 salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: scenario
 guidato First Steps con goal, rank e presentatore», «tutorial: il dialogo
 guidato arriva il secondo giorno (evento After)», «Exchange: parametri di
-ricerca e pagina ripuliti», «Exchange: scenario caricato con codice M3K1-S2- e
+ricerca e pagina ripuliti», «Exchange: pagina oltre l'ultima riportata
+all'ultima pagina» (`clampExchangePage`: 3 su 2 → 2, 5 su 0 → 1, 0 su 4 → 1),
+«Exchange: scenario caricato con codice M3K1-S2- e
 riepilogo», «Exchange: caricamenti non validi rifiutati con un messaggio»,
 «Exchange: edificio semplice e a blocchi validati», «Exchange: città condivisa
 con mappa decodificata e lotto combaciante», «Exchange: città malformate
@@ -146,3 +156,8 @@ dell'architetto ripulito (misura, altezza, colore e costo)».
 `tests/e2e.mjs`: nuovo test «Exchange: carica città, scenari ed edifici,
 cerca, scarica, importa e cancella» (permessi, validazione, ricerca, conteggio
 download, import in un'altra regione, lotto occupato, rimozione).
+La prova dal vivo (pagina temporanea con il componente `Exchange` e un finto
+server da 13 elementi, 12 per pagina, poi tolta): pagina 1 → «1 / 2» con 12
+elementi; Next → pagina 2 → «2 / 2» con 1 elemento; Delete → la pagina 2
+risponde vuota con `pages` 1, l'elenco torna a pagina 1 (richieste: 1, 2, 2,
+1), contatore «1 / 1», lista piena e nessun «No shared cities yet».

@@ -97,6 +97,13 @@ export function likePattern(q: string): string {
   return `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 }
 
+/** Pagina dell'elenco riportata in 1..pages (dopo un Delete l'ultima pagina può sparire). */
+export function clampExchangePage(page: number, pages: number): number {
+  const total = Math.max(1, Math.floor(Number.isFinite(pages) ? pages : 1));
+  const p = Math.floor(Number.isFinite(page) ? page : 1);
+  return Math.max(1, Math.min(total, p));
+}
+
 /** Stato di una città condivisa pronto per l'import: niente legami con i vicini della regione di origine. */
 export function cleanSharedCityState(raw: unknown): Partial<CityState> {
   const st = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Partial<CityState>) } : {};

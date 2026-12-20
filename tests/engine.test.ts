@@ -61,8 +61,8 @@ import {
 import { DIALOG_TEXT } from '../src/game/dialogText';
 import { CONTROLS } from '../src/game/helpControls';
 import {
-  EXCHANGE_LIMITS, buildCityShare, cleanExchangeQuery, cleanSharedCityState, isExchangeKind, likePattern,
-  validateExchangeUpload,
+  EXCHANGE_LIMITS, buildCityShare, clampExchangePage, cleanExchangeQuery, cleanSharedCityState, isExchangeKind,
+  likePattern, validateExchangeUpload,
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
@@ -5245,6 +5245,11 @@ async function main() {
       q3.kind === null && q3.page === 500 && isExchangeKind('building') && !isExchangeKind('road') &&
       likePattern('50%_a\\b') === '%50\\%\\_a\\\\b%',
       [q1, q2, q3, likePattern('50%_a\\b')]);
+    check('Exchange: pagina oltre l\'ultima riportata all\'ultima pagina',
+      clampExchangePage(3, 2) === 2 && clampExchangePage(1, 1) === 1 && clampExchangePage(5, 0) === 1 &&
+      clampExchangePage(0, 4) === 1 && clampExchangePage(2, 2) === 2 && clampExchangePage(7, 3) === 3 &&
+      clampExchangePage(2, 1.9) === 1,
+      [clampExchangePage(3, 2), clampExchangePage(1, 1), clampExchangePage(5, 0), clampExchangePage(0, 4)]);
     const exDef = {
       id: 'custom', name: 'Exchange Script', brief: 'Share the script', goal: 'approval' as const, target: 55,
       months: 24, reward: 6000, medal: 'silver' as const, presenter: 'Advisor', resultsText: 'Shared done.',

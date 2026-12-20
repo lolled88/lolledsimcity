@@ -16,7 +16,7 @@ import { MAX_CUSTOM, type City, type CustomBuilding } from '@/game/city';
 import type { CityState } from '@/game/persist';
 import type { ScenarioDef, ScenarioGoal } from '@/game/scenarios';
 import type { RegionCitySummary, RegionSummary } from '@/lib/apiTypes';
-import { buildCityShare, type ExchangeItem, type ExchangeKind } from '@/game/exchange';
+import { buildCityShare, clampExchangePage, type ExchangeItem, type ExchangeKind } from '@/game/exchange';
 import { cleanCustomBuilding } from '@/game/customBuilding';
 import { cleanScenarioDef } from '@/game/scenarios';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '@/game/share';
@@ -127,8 +127,14 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
             setData({ items: [], total: 0, pages: 1 });
             return;
           }
+          const pagesNow = Math.max(1, j.pages ?? 1);
+          // dopo un Delete l'ultima pagina può sparire: si torna all'ultima pagina piena
+          if (query.trim() === '' && page > pagesNow) {
+            setPage(clampExchangePage(page, pagesNow));
+            return;
+          }
           setError(null);
-          setData({ items: j.items ?? [], total: j.total ?? 0, pages: Math.max(1, j.pages ?? 1) });
+          setData({ items: j.items ?? [], total: j.total ?? 0, pages: pagesNow });
         } catch {
           if (alive) { setError('Could not load the Exchange.'); setData({ items: [], total: 0, pages: 1 }); }
         } finally {
@@ -447,6 +453,7 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
 
   const items = data?.items ?? [];
   const pages = data?.pages ?? 1;
+  const shownPage = clampExchangePage(page, pages);
   const showRegionSelect = tab === 'city' && !regionId;
   const copyCode = () => {
     if (!codeShown) return;
@@ -577,7 +584,7 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
         )}
         {data && items.length === 0 && !error && (
           <div className="rounded-lg border border-dashed border-[#9fb0e0] px-2.5 py-3 text-center text-[11px] text-[#4a5a84]">
-            {query.trim() ? `Nothing matches “${query.trim()}”.` : `No shared ${tab === 'city' ? 'cities' : tab === 'scenario' ? 'scenarios' : 'buildings'} yet: press ⬆ Upload to share the first one.`}
+            {query.trim() ? `Nothing matches “${query.trim()}”.` : shownPage > 1 ? `No more ${tab === 'city' ? 'cities' : tab === 'scenario' ? 'scenarios' : 'buildings'} on this page.` : `No shared ${tab === 'city' ? 'cities' : tab === 'scenario' ? 'scenarios' : 'buildings'} yet: press ⬆ Upload to share the first one.`}
           </div>
         )}
         <div className="space-y-1.5">
@@ -632,9 +639,9 @@ export default function Exchange({ onClose, onNotice, city, cityName, regionId, 
           {loading ? 'Loading…' : `${data?.total ?? 0} shared ${tab === 'city' ? 'cities' : tab === 'scenario' ? 'scenarios' : 'buildings'}`}
         </span>
         <div className="flex items-center gap-1.5">
-          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className={`${BTN} disabled:opacity-40`}>← Prev</button>
-          <span>{page} / {pages}</span>
-          <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} className={`${BTN} disabled:opacity-40`}>Next →</button>
+          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={shownPage <= 1} className={`${BTN} disabled:opacity-40`}>← Prev</button>
+          <span>{shownPage} / {pages}</span>
+          <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={shownPage >= pages} className={`${BTN} disabled:opacity-40`}>Next →</button>
         </div>
         <button onClick={onClose} className={BTN}>Close</button>
       </div>

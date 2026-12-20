@@ -330,23 +330,28 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (accessibilità: ruolo e nome delle finestre, casi
   limite, verifica dal vivo), `sc3000-analysis.md` (revisione 61).
 
-### 10. Exchange: pagina oltre l'ultima riportata all'ultima — ⬜
+### 10. Exchange: pagina oltre l'ultima riportata all'ultima — ✅ Fatto
 
 - **Errore**: pagina 3 su 2 vuota dopo un Delete (problema 10).
 - **Correzione**: in `src/game/exchange.ts` la funzione pura
   `clampExchangePage(page, pages)` (intero ≥ 1, non oltre `pages`); in
-  `Exchange.tsx` nell'effetto dell'elenco (115-140), quando la risposta ha
-  `pages` minore di `page` e la ricerca è vuota, `setPage(clampExchangePage(
-  page, pages))` e fermarsi (una sola ricarica); il contatore (628-635) usa
-  la pagina ripulita e il messaggio «No shared cities yet…» (578) si mostra
-  solo a pagina 1.
-- **Verifica**: sonda motore; live con la pagina temporanea: un solo
-  elemento in ultima pagina, Delete → la lista carica l'ultima pagina piena
-  e il contatore dice «2 / 2», niente messaggio falso.
+  `Exchange.tsx` nell'effetto dell'elenco, quando la risposta ha `pages`
+  minore di `page` e la ricerca è vuota, `setPage(clampExchangePage(page,
+  pages))` e si ricarica una volta; il contatore e i pulsanti Prev/Next usano
+  `shownPage = clampExchangePage(page, pages)`; «No shared … yet» compare
+  solo a pagina 1 (a pagina oltre la prima vuota «No more … on this page.»).
+- **Verifica**: sonda motore; live (pagina temporanea con `Exchange` e un
+  finto server da 13 elementi, 12 per pagina, poi tolta): pagina 1 → «1 / 2»
+  con 12 elementi; Next → pagina 2 → «2 / 2» con 1 elemento; Delete → la
+  pagina 2 risponde vuota con `pages` 1, l'elenco torna a pagina 1 (richieste
+  registrate: 1, 2, 2, 1), contatore «1 / 1», lista piena e nessun «No
+  shared cities yet».
 - **Test**: engine «Exchange: pagina oltre l'ultima riportata all'ultima
   pagina» (`clampExchangePage(3, 2) === 2`, `(1, 1) === 1`, `(5, 0) === 1`,
-  `(0, 4) === 1`).
-- **Schede**: `exchange.md` (paginazione dopo un Delete e casi limite).
+  `(0, 4) === 1`, `(2, 2) === 2`, `(7, 3) === 3`, `(2, 1.9) === 1`); 512
+  test motore; e2e live 12/12.
+- **Schede**: `exchange.md` (paginazione dopo un Delete, casi limite, test,
+  verifica dal vivo), `sc3000-analysis.md` (revisione 62).
 
 ### 11. Numeri del bilancio nei testi dei pannelli — ⬜
 
@@ -387,7 +392,7 @@ nessuna regressione di disegno).
 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1 — ✅ Fatto
 8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ✅ Fatto
 9. Finestre con ruolo e nome — ✅ Fatto
-10. Exchange: pagina oltre l'ultima riportata all'ultima.
+10. Exchange: pagina oltre l'ultima riportata all'ultima — ✅ Fatto
 11. Numeri del bilancio nei testi dei pannelli.
 
 ## Criteri di accettazione
