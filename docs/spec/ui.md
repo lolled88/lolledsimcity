@@ -271,6 +271,13 @@ pp. 63-65; View Data pp. 65-67.
   contatori delle modifiche e dell'ultimo salvataggio riuscito, `markDirty`
   le conta): con modifiche pendenti torna «💾 Save» e, se l'ultimo tentativo
   è fallito, resta «Retry save».
+- Esc: chiude ogni finestra e pannello, in città (Query, domanda di
+  collegamento al confine, ingrandimento dello snapshot, palette, pannelli e
+  dialogo di posa) e fuori città (Region builder, wizard Found city, conferme
+  di Reset/Delete, Exchange e Help con `useEscape`), e riporta la mano; con il
+  fuoco in un campo di testo (input, textarea, select o contentEditable) non
+  chiude nulla. Nelle regioni la conferma in sospeso si annulla come Cancel e
+  il Region builder non si chiude mentre la creazione è in corso (`pending`).
 - Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
   blackout, rifiuti > 70, inquinamento acqua > 65, sciopero dei trasporti,
   incendi accesi con posizione, sciopero di polizia o pompieri), stato 3
@@ -297,6 +304,9 @@ pp. 63-65; View Data pp. 65-67.
   Il pulsante non dice «Saved ✓» con modifiche pendenti: torna «💾 Save» alla
   prima modifica e «Saved ✓» solo dopo un salvataggio riuscito (o il giro
   automatico) che copra tutte le modifiche.
+- Esc con il fuoco in un campo (nome regione, nome città, ricerca di Help o
+  Glossary) non chiude la finestra; con il fuoco fuori dai campi sì (anche
+  Query, domanda di collegamento e zoom dello snapshot in città).
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -397,4 +407,7 @@ save», poi si esce quando la PUT torna a 200), `beforeunload` con modifiche
 non salvate (annullato con modifiche pendenti o dopo un errore, non dopo un
 salvataggio riuscito) e pulsante Save (salva → «Saved ✓»; una strada posata
 lo riporta a «💾 Save»; salva ancora → «Saved ✓»; PUT in errore → «Retry
-save», poi «Saved ✓»).
+save», poi «Saved ✓»). La stessa pagina copre Esc: chiude Query, domanda di
+collegamento, zoom dello snapshot, Region builder, Found city, conferma Delete
+region, Exchange e Help; con il fuoco in un campo (nome regione, ricerca di
+Help) non chiude.

@@ -160,24 +160,29 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `ui.md` (regola del pulsante, casi limite, verifica dal vivo),
   `sc3000-analysis.md` (revisione 54).
 
-### 3. Esc chiude ogni finestra, anche nelle regioni — ⬜
+### 3. Esc chiude ogni finestra, anche nelle regioni — ✅ Fatto
 
 - **Errore**: Query, domanda di collegamento, zoom snapshot e finestre delle
   regioni restano aperti con Esc (problema 3).
-- **Correzione**: nell'handler Esc di `CityGame.tsx` aggiungere
-  `setQueryTile(null)`, `setConnectAsk(null)` e `setSnapZoom(null)`; un
-  piccolo hook `useEscape(active, handler)` in `src/components/useEscape.ts`
-  (ignora input, textarea, select e `contentEditable`, come fa già
-  CityGame) chiude con Esc in `Workspace.tsx` Exchange e Help e in
-  `Regions.tsx` il Region builder (`setWizard(null)` se non `pending`), il
-  wizard Found (`closeFound()`, che già rispetta `pending`) e le conferme
-  (`setConfirm(null)`).
-- **Verifica**: live: in città Query, domanda di collegamento e snapshot
-  ingrandito si chiudono con Esc; nelle regioni si chiudono con Esc Region
-  builder, Found city, conferma Delete region, Exchange e Help; con il fuoco
-  nel campo del nome regione Esc non chiude.
-- **Test**: prova dal vivo; e2e live 12/12 invariato.
-- **Schede**: `ui.md` (regola Esc per tutte le finestre), `exchange.md`.
+- **Correzione**: l'handler Esc di `CityGame.tsx` azzera anche `queryTile`,
+  `connectAsk` e `snapZoom`; un hook `useEscape(active, handler)` in
+  `src/components/useEscape.ts` (ignora input, textarea, select e
+  `contentEditable`, come fa già CityGame) chiude con Esc in `Workspace.tsx`
+  Exchange e Help e in `Regions.tsx` il Region builder (`setWizard(null)` se
+  non `pending`), il wizard Found (`closeFound()`, che già rispetta `pending`)
+  e le conferme (`setConfirm(null)`).
+- **Verifica**: prova dal vivo (pagine temporanee `ui-preview` e
+  `ui-preview/regions`, poi tolte): in città Esc chiude la finestra Query, la
+  domanda «Connect to sector (1, 0)?» e lo zoom dello snapshot (e
+  riaprendo l'album la foto non è più ingrandita); nelle regioni Esc chiude
+  il Region builder, il wizard «Found city · 1 of 8», la conferma «Yes,
+  delete region», Exchange e Help; con il fuoco in un campo (nome regione,
+  nome città, ricerca di Help) Esc non chiude, e dopo il blur sì.
+- **Test**: prova dal vivo (componenti React); 507 test motore invariati; e2e
+  live 12/12.
+- **Schede**: `ui.md` (regola Esc per tutte le finestre, casi limite,
+  verifica dal vivo), `exchange.md` (Esc chiude Exchange e Help),
+  `sc3000-analysis.md` (revisione 55).
 
 ### 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ⬜
 
@@ -343,7 +348,7 @@ nessuna regressione di disegno).
 
 1. Uscita dalla città: si esce solo a salvataggio riuscito — ✅ Fatto
 2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ✅ Fatto
-3. Esc chiude ogni finestra, anche nelle regioni.
+3. Esc chiude ogni finestra, anche nelle regioni — ✅ Fatto
 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco.
 5. Coordinate del cursore leggibili.
 6. Mini-mappa: la mappa dati si spegne tornando a Normal map.

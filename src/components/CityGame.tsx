@@ -1406,9 +1406,10 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         setBudgetOpen(false); setAdvisorsOpen(false); setStructuresOpen(false); setPopChartOpen(false); setNewsOpen(false); setHelpOpen(false); setScenarioOpen(false); setArchitectOpen(false);
         setArchitectPlace(null); setGiftPlace(false); setFusionPlace(false); setCreatorOpen(false); setExchangeOpen(false); setTutorialOpen(false);
         setOptionsOpen(false); setPrefsOpen(false);
-        setLayersOpen(false); setSnapOpen(false); setTickerDialog(null);
+        setLayersOpen(false); setSnapOpen(false); setTickerDialog(null); setSnapZoom(null);
         setReplaceKey(null); setPeekReplace(false);
         setNeighborsOpen(false); setMeetOpen(null); setRewardsOpen(false);
+        setQueryTile(null); setConnectAsk(null);
         setOpenGroup(null); setOpenSection(null); setHoverTool(null); setTool('pan');
         return;
       }

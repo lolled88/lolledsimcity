@@ -18,6 +18,7 @@ import {
   MAYOR_MAX, YEAR_MAX, YEAR_MIN, inventedBy, nextInvention, parseCityOptions,
 } from '@/game/balance';
 import type { RegionCitySummary, RegionDetail, RegionSummary } from '@/lib/apiTypes';
+import { useEscape } from './useEscape';
 
 // ---------------------------------------------------------------------------
 // Lista regioni + vista regione (SECTORS x SECTORS settori, anteprime del terreno continue,
@@ -125,6 +126,8 @@ export function RegionsList({ onOpen }: { onOpen: (id: number) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [wizard, setWizard] = useState<RegionWizard | null>(null);
+  // Esc chiude il Region builder (se non c'è una creazione in corso)
+  useEscape(wizard !== null, () => { if (!pending) setWizard(null); });
 
   useEffect(() => {
     let alive = true;
@@ -1601,6 +1604,11 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
     setDraftPatches([]);
     setFoundedId(null);
   }
+  // Esc chiude il wizard «Found city» o la conferma in sospeso
+  useEscape(found !== null || confirm !== null, () => {
+    if (found) { closeFound(); return; }
+    setConfirm(null);
+  });
 
   /** Passo avanti del wizard: controlla il campo del passo corrente. */
   function foundNext() {

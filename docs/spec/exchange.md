@@ -86,7 +86,9 @@ pp. 121-126; Tutorial pp. 9-23; Scenario tutorials pp. 24-26.
     advisor con domande e risposte espandibili (Advisor Q&A) nel pannello
     Advisors, Help con il nuovo pannello, tutorial alla prima città;
   - `src/components/Workspace.tsx` — pulsanti 🌐 Exchange e ❓ Help
-    nell'intestazione, con ricarica dell'elenco delle regioni dopo un import.
+    nell'intestazione, con ricarica dell'elenco delle regioni dopo un import;
+    Esc chiude Exchange e Help (con `useEscape`, anche in città) purché il
+    fuoco non sia in un campo di testo.
 
 ## Numeri nostri
 - `EXCHANGE_LIMITS`: nome 2–40, descrizione 160, ricerca 40, 12 elementi per

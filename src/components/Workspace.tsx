@@ -7,6 +7,7 @@ import Exchange from './Exchange';
 import HelpPanel from './HelpPanel';
 import Logo from './Logo';
 import { RegionsList, RegionView } from './Regions';
+import { useEscape } from './useEscape';
 
 export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   const [regionId, setRegionId] = useState<number | null>(null);
@@ -14,6 +15,8 @@ export default function Workspace({ user, onLogout }: { user: AuthUser; onLogout
   const [refreshKey, setRefreshKey] = useState(0);
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Esc chiude le finestre del guscio (Exchange e Help)
+  useEscape(exchangeOpen || helpOpen, () => { setExchangeOpen(false); setHelpOpen(false); });
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showNotice = useCallback((msg: string) => {
