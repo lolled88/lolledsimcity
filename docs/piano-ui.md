@@ -208,16 +208,24 @@ confermerà e la scheda che lo documenta.
   dal vivo), `sc3000-analysis.md` (revisione 56). La riga Controls «Arrows ·
   Space — Pan view · center on cursor» resta quella.
 
-### 5. Coordinate del cursore leggibili — ⬜
+### 5. Coordinate del cursore leggibili — ✅ Fatto
 
 - **Errore**: contrasto circa 1,8:1 (problema 5).
-- **Correzione**: testo chiaro su fondo scuro nel riquadro del tile
-  (3377-3381), per esempio `text-[#e6edff]` con `bg-slate-950/80`, come
-  l'anteprima e l'avviso accanto.
-- **Verifica**: live con schermata del riquadro del tile sotto il cursore;
-  contrasto del colore calcolato ≥ 4,5:1 (sonda sul valore dei colori).
-- **Test**: prova dal vivo (schermata); e2e live 12/12 invariato.
-- **Schede**: `ui.md`.
+- **Correzione**: il riquadro del tile sotto il cursore usa testo chiaro
+  semibold `#e6edff` su `bg-slate-950/80` (prima `#2c3a60` su
+  `bg-slate-950/75`), come l'anteprima e l'avviso accanto.
+- **Verifica**: prova dal vivo (pagina temporanea `ui-preview` con `CityGame`
+  e un finto server, poi tolta): puntatore sulla mappa → il riquadro mostra
+  `tile (99, 187)` in chiaro su fondo scuro
+  ([schermata](freemilk://file?path=/scratchpad/screenshots/riquadro-delle-coordinate-del-cursore-sotto-la-mappa-testo-c.jpg));
+  contrasto calcolato dai colori (testo `rgb(230, 237, 255)`, fondo
+  `bg-slate-950/80` = `#020617` all'80%): 10:1 sopra la neve, 13,5:1
+  sull'erba, 14,7:1 sull'acqua, 17,4:1 sul nero (prima 1,2–1,8:1), sopra il
+  4,5:1 richiesto.
+- **Test**: prova dal vivo (schermata e calcolo del contrasto); 507 test
+  motore invariati; e2e live 12/12.
+- **Schede**: `ui.md` (regola dell'impaginazione, casi limite, verifica dal
+  vivo), `sc3000-analysis.md` (revisione 57).
 
 ### 6. Mini-mappa: la mappa dati si spegne tornando a Normal map — ⬜
 
@@ -353,7 +361,7 @@ nessuna regressione di disegno).
 2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ✅ Fatto
 3. Esc chiude ogni finestra, anche nelle regioni — ✅ Fatto
 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco — ✅ Fatto
-5. Coordinate del cursore leggibili.
+5. Coordinate del cursore leggibili — ✅ Fatto
 6. Mini-mappa: la mappa dati si spegne tornando a Normal map.
 7. Tutorial: Skip chiude il tour, Start riparte dal passo 1.
 8. Testi allineati al codice: velocità, suggerimenti e dialoghi.

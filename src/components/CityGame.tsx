@@ -3435,7 +3435,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
         )}
         {/* Coordinate del cursore */}
         {hover && !hideUi && (
-          <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/75 px-2 py-1 text-[11px] tabular-nums text-[#2c3a60]">
+          <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-slate-950/80 px-2 py-1 text-[11px] font-semibold tabular-nums text-[#e6edff]">
             tile ({hover.row}, {hover.col})
           </div>
         )}

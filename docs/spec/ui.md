@@ -258,7 +258,10 @@ pp. 63-65; View Data pp. 65-67.
   dietro la minimappa; il riquadro dello strumento sta a sinistra della
   minimappa (`right-[9.5rem]`); il ticker è centrato nello spazio libero a
   sinistra del pannello (`right-[23.75rem]`); l'etichetta «Simulation Paused»
-  è una pillola sopra il ticker (`bottom-[5.25rem]`).
+  è una pillola sopra il ticker (`bottom-[5.25rem]`); il riquadro delle
+  coordinate del cursore (`tile (r, c)`, `bottom-20`) ha testo chiaro
+  `#e6edff` semibold su `bg-slate-950/80`: contrasto ≥ 10:1 anche nel caso
+  peggiore (sopra la neve), come l'anteprima e l'avviso accanto.
 - Salvataggio e uscita: il salvataggio automatico gira ogni 15 s e quando la
   scheda diventa nascosta (`visibilitychange`); «← Region» ed «Exit» escono
   solo se il salvataggio riesce (altrimenti si resta in città con l'avviso e
@@ -318,6 +321,9 @@ pp. 63-65; View Data pp. 65-67.
   dopo Tab): il pulsante si attiva e la vista resta ferma; con il fuoco sulla
   mappa (dopo un click sul canvas) o sul body centra la vista sul cursore;
   con il fuoco in un campo di testo non tocca nulla.
+- Coordinate del cursore: il riquadro `tile (r, c)` resta leggibile su
+  qualunque terreno (neve compresa): testo `#e6edff` su `bg-slate-950/80`,
+  contrasto da 10:1 (neve) a 17:1 (fondo scuro).
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -425,3 +431,7 @@ Help) non chiude. Spazio: con il fuoco da tastiera su «💰 Budget» attiva il
 pulsante (Budget aperto, evento non annullato); il click sulla mappa porta il
 fuoco sulla canvas e Spazio centra la vista sul tile del cursore (evento
 annullato; la Query al centro legge il tile vicino a quello del cursore).
+Il riquadro delle coordinate è verificato dal vivo con una schermata e con il
+calcolo del contrasto dai colori calcolati (testo `rgb(230, 237, 255)` su
+`bg-slate-950/80`: 10:1 sopra la neve, 13,5:1 sull'erba, 17,4:1 sul nero;
+prima `#2c3a60` su `bg-slate-950/75`: 1,2–1,8:1).
