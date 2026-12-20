@@ -672,12 +672,27 @@ function hashText(text: string): number {
 }
 
 /**
+ * Vero se il terreno ha almeno un tile edificabile: non acqua, roccia,
+ * neve o rotta regionale. Serve ai lotti di città in mezzo al mare.
+ */
+export function hasBuildableTile(terrain: Pick<Terrain, 'tiles'>): boolean {
+  for (let i = 0; i < terrain.tiles.length; i++) {
+    const t = terrain.tiles[i];
+    if (t !== T.WATER && t !== T.RIVER && t !== T.ROCK && t !== T.SNOW && t !== T.HIGHWAY && t !== T.RAIL) return true;
+  }
+  return false;
+}
+
+/**
  * Terreno del lotto rigenerato dall'editor pre-partita: parte dal terreno della
  * regione e applica colline, stagni, boschi, bordo e centro. Con
  * `relief: 0, water: 0, trees: 0, border: 'region', center: 'plain'` il
  * risultato è identico a `generateTerrainArea`; con `border: 'region'` la fascia
  * di bordo (8% del lato, 8–40 tile) resta quella della regione. Deterministico
- * per seed, lotto, opzioni e `salt` (ogni Re-generate cambia il sale).
+ * per seed, lotto, opzioni e `salt` (ogni Re-generate cambia il sale). Un
+ * lotto senza nemmeno un tile edificabile (tutta acqua, roccia o neve) riceve
+ * un'isola tonda al centro (raggio 18% del lato minore, bordo irregolare dal
+ * rumore, prato e sabbia sulla riva, quota 0,2, niente alberi né roccia).
  */
 export function generateCityTerrain(
   seed: string, sx: number, sy: number, plotW: number, plotH: number,
@@ -689,7 +704,8 @@ export function generateCityTerrain(
   const h = plotH * SECTOR_H;
   const tiles = base.tiles.slice();
   const height = base.height.slice();
-  if (o.relief === 0 && o.water === 0 && o.trees === 0 && o.border === 'region' && o.center === 'plain') {
+  if (o.relief === 0 && o.water === 0 && o.trees === 0 && o.border === 'region' && o.center === 'plain' &&
+      hasBuildableTile({ tiles })) {
     return { tiles, height };
   }
   const seedNum = (hashText(`${seed}:${sx}:${sy}:${salt}`) % 1000000) + 1;
@@ -818,6 +834,34 @@ export function generateCityTerrain(
   for (const i of rim) {
     tiles[i] = T.SAND;
     height[i] = 0;
+  }
+
+  // 3) lotto senza nemmeno un tile edificabile (tutta acqua, roccia o neve):
+  //    isola tonda al centro, prato in mezzo e sabbia sulla riva, senza alberi
+  if (!hasBuildableTile({ tiles })) {
+    const rad = minDim * 0.18;
+    const isl = new Uint8Array(w * h);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      if (Math.hypot(r - cy, c - cx) <= rad * (0.86 + 0.28 * nWet(r, c))) isl[r * w + c] = 1;
+    }
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const i = r * w + c;
+      if (!isl[i] || route(tiles[i])) continue;
+      tiles[i] = T.GRASS;
+      height[i] = 0.2;
+    }
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const i = r * w + c;
+      if (!isl[i] || route(tiles[i])) continue;
+      let shore = false;
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const rr = r + dr, cc = c + dc;
+        if (rr >= 0 && cc >= 0 && rr < h && cc < w && isl[rr * w + cc]) continue;
+        shore = true;
+        break;
+      }
+      if (shore) { tiles[i] = T.SAND; height[i] = 0; }
+    }
   }
   return { tiles, height };
 }

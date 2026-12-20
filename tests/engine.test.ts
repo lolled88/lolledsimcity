@@ -37,7 +37,7 @@ import {
 } from '../src/components/renderQuality';
 import { encodeCity, decodeCity, deflate, inflate } from '../src/game/codec';
 import {
-  DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, T,
+  DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed, generateCityTerrain, generateTerrainArea, hasBuildableTile, T,
   cleanCityTerrain, previewTerrainDetail, REGION_PRESETS, regionOptions, regionRiverPaths, regionRoutes,
   sectorTerrainKind, tileElevation, isWater, isSeaWater,
 } from '../src/game/terrain';
@@ -2452,6 +2452,91 @@ async function main() {
     }
     check('terreno: autostrade e ferrovie regionali restano intatte nel Re-generate',
       routesKeep && routesCount > 100, [routesKeep, routesCount]);
+
+    // punto 1 gameplay (quarta tornata): isola per i lotti senza terra
+    {
+      const zero = { relief: 0, water: 0, trees: 0, border: 'region' as const, center: 'plain' as const };
+      const aSeed = encodeRegionSeed(TERRAIN_PRESETS[0].base, TERRAIN_PRESETS[0].options);
+      const aLots = regionLots(aSeed);
+      const waterOnly = (t: { tiles: Uint8Array }) => {
+        for (let k = 0; k < t.tiles.length; k++) if (t.tiles[k] !== T.WATER && t.tiles[k] !== T.RIVER) return false;
+        return true;
+      };
+      const waterLot = aLots.find((l) => waterOnly(generateTerrainArea(aSeed, l.x, l.y, l.w, l.h)));
+      check('lotti: in Archipelago c\'è un lotto tutto d\'acqua', !!waterLot, aLots.length);
+      if (waterLot) {
+        const isl = generateCityTerrain(aSeed, waterLot.x, waterLot.y, waterLot.w, waterLot.h, zero, 0);
+        const isl2 = generateCityTerrain(aSeed, waterLot.x, waterLot.y, waterLot.w, waterLot.h, zero, 0);
+        const baseI = generateTerrainArea(aSeed, waterLot.x, waterLot.y, waterLot.w, waterLot.h);
+        const W = waterLot.w * SECTOR_W, H = waterLot.h * SECTOR_H;
+        let grass = 0, sand = 0, water = 0, trees = 0, rock = 0, edgeOk = true, edgeN = 0;
+        for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+          const k = r * W + c, v = isl.tiles[k];
+          if (v === T.GRASS) grass++;
+          else if (v === T.SAND) sand++;
+          else if (v === T.WATER || v === T.RIVER) water++;
+          else if (v === T.ROCK || v === T.SNOW) rock++;
+          if (v === T.FOREST || v === T.TREES || v === T.GIANT_TREE) trees++;
+          if (r === 0 || c === 0 || r === H - 1 || c === W - 1) {
+            edgeN++;
+            if (isl.tiles[k] !== baseI.tiles[k]) edgeOk = false;
+          }
+        }
+        const midK = Math.floor(H / 2) * W + Math.floor(W / 2);
+        check('lotti: un lotto tutto d\'acqua riceve un\'isola edificabile al centro (rigenerazione)',
+          !hasBuildableTile(baseI) && hasBuildableTile(isl) && grass > 2000 && sand > 200 && water > 0 &&
+          trees === 0 && rock === 0 && isl.tiles[midK] === T.GRASS && isl.height[midK] > 0.1 &&
+          edgeOk && edgeN > 0 &&
+          isl.tiles.every((v, k) => v === isl2.tiles[k]) && isl.height.every((v, k) => v === isl2.height[k]),
+          [hasBuildableTile(baseI), hasBuildableTile(isl), grass, sand, water, trees, rock, isl.tiles[midK], edgeOk, edgeN]);
+        // la città nasce sul lotto: strada, zona R, centrale e torre dell'acqua; dopo 60 giorni cresce
+        const c = new City(aSeed, waterLot.x, waterLot.y, undefined, undefined, waterLot.w, waterLot.h);
+        const regen = c.terrainRegenerate(isl);
+        const cr = Math.floor(c.h / 2), cc = Math.floor(c.w / 2);
+        const ops: Op[] = [];
+        for (let x = cc - 10; x <= cc + 10; x++) ops.push({ type: 'road', row: cr, col: x });
+        for (let r = cr + 1; r <= cr + 3; r++) for (let x = cc - 10; x <= cc + 10; x++) ops.push({ type: 'zone', zone: 'r', row: r, col: x });
+        ops.push({ type: 'build', key: 'coal', row: cr - 8, col: cc - 8 });
+        ops.push({ type: 'build', key: 'water', row: cr - 8, col: cc + 6 });
+        const res = c.apply(ops);
+        for (let d = 0; d < 60; d++) {
+          c.simulate([], []);
+          if (c.generated % 4 === 0) c.month = (c.month + 1) % 12;
+        }
+        check('lotti: sull\'isola si costruiscono strada, zona, centrale e acqua e la città cresce',
+          regen && res.changed && c.countBuildings('coal') === 1 && c.countBuildings('water') === 1 &&
+          c.zoneTiles.length === 63 && c.stats.population > 0,
+          [regen, res, c.countBuildings('coal'), c.zoneTiles.length, c.stats.population]);
+      }
+      // gli altri terreni predefiniti: i lotti tutti d'acqua ricevono l'isola
+      let checked = 0, withoutLand = 0;
+      for (const p of TERRAIN_PRESETS.slice(1)) {
+        const seed = encodeRegionSeed(p.base, p.options);
+        const lots = regionLots(seed);
+        const step = Math.max(1, Math.floor(lots.length / 40));
+        for (let k = 0; k < lots.length && checked < 40; k += step) {
+          const l = lots[k];
+          if (hasBuildableTile(generateTerrainArea(seed, l.x, l.y, l.w, l.h))) continue;
+          const g = generateCityTerrain(seed, l.x, l.y, l.w, l.h, zero, 0);
+          if (!hasBuildableTile(g)) withoutLand++;
+          checked++;
+        }
+      }
+      check('lotti: i lotti tutti d\'acqua degli altri terreni ricevono l\'isola',
+        checked > 0 && withoutLand === 0, [checked, withoutLand, TERRAIN_PRESETS.length]);
+      // cursori a zero dove c'è terra: il terreno della regione resta com'è
+      const vSeed = encodeRegionSeed(TERRAIN_PRESETS[1].base, TERRAIN_PRESETS[1].options);
+      const vLots = regionLots(vSeed);
+      const landLot = vLots.find((l) => hasBuildableTile(generateTerrainArea(vSeed, l.x, l.y, l.w, l.h)));
+      check('lotti: in Green valley c\'è un lotto con terra', !!landLot);
+      if (landLot) {
+        const reg = generateTerrainArea(vSeed, landLot.x, landLot.y, landLot.w, landLot.h);
+        const z = generateCityTerrain(vSeed, landLot.x, landLot.y, landLot.w, landLot.h, zero, 0);
+        check('lotti: i cursori a zero lasciano il terreno della regione com\'è (nessuna isola dove c\'è terra)',
+          z.tiles.every((v, k) => v === reg.tiles[k]) && z.height.every((v, k) => v === reg.height[k]), landLot);
+      }
+    }
+
     const cleaned = cleanCityTerrain({ relief: 5, water: 'tanto', border: 'boh', center: 3, trees: -2 });
     check('terreno: le opzioni rotte prendono i valori di riserva',
       cleaned.relief === 1 && cleaned.water === DEFAULT_CITY_TERRAIN.water && cleaned.trees === 0 &&

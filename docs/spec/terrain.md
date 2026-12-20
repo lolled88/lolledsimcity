@@ -83,7 +83,15 @@ modificato entra nel blob solo se diverso da quello della regione
     al centro), `river` (fiume largo 3–9 tile da nord a sud);
   - `salt`: ogni *Re-generate* lo aumenta e cambia la forma; il risultato è
     deterministico per seed, lotto, opzioni e sale; con i cursori a zero e
-    `region`/`plain` il terreno è **identico** a `generateTerrainArea`;
+    `region`/`plain` il terreno è **identico** a `generateTerrainArea` (dove
+    c'è terra);
+  - **lotto senza tile edificabili** (tutta acqua, roccia o neve, oppure solo
+    rotte regionali): `hasBuildableTile(terrain)` (funzione pura esportata) è
+    falso → isola tonda al centro del lotto: raggio `0,18 × lato minore`,
+    bordo irregolare dal rumore `nWet`, prato in mezzo, sabbia sulla riva,
+    quota 0,2, niente alberi né roccia; le rotte regionali restano intatte e
+    il bordo `region` non cambia; deterministica da seed, lotto e sale e
+    l'isola si crea anche con i cursori a zero;
   - autostrade e ferrovie regionali (`T.HIGHWAY`, `T.RAIL`) restano sempre
     intatte; l'acqua naturale non viene toccata.
   `cleanCityTerrain` ripara i valori rotti (numeri 0–1, bordo e centro validi).
@@ -148,6 +156,13 @@ modificato entra nel blob solo se diverso da quello della regione
   strada, zona o edificio: «Cannot clear roads, zones or buildings here».
 - Città già avviata: `terrainDraft`, `terrainRegenerate`, `applyStarterTown`
   rifiutati.
+- Lotto senza tile edificabili (tutta acqua, roccia o neve): `generateCityTerrain`
+  alza l'isola tonda al centro (prato e sabbia, niente alberi né roccia);
+  entrando nel passo Terrain del wizard, se la bozza non ha tile edificabili
+  (`hasBuildableTile` falso) il terreno si rigenera subito con
+  `generateCityTerrain(..., found.terrain, 0)` e risulta modificato (isola
+  nella mini-mappa e nel salvataggio). Con i cursori a zero dove c'è terra
+  non nasce nessuna isola: il terreno resta quello della regione.
 - Starter town in un lotto quasi tutto d'acqua o roccia: piazza quello che
   può, `placed` può essere minore; se non piazza nulla: «No room for this
   starter town».
@@ -166,7 +181,11 @@ tubo (`terrainCheck` non modifica); editor pre-partita gratis e bloccato dopo
 l'avvio; `generateCityTerrain` con i cursori a zero identico alla regione,
 cursori acqua/alberi, bordo `region` invariato all'esterno, costa e baia, lago
 e colline e fiume al centro, sale e determinismo, rotte regionali intatte,
-`cleanCityTerrain`; città di partenza (terreno e fondi intatti, carbone nel
+`cleanCityTerrain`; lotti senza terra (un lotto tutto d'acqua di Archipelago
+riceve l'isola edificabile al centro, deterministica, bordo della regione
+intatto, strada, zona R, centrale e torre dell'acqua con crescita dopo 60
+giorni; gli altri terreni predefiniti; cursori a zero dove c'è terra, nessuna
+isola); città di partenza (terreno e fondi intatti, carbone nel
 1850 assente e nel 2000 presente, tutte le piante, dopo l'avvio rifiutata);
 terreni predefiniti (opzioni valide, seed esadecimali, `encodeRegionSeed`).
 `scratchpad/scenecheck.js`: albero gigante (tronco e chioma a tre piani), tile

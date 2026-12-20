@@ -94,7 +94,11 @@ nulla.
 - Passo 5: due caselle, *Random disasters* e *Auto budget*.
 - Passo 6: le sei grafiche con campione di colore e descrizione.
 - Passo 7: **editor del terreno pre-partita** (vedi `terrain.md`): mini-mappa
-  del lotto, strumenti, Re-generate, Undo, città di partenza.
+  del lotto, strumenti, Re-generate, Undo, città di partenza. Se il lotto non
+  ha tile edificabili (tutta acqua, roccia o neve; `hasBuildableTile` falso),
+  entrando nel passo il terreno si rigenera subito con
+  `generateCityTerrain(..., found.terrain, 0)`: l'isola tonda al centro
+  compare nella mini-mappa e nel salvataggio e il terreno risulta modificato.
 - Passo 8: riepilogo (città, lotto, sindaco, difficoltà, anno, disastri, auto
   budget, grafica, terreno) e pulsante **Found city**; `parseCityOptions`
   controlla tutto prima della `POST /api/regions/[id]/cities` che invia anche

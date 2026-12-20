@@ -39,7 +39,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 
 | Area | Prova | Esito |
 | --- | --- | --- |
-| Lotti della regione | `regionLots` sui 4 terreni predefiniti: 1.830–1.919 lotti, misure 1×1 … 4×1, area ≤ 6 settori, coprono tutto il 64×64; città su lotto 2×2 (512×512) e 1×2 (256×512): fondazione, 60 giorni, salvataggio e caricamento | ⚠️ molti lotti sono tutti d'acqua (punto 1) |
+| Lotti della regione | `regionLots` sui 4 terreni predefiniti: 1.830–1.919 lotti, misure 1×1 … 4×1, area ≤ 6 settori, coprono tutto il 64×64; città su lotto 2×2 (512×512) e 1×2 (256×512): fondazione, 60 giorni, salvataggio e caricamento | ✅ dopo il punto 1 l'isola rende edificabili i lotti tutti d'acqua (6.196 tile sull'esempio di Archipelago) |
 | Strade e accesso | griglia 6×6 (612 opere, 576 tratti distinti): 5.760 § (10 § a tratto da `ROAD_INFO.road.cost`), accesso alle zone entro 3 tile | ✅ ok |
 | Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ⚠️ la densità media resta ferma con la centrale a carbone (punto 3) |
 | Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ⚠️ il blackout non pesa su crescita e approvazione (punto 7); cache dei conteggi non svuotata (punto 10) |
@@ -202,37 +202,56 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 
 ## Punti del piano (in ordine)
 
-### 1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ⬜
+### 1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ✅
 
 - **Errore**: i lotti che cadono in mezzo al mare non hanno tile
   edificabili (problema 1): 508 lotti su 1.830 in Archipelago, 44 su 1.908
   in Green valley, 121 su 640 in Coastal desert (campione); la città si
   fonda ma non si costruisce nulla.
-- **Correzione**: in `generateCityTerrain` (`src/game/terrain.ts`), quando
-  il terreno del lotto non ha nemmeno un tile edificabile (tutta acqua,
-  roccia o neve), alza un'isola tonda al centro del lotto: cerchio di
-  raggio `0,18 × lato minore` con bordo irregolare dal rumore `nWet`, prato
-  in mezzo, sabbia sulla riva, quota 0,2, niente alberi né roccia; il
-  calcolo è deterministico da `seedNum` e resta un'isola vera anche con i
-  cursori a zero e `Re-generate` (fascia di bordo `region` rispettata:
-  l'isola non tocca i bordi). In `Regions.tsx`, entrando nel passo Terrain,
-  se la bozza non ha tile edificabili (`dc.emptyLand.length === 0`) si
-  rigenera subito con `generateCityTerrain(..., found.terrain, 0)` e si
-  segna il terreno come modificato, così l'isola compare nella mini-mappa e
-  nel salvataggio.
-- **Verifica**: sonda su un lotto tutto d'acqua di Archipelago (60,0) 1×3:
-  dopo la correzione `generateCityTerrain` dà un'isola con almeno 2.000
-  tile edificabili al centro, `apply` di strada e zona R riesce, la centrale
-  a carbone si posa, dopo 60 giorni la popolazione cresce; su 20 lotti tutti
-  d'acqua dei quattro terreni predefiniti nessuno resta senza tile
-  edificabili.
-- **Test**: casi motore «lotti: un lotto tutto d'acqua riceve un'isola
-  edificabile al centro (rigenerazione)» e «lotti: i cursori a zero lasciano
-  il terreno della regione com'è (nessuna isola dove c'è terra)»; il caso
-  «terreno: i quattro terreni predefiniti» resta verde.
-- **Schede**: `terrain.md` (isola per i lotti senza terra, casi limite,
-  test), `planning.md` (lotti della regione), `city-options.md` (passo
-  Terrain).
+- **Correzione**: in `src/game/terrain.ts` la funzione pura
+  `hasBuildableTile(terrain)` dice se c'è almeno un tile edificabile (non
+  acqua, fiume, roccia, neve, autostrada o rotaia); in `generateCityTerrain`,
+  quando non ce n'è nemmeno uno (tutta acqua, roccia o neve), alza un'isola
+  tonda al centro del lotto: raggio `0,18 × lato minore`, bordo irregolare
+  dal rumore `nWet`, prato in mezzo, sabbia sulla riva, quota 0,2, niente
+  alberi né roccia; le rotte regionali restano intatte, il bordo `region`
+  non cambia e il calcolo è deterministico da `seedNum`; il ritorno
+  anticipato con i cursori a zero vale solo se c'è terra, quindi l'isola
+  nasce anche con i cursori a zero e `Re-generate`. In `Regions.tsx`,
+  entrando nel passo Terrain (riga 1657), se `!hasBuildableTile(c.terrain)`
+  la bozza si rigenera subito con `generateCityTerrain(..., w.terrain, 0)`
+  (`terrainRegenerate`) e si segna il terreno come modificato: l'isola
+  compare nella mini-mappa e nel salvataggio.
+- **Verifica**: sonda sul primo lotto tutto d'acqua di Archipelago (53,0) 2×1
+  settori (512×256 tile): prima 124.876 tile d'acqua, nessuno edificabile;
+  dopo la correzione **5.945 tile d'erba, 251 di sabbia, 6.196 edificabili**
+  (nessun albero né roccia), centro prato a quota 0,2, bordo esterno uguale
+  alla regione, isola identica a ogni chiamata; la città nasce sul lotto
+  (`terrainRegenerate` vero), `apply` di 21 tratti di strada, 63 zone R,
+  centrale a carbone e torre dell'acqua riesce (5.090 §), dopo 60 giorni
+  **popolazione 2.484**, corrente e acqua al 100%, livelli 0/1/2 (1, 5, 57).
+  Su **20 lotti tutti d'acqua dei quattro terreni predefiniti nessuno
+  resta senza tile edificabili** dopo l'isola. Prova dal vivo (pagina
+  temporanea `ui-preview/regions` con `RegionView` e un finto
+  `/api/regions/1`, poi tolta): clic sul settore (53,0) → «Terrain: Lake»
+  e «Lot 2×1 sectors · 512×256 tiles»; wizard fino al passo Terrain →
+  «Lot 512×256 tiles · terrain edited» e mini-mappa con l'isola verde
+  (5.945 pixel d'erba, 124.876 d'acqua, centro [103, 160, 90])
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-1-nell-editor-del-terreno-del-wizard-found-city-il-lot.jpg)).
+- **Test**: 7 casi motore nuovi e verdi — «lotti: in Archipelago c'è un
+  lotto tutto d'acqua», «lotti: un lotto tutto d'acqua riceve un'isola
+  edificabile al centro (rigenerazione)» (erba > 2.000, sabbia > 200, niente
+  alberi né roccia, centro prato, bordo uguale, deterministica),
+  «lotti: sull'isola si costruiscono strada, zona, centrale e acqua e la
+  città cresce» (63 zone, popolazione > 0), «lotti: i lotti tutti d'acqua
+  degli altri terreni ricevono l'isola», «lotti: in Green valley c'è un
+  lotto con terra» e «lotti: i cursori a zero lasciano il terreno della
+  regione com'è (nessuna isola dove c'è terra)»; il caso «terreno: i quattro
+  terreni predefiniti» e gli altri restano verdi (519 test motore).
+- **Schede**: `terrain.md` (isola per i lotti senza terra, `hasBuildableTile`,
+  casi limite, test), `planning.md` (lotti della regione, test),
+  `city-options.md` (passo 7 Terrain), `README.md` (`terrain.ts`),
+  `sc3000-analysis.md` (revisione 65).
 
 ### 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ⬜
 
@@ -520,7 +539,7 @@ salvataggio).
 
 ## Ordine
 
-1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ⬜
+1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ✅
 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ⬜
 3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
 4. Ordinanze spente all'avvio — ⬜

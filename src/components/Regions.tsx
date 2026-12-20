@@ -5,7 +5,7 @@ import { REGION_SECTORS, SECTOR_H, SECTOR_W } from '@/game/constants';
 import { plotContains, plotOf, plotsOverlap } from '@/lib/plots';
 import {
   CITY_TERRAIN_BORDERS, CITY_TERRAIN_CENTERS, DEFAULT_CITY_TERRAIN, DEFAULT_REGION_OPTIONS, encodeRegionSeed,
-  generateCityTerrain, previewTerrainDetail, REGION_PRESETS, regionRoutes, sectorTerrainKind, T,
+  generateCityTerrain, hasBuildableTile, previewTerrainDetail, REGION_PRESETS, regionRoutes, sectorTerrainKind, T,
   type CityTerrainOptions, type RegionOptions, type RegionRoutes, type TerrainPreview,
 } from '@/game/terrain';
 import { City, isRoadCode, isZoneCode, zoneOfCode, type TerrainOp } from '@/game/city';
@@ -1655,10 +1655,16 @@ export function RegionView({ regionId, refreshKey, onBack, onOpenCity }: {
       if (!parsed.ok) { setError(parsed.error); return; }
       setError(null);
       const c = new City(detail.region.seed, lot.x, lot.y, undefined, undefined, lot.w, lot.h, parsed.options);
+      // lotto senza terra edificabile (tutta acqua, roccia o neve): isola subito
+      let edited = false;
+      if (!hasBuildableTile(c.terrain)) {
+        const gen = generateCityTerrain(detail.region.seed, lot.x, lot.y, lot.w, lot.h, w.terrain, 0);
+        edited = c.terrainRegenerate(gen);
+      }
       draftRef.current = c;
       setDraftShape({ w: c.w, h: c.h });
       setDraftPatches([]);
-      setDraftEdited(false);
+      setDraftEdited(edited);
       setFoundedId(null);
       setFound({ ...w, step: 6 });
       setDraftVersion((v) => v + 1);

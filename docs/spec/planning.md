@@ -86,6 +86,9 @@ posto di `max(80, lavoro × 0,6)`.
   I 2 e 2) e la guardia di crescita non supera mai `zoneLevelCap`.
 - Valore del terreno, aura, clean, approvazione: sempre tra 0 e 1, poi ×100.
 - Lotti già disegnati dalla regione: la misura del lotto non si sceglie.
+  Un lotto senza tile edificabili (tutta acqua, roccia o neve) riceve l'isola
+  tonda del passo Terrain (`hasBuildableTile` falso → `generateCityTerrain`):
+  lì si costruiscono strade, zone, centrali e servizi.
 
 ## Test
 `tests/engine.test.ts`: «la città cresce (popolazione > 1500)», «RCI entro i
@@ -94,7 +97,10 @@ limiti», «zone: crescono anche le file dietro la strada (fino a 3 tile)»,
 griglia distingue residenziale, commerciale e industriale», «RCI: i valori delle
 tre aree restano dentro il totale», «lotti: le case residenziali di livello 1
 coprono al massimo 1×2 o 2×1», «regione: i lotti coprono tutto 64×64 senza
-sovrapposizioni», «città: la difficoltà decide fondi, domanda e approvazione»,
+sovrapposizioni», «lotti: un lotto tutto d'acqua riceve un'isola edificabile
+al centro (rigenerazione)» (e «lotti: sull'isola si costruiscono strada, zona,
+centrale e acqua e la città cresce»), «città: la difficoltà decide fondi,
+domanda e approvazione»,
 «bilancio: le zone hanno costo e capacità per livello crescenti», «bilancio:
 soglie di RCI, valore del terreno, aura e approvazione sono sensate»,
 «impronta: niente griglia n×n, l'origine è il tile del cursore anche se
