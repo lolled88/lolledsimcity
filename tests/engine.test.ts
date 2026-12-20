@@ -60,6 +60,7 @@ import {
 } from '../src/game/tutorial';
 import { DIALOG_TEXT } from '../src/game/dialogText';
 import { CONTROLS } from '../src/game/helpControls';
+import { toolDetails } from '../src/components/toolInfo';
 import {
   EXCHANGE_LIMITS, buildCityShare, clampExchangePage, cleanExchangeQuery, cleanSharedCityState, isExchangeKind,
   likePattern, validateExchangeUpload,
@@ -5233,6 +5234,20 @@ async function main() {
       /15,000/.test(DIALOG_TEXT.casino.body) && /12,000/.test(DIALOG_TEXT.prison.body) &&
       Object.keys(DIALOG_TEXT).length >= 27,
       [apCasino, apPrison, DIALOG_TEXT.casino.body, DIALOG_TEXT.prison.body]);
+    // tool: i testi del pannello usano i numeri del bilancio
+    const wireT = toolDetails('wire');
+    const pipeT = toolDetails('pipe');
+    const zoneT = toolDetails('rL');
+    const archT = toolDetails('arco');
+    check('tool: i testi del pannello usano i numeri del bilancio (zona 10 §, cavo e tubo 5 §, 10 monumenti)',
+      BALANCE.rules.wireCost === 5 && BALANCE.rules.pipeCost === 5 && BALANCE.zones.cost === 10 &&
+      BALANCE.rules.maxLandmarks === 10 &&
+      wireT.lines.includes(`Cost: ${BALANCE.rules.wireCost} § per tile`) &&
+      pipeT.lines.includes(`Cost: ${BALANCE.rules.pipeCost} § per tile`) &&
+      zoneT.lines.includes(`Cost: ${BALANCE.zones.cost} § per tile`) &&
+      archT.lines.includes(`Landmark: max ${BALANCE.rules.maxLandmarks} per city`) &&
+      wireT.lines.some((l) => l.includes('5 §')) && zoneT.lines.some((l) => l.includes('10 §')),
+      [wireT, pipeT, zoneT, archT]);
   }
   {
     // Exchange: parametri di ricerca e validazione di scenari, edifici e città

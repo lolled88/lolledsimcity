@@ -7,9 +7,8 @@ import {
 import {
   City, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
-  type RoadVariant, type SpecialKind,
 } from '@/game/city';
-import { BUILDINGS, ZONE_TYPES, buildingType, type BuildingType } from '@/game/buildingTypes';
+import { BUILDINGS, buildingType, type BuildingType } from '@/game/buildingTypes';
 import { MAP_H, MAP_W } from '@/game/constants';
 import {
   BALANCE, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS, MAYOR_MAX, YEAR_MAX, YEAR_MIN,
@@ -45,37 +44,11 @@ import {
   type Camera, type OverlayKind, type OverlayMax, type TileCoord, type ViewLayers,
 } from './iso';
 import { nightFactor, nightSpritesOn, noteFrameMs, qualityInfo, qualityLevel, setQualityMode } from './renderQuality';
+import {
+  ROAD_TOOLS, SPECIAL_TOOL_KEYS, SPECIAL_TOOLS, ZONE_TOOL_KEYS, ZONE_TOOLS, isDriveTool, isRoadTool, toolDetails,
+  type SpecialTool, type Tool, type ZoneTool,
+} from './toolInfo';
 
-type ZoneTool = 'rL' | 'rM' | 'rH' | 'cL' | 'cM' | 'cH' | 'iL' | 'iM' | 'iH';
-type SpecialTool = 'zLandfill' | 'zAirport' | 'zSeaport';
-type TerrainTool = 'raise' | 'lower' | 'level' | 'tree' | 'pond';
-type RoadTool = RoadVariant;
-type Tool = 'pan' | 'query' | 'bulldoze' | 'dezone' | 'wire' | 'pipe' | 'subwayrail' | RoadTool | ZoneTool | SpecialTool | TerrainTool | Exclude<BuildingKey, ZoneType>;
-
-/** Varianti di trasporto: strada stretta, strada, viale, superstrada e binari. */
-const ROAD_TOOLS: RoadTool[] = ['road', 'street', 'avenue', 'highway', 'railtrack'];
-const isRoadTool = (t: Tool | string): t is RoadTool => (ROAD_TOOLS as string[]).includes(t);
-const isDriveTool = (t: Tool | string): boolean => t === 'road' || t === 'street' || t === 'avenue' || t === 'highway';
-
-const ZONE_TOOLS: Record<ZoneTool, { zone: ZoneType; density: 0 | 1 | 2; label: string }> = {
-  rL: { zone: 'r', density: 0, label: 'Residential, low density' },
-  rM: { zone: 'r', density: 1, label: 'Residential, medium density' },
-  rH: { zone: 'r', density: 2, label: 'Residential, high density' },
-  cL: { zone: 'c', density: 0, label: 'Commercial, low density' },
-  cM: { zone: 'c', density: 1, label: 'Commercial, medium density' },
-  cH: { zone: 'c', density: 2, label: 'Commercial, high density' },
-  iL: { zone: 'i', density: 0, label: 'Industrial, low density' },
-  iM: { zone: 'i', density: 1, label: 'Industrial, medium density' },
-  iH: { zone: 'i', density: 2, label: 'Industrial, high density' },
-};
-const ZONE_TOOL_KEYS = Object.keys(ZONE_TOOLS) as ZoneTool[];
-/** Zone speciali (WP-05): discarica, aeroporto e porto, si disegnano trascinando. */
-const SPECIAL_TOOLS: Record<SpecialTool, { kind: SpecialKind; label: string; short: string }> = {
-  zLandfill: { kind: 'landfill', label: 'Landfill zone', short: 'Landfill' },
-  zAirport: { kind: 'airport', label: 'Airport zone', short: 'Airport' },
-  zSeaport: { kind: 'seaport', label: 'Seaport zone', short: 'Seaport' },
-};
-const SPECIAL_TOOL_KEYS = Object.keys(SPECIAL_TOOLS) as SpecialTool[];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
@@ -557,62 +530,6 @@ function opFor(tool: Tool, row: number, col: number): Op | null {
   if (isRoadTool(tool) || tool === 'wire' || tool === 'pipe' || tool === 'subwayrail' || tool === 'bulldoze'
     || tool === 'raise' || tool === 'lower' || tool === 'level' || tool === 'tree' || tool === 'pond') return { type: tool, row, col };
   return { type: 'build', key: tool as Exclude<BuildingKey, ZoneType>, row, col };
-}
-
-function toolDetails(tool: Tool) {
-  if (tool === 'pan') return { title: 'Hand', desc: 'Drag to pan the map, scroll to zoom.', lines: [] as string[] };
-  if (tool === 'query') return { title: 'Query', desc: 'Click a tile to inspect its terrain, zone, building and networks.', lines: [] as string[] };
-  if (tool === 'bulldoze') return { title: 'Demolish', desc: 'Removes zones, roads, networks, buildings and planted trees.', lines: ['Cost: 1-25 §'] };
-  if (tool === 'dezone') return { title: 'De-zone', desc: 'Clears a zone (residential, commercial, industrial or special) back to empty land without demolishing roads, networks or buildings.', lines: ['Cost: 1 § per tile', 'A landfill zone that still holds garbage cannot be cleared'] };
-  if (tool in SPECIAL_TOOLS) {
-    const sp = SPECIAL_TOOLS[tool as SpecialTool];
-    const spec = BALANCE.zones.special[sp.kind];
-    const extra = sp.kind === 'airport'
-      ? ' Invented in 1915: it brings tourism and noise, and needs power and water.'
-      : sp.kind === 'seaport'
-        ? ' It needs a shoreline with water connected to the map edge: it brings freight and jobs.'
-        : ' It stores garbage until full, lowers land value (NIMBY) and cannot be bulldozed while it holds trash.';
-    return {
-      title: sp.label,
-      desc: `Drag a rectangle of at least ${spec.minW}×${spec.minH} tiles (${spec.minW} wide, ${spec.minH} high) on empty land beside a street, road or avenue.${extra}`,
-      lines: [`Cost: ${spec.cost} § per tile · upkeep ${spec.upkeep} §/month per tile`],
-    };
-  }
-  if (isRoadTool(tool)) {
-    const info = ROAD_INFO[tool];
-    const works = ` Drag across water: bridges are built straight, joining land on both sides (${info.bridge} §). Drag across mountains: a tunnel runs through the rock (${info.tunnel} §).`;
-    const lines = [`Cost: ${info.cost} § per tile · ${info.bridge} § bridge · ${info.tunnel} § tunnel`, `Traffic capacity: ${info.capacity}`];
-    return { title: info.label, desc: `${info.desc}${works}`, lines };
-  }
-  if (tool === 'subwayrail') return { title: SUBWAY_INFO.label, desc: SUBWAY_INFO.desc, lines: [`Cost: ${SUBWAY_INFO.cost} § per tile`, 'Underground layer: the underground view opens while this tool is active'] };
-  if (tool === 'wire') return { title: 'Power Line', desc: 'Carries power from plants to zones and buildings. It is an overhead layer: it crosses roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
-  if (tool === 'pipe') return { title: 'Water Pipe', desc: 'Brings water from towers to zones and buildings. It is an underground layer on land: it runs under roads, zones and buildings.', lines: ['Cost: 5 § per tile'] };
-  const tc = BALANCE.rules.terrain;
-  if (tool === 'raise') return { title: 'Raise land', desc: 'Lifts the terrain by one contour step (terraces and hills). Roads, zones, buildings, networks, water, rock and beaches stay as they are.', lines: [`Cost: ${tc.raise} § per tile`] };
-  if (tool === 'lower') return { title: 'Lower land', desc: 'Digs the terrain down by one contour step. It stops at sea level and does not touch water, rock, roads, zones, buildings or networks.', lines: [`Cost: ${tc.lower} § per tile`] };
-  if (tool === 'level') return { title: 'Level land', desc: 'Flattens the tile to the average height of its neighbours. Water, rock, beaches and occupied tiles stay as they are.', lines: [`Cost: ${tc.level} § per tile`] };
-  if (tool === 'tree') return { title: 'Plant trees', desc: 'Plants a tree on empty grass tiles. Click a planted tree again to grow a giant sequoia. The bulldozer clears them.', lines: [`Cost: ${tc.tree} § per tree · ${tc.giantTree} § giant tree · clear ${tc.clearTree} § (${tc.clearGiantTree} § giant)`] };
-  if (tool === 'pond') return { title: 'Create water', desc: 'Drag across empty grass, forest or sand to dig a pond, a lake or a canal: the tile becomes water and its land neighbours get a sandy shore. Rock, mountains, regional routes, roads, zones, buildings and networks stay dry. The bulldozer drains water you dug (natural lakes and rivers stay).', lines: [`Cost: ${tc.pond} § per tile · drain ${tc.drain} §`] };
-  if (tool in ZONE_TOOLS) {
-    const zt = ZONE_TOOLS[tool as ZoneTool];
-    const z = ZONE_TYPES[zt.zone];
-    const dens = zt.density === 0 ? 'low density: houses and small shops' : zt.density === 1 ? 'medium density: apartments and offices' : 'high density: towers and big business';
-    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: ['Cost: 10 § per tile'] };
-  }
-  const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
-  const lines = [`Size: ${bt.size}×${bt.size} tiles · Cost: ${bt.cost.toLocaleString('en-US')} §`];
-  if (bt.upkeep) lines.push(`Upkeep: ${bt.upkeep} §/month`);
-  if (bt.power > 0) lines.push(`Power: +${bt.power} (produces)`);
-  else if (bt.power < 0) lines.push(`Power: −${-bt.power} (uses)`);
-  if (bt.water > 0) lines.push(`Water: +${bt.water} (produces)`);
-  else if (bt.water < 0) lines.push(`Water: −${-bt.water} (uses)`);
-  if (bt.jobs) lines.push(`Jobs: +${bt.jobs}`);
-  if (bt.pollution) lines.push(`Pollution: ${Math.round(bt.pollution * 100)}%`);
-  if (bt.radius) lines.push(`Coverage radius: ${bt.radius} tiles`);
-  if (bt.capacity) lines.push(`Capacity: ${bt.capacity}`);
-  if (bt.year) lines.push(`Invention year: ${bt.year} (not available before)`);
-  if (bt.landmark) lines.push('Landmark: max 10 per city');
-  return { title: bt.label, desc: bt.desc, lines };
 }
 
 /**
@@ -3523,7 +3440,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                     </div>
                     <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2 py-1.5">
                       <div className="text-[10px] text-[#5a6890]">Landmarks</div>
-                      <div className="font-bold tabular-nums text-[#101c3d]">{landmarksBuilt} / 10</div>
+                      <div className="font-bold tabular-nums text-[#101c3d]">{landmarksBuilt} / {BALANCE.rules.maxLandmarks}</div>
                     </div>
                     <div className="rounded-lg border border-[#9fb0e0] bg-white/65 px-2 py-1.5">
                       <div className="text-[10px] text-[#5a6890]">Architect buildings</div>

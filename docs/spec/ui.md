@@ -340,6 +340,12 @@ pp. 63-65; View Data pp. 65-67.
   Income/Expenditures, Map/3D) hanno `aria-pressed`; le ricerche di Help ed
   Exchange hanno `aria-label`. La sonda `scratchpad/uicheck.js` legge i
   sorgenti di `src/components` e verifica tutto (0 mancanti).
+- Numeri del pannello dello strumento e di Structures & costs: costo del cavo
+  (`BALANCE.rules.wireCost` 5 §), del tubo (`BALANCE.rules.pipeCost` 5 §),
+  della zona (`BALANCE.zones.cost` 10 §) e limite dei monumenti
+  (`BALANCE.rules.maxLandmarks` 10) vengono dal bilancio; i tipi e i testi
+  degli strumenti stanno in `src/components/toolInfo.ts` (puro, senza React)
+  e si provano nei test.
 - Tutorial: «Skip tour» al passo 3 → `{"done":true,"step":2}` e il tour non
   riappare alla città dopo; «▶ Start tutorial» in Help riporta lo stato a
   `{"done":false,"step":0}` e riparte dal passo 1 di 11; finito l'ultimo
@@ -401,7 +407,9 @@ salvato ripulito (passo fuori intervallo e dati rotti)», «tutorial: salta e
 finito segnano done, Start riparte dal primo passo», «help: i controlli della
 velocità dicono ? e / (non ÷)» (`CONTROLS` in `src/game/helpControls.ts`),
 «dialoghi: casino e prigione dicono −2 di approvazione come l'Impact
-Analysis» (`DIALOG_TEXT` in `src/game/dialogText.ts`), «tutorial: la
+Analysis» (`DIALOG_TEXT` in `src/game/dialogText.ts`), «tool: i testi del
+pannello usano i numeri del bilancio (zona 10 §, cavo e tubo 5 §, 10
+monumenti)» (`toolDetails` in `src/components/toolInfo.ts`), «tutorial: la
 centrale copre 96 tile, la torre dell'acqua 40 e linee e tubi vanno oltre il
 raggio», «tutorial: scenario
 guidato First Steps con goal, rank e presentatore», «tutorial: il dialogo
@@ -499,4 +507,9 @@ nome (Help, Snapshot album, Region builder, Found city, Exchange, Help delle
 regioni), le chiusure con `aria-label`, il select «City data map», le
 `aria-pressed` di Income/Expenditures, delle schede di Help ed Exchange e di
 Map/3D, e la ricerca con `aria-label` («Search the glossary», «Search
-cities»). Il motore ha 511 test dopo il punto 9.
+cities»). I numeri dei pannelli sono verificati dal vivo (pagina temporanea
+con `CityGame` e un finto server): il pannello dello strumento mostra
+«Cost: 5 § per tile» per cavo e tubo, «Cost: 10 § per tile» per una zona
+residenziale media, «Landmark: max 10 per city» per l'arco, e Structures &
+costs mostra «Landmarks 0 / 10», gli stessi numeri di `BALANCE`. Il motore ha
+513 test dopo il punto 11.

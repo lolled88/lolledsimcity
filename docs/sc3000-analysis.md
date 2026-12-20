@@ -624,9 +624,17 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 4. **Test e schede**: 511 test motore invariati, `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/ui.md` e `docs/piano-ui.md` (punto 9 ✅ Fatto, prossimo punto 10: Exchange, pagina oltre l'ultima).
 
 
-## 65. Revisione 62 — UI, punti 10: Exchange, pagina oltre l'ultima riportata all'ultima
+## 65. Revisione 62 — UI, punto 10: Exchange, pagina oltre l'ultima riportata all'ultima
 
 1. **Errore**: dopo un Delete l'elenco (`Exchange.tsx`) non correggeva la pagina quando la risposta aveva meno pagine e l'API rimandava `page` com'è con `items: []`: con un solo elemento in pagina 2 di 2 la lista restava vuota, con «No shared cities yet…» e il contatore «2 / 1».
 2. **Correzione**: in `src/game/exchange.ts` la funzione pura `clampExchangePage(page, pages)` (intero fra 1 e `pages`); in `Exchange.tsx` l'effetto dell'elenco, quando la ricerca è vuota e `page > pages`, fa `setPage(clampExchangePage(page, pages))` e ricarica una volta; contatore e pulsanti Prev/Next usano `shownPage`; «No shared … yet» solo a pagina 1, altrimenti «No more … on this page.».
 3. **Verifica**: sonda motore; prova dal vivo (pagina temporanea con `Exchange` e un finto server da 13 elementi, 12 per pagina, poi tolta): pagina 1 → «1 / 2» con 12 elementi; Next → pagina 2 → «2 / 2» con 1 elemento; Delete → la pagina 2 risponde vuota con `pages` 1, l'elenco torna a pagina 1 (richieste: 1, 2, 2, 1), contatore «1 / 1», lista piena e nessun «No shared cities yet».
 4. **Test e schede**: 512 test motore (nuovo «Exchange: pagina oltre l'ultima riportata all'ultima pagina»), `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/exchange.md` e `docs/piano-ui.md` (punto 10 ✅ Fatto, prossimo punto 11: numeri del bilancio nei testi dei pannelli).
+
+
+## 66. Revisione 63 — UI, punto 11: numeri del bilancio nei testi dei pannelli
+
+1. **Errore**: `toolDetails` in `CityGame.tsx` scriveva a mano «Cost: 5 § per tile» per cavo e tubo, «Cost: 10 § per tile» per le zone e «Landmark: max 10 per city»; il pannello Structures scriveva «/ 10»: i numeri combaciavano con il bilancio ma un cambio di `BALANCE` li avrebbe lasciati indietro.
+2. **Correzione**: i tipi dei tool, `ROAD_TOOLS`/`isRoadTool`/`isDriveTool`, `ZONE_TOOLS`, `ZONE_TOOL_KEYS`, `SPECIAL_TOOLS`, `SPECIAL_TOOL_KEYS` e `toolDetails` passano in `src/components/toolInfo.ts` (puro, senza React, con import relativi come gli altri moduli provati nei test) e `toolDetails` legge `BALANCE.rules.wireCost`, `BALANCE.rules.pipeCost`, `BALANCE.zones.cost` e `BALANCE.rules.maxLandmarks`; `CityGame.tsx` importa da `toolInfo.ts` (e non importa più `ZONE_TYPES`, `RoadVariant`, `SpecialKind`); il pannello Structures usa `BALANCE.rules.maxLandmarks`.
+3. **Verifica**: sonda motore; prova dal vivo (pagina temporanea `ui-preview` con `CityGame` e un finto server, poi tolta): il pannello dello strumento mostra «Cost: 5 § per tile» per il cavo, «Cost: 5 § per tile» per il tubo, «Cost: 10 § per tile» per la zona residenziale media e «Landmark: max 10 per city» per l'arco; Structures & costs mostra «Landmarks 0 / 10».
+4. **Test e schede**: 513 test motore (nuovo «tool: i testi del pannello usano i numeri del bilancio (zona 10 §, cavo e tubo 5 §, 10 monumenti)»), `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/ui.md` e `docs/piano-ui.md` (punto 11 ✅ Fatto e quadro finale). Il piano di correzione dell'interfaccia è chiuso: nessun punto aperto.

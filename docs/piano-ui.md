@@ -353,21 +353,27 @@ confermerà e la scheda che lo documenta.
 - **Schede**: `exchange.md` (paginazione dopo un Delete, casi limite, test,
   verifica dal vivo), `sc3000-analysis.md` (revisione 62).
 
-### 11. Numeri del bilancio nei testi dei pannelli — ⬜
+### 11. Numeri del bilancio nei testi dei pannelli — ✅ Fatto
 
 - **Errore**: 5 §, 5 §, 10 § e «max 10» scritti a mano (problema 11).
-- **Correzione**: i tipi dei tool, `ROAD_TOOLS`/`isRoadTool`, `ZONE_TOOLS`,
-  `SPECIAL_TOOLS` e `toolDetails` passano in `src/components/toolInfo.ts`
-  (modulo puro senza React) e lì i numeri vengono da `BALANCE.rules.wireCost`,
+- **Correzione**: i tipi dei tool, `ROAD_TOOLS`/`isRoadTool`/`isDriveTool`,
+  `ZONE_TOOLS`, `SPECIAL_TOOLS` e `toolDetails` passano in
+  `src/components/toolInfo.ts` (modulo puro senza React, import relativi come
+  gli altri moduli provati) e lì i numeri vengono da `BALANCE.rules.wireCost`,
   `BALANCE.rules.pipeCost`, `BALANCE.zones.cost` e
   `BALANCE.rules.maxLandmarks`; `CityGame.tsx` importa da `toolInfo.ts`; il
-  pannello Structures (3492) usa `BALANCE.rules.maxLandmarks` al posto di 10.
-- **Verifica**: sonda motore; live: il pannello dello strumento (cavo, tubo,
-  zona, arco) e Structures mostrano gli stessi numeri del bilancio.
+  pannello Structures usa `BALANCE.rules.maxLandmarks` al posto di 10.
+- **Verifica**: sonda motore; live (pagina temporanea `ui-preview` con
+  `CityGame` e un finto server, poi tolta): il pannello dello strumento
+  mostra «Cost: 5 § per tile» per il cavo, «Cost: 5 § per tile» per il tubo,
+  «Cost: 10 § per tile» per la zona residenziale media e «Landmark: max 10
+  per city» per l'arco; Structures & costs mostra «Landmarks 0 / 10».
 - **Test**: engine «tool: i testi del pannello usano i numeri del bilancio
   (zona 10 §, cavo e tubo 5 §, 10 monumenti)» su `toolDetails('wire')`,
-  `toolDetails('pipe')`, `toolDetails('rL')` e `toolDetails('arco')`.
-- **Schede**: `ui.md`.
+  `toolDetails('pipe')`, `toolDetails('rL')` e `toolDetails('arco')`; 513
+  test motore; e2e live 12/12.
+- **Schede**: `ui.md` (numeri del bilancio nei testi, test, verifica dal
+  vivo), `sc3000-analysis.md` (revisione 63).
 
 ## Verifiche
 
@@ -393,7 +399,7 @@ nessuna regressione di disegno).
 8. Testi allineati al codice: velocità, suggerimenti e dialoghi — ✅ Fatto
 9. Finestre con ruolo e nome — ✅ Fatto
 10. Exchange: pagina oltre l'ultima riportata all'ultima — ✅ Fatto
-11. Numeri del bilancio nei testi dei pannelli.
+11. Numeri del bilancio nei testi dei pannelli — ✅ Fatto
 
 ## Criteri di accettazione
 
@@ -412,3 +418,29 @@ nessuna regressione di disegno).
 - Le finestre hanno ruolo e nome; nessuna regressione di disegno o
   prestazioni (`drawScene` 1,40 ms, `drawAnimations` 1,40 ms, 216 verifiche
   `scenecheck.js`, e2e 12/12).
+
+## Quadro finale — ✅
+
+Tutti gli undici punti del piano sono chiusi e verificati: ogni punto ha la sua
+prova (test motore o sonda sui sorgenti, prova dal vivo con la pagina
+temporanea e il browser) e la scheda aggiornata. Il motore ha 513 test verdi
+(erano 507), la sonda `scenecheck.js` 216 verifiche, la sonda `uicheck.js` 7
+controlli (0 mancanti) e l'e2e live è 12/12.
+
+| Punto | Fatto principale | Verifica |
+| --- | --- | --- |
+| 1 — uscita | si esce solo a salvataggio riuscito, avviso `beforeunload` | PUT 500 → si resta con «Retry save»; PUT 200 → esce |
+| 2 — pulsante Save | «Saved ✓» solo senza modifiche pendenti (`editSeq`/`cleanSeq`) | strada posata → «💾 Save»; salva → «Saved ✓» |
+| 3 — Esc | chiude Query, collegamento, zoom snapshot e finestre delle regioni (`useEscape`) | Esc su 8 finestre; campo di testo escluso |
+| 4 — Spazio e fuoco | pulsanti attivabili da tastiera, canvas focalizzabile | Budget con Spazio; click sulla mappa → canvas; Spazio centra |
+| 5 — coordinate | testo `#e6edff` su `bg-slate-950/80` | contrasto 10:1 (neve) – 17,4:1 (nero) |
+| 6 — mini-mappa | `nextMiniLayer`: Normal map spegne la sovrapposizione | pixel minimappa: torna identica alla normale |
+| 7 — tutorial | `finishTutorial`/`skipTutorial`/`restartTutorial` | Skip → done; ricarica senza tour; Start → passo 1 |
+| 8 — testi | `? or / · < or >`, preferenza e dialoghi (`dialogText.ts`, `helpControls.ts`) | 2 test motore + Help/Preferenze/casinò dal vivo |
+| 9 — accessibilità | 21 finestre `role="dialog"`, chiusure, canvas, schede | `uicheck.js` 7/7 + DOM dal vivo |
+| 10 — Exchange | `clampExchangePage`: pagina oltre l'ultima torna indietro | Delete in pagina 2 → pagina 1, «1 / 1» |
+| 11 — numeri | `toolDetails` e Structures leggono `BALANCE` | numeri del bilancio nei pannelli |
+
+Il disegno non cambia: le misure restano quelle del punto 7 della grafica
+avanzata (`drawScene` 1,40 ms, `drawAnimations` 1,40 ms, 21,45M px in cache,
+216 verifiche `scenecheck.js`, e2e 12/12).
