@@ -259,6 +259,14 @@ pp. 63-65; View Data pp. 65-67.
   minimappa (`right-[9.5rem]`); il ticker è centrato nello spazio libero a
   sinistra del pannello (`right-[23.75rem]`); l'etichetta «Simulation Paused»
   è una pillola sopra il ticker (`bottom-[5.25rem]`).
+- Salvataggio e uscita: il salvataggio automatico gira ogni 15 s e quando la
+  scheda diventa nascosta (`visibilitychange`); «← Region» ed «Exit» escono
+  solo se il salvataggio riesce (altrimenti si resta in città con l'avviso e
+  il pulsante «Retry save»); un salvataggio già in corso si aspetta con la
+  stessa promessa (`savingPromiseRef`); le modifiche arrivate durante il
+  salvataggio restano segnate da salvare (`dirtyRef` torna vero in caso di
+  errore) e la simulazione si ferma mentre si esce; con modifiche non
+  salvate `beforeunload` chiede conferma al browser.
 - Ticker: priorità emergenza 4 (disastro attivo o dialogo `disaster_*`,
   blackout, rifiuti > 70, inquinamento acqua > 65, sciopero dei trasporti,
   incendi accesi con posizione, sciopero di polizia o pompieri), stato 3
@@ -278,6 +286,10 @@ pp. 63-65; View Data pp. 65-67.
 - Città senza zone: RCI ferro, overlay vuoti, minimappa senza attività.
 - Pack di lotti rettangolari: griglia 64×64 schiacciata in larghezza o altezza.
 - Finestra stretta: palette in colonna, pannelli sovrapposti al canvas.
+- Salvataggio: PUT in errore o rete giù → l'uscita resta in città con
+  l'avviso e «Retry save» e le modifiche restano da salvare; chiudere o
+  ricaricare la scheda con modifiche pendenti chiede conferma
+  (`beforeunload`), dopo un salvataggio riuscito senza modifiche nuove no.
 - Con `disasters: false`: nessuna notizia di disastro casuale, il ticker mostra
   solo stato e calendario.
 - Snapshot offline o senza DB: l'album resta in `localStorage` e lo mostra;
@@ -372,3 +384,8 @@ blocchi, lista attiva e sostituzione restano nel salvataggio».
 In WP-09: finestra Neighbors, Meet e Rewards & opportunities, Impact Analysis
 e Dismiss nel dialogo, voce breve dell'advisor nel ticker (test motore
 dedicati, vedi `neighbors.md`).
+La verifica dal vivo (pagina temporanea con `CityGame` e un finto server)
+copre la UI: uscita con salvataggio fallito (si resta con l'avviso e «Retry
+save», poi si esce quando la PUT torna a 200) e `beforeunload` con modifiche
+non salvate (annullato con modifiche pendenti o dopo un errore, non dopo un
+salvataggio riuscito).

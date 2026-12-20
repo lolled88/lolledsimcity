@@ -982,7 +982,9 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     tiles: { row: number; col: number }[];
     pending?: boolean;
   } | null>(null);
-  const savingRef = useRef(false);
+  // salvataggio in corso (promessa condivisa) e uscita in corso dalla città
+  const savingPromiseRef = useRef<Promise<boolean> | null>(null);
+  const leavingRef = useRef(false);
   const dirtyRef = useRef(false);
   const neighborFlowsRef = useRef<CityFlows[]>([]);
   const neighborExportRef = useRef<NeighborFlow[]>([]);
@@ -1124,7 +1126,7 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     const ms = runSpeed === 1 ? 1100 : runSpeed === 2 ? 450 : 180;
     const id = setInterval(() => {
       const c = cityRef.current;
-      if (!c) return;
+      if (!c || leavingRef.current) return;
       c.simulate(neighborFlowsRef.current, neighborExportRef.current);
       // punto 1 gameplay: il tesoro riceve per intero il bilancio giornaliero
       c.settleDay();
@@ -1178,44 +1180,57 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
   };
 
   // --------------------------------------------------------------- salvataggio
-  const save = useCallback(async (): Promise<boolean> => {
+  const save = useCallback((): Promise<boolean> => {
     const c = cityRef.current;
-    if (!c) return false;
-    for (let i = 0; i < 60 && savingRef.current; i++) await new Promise((r) => setTimeout(r, 100));
-    if (savingRef.current) return false;
-    savingRef.current = true;
-    setSaveState('saving');
-    try {
-      const bytes = await encodeCitySave(c);
-      const res = await fetch(`/api/cities/${cityId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: bytesToBase64(bytes), state: stateOf(c) }),
-      });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(j.error ?? 'Save failed.');
-      }
+    if (!c) return Promise.resolve(false);
+    // un salvataggio già in corso: si aspetta quello e se ne riceve l'esito
+    if (savingPromiseRef.current) return savingPromiseRef.current;
+    const run = (async (): Promise<boolean> => {
+      setSaveState('saving');
+      // le modifiche arrivate durante il salvataggio restano segnate da salvare
       dirtyRef.current = false;
-      setSaveState('saved');
-      return true;
-    } catch (e) {
-      setSaveState('error');
-      showNotice(e instanceof Error ? e.message : 'Save failed.');
-      return false;
-    } finally {
-      savingRef.current = false;
-    }
+      try {
+        const bytes = await encodeCitySave(c);
+        const res = await fetch(`/api/cities/${cityId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: bytesToBase64(bytes), state: stateOf(c) }),
+        });
+        if (!res.ok) {
+          const j = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(j.error ?? 'Save failed.');
+        }
+        setSaveState('saved');
+        return true;
+      } catch (e) {
+        dirtyRef.current = true;
+        setSaveState('error');
+        showNotice(e instanceof Error ? e.message : 'Save failed.');
+        return false;
+      } finally {
+        savingPromiseRef.current = null;
+      }
+    })();
+    savingPromiseRef.current = run;
+    return run;
   }, [cityId, showNotice]);
 
   useEffect(() => {
     if (!city) return;
     const id = setInterval(() => { if (dirtyRef.current) void save(); }, 15000);
     const onHide = () => { if (document.visibilityState === 'hidden' && dirtyRef.current) void save(); };
+    // chiusura o ricarica della scheda con modifiche non salvate: avvisa il browser
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
     document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [city, save]);
   // ------------------------------------------------- album degli snapshot (cap. 63-65)
@@ -1631,15 +1646,23 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
     showNotice(`Scenario imported and started: ${d.name ?? 'Shared scenario'}.`);
   }, [shareCode, showNotice]);
 
-  const leave = useCallback(async () => {
-    await save();
-    onExit();
-  }, [save, onExit]);
+  // uscita sicura: si esce solo se il salvataggio riesce (altrimenti si resta
+  // in città con l'avviso e «Retry save»); le modifiche arrivate mentre si
+  // salvava si salvano prima di uscire, con la simulazione ferma
+  const leaveTo = useCallback(async (then: () => void) => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    let ok = await save();
+    for (let k = 0; k < 2 && ok && dirtyRef.current; k++) ok = await save();
+    if (!ok) {
+      leavingRef.current = false;
+      return;
+    }
+    then();
+  }, [save]);
+  const leave = useCallback(() => leaveTo(onExit), [leaveTo, onExit]);
 
-  const leaveAndLogout = useCallback(async () => {
-    await save();
-    onLogout();
-  }, [save, onLogout]);
+  const leaveAndLogout = useCallback(() => leaveTo(onLogout), [leaveTo, onLogout]);
 
   // griglia dati in cache: si ricalcola solo quando la città cambia
   const gridData = useMemo(() => {

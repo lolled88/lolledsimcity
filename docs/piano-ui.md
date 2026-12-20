@@ -114,27 +114,31 @@ confermerà e la scheda che lo documenta.
 
 ## Punti del piano (in ordine)
 
-### 1. Uscita dalla città: si esce solo a salvataggio riuscito — ⬜
+### 1. Uscita dalla città: si esce solo a salvataggio riuscito — ✅ Fatto
 
 - **Errore**: uscita anche con `save()` falso; nessun avviso alla chiusura
   della scheda (problema 1).
-- **Correzione**: `leave` e `leaveAndLogout` aspettano `save()` e chiamano
-  `onExit`/`onLogout` solo se il risultato è `true`; se è `false` si resta in
-  città con l'avviso già mostrato e il pulsante «Retry save». `save()` mette
-  in comune la promessa in corso (`savingPromiseRef`): chi chiama mentre un
-  salvataggio è in corso aspetta quella e ne riceve l'esito, invece di
-  tornare `false` dopo 6 s (1184-1185). In più un listener `beforeunload`
-  registrato finché ci sono modifiche (`dirtyRef.current`) chiama
-  `e.preventDefault()` e imposta `returnValue`.
-- **Verifica**: prova dal vivo con la pagina temporanea (`ui-preview` con
-  `CityGame` e un finto server, poi tolta): la PUT risponde 500 → click su
-  «← Region»: si resta in città, avviso con l'errore e pulsante «Retry
-  save»; rimessa la PUT a 200 → «← Region» esce e il salvataggio arriva.
-  Con modifiche non salvate un `beforeunload` annullabile viene annullato,
-  dopo un salvataggio riuscito no. `run_app` senza errori.
-- **Test**: prova dal vivo (componente React); e2e live 12/12 invariato.
+- **Correzione**: `leave` e `leaveAndLogout` passano per `leaveTo(then)`, che
+  aspetta `save()` e chiama `onExit`/`onLogout` solo se il risultato è `true`
+  (altrimenti si resta in città con l'avviso e «Retry save»);
+  `savingPromiseRef` condivide il salvataggio in corso (chi chiama aspetta la
+  stessa promessa e ne riceve l'esito, niente più attesa di 6 s con `false`);
+  `save()` azzera `dirtyRef` all'inizio e lo rimette a vero in caso di errore,
+  così le modifiche arrivate durante il salvataggio restano da salvare; la
+  simulazione si ferma all'uscita (`leavingRef`) e si risalva se resta
+  `dirty`; un listener `beforeunload` chiama `preventDefault` e imposta
+  `returnValue` quando ci sono modifiche non salvate.
+- **Verifica**: prova dal vivo (pagina temporanea `ui-preview` con `CityGame`
+  e un finto server, poi tolta): con la PUT a 500 e una modifica (Sell nel
+  Budget) «← Region» resta in città, mostra «Save failed (fake server)» e il
+  pulsante diventa «Retry save»; rimessa la PUT a 200 «← Region» salva ed esce
+  («EXITED to region»). `beforeunload` annullabile: non annullato dopo un
+  salvataggio riuscito, annullato con una modifica pendente e dopo un
+  salvataggio fallito.
+- **Test**: prova dal vivo (componente React); 507 test motore invariati; e2e
+  live 12/12.
 - **Schede**: `ui.md` (regola dell'uscita e del salvataggio automatico, casi
-  limite).
+  limite, verifica dal vivo), `sc3000-analysis.md` (revisione 53).
 
 ### 2. Pulsante Save: torna «💾 Save» con modifiche non salvate — ⬜
 
@@ -328,7 +332,7 @@ nessuna regressione di disegno).
 
 ## Ordine
 
-1. Uscita dalla città: si esce solo a salvataggio riuscito.
+1. Uscita dalla città: si esce solo a salvataggio riuscito — ✅ Fatto
 2. Pulsante Save: torna «💾 Save» con modifiche non salvate.
 3. Esc chiude ogni finestra, anche nelle regioni.
 4. Spazio e fuoco: si attivano i pulsanti e la mappa prende il fuoco.
