@@ -41,7 +41,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | --- | --- | --- |
 | Lotti della regione | `regionLots` sui 4 terreni predefiniti: 1.830–1.919 lotti, misure 1×1 … 4×1, area ≤ 6 settori, coprono tutto il 64×64; città su lotto 2×2 (512×512) e 1×2 (256×512): fondazione, 60 giorni, salvataggio e caricamento | ✅ dopo il punto 1 l'isola rende edificabili i lotti tutti d'acqua (6.196 tile sull'esempio di Archipelago) |
 | Strade e accesso | griglia 6×6 (612 opere, 576 tratti distinti): 5.760 § (10 § a tratto da `ROAD_INFO.road.cost`), accesso alle zone entro 3 tile | ✅ ok |
-| Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ⚠️ la densità media resta ferma con la centrale a carbone (punto 3) |
+| Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ✅ dopo il punto 3 la densità media cresce con la centrale a carbone (valore 0,404; livello 3, 1.320 abitanti) |
 | Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ⚠️ il blackout non pesa su crescita e approvazione (punto 7); cache dei conteggi non svuotata (punto 10) |
 | Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ⚠️ la capacità non limita l'erogazione (punto 8) |
 | Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
@@ -305,32 +305,37 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   `scenario-script.md` (Charming City 70), `README.md` (`starterTowns.ts`),
   `sc3000-analysis.md` (revisione 66).
 
-### 3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
+### 3. Densità media: la centrale a carbone non spegne più il quartiere — ✅
 
 - **Errore**: la penalità locale della centrale a carbone manda il valore
   del quartiere a 0,322, sotto la soglia 0,40 della densità media
-  (problema 3).
+  (problema 3); anche la densità alta con l'eolico resta a 0,458 < 0,50 senza
+  parchi.
 - **Correzione**: in `updateLocalValue` (`src/game/city.ts` righe 1541 e
   1548) la penalità degli edifici inquinanti diventa `-0,16 × inquinamento`
   (la centrale a carbone toglie 0,12 invece di 0,24) e il raggio locale si
   ferma a 6 blocchi (`Math.min(6, ceil(raggio / 8))`): la penalità resta
   locale attorno all'impianto e il valore del quartiere delle zone vicine
-  arriva a 0,408 senza parchi, sopra 0,40; la densità alta resta sopra
-  0,50 solo con parchi o servizi, come vuole la scheda; la soglia e la
-  miscela con il valore globale restano quelle di prima.
+  arriva a 0,40 senza parchi; la densità alta resta sopra 0,50 solo con
+  parchi o servizi, come vuole la scheda; la soglia e la miscela con il
+  valore globale restano quelle di prima.
 - **Verifica**: sonda dopo la correzione — carbone e densità media senza
-  parchi: `valueAt` 1,000 dopo 120 giorni, livello 3, 125 tile cresciuti,
-  popolazione 6.820, posti 5.985; carbone e densità alta senza parchi:
+  parchi: valore 0,404 al giorno 1 e 0,914 dopo 60 giorni, livello 3,
+  popolazione 1.320 (sonda grande con R e C: 6.820 abitanti, 5.985 posti,
+  `valueAt` 1,000 dopo 120 giorni); carbone e densità alta senza parchi:
   `valueAt` 0,408 < 0,50, crescita 0; con 2 parchi: livello 4, popolazione
-  5.280; eolico e densità alta con parchi: livello 4, popolazione 14.880. Il
-  caso motore esistente «densità: le zone ad alta densità crescono solo
-  dove il valore del quartiere è alto (parco)» resta verde (senza parco la
-  torre dà 0,46 < 0,50).
-- **Test**: casi motore «densità: con la centrale a carbone le zone a
-  densità media crescono (valore 0,41)» e «densità: la centrale a carbone
-  non toglie più di 6 blocchi di valore (penalità locale 0,12)».
-- **Schede**: `planning.md` (riga della densità, numeri del valore locale,
-  casi limite), `utilities.md` (inquinamento delle centrali).
+  5.280; eolico e densità alta con parchi: livello 4, popolazione 14.880; la
+  penalità locale vicino al carbone è 0,074 in meno (≤ 0,12) e a 7 blocchi
+  (56 tile) è uguale a 8 blocchi (0,478). Il caso motore esistente
+  «densità: le zone ad alta densità crescono solo dove il valore del
+  quartiere è alto (parco)» resta verde (senza parco la torre dà 0,455 <
+  0,50).
+- **Test**: 523 test motore — nuovi «densità: con la centrale a carbone le
+  zone a densità media crescono (valore ≥ 0,40)» e «densità: la centrale a
+  carbone non toglie più di 6 blocchi di valore (penalità locale 0,12)».
+- **Schede**: `planning.md` (riga della densità, valore del quartiere,
+  casi limite, test), `utilities.md` (inquinamento delle centrali),
+  `sc3000-analysis.md` (revisione 67).
 
 ### 4. Ordinanze spente all'avvio — ⬜
 
@@ -563,7 +568,7 @@ salvataggio).
 
 1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ✅
 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ✅
-3. Densità media: la centrale a carbone non spegne più il quartiere — ⬜
+3. Densità media: la centrale a carbone non spegne più il quartiere — ✅
 4. Ordinanze spente all'avvio — ⬜
 5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
 6. Welfare & Pensions e University Budget al posto giusto — ⬜

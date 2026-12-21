@@ -52,6 +52,7 @@ Development pp. 174-195; Land Value pp. 197-213.
 | Costo zona | 10 § per tile |
 | Zone speciali | discarica 25 §/tile (min 2×2), aeroporto 200 §/tile (min 5×3, 1915), porto 140 §/tile (min 6×2, costa e bordo mappa); manutenzione 2 / 12 / 10 §/tile al mese |
 | Densità | media solo con valore del quartiere ≥ 0,40, alta solo ≥ 0,50 |
+| Valore del quartiere (`valueAt`, blocchi 8×8) | base 0,30 + parchi 0,24 (grandi 0,24; piccoli 0,16) + piazze 0,24 + giochi/zoo/marina/college 0,18 + monumenti 0,32 + servizi civici 0,07 − carcere 0,42 − centrali e reti 0,05 − **edifici inquinanti 0,16 × inquinamento (raggio max 6 blocchi: la centrale a carbone toglie 0,12)** + livelli delle zone (0,022 per livello, industria −0,014) − NIMBY; miscela `v × 0,72 + valore del terreno × 0,38` |
 | Capacità R per livello | 0, 18, 42, 110, 240 |
 | Capacità C per livello | 0, 12, 34, 95, 210 |
 | Capacità I per livello | 0, 26, 85, 210 |
@@ -85,6 +86,11 @@ posto di `max(80, lavoro × 0,6)`.
   solo con densità 2; bassa e media si fermano un livello prima (R/C 2 e 3;
   I 2 e 2) e la guardia di crescita non supera mai `zoneLevelCap`.
 - Valore del terreno, aura, clean, approvazione: sempre tra 0 e 1, poi ×100.
+- Centrale a carbone (edifici inquinanti): la penalità locale del valore del
+  quartiere è 0,16 × inquinamento e si ferma a 6 blocchi (48 tile); toglie al
+  massimo 0,12 (0,074 dopo la miscela) e il valore del quartiere vicino resta
+  sopra 0,40 (densità media), mentre la densità alta resta sopra 0,50 solo con
+  parchi o servizi (senza parchi `valueAt` 0,408 e crescita 0).
 - Lotti già disegnati dalla regione: la misura del lotto non si sceglie.
   Un lotto senza tile edificabili (tutta acqua, roccia o neve) riceve l'isola
   tonda del passo Terrain (`hasBuildableTile` falso → `generateCityTerrain`):
@@ -113,7 +119,10 @@ accanto, inventato nel 1915; da acceso dà 500 posti e più domanda C», «porto
 zona: minimo 6×2, strada e linea di costa; da acceso dà più domanda
 industriale», «densità: le zone ad alta densità crescono solo dove il valore del
 quartiere è alto (parco)» (con il controllo che nessuna zona superi
-`zoneLevelCap`), «zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)» e
+`zoneLevelCap`), «densità: con la centrale a carbone le zone a densità media
+crescono (valore ≥ 0,40)» e «densità: la centrale a carbone non toglie più di
+6 blocchi di valore (penalità locale 0,12)» (valore vicino 0,40 e lontano 0,48,
+differenza 0,074 ≤ 0,12), «zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)» e
 «settore industriale: la densità alta arriva al livello 3 (impianto, capacità
 210)», «NIMBY e regali: il carcere abbassa il valore del
 terreno…», «de-zone: toglie la zona senza toccare strada e tubo», «salvataggio:

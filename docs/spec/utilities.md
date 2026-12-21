@@ -67,6 +67,11 @@ Disasters pp. 386-407 (meltdown).
 - Costo in bolletta: energia 0,04 §/giorno per unità di capacità, acqua 0,12.
 - Regolamenti: Energia (knob 22) −30% inquinamento centrali; Rifiuti (knob 18)
   smaltimento; Imposte Verdi (knob 28) e Ambiente (knob 23) pulizia/aura.
+- Inquinamento delle centrali nel valore del quartiere: la penalità locale
+  degli edifici inquinanti (inclusa la centrale a carbone, 0,75) è 0,16 ×
+  inquinamento e si ferma a 6 blocchi (48 tile); la centrale toglie 0,12 e
+  non spegne il valore del quartiere delle zone a densità media (0,40),
+  mentre la densità alta resta sopra 0,50 solo con parchi o servizi.
 - Acqua nel piazzamento: porto e pompa entro 2 tile da acqua;
   **dissalatore** entro 2 tile da **mare** (`isSeaWater`), **pompa** entro 2
   tile da **acqua dolce** (fiumi, laghi, stagni); il resto degli edifici non
@@ -120,7 +125,9 @@ stoccaggio, decomposizione e blocco della ruspa», «centrali: l'usura abbassa l
 produzione e il sovraccarico porta al blackout», «centrali: dopo 120 giorni di
 sovraccarico esplode una centrale», «invenzioni: trattamento 1935, dissalazione
 1960, termovalorizzatore 2000, microonde 2020», «salvataggio: prestiti,
-discarica e sovraccarico restano dopo il reload». In `scenecheck.js`:
+discarica e sovraccarico restano dopo il reload» e «densità: con la centrale a
+carbone le zone a densità media crescono (valore ≥ 0,40)» (penalità locale
+0,16 × inquinamento entro 6 blocchi). In `scenecheck.js`:
 «impianti WP-04» (4 sprite), «discarica: l'edificio con i rifiuti è disegnato
 nella scena», «vista sotterranea: le linee elettriche hanno l'alone dorato di 5
 tile».

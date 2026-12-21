@@ -1545,7 +1545,9 @@ export class City {
       else if (b.key === 'playground' || b.key === 'zoo' || b.key === 'marina' || b.key === 'college') add(br, bc, rad, 0.18);
       else if (b.key === 'jail') add(br, bc, rad, -0.42);
       else if (b.bt.landmark) add(br, bc, rad + 1, 0.32);
-      else if (b.bt.pollution > 0.25) add(br, bc, rad, -0.32 * b.bt.pollution);
+      // la penalità locale degli edifici inquinanti si ferma a 6 blocchi (0,16 × inquinamento):
+      // la centrale a carbone toglie 0,12 e non spegne le zone a densità media
+      else if (b.bt.pollution > 0.25) add(br, bc, Math.min(6, rad), -0.16 * b.bt.pollution);
       else if (b.bt.category === 'civic') add(br, bc, rad, 0.07);
       else if (b.bt.category === 'power' || b.bt.category === 'utility') add(br, bc, rad, -0.05);
     }

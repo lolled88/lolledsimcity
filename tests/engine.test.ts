@@ -3739,6 +3739,35 @@ async function main() {
       dz.zoneTiles.every((i) => dz.levelOf(i) <= zoneLevelCap('r', dz.densityOf(i))),
       [lvlBefore, lvlAfter, lowLvl, dzMax, lzMax, dz.stats.powered, dz.stats.watered, parkRes]);
 
+    // punto 3 gameplay (quarta tornata): la centrale a carbone non spegne la densità media
+    {
+      const mz = new City('regione-test', 24, 20);
+      mz.funds = 800000;
+      const MA = findBuildable(mz, 26, 26);
+      const BR = Math.ceil(MA.r / 8) * 8, BC = Math.ceil(MA.c / 8) * 8;
+      const mops: Op[] = [{ type: 'build', key: 'coal', row: BR, col: BC }];
+      for (let x = BC; x <= BC + 5; x++) mops.push({ type: 'road', row: BR + 10, col: x });
+      for (let r = BR + 8; r <= BR + 9; r++) for (let x = BC; x <= BC + 5; x++) mops.push({ type: 'zone', zone: 'r', density: 1, row: r, col: x });
+      mops.push({ type: 'build', key: 'water', row: BR + 8, col: BC + 7 });
+      for (let x = BC; x <= BC + 6; x++) mops.push({ type: 'pipe', row: BR + 8, col: x });
+      const mres = mz.apply(mops);
+      mz.simulate([], []);
+      const near = mz.valueAt(BR + 8, BC);
+      const far7 = mz.valueAt(BR + 56, BC);
+      const far8 = mz.valueAt(BR + 64, BC);
+      for (let d = 0; d < 60; d++) mz.simulate([], []);
+      const mLv = Math.max(...mz.zoneTiles.map((i) => mz.levelOf(i)), 0);
+      check('densità: con la centrale a carbone le zone a densità media crescono (valore ≥ 0,40)',
+        mres.changed && mz.stats.powered === 100 && mz.stats.watered === 100 &&
+        near >= 0.4 && near < 0.45 && mz.zoneTiles.length === 12 &&
+        mLv >= 1 && mLv <= zoneLevelCap('r', 1) && mz.stats.population > 0 &&
+        mz.zoneTiles.every((i) => mz.levelOf(i) <= zoneLevelCap('r', 1)),
+        [mres, near, mLv, mz.stats.population, mz.stats.powered, mz.stats.watered]);
+      check('densità: la centrale a carbone non toglie più di 6 blocchi di valore (penalità locale 0,12)',
+        far7 - near > 0.05 && far7 - near <= 0.12 && far7 === far8,
+        [near, far7, far8, far7 - near]);
+    }
+
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
     const iz = new City('regione-test', 24, 17);
     iz.funds = 800000;
