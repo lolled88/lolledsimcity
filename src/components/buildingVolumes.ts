@@ -238,7 +238,7 @@ function paintMaterial(
 /** Finestra con vano: rientro in ombra, vetro (giorno o luce accesa), tenda o stanza, montante e davanzale. */
 function paintWindow(
   g: G, p: P, ux: number, uy: number, h: number, col: RGB, side: 0 | 1,
-  tc: number, vc: number, wt: number, wv: number, lit: RGB | null, seed: number, age = 1,
+  tc: number, vc: number, wt: number, wv: number, lit: RGB | null, seed: number, age = 1, spillA = 0.22,
 ) {
   const t0 = tc - wt / 2, t1 = tc + wt / 2, v0 = vc - wv / 2, v1 = vc + wv / 2;
   const hs = hash2i(Math.round(tc * 97) + seed, Math.round(vc * 53), 821);
@@ -314,7 +314,7 @@ function paintWindow(
   if (lit) {
     const s0 = fp(p, ux, uy, h, t0, v1), s1 = fp(p, ux, uy, h, t0, Math.min(1, v1 + wv * 1.2));
     const sp = g.createLinearGradient(s0[0], s0[1], s1[0], s1[1]);
-    sp.addColorStop(0, rgb(lit, 0.22));
+    sp.addColorStop(0, rgb(lit, spillA));
     sp.addColorStop(1, rgb(lit, 0));
     fillQ(g, faceQuad(p, ux, uy, h, t0, v1, t1, Math.min(1, v1 + wv * 1.2)), sp);
   }
@@ -381,10 +381,13 @@ function paintFacade(
       const tc = padT + (c + 0.5) * dt, vc = padV + (f + 0.5) * dv;
       const wx = hash2i(c + f * 7 + seed, seed + side * 13, 827);
       let lit: RGB | null = null;
-      if (floorLit && wx < NIGHT.roomLit) {
+      // le finestre del piano terra sono più luminose di quelle alte
+      const ground = f === 0;
+      const roomChance = ground ? Math.min(1, NIGHT.roomLit + 0.16) : NIGHT.roomLit;
+      if (floorLit && wx < roomChance) {
         lit = wx < 0.16 ? LIT_DIM : wx < 0.28 ? LIT_COOL : fac.lit;
       }
-      paintWindow(g, p, ux, uy, h, col, side, tc, vc, dt * 0.56, dv * 0.54, lit, seed + f * 5 + c, age);
+      paintWindow(g, p, ux, uy, h, col, side, tc, vc, dt * 0.56, dv * 0.54, lit, seed + f * 5 + c, age, ground ? 0.3 : 0.22);
     }
   }
 }
@@ -492,6 +495,14 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
       const chZ = bg.zt + Math.round(riseH * 0.5);
       miniBox(g, cxh, cyh, chW, chW, chZ, 6 + (seed % 2) * 2, mixC(b.color, [128, 100, 88], 0.5));
       miniBox(g, cxh, cyh, chW * 1.3, chW * 1.3, chZ + 6 + (seed % 2) * 2, 1.6, [72, 68, 66]);
+      if (night) {
+        // faro rosso acceso sul comignolo con alone
+        const cp = iso(cxh, cyh, chZ + 8 + (seed % 2) * 2);
+        g.fillStyle = rgb([230, 70, 60], 0.3);
+        g.beginPath(); g.arc(cp[0], cp[1], 4, 0, Math.PI * 2); g.fill();
+        g.fillStyle = rgb([230, 70, 60]);
+        g.beginPath(); g.arc(cp[0], cp[1], 1.6, 0, Math.PI * 2); g.fill();
+      }
       if (seed % 3 === 0) miniBox(g, cxh + chW * 0.8, cyh + chW * 0.6, chW * 0.7, chW * 0.7, chZ, 5, mixC(b.color, [128, 100, 88], 0.5));
     }
     // patina verde su rame e ardesia negli stili vecchi (tetto caldo-rossastro)
@@ -659,6 +670,14 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     const vx = b.x + bg.w * 0.02, vy = b.y + bg.d * 0.3;
     miniBox(g, ux, uy, bg.w * 0.2, bg.d * 0.2, bg.zt, 6, mixC([176, 182, 188], base, 0.35));
     miniBox(g, vx, vy, bg.w * 0.11, bg.d * 0.11, bg.zt, 3.6, mixC([150, 156, 164], base, 0.35));
+    if (night) {
+      // luce di servizio accesa sul tetto: alone e punto caldo
+      const lp = iso(ux, uy, bg.zt + 6);
+      g.fillStyle = rgb([255, 226, 150], 0.24);
+      g.beginPath(); g.arc(lp[0], lp[1], 5.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = rgb([255, 236, 170]);
+      g.beginPath(); g.arc(lp[0], lp[1], 1.6, 0, Math.PI * 2); g.fill();
+    }
     g.strokeStyle = rgb([120, 126, 134], 0.85);
     g.lineWidth = 1.2;
     line(g, iso(ux, uy, bg.zt + 3), iso(vx, vy, bg.zt + 2.6));
@@ -678,6 +697,12 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
       g.beginPath();
       g.arc(cx + ha * 0.5, cy - hb * 0.1 - 16, 1.7, 0, Math.PI * 2);
       g.fill();
+      if (night) {
+        g.fillStyle = rgb([220, 70, 60], 0.28);
+        g.beginPath();
+        g.arc(cx + ha * 0.5, cy - hb * 0.1 - 16, 4.2, 0, Math.PI * 2);
+        g.fill();
+      }
     }
   }
   // muschio sui tetti esposti degli stili vecchi: macchie al bordo di nord-ovest

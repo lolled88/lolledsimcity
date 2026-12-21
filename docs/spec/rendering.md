@@ -1310,3 +1310,26 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   vialetto, stalli e auto nel parcheggio», «suolo: ombra di contatto sotto il
   piede, platea di pietra per gli stili storici, siepe e aiuola» (248
   verifiche).
+
+## Notte e atmosfera (piano grafica edifici 2, step 7)
+
+- **Piano terra**: le finestre del piano terra sono più luminose (stanze accese
+  0,88 invece di 0,72) e l'alone sul muro sotto è più forte (0,30 invece di
+  0,22); accensione per piano, per stanza, silhouette e tre temperature per
+  epoca erano già dallo step 3 (vetrini chiari per Glass, Technological, Smart
+  e Future; caldi per gli altri).
+- **Insegne e suolo**: di notte insegna accesa con alone sopra la porta (due
+  rettangoli, 0,88 e 0,22) e tre aloni `rgba(lit,0.16)` sul marciapiede sotto
+  le finestre del piano terra.
+- **Tetti**: luce di servizio accesa sugli impianti del tetto piano
+  (`rgba(255,226,150,0.24)` e punto `rgb(255,236,170)`), faro rosso con alone
+  `rgba(230,70,60,0.3)` sui comignoli delle falde e alone
+  `rgba(220,70,60,0.28)` sull'antenna.
+- **Transizione**: lo sprite notturno resta `:n` con la stessa geometria e
+  misura del giorno; la velatura notturna (`NIGHT`) non cambia.
+- **Misure**: colori distinti 100,0 per sprite (112.220 in tutto), chiamate
+  1.567 per sprite (1.758.030), pixel 212.358 medi (invariati), bake 0,21 ms
+  per sprite.
+- **Test**: `scenecheck.js` — «notte: insegna accesa con alone e luce sul
+  marciapiede sotto il piano terra», «notte: luce di servizio accesa sul tetto,
+  faro rosso sul comignolo e alone dell'antenna» (250 verifiche).

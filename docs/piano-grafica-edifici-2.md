@@ -8,7 +8,8 @@ stipiti, vetri sporchi, vetrata con riflesso del cielo, notte per piano e per
 stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature), step 5 ✅
 (tetti: copertina, ghiaia, impianti, tegole per pezzo, abbaino, comignolo,
 corona a gradoni e faro), step 6 ✅ (piano del piede: platea, cordolo,
-vialetto, parcheggio, siepe e aiuola); step 7–9 da fare.
+vialetto, parcheggio, siepe e aiuola); step 7 ✅ (notte: luci di servizio, insegne, piano terra più luminoso,
+fari rossi, alone sul marciapiede); step 8–9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -323,7 +324,7 @@ prospettiva 2:1 con luce vera.
   i tetti.
 - **Esito** (fatto): `eraPad` in `sprites.ts` — platea in lastricato di pietra per gli stili storici (mattone, pietra) o asfalto per i moderni, giunti a lastre, ombra di contatto, cordolo in luce (1,2) a sinistra e in ombra (0,7) a destra, vialetto dalla porta sulla faccia in vista (+x) al bordo, parcheggio con quattro stalli e auto ferma per i servizi (`ERA_PARKING`), siepe su un lato di dietro (secondo lo stile) e aiuola per gli altri; niente siepe su fermata, raccordo e metrò. L'ingresso resta sulla faccia in basso a destra, la disposizione del suolo cambia con lo stile. Misure: colori distinti 99,5 per sprite (111.588 in tutto), chiamate 1.565 per sprite (1.755.644), pixel invariati, bake 0,21 ms per sprite; `scenecheck.js` 248 verifiche (2 nuove sul suolo), 571 test motore.
 
-## Step 7 — Notte e atmosfera
+## Step 7 — Notte e atmosfera ✅
 
 - **Luci**: accensione per piano (step 3), silhouette nelle stanze,
   temperature per epoca (calda fioca per gli stili storici, LED fredde per
@@ -337,6 +338,7 @@ prospettiva 2:1 con luce vera.
 - Verifica: «notte: accensione per piano con silhouette», «notte: alone su
   muro e marciapiede», «notte: stessa misura del giorno»; screenshot
   notturno.
+- **Esito** (fatto): accensione per piano e per stanza con silhouette e tre temperature per epoca (vetrini chiari per Glass, Technological, Smart e Future; caldi per gli altri) c'erano dallo step 3; qui **finestre del piano terra più luminose** (stanze 0,72 → 0,88; alone 0,30 invece di 0,22), **insegna accesa con alone** sopra la porta (due rettangoli in luce, 0,88 e 0,22), **luce sul marciapiede** sotto le finestre del piano terra (tre aloni 0,16), **luce di servizio** accesa sugli impianti del tetto piano, **faro rosso** con alone sui comignoli delle falde e alone sull'antenna; la velatura notturna (`NIGHT`) non cambia e lo sprite notturno resta `:n` con la stessa misura del giorno. Misure: colori distinti 100,0 per sprite (112.220 in tutto), chiamate 1.567 (1.758.030), pixel invariati, bake 0,21 ms per sprite; `scenecheck.js` 250 verifiche (2 nuove: insegna e marciapiede; luce di servizio, comignolo e antenna), 571 test motore.
 
 ## Step 8 — Arte per famiglia (51 famiglie × 10 stili, sagome proprie)
 
@@ -383,7 +385,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 ✅ → 8 → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.

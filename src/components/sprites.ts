@@ -5192,6 +5192,25 @@ function eraBlock(g: G, ha: number, hb: number, h: number, wall: RGB, accent: RG
   // ingresso con pensilina e porta sulla faccia in ombra
   entrance(g, 0, -podH, ha * 0.62, hb * 0.62, bodyH, accent);
   door(g, 0, -podH, ha * 0.62, hb * 0.62, bodyH, accent);
+  if (night) {
+    // notte: insegna accesa con alone sopra la porta e luce sul marciapiede
+    // sotto le finestre del piano terra (due passate morbide, niente filtri)
+    const lit: RGB = e.night === 2 ? [210, 232, 255] : [255, 232, 160];
+    const bha = ha * 0.62, bhb = hb * 0.62;
+    const s0 = facePoint(1, 0, -podH, bha, bhb, bodyH, 0.4, 0.6), s1 = facePoint(1, 0, -podH, bha, bhb, bodyH, 0.6, 0.6);
+    g.fillStyle = css(lit, 0.22);
+    g.fillRect(s0[0] - 2, s0[1] - 5, (s1[0] - s0[0]) + 4, 9);
+    g.fillStyle = css(lit, 0.88);
+    g.fillRect(s0[0], s0[1] - 2, s1[0] - s0[0], 3);
+    g.fillStyle = css(lit, 0.16);
+    for (let k = 0; k < 3; k++) {
+      const t = 0.22 + k * 0.28;
+      const gp = facePoint(1, 0, 0, bha, bhb, 0, t, 0.92);
+      g.beginPath();
+      g.ellipse(gp[0], gp[1] + 2, Math.max(4, bha * 0.22), Math.max(2, bhb * 0.16), 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   if (topZ > zTop) {
     const ah = Math.max(0, Math.min(Math.max(8, 6 + e.floors), (rise > 0 ? rise + 22 : 60) - topZ));
     if (ah >= 6) { antenna(g, 0, -topZ, ah); topZ += ah; }
