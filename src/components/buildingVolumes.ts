@@ -353,7 +353,7 @@ export function volRoofRise(b: VolBox): number {
   if (kind === 'gableX' || kind === 'gableY' || kind === 'hip') return riseH;
   if (kind === 'spire') return Math.round(riseH * 2.4) + 2;
   const lantern = b.gear !== false ? Math.max(3, Math.round(riseH * 0.22)) : 0;
-  return Math.round(riseH * 1.25 * 0.92 + hb) + lantern;
+  return Math.round(hb + riseH * 1.25) + lantern;
 }
 
 /** Tetto del volume: piano con parapetto e accessori, a falde, a padiglione, a cupola, a guglia, verde o a denti di sega. Ritorna la salita sopra il corpo. */
@@ -406,23 +406,31 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     const topY = kind === 'dome' ? riseH * 1.25 : kind === 'spire' ? riseH * 1.9 : riseH;
     const apex: P = [cx, cy - topY];
     if (kind === 'dome') {
-      // cupola a spicchi: ellisse in luce con costole e lanterna in cima
-      const topH = Math.round(topY * 0.92 + hb);
+      // cupola a spicchi sul rombo del tetto: arco in luce (sinistra) e in ombra
+      // (destra) appoggiato alla metà davanti dell'ellisse di base, costole e
+      // lanterna in cima
+      const topH = Math.round(hb + topY);
       const gr = g.createLinearGradient(cx - ha, cy, cx + ha, cy);
       gr.addColorStop(0, rgb(shadeC(base, 1.16)));
       gr.addColorStop(0.55, rgb(shadeC(base, 0.94)));
       gr.addColorStop(1, rgb(shadeC(base, 0.7)));
       g.fillStyle = gr;
       g.beginPath();
-      g.ellipse(cx, cy - topY * 0.16, ha, hb + topY * 0.72, 0, Math.PI, 0);
+      g.ellipse(cx, cy, ha, hb + topY, 0, Math.PI, 2 * Math.PI);
+      g.ellipse(cx, cy, ha, hb, 0, 0, Math.PI);
       g.closePath();
       g.fill();
+      // fascia di base in ombra e costole che salgono alla lanterna
       g.strokeStyle = rgb(shadeC(base, 0.6), 0.45);
       g.lineWidth = 0.8;
-      for (let k = 0; k < 4; k++) {
-        const t = (k + 0.5) / 4;
-        line(g, [cx - ha + ha * 2 * t, cy - topY * 0.1], [cx, cy - topH]);
+      for (const a of [0.28, 0.5, 0.72]) {
+        line(g, [cx + Math.cos(a * Math.PI) * ha, cy + Math.sin(a * Math.PI) * hb], [cx, cy - topH]);
       }
+      g.lineWidth = 1.1;
+      g.strokeStyle = 'rgba(255, 245, 224, 0.3)';
+      g.beginPath();
+      g.ellipse(cx, cy, ha, hb, 0, 0.08 * Math.PI, 0.92 * Math.PI);
+      g.stroke();
       const lanH = b.gear !== false ? Math.max(3, Math.round(riseH * 0.22)) : 0;
       if (lanH > 0) {
         miniBox(g, b.x, b.y, Math.max(3, bg.w * 0.14), Math.max(3, bg.d * 0.14), bg.zt + topH - 2, lanH, shadeC(base, 1.12));
@@ -496,7 +504,7 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     for (let k = 0; k < n; k++) {
       const px = b.x + (hash2i(k + seed, seed + 13, 835) - 0.5) * bg.w * 0.4;
       const py = b.y + (hash2i(k + 5, seed + 17, 837) - 0.5) * bg.d * 0.4;
-      miniBox(g, px, py, bg.w * 0.12, bg.d * 0.12, bg.zt, 4 + (k % 2) * 2, k % 2 === 0 ? [176, 182, 188] : [150, 156, 164]);
+      miniBox(g, px, py, bg.w * 0.12, bg.d * 0.12, bg.zt, 4 + (k % 2) * 2, mixC(k % 2 === 0 ? [176, 182, 188] : [150, 156, 164], base, 0.35));
     }
     // serbatoio o antenna
     if (hash2i(seed, 19, 839) < 0.6) {

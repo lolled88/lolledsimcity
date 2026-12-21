@@ -54,7 +54,7 @@ nome, aspetto, costo, capacità, posti, raggio, inquinamento e anno propri:
   padiglione e alberi) e `dressSite` ora guarda la famiglia (`baseKeyOf`),
   così gli stili hanno il verde attorno al piede. `rise` = quello della
   famiglia × `heightMul` dell'epoca (20..170 px); ombra della sagoma e bake
-  comuni; misure in `docs/spec/rendering.md` (colori distinti 45,1 → 83,7 per
+  comuni; misure in `docs/spec/rendering.md` (colori distinti 45,1 → 83,8 per
   sprite, chiamate 1.255 → 1.291, pixel invariati).
 - **Palette** (`src/components/CityGame.tsx`): ogni famiglia mostra il tipo
   di base con il tasto rapido e, sotto, dieci pastiglie con l'anno dell'epoca

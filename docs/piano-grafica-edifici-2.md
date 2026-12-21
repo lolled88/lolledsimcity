@@ -137,8 +137,10 @@ prospettiva 2:1 con luce vera.
     notturna per piano (0,55) e per stanza; `paintRoof`: piano con parapetto,
     accessori, pannelli e lucernario, falde in x **o** y (colmo lungo x o y)
     con file di tegole a fasce di tono, colmo in luce, gronda in ombra e
-    timpano, padiglione, cupola a spicchi con costole e lanterna, guglia con
-    antenna e sfera, verde, denti di sega. **Occlusione**: ombra di contatto
+    timpano, padiglione, cupola a spicchi (arco appoggiato alla metà davanti
+    dell'ellisse di base, costole, fascia in luce e lanterna), guglia con antenna
+    e sfera, verde, denti di sega; i capannoni industriali portano il
+    padiglione anche nello stile Futuro. **Occlusione**: ombra di contatto
     alla base (0,16 sul 12%) quando il volume poggia su un volume più largo
     (podio, basamento) — non fra due volumi qualsiasi; le sporgenze (balconi,
     pensiline) non hanno ancora l'ombra propria sul muro sotto (step 3).
@@ -151,8 +153,8 @@ prospettiva 2:1 con luce vera.
     `eraPort`, `eraStop`; `dressSite` guarda `baseKeyOf` (verde anche per i
     510 stili). Restano i segni di famiglia (pale, antenna a disco, traliccio,
     cisterne, vasche, cumuli, ruota, stadio, gru, fermata).
-  - Misure (prima → dopo): colori distinti 45,1 → 83,7 per sprite (+86%;
-    bersaglio +50%), 50.576 → 93.954 in tutto; chiamate 1.255 → 1.291 per
+  - Misure (prima → dopo): colori distinti 45,1 → 83,8 per sprite (+86%;
+    bersaglio +50%), 50.576 → 94.038 in tutto; chiamate 1.255 → 1.291 per
     sprite (+3%; massimo 7.646 → 6.547), gradienti 28,1 → 21,4; pixel
     invariati (212.358 medi, 569.800 massimo); bake 0,17–0,19 ms per sprite e
     193–217 ms per tutti i 1.122 (≤ 1,5 ms e ≤ 220 ms). Screenshot e misure

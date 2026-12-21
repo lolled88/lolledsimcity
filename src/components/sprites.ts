@@ -5216,8 +5216,9 @@ function eraPark(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraSty
 function eraPlant(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string, rise: number) {
   const n = ha / HA;
   const h = Math.max(12, Math.min(rise - 20, 12 + e.floors * 3));
+  // il capannone non porta la cupola: sul tetto a padiglione (come prima)
   const shed = eraBody(n, n * 0.52, 0, h, wall, accent, e, e.id + 7, {
-    x: -n * 0.16, y: -n * 0.1, glass: e.glass, roofH: 8 + (e.id % 3) * 2,
+    x: -n * 0.16, y: -n * 0.1, glass: e.glass, roof: e.roof === 'dome' ? 'hip' : 'auto', roofH: 8 + (e.id % 3) * 2,
   });
   paintVolumes(g, [shed], { night: nightBake, shadow: false });
   const stacks = base === 'fusion' || base === 'fusion_plant' ? 1 : e.id <= 2 ? 1 : e.id <= 6 ? 2 : 3;

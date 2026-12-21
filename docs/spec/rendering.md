@@ -1134,8 +1134,10 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
 - **Tetti**: piano con membrana, parapetto in luce/ombra, accessori (unità,
   condotti, serbatoio o antenna), lucernario notturno e pannelli solari; falde
   in x o y con file di tegole a fasce di tono, colmo in luce, gronda in ombra e
-  timpano; padiglione, cupola a spicchi con costole e lanterna, guglia con
-  antenna e sfera, verde con macchie, denti di sega.
+  timpano; padiglione, cupola a spicchi (arco appoggiato alla metà davanti
+  dell'ellisse di base del tetto, costole, fascia in luce e lanterna), guglia
+  con antenna e sfera, verde con macchie, denti di sega. I capannoni industriali
+  (centrali, rifiuti) portano il tetto a padiglione anche nello stile Futuro.
 - **Occlusione e ombre**: ombra di contatto alla base (gradiente 0,16 sul 12%
   dell'altezza) quando il volume poggia su un volume più largo (podio,
   basamento); ombra portata della sagoma invariata (`paintWithCast`) e ombra
@@ -1152,7 +1154,7 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   hanno il verde attorno al piede.
 - **Misure** (banchi `sprite_quality.js` e `catalog_bench.js`, canvas finto,
   1.122 sprite del catalogo; prima → dopo): colori distinti per sprite 45,1 →
-  83,7 (+86%; bersaglio +50%), colori distinti in tutto 50.576 → 93.954,
+  83,8 (+86%; bersaglio +50%), colori distinti in tutto 50.576 → 94.038,
   chiamate di bake per sprite 1.255 → 1.291 (+3%; massimo 7.646 → 6.547),
   gradienti per sprite 28,1 → 21,4, pixel in cache 212.358 medi (invariati,
   massimo 569.800 `nuclear_10`), bake 0,15–0,20 → 0,17–0,19 ms per sprite e
