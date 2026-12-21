@@ -1349,3 +1349,5 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   (una sugli stili storici, due sui moderni) e vapore» (251 verifiche).
 - **Da fare**: ricette proprie per le altre famiglie (energia, acqua e rifiuti,
   servizi civici, trasporti e porti, parchi e monumenti).
+
+- **Civici**: ospedale con croce rossa in luce sul tetto piano (stili con tetto piano); scuola dal 1925 con albero nel cortile; verifiche «famiglie: ospedale con croce rossa in luce sul tetto piano (non sui tetti a falde)» (252 verifiche `scenecheck.js`).

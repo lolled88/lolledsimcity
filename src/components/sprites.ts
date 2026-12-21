@@ -5219,11 +5219,20 @@ function eraBlock(g: G, ha: number, hb: number, h: number, wall: RGB, accent: RG
 }
 
 /** Edificio d'epoca generico (servizi civici). */
-function eraCivic(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, rise: number) {
+function eraCivic(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, rise: number, base: string) {
   const h = Math.max(14, Math.min(rise - 8, 12 + e.floors * 6));
   eraBlock(g, ha, hb, h, wall, accent, e, e.id + 11, rise);
   // bandiera sugli stili storici
   if (e.id <= 4) flagpole(g, ha * 0.5, hb * 0.1, 22, accent);
+  // ospedale: croce rossa in luce sul tetto piano
+  if (base === 'hospital' && e.roof === 'flat') {
+    drawBox(g, 0, -(h + 1), HA * 0.17, HB * 0.17, 2.6, [206, 52, 46]);
+    drawBox(g, 0, -(h + 1), HA * 0.05, HB * 0.17, 2.6, [206, 52, 46]);
+  }
+  // scuola: cortile con albero e bandiera (portico del museo per università e college)
+  if (base === 'school' && e.id >= 3) {
+    tree(g, ha * 0.42, hb * 0.34, 5.4, e.id);
+  }
 }
 
 /** Parco o piazza d'epoca: prato, vialetto, padiglione, alberi e aiuole. */
@@ -5626,7 +5635,7 @@ function eraPaint(g: G, ha: number, hb: number, base: string, style: StyleIndex,
   else if (kit === 'transport') eraTransport(g, ha, hb, wall, accent, e, base);
   else if (kit === 'port') eraPort(g, ha, hb, wall, accent, e, base, rise);
   else if (kit === 'busstop') eraStop(g, ha, hb, wall, accent, e);
-  else eraCivic(g, ha, hb, wall, accent, e, rise);
+  else eraCivic(g, ha, hb, wall, accent, e, rise, base);
 }
 
 function buildingSpec(key: string, _n: number): { rise: number; paint: Painter } {
