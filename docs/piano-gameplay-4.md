@@ -43,7 +43,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Strade e accesso | griglia 6×6 (612 opere, 576 tratti distinti): 5.760 § (10 § a tratto da `ROAD_INFO.road.cost`), accesso alle zone entro 3 tile | ✅ ok |
 | Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ✅ dopo il punto 3 la densità media cresce con la centrale a carbone (valore 0,404; livello 3, 1.320 abitanti) |
 | Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ✅ dopo il punto 7 il blackout pesa su crescita, popolazione e approvazione (al 48% di fornitura popolazione 726 → 328 e approvazione 34 → 29); ⚠️ cache dei conteggi non svuotata (punto 10) |
-| Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ⚠️ la capacità non limita l'erogazione (punto 8) |
+| Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ✅ dopo il punto 8 la domanda oltre la capacità riduce popolazione, crescita e copertura (9 isolati, una torre: popolazione 6.048 → 3.241 e `watered` 54%; con quattro torri torna 6.048 e 100%) |
 | Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
 | Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (punto 6: il 2% delle tasse è sul knob Welfare e il costo del 21 è quello di catalogo) |
@@ -488,7 +488,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   `hea.md` (approvazione, casi limite, test), `sc3000-analysis.md`
   (revisione 71).
 
-### 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
+### 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ✅
 
 - **Errore**: la capacità dell'acqua non entra nella popolazione né nella
   crescita (problema 8): fornitura 1.190 su domanda 2.738 e `watered` 100%.
@@ -500,17 +500,28 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   crescita (`n` × `waterFactor`); `s.watered = arrotonda(quota annaffiata ×
   waterFactor × 100)` (la riga Water mostra la copertura effettiva); il
   ticker aggiunge «Water supply is short: build pumps and towers» quando la
-  fornitura è sotto il 99% e la copertura non basta.
-- **Verifica**: sonda — con una torre (capacità 1.199) e domanda 2.738:
-  giorno 60 popolazione 9.024 × 0,55 ≈ 4.960; giorno 120 popolazione
-  9.072 × 0,43 ≈ 3.900, `watered` 43% (non più 100%), `supplied` 1.190;
-  con due torri (capacità 2.398) la popolazione torna a 9.072 e `watered`
-  100%; una città senza zone dense ma con capacità sufficiente non cambia.
-- **Test**: nuovi casi motore «acqua: la domanda oltre la capacità riduce
-  popolazione e copertura annaffiata», «acqua: con capacità sufficiente la
-  popolazione non cambia» e «acqua: il ticker segnala la fornitura corta».
+  fornitura è sotto il 99% e la copertura non basta (prima di «Water at X%»).
+- **Verifica**: sonde — città `water8` (9 isolati R/C/I a bassa densità,
+  carbone e torri dell'acqua, 120 giorni): prima della correzione una
+  torre (capacità 1.195) e domanda 2.255 → popolazione 6.048, posti 9.171,
+  `watered` 100%; dopo la correzione: giorno 60 fornitura 1.197/1.617 (74%),
+  popolazione 4.479, posti 4.903; giorno 120 fornitura 1.195/2.230 (54%),
+  popolazione **3.241**, posti 4.879, approvazione 2; con 2 torri (capacità
+  1.691) popolazione 4.537 e `watered` 75%; con 3 torri (2.188) popolazione
+  5.868 e `watered` 97%; con 4 torri (capacità 2.684) la popolazione torna
+  a **6.048** e `watered` 100% (fornitura 2.255/2.255); con 5 torri
+  (3.180) gli stessi numeri (capacità in eccesso: niente cambia); il ticker
+  segnala «Water supply is short: build pumps and towers» (stato, priorità 3)
+  con una torre e non con quattro; una città senza zone dense (3 isolati
+  `ord5`, domanda 149 su capacità 700) non cambia.
+- **Test**: 538 test motore — nuovi «acqua: la domanda oltre la capacità
+  riduce popolazione e copertura annaffiata», «acqua: con capacità
+  sufficiente la popolazione non cambia» e «acqua: il ticker segnala la
+  fornitura corta»; la città di prova grande (`buildCity`) ha ora quattro
+  torri dell'acqua (capacità 2.646 sulla domanda 2.339) e resta coperta al
+  100% (popolazione 11.442).
 - **Schede**: `utilities.md` (acqua, capacità, casi limite, test),
-  `planning.md` (crescita e servizi).
+  `planning.md` (crescita e servizi), `sc3000-analysis.md` (revisione 72).
 
 ### 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
 
@@ -606,7 +617,7 @@ salvataggio).
 5. Ordinanze: un effetto per ognuna delle dodici mute — ✅
 6. Welfare & Pensions e University Budget al posto giusto — ✅
 7. Blackout con conseguenze su crescita e approvazione — ✅
-8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
+8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ✅
 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
 10. Piccole incoerenze — ⬜
 11. Banco di verifica del gameplay completo — ⬜

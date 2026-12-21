@@ -9,7 +9,10 @@ Development pp. 174-195; Land Value pp. 197-213.
   villette (livello 2), media ai palazzi (livello 3), alta ai grattacieli
   (livello 4); l'industria si ferma alle fabbriche (livello 2) con densità
   bassa e media e arriva all'impianto (livello 3) solo con densità alta; la
-  crescita richiede **energia, acqua e strada di accesso entro 3 tile**.
+  crescita richiede **energia, acqua e strada di accesso entro 3 tile**. Se la
+  domanda d'acqua supera la capacità della rete, la crescita giornaliera si
+  moltiplica per `waterFactor = min(1, capacità / domanda)` e popolazione e
+  posti perdono la stessa quota (vedi `utilities.md`).
 - Una zona senza servizi si **declassa** periodicamente (un livello ogni tanto).
 - **Densità massima legata al valore del terreno**: la densità media cresce
   solo dove il valore del quartiere è almeno 0,40 e l'alta solo da 0,50 in su
@@ -76,7 +79,10 @@ posto di `max(80, lavoro × 0,6)`.
 - Zona su strada/cavo/tubo/edificio: rifiutata; l'edificio sostituisce la zona
   e azzera i livelli.
 - Zona senza energia **o** senza acqua: capacità ridotta (0,12 e 0,15) e
-  declassamento.
+  declassamento. Acqua corta (domanda sopra la capacità): popolazione, posti
+  e crescita giornaliera × `waterFactor` e `watered` ridotto (9 isolati con una
+  torre: popolazione 6.048 → 3.241, `watered` 54%; con quattro torri torna
+  6.048 e 100%).
 - Terreno libero (`emptyLand`): un tile che prende una zona, un edificio o uno
   stagno esce dall'elenco e de-zone, ruspa e drenaggio ce lo rimettono;
   l'elenco resta sempre pari ai tile di tipo 0 senza acqua, fiume o roccia
@@ -131,3 +137,8 @@ la discarica a zona resta nel blob e con i rifiuti nello stato»; in
 «anteprima zona speciale».
 In punto 9 (terza tornata gameplay): «zone: l'elenco del terreno libero resta
 pari ai tile liberi (zona ed edificio tolgono il tile)».
+In quarta tornata: «acqua: la domanda oltre la capacità riduce popolazione e
+copertura annaffiata» (popolazione 3.241 e `watered` 54% con una torre, 6.048 e
+100% con quattro), «acqua: con capacità sufficiente la popolazione non cambia»
+(quattro e cinque torri: 6.048 e 9.171 posti) e «acqua: il ticker segnala la
+fornitura corta».

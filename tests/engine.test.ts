@@ -138,7 +138,8 @@ function buildCity(city: City) {
   for (let r = A.r; r <= coalRow; r++) wires.push({ type: 'wire', row: r, col: coalCol });
   const res = {
     coal: city.apply([{ type: 'coal', row: coalRow, col: coalCol }]),
-    water: city.apply([{ type: 'water', row: roadRow + 1, col: A.c + 3 }]),
+    // quattro torri dell'acqua: la capacità copre la domanda della città (punto 8)
+    water: city.apply([0, 1, 2, 3].map((k) => ({ type: 'water' as const, row: roadRow + 1, col: A.c + 3 + k * 12 }))),
     police: city.apply([{ type: 'police', row: policeRow, col: A.c + 6 }]),
     school: city.apply([{ type: 'school', row: schoolRow, col: A.c + 6 }]),
     pipes: city.apply(pipes),
@@ -4133,6 +4134,68 @@ async function main() {
         c.stats.population === 726 && d.stats.population === 726 && c.stats.approval === 34 && d.stats.approval === 34 &&
         c.stats.power.supplied === c.stats.power.demand && d.stats.power.supplied === d.stats.power.demand,
         [c.powerStress, d.powerStress, c.stats.population, d.stats.population, c.stats.approval, d.stats.approval]);
+    }
+
+    // punto 8 gameplay (quarta tornata): capacità dell'acqua
+    {
+      const nine = (towers: number) => {
+        const c = new City('water8', 0, 0);
+        for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        c.funds = 1000000;
+        const R0 = 40, C0 = 40;
+        const ops: Op[] = [];
+        for (let k = 0; k < 4; k++) {
+          for (let cc = C0; cc <= C0 + 24; cc++) ops.push({ type: 'road', row: R0 + k * 8, col: cc });
+          for (let rr = R0; rr <= R0 + 24; rr++) ops.push({ type: 'road', row: rr, col: C0 + k * 8 });
+        }
+        c.apply(ops);
+        for (let br = 0; br < 3; br++) for (let bc = 0; bc < 3; bc++) {
+          const zt = (br + bc) % 3 === 0 ? 'r' : (br + bc) % 3 === 1 ? 'c' : 'i';
+          const zo: Op[] = [];
+          for (let r = R0 + br * 8 + 1; r < R0 + br * 8 + 8; r++) for (let cc = C0 + bc * 8 + 1; cc < C0 + bc * 8 + 8; cc++) {
+            zo.push({ type: 'zone', zone: zt, density: 0, row: r, col: cc });
+          }
+          c.apply(zo);
+        }
+        c.apply([{ type: 'build', key: 'coal', row: R0 - 6, col: C0 }]);
+        for (let k = 0; k < towers; k++) c.apply([{ type: 'build', key: 'water', row: R0 - 6, col: C0 + 12 + k * 4 }]);
+        for (let d = 0; d < 120; d++) {
+          c.simulate([], []);
+          c.settleDay();
+          for (const dlg of [...c.dialogs]) c.resolveDialog(dlg, false);
+        }
+        return c;
+      };
+      const w1 = nine(1), w4 = nine(4);
+      check('acqua: la domanda oltre la capacità riduce popolazione e copertura annaffiata',
+        w1.stats.water.supplied === 1195 && w1.stats.water.demand === 2230 && w1.stats.water.cap === 1195 &&
+        w1.stats.water.supplied < w1.stats.water.demand && w1.stats.watered === 54 && w1.stats.watered < 100 &&
+        w1.stats.population === 3241 && w4.stats.population === 6048 && w1.stats.population < w4.stats.population &&
+        w1.stats.jobs === 4879 && w4.stats.jobs === 9171 && w1.stats.jobs < w4.stats.jobs,
+        [w1.stats.water, w1.stats.watered, w1.stats.population, w1.stats.jobs, w4.stats.population, w4.stats.jobs]);
+      // con capacità sufficiente (o in eccesso) popolazione e copertura non cambiano
+      const w5 = nine(5);
+      check('acqua: con capacità sufficiente la popolazione non cambia',
+        w4.stats.watered === 100 && w5.stats.watered === 100 &&
+        w4.stats.water.supplied === w4.stats.water.demand && w4.stats.water.demand === 2255 &&
+        w4.stats.water.cap === 2684 && w5.stats.water.cap === 3180 &&
+        w4.stats.population === 6048 && w5.stats.population === 6048 &&
+        w4.stats.jobs === 9171 && w5.stats.jobs === 9171,
+        [w4.stats.water, w4.stats.watered, w4.stats.population, w4.stats.jobs, w5.stats.water, w5.stats.population, w5.stats.jobs]);
+      // ticker: la fornitura sotto il 99% e la copertura che non basta
+      const t1 = w1.newsTicker();
+      w1.stats.garbage = 0; w1.stats.waterPollution = 0;
+      const tick1 = w1.newsTicker();
+      w4.stats.garbage = 0; w4.stats.waterPollution = 0;
+      const tick4 = w4.newsTicker();
+      check('acqua: il ticker segnala la fornitura corta',
+        t1.kind === 'emergency' && tick1.kind === 'status' && tick1.priority === 3 &&
+        tick1.text === 'Water supply is short: build pumps and towers' &&
+        tick4.kind === 'info' && tick4.text !== tick1.text,
+        [t1, tick1, tick4]);
     }
 
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)

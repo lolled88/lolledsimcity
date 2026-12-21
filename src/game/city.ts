@@ -3318,7 +3318,6 @@ export class City {
     const poweredRatio = poweredN / Math.max(1, this.zoneTiles.length);
     const wateredRatio = wateredN / Math.max(1, this.zoneTiles.length);
     s.powered = Math.round(poweredRatio * 100);
-    s.watered = Math.round(wateredRatio * 100);
     void connected;
 
     // --- energia e acqua
@@ -3398,6 +3397,10 @@ export class City {
     s.power = { supplied: Math.round(powerDemand * poweredRatio * supplyFactor), demand: Math.round(powerDemand), cap: Math.round(powerCap) };
     s.water = { supplied: Math.round(Math.min(waterDemand, waterCap) * wateredRatio), demand: Math.round(waterDemand), cap: Math.round(waterCap) };
     s.blackout = blackout;
+    // capacità dell'acqua: se la domanda supera la capacità, la quota per le zone
+    // annaffiate scende (waterFactor) e con lei popolazione, crescita e copertura
+    const waterFactor = waterDemand > 0 ? Math.min(1, waterCap / waterDemand) : 1;
+    s.watered = Math.round(wateredRatio * waterFactor * 100);
 
     // --- crescita ed evoluzione delle zone
     let extJobs = 0, extPop = 0;
@@ -3428,8 +3431,9 @@ export class City {
       if (d <= rciT.growAbove) continue;
       const baseN = Math.min(rciT.growthPerDay.max, Math.max(rciT.growthPerDay.min, Math.round(d * rciT.growthPerDay.scale)));
       // ordinanza 31 (Growth Code): crescita +25% al 100%; col blackout la crescita
-      // giornaliera si moltiplica per la fornitura (supplyFactor)
-      const n = Math.round(baseN * (1 + kn(31) * ordT.growth) * supplyFactor);
+      // giornaliera si moltiplica per la fornitura (supplyFactor), con la capacità
+      // dell'acqua corta per la quota d'acqua (waterFactor)
+      const n = Math.round(baseN * (1 + kn(31) * ordT.growth) * supplyFactor * waterFactor);
       const zCode = zt === 'r' ? 1 : zt === 'c' ? 2 : 3;
       for (let k = 0; k < n; k++) {
         let attempts = 0;
@@ -3463,9 +3467,10 @@ export class City {
     for (const i of this.zoneTiles) {
       const z = this.zoneOf(i)!;
       const lvl = this.levelOf(i);
-      // blackout: la capacità delle zone alimentate segue la fornitura (supplyFactor)
+      // blackout: la capacità delle zone alimentate segue la fornitura (supplyFactor);
+      // acqua corta: la quota d'acqua segue la capacità (waterFactor)
       const pw = poweredZones[i] ? supplyFactor : 0.12;
-      const wt = wateredZones[i] ? 1 : 0.15;
+      const wt = wateredZones[i] ? waterFactor : 0.15;
       if (z === 'r') pop += capacityFor('r', lvl) * pw * wt;
       else if (z === 'c') jobsC += capacityFor('c', lvl) * pw * wt;
       else jobsI += capacityFor('i', lvl) * pw * wt;
@@ -4160,6 +4165,9 @@ export class City {
     if (paused) return { kind: 'status', priority: 3, text: 'Simulation paused' };
     if (this.zoneTiles.length > 0 && s.powered < 60) {
       return { kind: 'status', priority: 3, text: `Power at ${s.powered}%: build a plant and connect it` };
+    }
+    if (this.zoneTiles.length > 0 && s.water.demand > 0 && s.water.supplied < s.water.demand * 0.99 && s.watered < 100) {
+      return { kind: 'status', priority: 3, text: 'Water supply is short: build pumps and towers' };
     }
     if (this.zoneTiles.length > 0 && s.watered < 60) {
       return { kind: 'status', priority: 3, text: `Water at ${s.watered}%: water towers and pipes` };

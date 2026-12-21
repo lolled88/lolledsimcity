@@ -20,6 +20,13 @@ Disasters pp. 386-407 (meltdown).
   (1935) riduce l'inquinamento; **dissalazione** (1960) sul **mare**
   (`isSeaWater`) produce molta acqua, ma pompe e dissalatori rendono solo se
   alimentati; l'acqua non arriva alle zone a densità media o alta senza tubi.
+- **Capacità dell'acqua**: se la domanda supera la capacità
+  (`waterCap < waterDemand`), la quota d'acqua per le zone annaffiate scende:
+  `waterFactor = min(1, capacità / domanda)`, usata in popolazione e posti
+  (`wt = wateredZones[i] ? waterFactor : 0,15`), nella crescita giornaliera
+  (`n` × `waterFactor`) e in `watered` = copertura × `waterFactor` × 100; il
+  ticker segnala «Water supply is short: build pumps and towers» quando la
+  fornitura è sotto il 99% della domanda e la copertura non basta.
 - **Centrali** con anno di invenzione: carbone 1900, petrolio 1900, gas 1955,
   nucleare 1965, eolico 1980, solare 1990, microonde 2020, fusione 2050;
   usura: la produzione cala con gli anni; dopo 60 giorni di domanda sopra la
@@ -114,6 +121,11 @@ Disasters pp. 386-407 (meltdown).
   726 → 328 abitanti, posti 466 → 205, livelli +7 → +3 e approvazione
   34 → 29; con capacità sufficiente il contatore scende di 1 (60 → 59),
   nessun blackout e popolazione e approvazione non cambiano (726, 34).
+- Acqua corta (9 isolati R/C/I, 120 giorni): una torre (capacità 1.195 su
+  domanda 2.230) dà popolazione 3.241 invece di 6.048, posti 4.879 e
+  `watered` 54%; con 2 torri popolazione 4.537 e 75%, con 3 torri 5.868 e
+  97%; con 4 torri (capacità 2.684) la popolazione torna 6.048, i posti
+  9.171 e `watered` 100%; capacità in eccesso (5 torri) non cambia nulla.
 
 ## Test
 `tests/engine.test.ts`: «elettricità coperta (> 80%)», «acqua coperta (> 80%)»,
@@ -144,7 +156,13 @@ carbone le zone a densità media crescono (valore ≥ 0,40)» (penalità locale
 popolazione e posti» (popolazione 726 → 328, posti 466 → 205, livelli +7 → +3),
 «blackout: l'approvazione perde punti con la fornitura ridotta» (34 → 29) e
 «blackout: con capacità sufficiente popolazione e approvazione non cambiano»
-(contatore 60 → 59, popolazione 726, approvazione 34, fornitura 149/149). In
+(contatore 60 → 59, popolazione 726, approvazione 34, fornitura 149/149),
+«acqua: la domanda oltre la capacità riduce popolazione e copertura
+annaffiata» (fornitura 1.195/2.230, `watered` 54%, popolazione 3.241,
+posti 4.879 contro 6.048 e 9.171 con quattro torri), «acqua: con capacità
+sufficiente la popolazione non cambia» (quattro e cinque torri: popolazione
+6.048, posti 9.171, `watered` 100%, fornitura 2.255/2.255) e «acqua: il ticker
+segnala la fornitura corta» (stato, priorità 3, con quattro torri non compare). In
 `scenecheck.js`:
 «impianti WP-04» (4 sprite), «discarica: l'edificio con i rifiuti è disegnato
 nella scena», «vista sotterranea: le linee elettriche hanno l'alone dorato di 5
