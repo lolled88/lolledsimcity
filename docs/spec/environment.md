@@ -84,3 +84,11 @@ evasione fiscale abbassa le tasse» e «ordinanza 31: codice della crescita alza
 la crescita». In quarta tornata: «rifiuti: l'avviso entra in coda appena i
 rifiuti superano la soglia, anche con altri dialoghi aperti» (giorno 54 con
 rifiuti 71% e `gift_arco`/`gift_fusion` in coda, una sola voce).
+
+
+Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una
+città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta
+coerente» (rifiuti 64% e 22% stoccato nelle discariche dopo 180 giorni) e
+«gameplay: densità media e alta, ordinanze e bilancio sotto controllo»
+(ordinanze a 100% contro 0%: rifiuti 0 contro 19, inquinamento dell'acqua 31
+contro 41, pulizia 55 contro 24).

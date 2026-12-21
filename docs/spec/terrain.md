@@ -206,3 +206,11 @@ terreni predefiniti (opzioni valide, seed esadecimali, `encodeRegionSeed`).
 `scratchpad/scenecheck.js`: albero gigante (tronco e chioma a tre piani), tile
 d'acqua in blu, anteprima blu con costo vivo, anteprima rossa con motivo del
 divieto.
+
+
+Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay:
+blackout, capacità dell'acqua e lotti senza terra» (lotto tutto d'acqua di
+Archipelago: isola, strada, zone, centrale e torre, popolazione dopo 60 giorni)
+e «gameplay: città di partenza su lotti veri» (12 lotti dei quattro terreni ×
+4 piante = 48 città: `missing` vuoto e tutti gli edifici attesi; 10 lotti su 12
+crescono in 120 giorni con Town grid).

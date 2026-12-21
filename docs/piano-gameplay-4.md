@@ -576,38 +576,53 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 - **Schede**: `ui.md` (avvisi e dialoghi, ruspa), `environment.md`
   (rifiuti), `sc3000-analysis.md` (revisione 74).
 
-### 11. Banco di verifica del gameplay completo — ⬜
+### 11. Banco di verifica del gameplay completo — ✅
 
-- **Banco**: nuovi casi motore in `tests/engine.test.ts` che costruiscono una
-  città da zero con le stesse mosse della partita di verifica e controllano
-  il ciclo completo:
+- **Banco**: cinque casi motore in `tests/engine.test.ts` che costruiscono una
+  città da zero con le stesse mosse della partita di verifica (`benchCity`:
+  30.000 §, griglia di strade 4×4 ogni 8 tile, 4 isolati R/C/I a bassa
+  densità di 2 righe, centrale a carbone con linea elettrica, due torri
+  dell'acqua con tubi sotto tutte le strade, due discariche, scuola, polizia,
+  vigili e parco; 548 test in tutto):
   - «gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e
-    servizi cresce e resta coerente» — fondazione (30.000 §), griglia di
-    strade, zone R/C/I a bassa densità, centrale a carbone con linea, torre
-    dell'acqua con tubi, discarica, scuola, polizia, vigili e parco; dopo
-    180 giorni: popolazione > 1.000, corrente e acqua al 100%, rifiuti < 100%,
-    entrate > 0, tesoro = somma dei bilanci giornalieri, livelli entro
-    `zoneLevelCap`, nessun edificio abbandonato, `stats.rci` uguale a
-    `city.rci`;
+    servizi cresce e resta coerente» — dopo 180 giorni: popolazione 1.176,
+    corrente e acqua al 100% (fornitura = domanda), rifiuti 64% (22% stoccato
+    nelle discariche), entrate 1.662 §/giorno contro 824 di uscite, tesoro
+    154.732 § (= 15.230 dopo le opere da 14.770 § + 138.602 di bilanci
+    giornalieri + 900 del festival di Capodanno, minimo 12.871 § al giorno 4),
+    livelli massimi 2 (entro `zoneLevelCap`), nessun edificio abbandonato,
+    `stats.rci` uguale a `city.rci`, nessun dialogo;
   - «gameplay: densità media e alta, ordinanze e bilancio sotto controllo» —
-    con la centrale a carbone le zone a densità media crescono; ogni
-    ordinanza 13..31 accesa cambia qualcosa; a città nuova nessuna ordinanza
-    è accesa;
-  - «gameplay: blackout, capacità dell'acqua e lotti senza terra» — il
-    blackout abbassa popolazione e approvazione; la capacità corta
-    dell'acqua riduce `watered`; un lotto tutto d'acqua di Archipelago
-    riceve l'isola e si costruisce;
-  - «gameplay: salvataggio e caricamento in mezzo alla partita» — dopo 90
-    giorni `encodeCitySave` + `stateOf` → `decodeCitySave` + `applyState`:
-    stato identico e stesso giorno successivo (popolazione, entrate, uscite,
-    approvazione);
+    densità media: livello 3 e acqua al 100%; densità alta con due parchi
+    grandi: livello 4; ordinanze 13..31 a 100% contro 0% dopo 60 giorni:
+    inquinamento 7 contro 11, valore 90 contro 63, aura 48 contro 30,
+    traffico 30 contro 35, pulizia 55 contro 24, rifiuti 0 contro 19,
+    inquinamento dell'acqua 31 contro 41, posti 1.714 contro 1.666, uscite
+    1.183 contro 826, approvazione 50 contro 43, domanda C e I più alta;
+    a città nuova le 19 ordinanze sono spente e il bilancio resta in attivo;
+  - «gameplay: blackout, capacità dell'acqua e lotti senza terra» — blackout
+    (contatore 109): popolazione 564 contro 1.176 e approvazione 40 contro
+    44; una torre contro due con densità alta: fornitura 1.192 su 1.491,
+    `watered` 80% contro 100%, popolazione 5.373 contro 6.720; lotto tutto
+    d'acqua di Archipelago: isola, strada, zone, centrale e torre, popolazione
+    dopo 60 giorni;
+  - «gameplay: salvataggio e caricamento in mezzo alla partita» — giorno 90:
+    `encodeCitySave` + `stateOf` → `decodeCitySave` + `applyState`: stato
+    identico (popolazione 1.176, entrate 1.681, uscite 825, approvazione 43)
+    e stesso giorno successivo (1.176, 1.681, 825, 43);
   - «gameplay: città di partenza su lotti veri» — 12 lotti dei quattro
-    terreni: tutte le piante pongono tutti gli edifici (`missing` vuoto) e
-    la città cresce in 120 giorni.
-- **Verifica**: `./tests/run.sh` verde con i nuovi casi; sonda della partita
-  completa rifatta dopo i punti 1–10 con gli stessi numeri del banco.
+    terreni × 4 piante = 48 città: `missing` vuoto e tutti gli edifici
+    attesi; con Town grid 10 lotti su 12 ricevono le zone e crescono in 120
+    giorni (2 lotti non hanno tile liberi per le zone).
+- **Verifica**: `./tests/run.sh` verde con 548 test; sonda della partita
+  completa di 400 giorni (banco + ospedale, mese che avanza ogni 4 giorni):
+  popolazione 1.176, corrente e acqua al 100% (542/542), rifiuti al 100% (40%
+  stoccato), entrate 1.616 contro 981 di uscite, tesoro 302.892 § (minimo
+  7.229 §), approvazione 38, livelli 2, nessun edificio abbandonato;
+  salvataggio a metà partita identico anche il giorno dopo.
 - **Schede**: `planning.md`, `utilities.md`, `finance.md`, `environment.md`,
-  `terrain.md` (riferimento ai casi del banco).
+  `terrain.md` (riferimento ai casi del banco), `sc3000-analysis.md`
+  (revisione 75); il piano si chiude con il quadro finale delle misure.
 
 ## Verifiche
 
@@ -632,7 +647,7 @@ salvataggio).
 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ✅
 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ✅
 10. Piccole incoerenze — ✅
-11. Banco di verifica del gameplay completo — ⬜
+11. Banco di verifica del gameplay completo — ✅
 
 ## Criteri di accettazione
 
@@ -653,3 +668,29 @@ salvataggio).
   bilancio e salvataggio; nessuna regressione sui tempi e sulle chiamate del
   rendering (`drawScene` 1,40 ms, `drawAnimations` 1,40 ms, 216 verifiche
   `scenecheck.js`, e2e 12/12).
+
+
+
+## Quadro finale delle misure
+
+Motore dopo i punti 1–10, misure del banco del punto 11 (180 giorni) e della
+partita di verifica (banco + ospedale, 400 giorni con il mese che avanza ogni
+4 giorni):
+
+| Misura | Banco 180 giorni | Partita di verifica 400 giorni |
+| --- | --- | --- |
+| Popolazione | 1.176 | 1.176 |
+| Posti di lavoro | 1.666 | 1.666 |
+| Corrente | 100%, fornitura = domanda | 100% (190/190) |
+| Acqua | 100%, fornitura = domanda | 100% (542/542) |
+| Rifiuti | 64% (22% stoccato) | 100% (40% stoccato) |
+| Entrate / uscite | 1.662 / 824 §/giorno | 1.616 / 981 §/giorno |
+| Tesoro | 154.732 § (minimo 12.871 §) | 302.892 § (minimo 7.229 §) |
+| Approvazione | 38 | 38 |
+| Livelli delle zone (massimo) | 2 | 2 |
+| Edifici abbandonati | 0 | 0 |
+| Salvataggio al giorno 90 | stato identico; giorno dopo: popolazione 1.176, entrate 1.681, uscite 825, approvazione 43 | |
+
+Nessuna regressione: `./tests/run.sh` 548 test verdi, `npx tsc --noEmit` e
+`npx eslint src tests` puliti, `uicheck.js` 8 controlli, `scenecheck.js` 216
+verifiche, e2e live 12/12.

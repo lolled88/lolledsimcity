@@ -167,3 +167,13 @@ segnala la fornitura corta» (stato, priorità 3, con quattro torri non compare)
 «impianti WP-04» (4 sprite), «discarica: l'edificio con i rifiuti è disegnato
 nella scena», «vista sotterranea: le linee elettriche hanno l'alone dorato di 5
 tile».
+
+
+Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una
+città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta
+coerente» (corrente e acqua al 100%, fornitura = domanda), «gameplay: blackout,
+capacità dell'acqua e lotti senza terra» (blackout: popolazione 564 contro
+1.176, approvazione 40 contro 44; una torre contro due con densità alta:
+`watered` 80% contro 100%, popolazione 5.373 contro 6.720, fornitura 1.192 su
+1.491; lotto tutto d'acqua di Archipelago con isola, strada, zone, centrale e
+torre).

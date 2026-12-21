@@ -190,3 +190,12 @@ attivo, la strada al confine collega tutte le risorse», «termini degli accordi
 si vende l'eccedenza, si compra la carenza, il vicino bisognoso alza quantità e
 prezzo». In e2e: «vicini e accordi: deal via API con collegamento presente o
 assente».
+
+
+Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una
+città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta
+coerente» (tesoro 154.732 § = 15.230 dopo le opere + 138.602 di bilanci
+giornalieri + 900 del festival di Capodanno, minimo 12.871 §; entrate 1.662
+contro 824 di uscite) e «gameplay: salvataggio e caricamento in mezzo alla
+partita» (giorno 90: stato identico e giorno dopo identico: popolazione 1.176,
+entrate 1.681, uscite 825, approvazione 43).

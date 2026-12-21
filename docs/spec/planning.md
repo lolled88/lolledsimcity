@@ -150,3 +150,14 @@ copertura annaffiata» (popolazione 3.241 e `watered` 54% con una torre, 6.048 e
 fornitura corta»; «RCI: il valore iniziale è 0,1 / 0 / 0 (scala −0,4..1)»,
 «RCI: `stats.rci` segue `city.rci` ogni giorno e dopo il salvataggio» e
 «advisor: i testi dicono la domanda RCI in percentuale e la soglia 0,6».
+
+
+Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay:
+una città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e
+resta coerente» (dopo 180 giorni popolazione 1.176, livelli 2, `stats.rci`
+uguale a `city.rci`, bilancio in attivo), «gameplay: densità media e alta,
+ordinanze e bilancio sotto controllo» (livello 3 con densità media, livello 4
+con densità alta e due parchi grandi; 19 ordinanze a 100% contro 0%: valore 90
+contro 63, posti 1.714 contro 1.666) e «gameplay: città di partenza su lotti
+veri» (48 città di partenza su 12 lotti, `missing` vuoto; 10 lotti su 12
+crescono in 120 giorni con Town grid).

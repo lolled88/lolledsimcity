@@ -45,7 +45,7 @@ import { STARTER_TOWNS, starterTownFor, starterTownOps } from '../src/game/start
 import { TERRAIN_PRESETS, terrainPresetFor } from '../src/game/terrainPresets';
 import { MAP_H, MAP_W, REGION_SECTORS, SECTOR_W, SECTOR_H, TILE } from '../src/game/constants';
 import { CITY_STATE_VERSION, applyState, decodeCitySave, encodeCitySave, stateOf, type CityState } from '../src/game/persist';
-import { DAYS_PER_MONTH, SCENARIOS, cleanScenarioDef, scenarioById, scenarioHasScript, scenarioProgress } from '../src/game/scenarios';
+import { CALENDAR_EVENTS, DAYS_PER_MONTH, SCENARIOS, cleanScenarioDef, scenarioById, scenarioHasScript, scenarioProgress } from '../src/game/scenarios';
 import {
   DATA_SOURCE_KEYS, SCRIPT_LIMITS, SCRIPT_TEMPLATES, appendOp, describeScript, emptyScript, removeOpAt,
   scriptDialogs, scriptGoals, scriptRanks, scriptTickers, scriptVariables, validateScenarioScript,
@@ -4340,6 +4340,218 @@ async function main() {
         gc.stats.garbage > BALANCE.rules.garbage.alert &&
         gc.dialogs.filter((d) => d === 'garbage').length === 1,
         [garbageAt, gc.dialogs, gc.stats.garbage]);
+    }
+
+    // punto 11 gameplay (quarta tornata): banco di verifica del gameplay completo
+    {
+      type BenchOpts = {
+        seed?: string; density?: 0 | 1 | 2; towers?: number; landfills?: number; knobs?: Record<number, number>;
+      };
+      // città nuova da zero con le mosse della partita di verifica: 30.000 §,
+      // griglia di strade, zone R/C/I a bassa densità, centrale a carbone con
+      // linea, torri dell'acqua con tubi, discariche, scuola, polizia, vigili e parco
+      const benchCity = (o: BenchOpts = {}) => {
+        const c = new City(o.seed ?? 'bench11', 0, 0);
+        c.funds = 30000;
+        for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        const R0 = 40, C0 = 40;
+        const ops: Op[] = [];
+        for (let k = 0; k < 4; k++) {
+          for (let cc = C0; cc <= C0 + 24; cc++) ops.push({ type: 'road', row: R0 + k * 8, col: cc });
+          for (let rr = R0; rr <= R0 + 24; rr++) ops.push({ type: 'road', row: rr, col: C0 + k * 8 });
+        }
+        c.apply(ops);
+        const zoneBlocks: [ZoneType, number, number][] = [['r', 0, 0], ['c', 0, 1], ['i', 1, 0], ['r', 1, 1]];
+        for (const [z, br, bc] of zoneBlocks) {
+          const zo: Op[] = [];
+          for (let r = R0 + br * 8 + 1; r <= R0 + br * 8 + 2; r++) for (let cc = C0 + bc * 8 + 1; cc < C0 + bc * 8 + 8; cc++) {
+            zo.push({ type: 'zone', zone: z, density: o.density ?? 0, row: r, col: cc });
+          }
+          c.apply(zo);
+        }
+        c.apply([{ type: 'build', key: 'coal', row: R0 - 6, col: C0 }]);
+        for (let k = 0; k < (o.towers ?? 2); k++) c.apply([{ type: 'build', key: 'water', row: R0 - 6, col: C0 + 12 + k }]);
+        const builds: Op[] = [
+          { type: 'build', key: 'school', row: R0 + 25, col: C0 + 9 },
+          { type: 'build', key: 'police', row: R0 + 25, col: C0 + 13 },
+          { type: 'build', key: 'fire', row: R0 + 25, col: C0 + 17 },
+          { type: 'build', key: 'park', row: R0 + 25, col: C0 + 21 },
+        ];
+        const landfills = o.landfills ?? 2;
+        if (landfills >= 1) builds.push({ type: 'build', key: 'landfill', row: R0 + 25, col: C0 + 1 });
+        if (landfills >= 2) builds.push({ type: 'build', key: 'landfill', row: R0 + 25, col: C0 + 5 });
+        for (const b of builds) c.apply([b]);
+        const nets: Op[] = [];
+        for (let cc = C0; cc <= C0 + 24; cc++) nets.push({ type: 'wire', row: R0 - 3, col: cc });
+        for (let k = 0; k < 4; k++) {
+          for (let cc = C0; cc <= C0 + 24; cc++) nets.push({ type: 'pipe', row: R0 + k * 8, col: cc });
+          for (let rr = R0; rr <= R0 + 24; rr++) nets.push({ type: 'pipe', row: rr, col: C0 + k * 8 });
+        }
+        for (let rr = R0 - 5; rr < R0; rr++) nets.push({ type: 'pipe', row: rr, col: C0 + 12 });
+        c.apply(nets);
+        for (const [k, v] of Object.entries(o.knobs ?? {})) c.knobs[Number(k)] = v;
+        return c;
+      };
+      const runDays = (c: City, days: number) => {
+        for (let d = 0; d < days; d++) {
+          c.simulate([], []);
+          c.settleDay();
+          for (const dlg of [...c.dialogs]) c.resolveDialog(dlg, false);
+        }
+        return c;
+      };
+      const maxLevel = (c: City) => c.zoneTiles.reduce((m, i) => Math.max(m, c.levelOf(i)), 0);
+      const newYearCash = CALENDAR_EVENTS.find((e) => e.id === 'new_year')?.cash ?? 0;
+
+      // 1. la città nuova cresce e resta coerente per 180 giorni
+      const g = benchCity();
+      const funds0 = g.funds;
+      let sum = 0, minFunds = g.funds, levelsOk = true;
+      for (let d = 0; d < 180; d++) {
+        g.simulate([], []);
+        g.settleDay();
+        sum += g.stats.income - g.stats.expenses;
+        minFunds = Math.min(minFunds, g.funds);
+        for (const dlg of [...g.dialogs]) g.resolveDialog(dlg, false);
+        if (!g.zoneTiles.every((i) => g.levelOf(i) <= zoneLevelCap(g.zoneOf(i)!, g.densityOf(i)))) levelsOk = false;
+      }
+      const sg = g.stats;
+      check('gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta coerente',
+        sg.population === 1176 && sg.population > 1000 && sg.powered === 100 && sg.watered === 100 &&
+        sg.power.supplied === sg.power.demand && sg.water.supplied === sg.water.demand &&
+        sg.garbage === 64 && sg.garbage < 100 && sg.garbageStored > 0 &&
+        sg.income === 1662 && sg.income > 0 && sg.expenses === 824 && minFunds > 0 &&
+        Math.round(g.funds) === Math.round(funds0 + sum + newYearCash) &&
+        levelsOk && maxLevel(g) === 2 && g.abandoned.size === 0 && g.buildings.size === 9 && g.zoneTiles.length === 56 &&
+        sg.rci.every((v, i) => v === g.rci[i]) && g.dialogs.length === 0,
+        [sg.population, sg.powered, sg.watered, sg.garbage, sg.income, sg.expenses, Math.round(g.funds),
+          Math.round(funds0 + sum + newYearCash), minFunds, maxLevel(g), g.abandoned.size, sg.rci, g.rci]);
+
+      // 2. densità media e alta con la centrale, ordinanze e bilancio
+      const med = runDays(benchCity({ density: 1 }), 180);
+      const hi = benchCity({ density: 2 });
+      hi.apply([{ type: 'large_park', row: 43, col: 41 }, { type: 'large_park', row: 43, col: 49 }]);
+      runDays(hi, 180);
+      const knobsOn: Record<number, number> = {};
+      const knobsOff: Record<number, number> = {};
+      for (let i = 13; i <= 31; i++) { knobsOn[i] = 100; knobsOff[i] = 0; }
+      const off = runDays(benchCity({ knobs: knobsOff }), 60);
+      const on = runDays(benchCity({ knobs: knobsOn }), 60);
+      const freshKnobs = new City('regione-test', 0, 0).knobs.slice(13);
+      check('gameplay: densità media e alta, ordinanze e bilancio sotto controllo',
+        maxLevel(med) === 3 && med.stats.watered === 100 && med.stats.population > 1000 &&
+        maxLevel(hi) === 4 && hi.stats.population > 1000 &&
+        freshKnobs.length === 19 && freshKnobs.every((v) => v === 0) &&
+        off.stats.income > off.stats.expenses && off.stats.garbage === 19 && on.stats.garbage === 0 &&
+        on.stats.expenses === 1183 && off.stats.expenses === 826 &&
+        on.stats.pollution < off.stats.pollution && on.stats.landValue > off.stats.landValue &&
+        on.stats.aura > off.stats.aura && on.stats.traffic < off.stats.traffic && on.stats.clean > off.stats.clean &&
+        on.stats.waterPollution < off.stats.waterPollution && on.stats.jobs > off.stats.jobs &&
+        on.stats.approval > off.stats.approval && on.rci[1] > off.rci[1] && on.rci[2] > off.rci[2],
+        [maxLevel(med), maxLevel(hi), freshKnobs.every((v) => v === 0), on.stats, off.stats]);
+
+      // 3. blackout, capacità dell'acqua e lotti senza terra
+      const bA = runDays(benchCity(), 20), bB = runDays(benchCity(), 20);
+      bB.powerStress = 109;
+      bA.simulate([], []); bB.simulate([], []);
+      const w1 = benchCity({ density: 2, towers: 1 });
+      w1.apply([{ type: 'large_park', row: 43, col: 41 }, { type: 'large_park', row: 43, col: 49 }]);
+      runDays(w1, 180);
+      const w2 = benchCity({ density: 2, towers: 2 });
+      w2.apply([{ type: 'large_park', row: 43, col: 41 }, { type: 'large_park', row: 43, col: 49 }]);
+      runDays(w2, 180);
+      const zero = { relief: 0, water: 0, trees: 0, border: 'region' as const, center: 'plain' as const };
+      const aSeed = encodeRegionSeed(TERRAIN_PRESETS[0].base, TERRAIN_PRESETS[0].options);
+      const waterOnly = (t: { tiles: Uint8Array }) => {
+        for (let k = 0; k < t.tiles.length; k++) if (t.tiles[k] !== T.WATER && t.tiles[k] !== T.RIVER) return false;
+        return true;
+      };
+      const waterLot = regionLots(aSeed).find((l) => waterOnly(generateTerrainArea(aSeed, l.x, l.y, l.w, l.h)));
+      let islandOk = false, islandPop = 0;
+      if (waterLot) {
+        const isl = generateCityTerrain(aSeed, waterLot.x, waterLot.y, waterLot.w, waterLot.h, zero, 0);
+        const c = new City(aSeed, waterLot.x, waterLot.y, undefined, undefined, waterLot.w, waterLot.h);
+        const regen = c.terrainRegenerate(isl);
+        const cr = Math.floor(c.h / 2), cc = Math.floor(c.w / 2);
+        const ops: Op[] = [];
+        for (let x = cc - 10; x <= cc + 10; x++) ops.push({ type: 'road', row: cr, col: x });
+        for (let r = cr + 1; r <= cr + 3; r++) for (let x = cc - 10; x <= cc + 10; x++) ops.push({ type: 'zone', zone: 'r', row: r, col: x });
+        ops.push({ type: 'build', key: 'coal', row: cr - 8, col: cc - 8 }, { type: 'build', key: 'water', row: cr - 8, col: cc + 6 });
+        const res = c.apply(ops);
+        runDays(c, 60);
+        islandOk = regen && res.changed && c.countBuildings('coal') === 1 && c.countBuildings('water') === 1;
+        islandPop = c.stats.population;
+      }
+      check('gameplay: blackout, capacità dell\'acqua e lotti senza terra',
+        bA.stats.population === 1176 && !bA.stats.blackout && bB.stats.blackout &&
+        bB.stats.population === 564 && bB.stats.population < bA.stats.population &&
+        bB.stats.approval === 40 && bB.stats.approval < bA.stats.approval &&
+        w1.stats.water.supplied < w1.stats.water.demand && w1.stats.watered === 80 &&
+        w2.stats.watered === 100 && w1.stats.population === 5373 && w2.stats.population === 6720 &&
+        w1.stats.population < w2.stats.population && !!waterLot && islandOk && islandPop > 0,
+        [bA.stats.population, bB.stats.population, bB.stats.approval, bA.stats.approval, w1.stats.watered,
+          w2.stats.watered, w1.stats.population, w2.stats.population, !!waterLot, islandOk, islandPop]);
+
+      // 4. salvataggio e caricamento in mezzo alla partita (giorno 90)
+      const sv = runDays(benchCity(), 90);
+      const savedState = JSON.parse(JSON.stringify(stateOf(sv)));
+      const savedBytes = await encodeCitySave(sv);
+      const back = await decodeCitySave('bench11', 0, 0, savedBytes);
+      applyState(back, savedState);
+      const sameState = sv.stats.population === back.stats.population && sv.stats.income === back.stats.income &&
+        sv.stats.expenses === back.stats.expenses && sv.stats.approval === back.stats.approval &&
+        Math.round(sv.funds) === Math.round(back.funds) && sv.rci.every((v, i) => v === back.rci[i]) &&
+        back.zoneTiles.length === sv.zoneTiles.length && back.buildings.size === sv.buildings.size &&
+        back.generated === 90 && sv.generated === 90;
+      sv.simulate([], []); back.simulate([], []);
+      check('gameplay: salvataggio e caricamento in mezzo alla partita',
+        sameState && sv.stats.population === 1176 && back.stats.population === 1176 &&
+        sv.stats.income === 1681 && back.stats.income === 1681 &&
+        sv.stats.expenses === 825 && back.stats.expenses === 825 &&
+        sv.stats.approval === 43 && back.stats.approval === 43 && sv.stats.population === back.stats.population,
+        [sameState, sv.stats.population, back.stats.population, sv.stats.income, back.stats.income,
+          sv.stats.expenses, back.stats.expenses, sv.stats.approval, back.stats.approval]);
+
+      // 5. città di partenza su lotti veri: 12 lotti dei quattro terreni
+      const realLots: { seed: string; lot: { x: number; y: number; w: number; h: number } }[] = [];
+      for (const p of TERRAIN_PRESETS) {
+        const seed = encodeRegionSeed(p.base, p.options);
+        const lots = regionLots(seed);
+        const step = Math.max(1, Math.floor(lots.length / 40));
+        let got = 0;
+        for (let k = 0; k < lots.length && got < 3; k += step) {
+          const l = lots[k];
+          if (!hasBuildableTile(generateTerrainArea(seed, l.x, l.y, l.w, l.h))) continue;
+          realLots.push({ seed, lot: l });
+          got++;
+        }
+      }
+      let totalTowns = 0, missingN = 0, okTowns = 0;
+      for (const rl of realLots) for (const t of STARTER_TOWNS) {
+        const c = new City(rl.seed, rl.lot.x, rl.lot.y, undefined, undefined, rl.lot.w, rl.lot.h);
+        const res = c.applyStarterTown(t.key);
+        const want = starterTownOps(t.key, c.w, c.h, c.year).filter((o) => o.type === 'build');
+        totalTowns++;
+        missingN += res.missing.length;
+        if (res.changed && res.missing.length === 0 && res.placed > 0 && want.every((o) => c.findBuildings(o.key).length === 1)) okTowns++;
+      }
+      let zoned = 0, grew = 0;
+      const grewPops: number[] = [];
+      for (const rl of realLots) {
+        const c = new City(rl.seed, rl.lot.x, rl.lot.y, undefined, undefined, rl.lot.w, rl.lot.h);
+        c.applyStarterTown('grid');
+        if (c.zoneTiles.length === 0) continue;
+        zoned++;
+        runDays(c, 120);
+        if (c.stats.population > 0) { grew++; grewPops.push(c.stats.population); }
+      }
+      check('gameplay: città di partenza su lotti veri',
+        realLots.length >= 12 && totalTowns === realLots.length * STARTER_TOWNS.length &&
+        okTowns === totalTowns && missingN === 0 && zoned >= 10 && grew === zoned && grewPops.length === zoned,
+        [realLots.length, totalTowns, okTowns, missingN, zoned, grew, grewPops]);
     }
 
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
