@@ -378,6 +378,14 @@ pp. 63-65; View Data pp. 65-67.
 - Query: edificio storico → la ruspa è rifiutata (`Historical buildings cannot
   be demolished`), ma può andare in abbandono e crollare; senza edificio i
   pulsanti Make Historical/Replace non compaiono.
+- Ruspa: i conteggi degli edifici si aggiornano subito (pulsanti di soccorso e
+  `anim.ts`): dopo l'esplosione di una centrale `countBuildings('coal')` torna
+  0 (prima 1); la ruspa diretta cala subito il conteggio del tipo toccato e
+  lascia gli altri (parco 1).
+- Dialoghi: l'avviso rifiuti entra in coda appena i rifiuti superano il 70%
+  (`garbage > alert`), anche con altri dialoghi aperti; resta dietro di loro e
+  arriva appena si libera il posto, una sola voce alla volta (sonda: giorno 54
+  con `gift_arco` e `gift_fusion` in coda).
 - View layers: tutti attivi di default; Default View riporta overlay, layer e
   mini-mappa normali; Use as mini-map richiede una mappa dati attiva e, con
   la vista su Normal map, torna spenta e disabilitata (la mini-mappa è di
@@ -438,7 +446,9 @@ dell'architetto ripulito (misura, altezza, colore e costo)», «RCI: la griglia
 distingue residenziale, commerciale e industriale», «RCI: i valori delle tre aree restano dentro il totale», «RCI: il valore iniziale è 0,1 / 0 / 0 (scala −0,4..1)»,
 «RCI: `stats.rci` segue `city.rci` ogni giorno e dopo il salvataggio»,
 «advisor: i testi dicono la domanda RCI in percentuale e la soglia 0,6»
-(`src/game/advisor.ts`), «aura:
+(`src/game/advisor.ts`), «ruspa: i conteggi degli edifici si aggiornano subito
+(centrale esplosa)», «rifiuti: l'avviso entra in coda appena i rifiuti superano
+la soglia, anche con altri dialoghi aperti», «aura:
 griglia dati con valori di aura», «popolazione: lo storico giornaliero cresce e
 resta negli ultimi 48 giorni», «prestazioni: tick sotto i 15ms» (overlay e
 pannelli non rallentano il motore).

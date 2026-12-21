@@ -31,7 +31,7 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 | Compravendita vicini | vendita 10 di smaltimento e +85 §/giorno; acquisto +12 di smaltimento e −95 §/giorno |
 | Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
 | Penalità rifiuti | oltre 50: `(rifiuti − 50) / 50 × 0,18` (su approvazione, land value e aura) |
-| Avviso rifiuti | dialogo `garbage` oltre 70 |
+| Avviso rifiuti | dialogo `garbage` oltre 70: entra in coda appena i rifiuti superano la soglia e non è già in coda, senza aspettare `dialogs.length === 0` né un multiplo di giorni (resta dietro agli altri dialoghi e arriva appena si libera il posto) |
 | Inquinamento aria | `(fabbriche + industrie × 0,01) / 50 + vicini × 0,12 + traffico × 0,15`; industrie `(1 + livello) × (1 − knob 24 × 0,4)`; centrali `(1 − knob 22 × 0,3)`; ordinanza 13 (Pollution Regulation): `× (1 − 0,20 × knob 13 / 100)` |
 | Inquinamento acqua | `0,05 + industrie × 0,006 + inceneritori × 0,05 + discariche × 0,06 + termovalorizzatori × 0,04 − trattamento × 0,12 − parchi × 0,004` (0..1, in `stats.waterPollution` 0..100) |
 | Industria pulita `clean` | base 0,25 + eolico 0,08 + solare 0,12 + fusione 0,12 + reattore 0,2 + riciclaggio 0,07 + inceneritore 0,03 − inquinamento 0,65 + regolamenti (ordinanza 28: `+ 0,18 × knob 28 / 100`; ordinanza 23: `+ 0,10 × knob 23 / 100`) + istruzione |
@@ -45,7 +45,9 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 
 ## Casi limite
 - Nessuna discarica/inceneritore/riciclaggio: i rifiuti salgono fino a 100 e
-  l'approvazione cala; il dialogo `garbage` chiede di costruire un impianto.
+  l'approvazione cala; il dialogo `garbage` chiede di costruire un impianto e
+  entra in coda appena i rifiuti superano il 70% (giorno 54 nella sonda con
+  `gift_arco` e `gift_fusion` aperti, una sola voce alla volta).
 - Rifiuti a 0 o 100: sempre limitati tra 0 e 100.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
@@ -79,4 +81,6 @@ ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro
 100%)», «ordinanza 16: prevenzione incendi abbassa l'infiammabilità del 40%»,
 «ordinanza 20: regolazione del traffico abbassa il traffico», «ordinanza 27:
 evasione fiscale abbassa le tasse» e «ordinanza 31: codice della crescita alza
-la crescita».
+la crescita». In quarta tornata: «rifiuti: l'avviso entra in coda appena i
+rifiuti superano la soglia, anche con altri dialoghi aperti» (giorno 54 con
+rifiuti 71% e `gift_arco`/`gift_fusion` in coda, una sola voce).

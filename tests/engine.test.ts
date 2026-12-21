@@ -4275,6 +4275,73 @@ async function main() {
         [low, edge, high, lowTopics, highTopics, lowBrief, highBrief]);
     }
 
+    // punto 10 gameplay (quarta tornata): cache dei conteggi e avviso rifiuti
+    {
+      // ruspa: l'esplosione di una centrale svuota la cache dei conteggi
+      const xc = new City('regione-test', 20, 26);
+      xc.funds = 1000000;
+      const XA = findBuildable(xc, 50, 46);
+      const xz: Op[] = [];
+      for (let dy = 0; dy < 40; dy++) for (let dx = 0; dx < 40; dx++) xz.push({ type: 'zone', zone: 'i', row: XA.r + dy, col: XA.c + dx });
+      xc.apply(xz);
+      for (const i of [...xc.zoneTiles]) { xc.promote(i, 3); xc.promote(i, 3); }
+      const xcoal = xc.apply([{ type: 'coal', row: XA.r + 42, col: XA.c }]);
+      const before = xc.countBuildings('coal');
+      xc.powerStress = BALANCE.rules.powerStress.explodeDays - 1;
+      xc.simulate([], []);
+      const afterCount = xc.countBuildings('coal');
+      const afterFind = xc.findBuildings('coal').length;
+      const exploded = xc.rebuildQueue.some((q) => q.key === 'coal');
+      // ruspa diretta: cala subito il conteggio della centrale, non quello del parco
+      const bc = new City('regione-test', 20, 27);
+      bc.funds = 1000000;
+      const BA = findBuildable(bc, 10, 10);
+      bc.apply([{ type: 'coal', row: BA.r, col: BA.c }, { type: 'park', row: BA.r, col: BA.c + 4 }]);
+      const c0 = bc.countBuildings('coal');
+      const park0 = bc.countBuildings('park');
+      const bres = bc.bulldoze(BA.r * MAP_W + BA.c);
+      const c1 = bc.countBuildings('coal');
+      check('ruspa: i conteggi degli edifici si aggiornano subito (centrale esplosa)',
+        xcoal.changed && before === 1 && exploded && afterFind === 0 && afterCount === 0 && xc.powerStress === 0 &&
+        c0 === 1 && park0 === 1 && bres.changed && c1 === 0 && bc.countBuildings('park') === 1,
+        [xcoal.changed, before, exploded, afterFind, afterCount, c0, park0, bres, c1]);
+      // avviso rifiuti: entra in coda appena i rifiuti superano la soglia, con altri dialoghi aperti
+      const gc = new City('ten10', 0, 0);
+      for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+        gc.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+        gc.terrain.height[r * MAP_W + cc] = 0.2;
+      }
+      gc.funds = 1000000;
+      const GR0 = 40, GC0 = 40;
+      const gops: Op[] = [];
+      for (let k = 0; k < 4; k++) {
+        for (let cc = GC0; cc <= GC0 + 24; cc++) gops.push({ type: 'road', row: GR0 + k * 8, col: cc });
+        for (let rr = GR0; rr <= GR0 + 24; rr++) gops.push({ type: 'road', row: rr, col: GC0 + k * 8 });
+      }
+      gc.apply(gops);
+      for (let br = 0; br < 3; br++) for (let bc2 = 0; bc2 < 3; bc2++) {
+        const zt = (br + bc2) % 3 === 0 ? 'r' : (br + bc2) % 3 === 1 ? 'c' : 'i';
+        const zo: Op[] = [];
+        for (let r = GR0 + br * 8 + 1; r < GR0 + br * 8 + 8; r++) for (let cc = GC0 + bc2 * 8 + 1; cc < GC0 + bc2 * 8 + 8; cc++) {
+          zo.push({ type: 'zone', zone: zt, density: 0, row: r, col: cc });
+        }
+        gc.apply(zo);
+      }
+      gc.apply([{ type: 'coal', row: GR0 - 6, col: GC0 }]);
+      for (let k = 0; k < 4; k++) gc.apply([{ type: 'water', row: GR0 - 6, col: GC0 + 12 + k * 4 }]);
+      let garbageAt = -1;
+      for (let d = 0; d < 80; d++) {
+        gc.simulate([], []); gc.settleDay();
+        if (garbageAt < 0 && gc.dialogs.includes('garbage')) garbageAt = gc.generated;
+      }
+      check('rifiuti: l\'avviso entra in coda appena i rifiuti superano la soglia, anche con altri dialoghi aperti',
+        BALANCE.rules.garbage.alert === 70 && garbageAt === 54 && gc.dialogs.includes('garbage') &&
+        gc.dialogs.includes('gift_arco') && gc.dialogs.includes('gift_fusion') &&
+        gc.stats.garbage > BALANCE.rules.garbage.alert &&
+        gc.dialogs.filter((d) => d === 'garbage').length === 1,
+        [garbageAt, gc.dialogs, gc.stats.garbage]);
+    }
+
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
     const iz = new City('regione-test', 24, 17);
     iz.funds = 800000;

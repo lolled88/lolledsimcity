@@ -42,9 +42,9 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Lotti della regione | `regionLots` sui 4 terreni predefiniti: 1.830–1.919 lotti, misure 1×1 … 4×1, area ≤ 6 settori, coprono tutto il 64×64; città su lotto 2×2 (512×512) e 1×2 (256×512): fondazione, 60 giorni, salvataggio e caricamento | ✅ dopo il punto 1 l'isola rende edificabili i lotti tutti d'acqua (6.196 tile sull'esempio di Archipelago) |
 | Strade e accesso | griglia 6×6 (612 opere, 576 tratti distinti): 5.760 § (10 § a tratto da `ROAD_INFO.road.cost`), accesso alle zone entro 3 tile | ✅ ok |
 | Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ✅ dopo il punto 3 la densità media cresce con la centrale a carbone (valore 0,404; livello 3, 1.320 abitanti) |
-| Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ✅ dopo il punto 7 il blackout pesa su crescita, popolazione e approvazione (al 48% di fornitura popolazione 726 → 328 e approvazione 34 → 29); ⚠️ cache dei conteggi non svuotata (punto 10) |
+| Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ✅ dopo il punto 7 il blackout pesa su crescita, popolazione e approvazione (al 48% di fornitura popolazione 726 → 328 e approvazione 34 → 29); dopo il punto 10 `bulldoze` svuota la cache dei conteggi (centrale esplosa: `countBuildings('coal')` 0, prima 1) |
 | Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ✅ dopo il punto 8 la domanda oltre la capacità riduce popolazione, crescita e copertura (9 isolati, una torre: popolazione 6.048 → 3.241 e `watered` 54%; con quattro torri torna 6.048 e 100%) |
-| Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
+| Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ✅ dopo il punto 10 l'avviso entra in coda appena i rifiuti superano il 70%, anche con altri dialoghi aperti (giorno 54 nella sonda) |
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
 | Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (punto 6: il 2% delle tasse è sul knob Welfare e il costo del 21 è quello di catalogo) |
 | Ordinanze | 19 knob 13..31 | ✅ all'avvio sono spente (punto 4), tutte cambiano una statistica oltre a costo e incasso (punto 5) e Welfare/University sono al posto giusto (punto 6) |
@@ -555,22 +555,26 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   RCI), `finance.md` (RCI nel salvataggio), `sc3000-analysis.md`
   (revisione 73).
 
-### 10. Piccole incoerenze — ⬜
+### 10. Piccole incoerenze — ✅
 
-- **Cache dei conteggi**: `bulldoze` (`src/game/city.ts` righe 3009–3036)
-  chiama `this.invalidateBuildings()` (e azzera `deckCache`): dopo
-  l'esplosione di una centrale `countBuildings('coal')` torna 0, i pulsanti
-  di soccorso e `anim.ts` leggono il conteggio giusto; test «ruspa: i
-  conteggi degli edifici si aggiornano subito (centrale esplosa)».
-- **Avviso rifiuti**: in `simulate` (`city.ts` riga 3862) il dialogo
-  `garbage` entra in coda quando `this.garbage > gb.alert` e non è già in
-  coda, senza aspettare `dialogs.length === 0` né il multiplo di 160 giorni
-  (con un solo dialogo alla volta, resta in coda dietro agli altri e arriva
-  appena si libera il posto): sonda su Town grid 400 giorni → il dialogo
-  `garbage` arriva; test «rifiuti: l'avviso entra in coda appena i rifiuti
-  superano la soglia, anche con altri dialoghi aperti».
+- **Cache dei conteggi**: `bulldoze` (`src/game/city.ts`) azzera la cache dei
+  conteggi (`invalidateBuildings()`) e quella dei quartieri (`deckCache`):
+  dopo l'esplosione di una centrale `countBuildings('coal')` torna **0**
+  (prima 1) e i pulsanti di soccorso e `anim.ts` leggono il conteggio
+  giusto; la ruspa diretta cala subito il conteggio (1 → 0) senza toccare
+  quello del parco (1).
+- **Avviso rifiuti**: in `simulate` (`city.ts`) il dialogo `garbage` entra in
+  coda quando `this.garbage > gb.alert` (70) e non è già in coda, senza
+  aspettare `dialogs.length === 0` né il multiplo di 160 giorni (resta in
+  coda dietro agli altri e arriva appena si libera il posto): sonda `ten10`
+  (9 isolati R/C/I, carbone e quattro torri, 80 giorni con `gift_arco` e
+  `gift_fusion` in coda) → il dialogo `garbage` arriva al **giorno 54**
+  (rifiuti 71%, prima mai); una sola voce in coda.
+- **Test**: 543 test motore — nuovi «ruspa: i conteggi degli edifici si
+  aggiornano subito (centrale esplosa)» e «rifiuti: l'avviso entra in coda
+  appena i rifiuti superano la soglia, anche con altri dialoghi aperti».
 - **Schede**: `ui.md` (avvisi e dialoghi, ruspa), `environment.md`
-  (rifiuti), `sc3000-analysis.md` (revisione nuova).
+  (rifiuti), `sc3000-analysis.md` (revisione 74).
 
 ### 11. Banco di verifica del gameplay completo — ⬜
 
@@ -627,7 +631,7 @@ salvataggio).
 7. Blackout con conseguenze su crescita e approvazione — ✅
 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ✅
 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ✅
-10. Piccole incoerenze — ⬜
+10. Piccole incoerenze — ✅
 11. Banco di verifica del gameplay completo — ⬜
 
 ## Criteri di accettazione

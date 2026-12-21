@@ -3107,6 +3107,10 @@ export class City {
     this.historical.delete(i);
     this.abandoned.delete(i);
     this.unserved.delete(i);
+    // i conteggi degli edifici (pulsanti di soccorso, anim.ts) e la cache dei
+    // quartieri si aggiornano subito (es. centrale esplosa)
+    this.invalidateBuildings();
+    this.deckCache.clear();
     this.stats.buildings--;
     return { changed: true, cost: 25 } as { changed: boolean; cost: number; message?: string };
   }
@@ -3964,7 +3968,9 @@ export class City {
     if (this.dialogs.length === 0 && this.generated % 300 === 60 && taxR > 0.62 && pop > 300) this.dialogs.push('petition');
     if (this.dialogs.length === 0 && this.generated % 420 === 120 && this.business < 4 && pop > 2500) this.dialogs.push('casino');
     if (this.dialogs.length === 0 && this.generated % 520 === 220 && this.business < 4 && pop > 6000) this.dialogs.push('prison');
-    if (this.dialogs.length === 0 && this.garbage > gb.alert && this.generated % 160 === 0) this.dialogs.push('garbage');
+    // avviso rifiuti: entra in coda appena i rifiuti superano la soglia, anche
+    // con altri dialoghi aperti (resta dietro di loro e arriva appena si libera il posto)
+    if (this.garbage > gb.alert && !this.dialogs.includes('garbage')) this.dialogs.push('garbage');
     // regalo dei cittadini: con un quartiere molto gradevole (aura alta)
     if (this.dialogs.length === 0 && s.aura >= th.hea.giftAura && this.generated % 600 === 300) this.dialogs.push('gift_cash');
     // disastri casuali: si spengono con l'opzione "Disasters" (quelli di scenario restano)
