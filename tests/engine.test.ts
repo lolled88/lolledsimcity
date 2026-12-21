@@ -3993,7 +3993,7 @@ async function main() {
       const w18 = (v: number) => {
         const c = flat((cc) => {
           small(cc);
-          cc.apply([{ type: 'build', key: 'landfill', row: 66, col: 40 }, { type: 'build', key: 'incinerator', row: 66, col: 52 }]);
+          cc.apply([{ type: 'build', key: 'landfill', row: 66, col: 40 }]);
         });
         for (let d = 0; d < 20; d++) { c.simulate([], []); c.settleDay(); }
         c.knobs[18] = v;
@@ -4435,7 +4435,7 @@ async function main() {
         if (garbageAt < 0 && gc.dialogs.includes('garbage')) garbageAt = gc.generated;
       }
       check('rifiuti: l\'avviso entra in coda appena i rifiuti superano la soglia, anche con altri dialoghi aperti',
-        BALANCE.rules.garbage.alert === 70 && garbageAt === 54 && gc.dialogs.includes('garbage') &&
+        BALANCE.rules.garbage.alert === 70 && garbageAt === 60 && gc.dialogs.includes('garbage') &&
         gc.dialogs.includes('gift_arco') && gc.dialogs.includes('gift_fusion') &&
         gc.stats.garbage > BALANCE.rules.garbage.alert &&
         gc.dialogs.filter((d) => d === 'garbage').length === 1,
@@ -4522,8 +4522,8 @@ async function main() {
       check('gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta coerente',
         sg.population === 1176 && sg.population > 1000 && sg.powered === 100 && sg.watered === 100 &&
         sg.power.supplied === sg.power.demand && sg.water.supplied === sg.water.demand &&
-        sg.garbage === 65 && sg.garbage < 100 && sg.garbageStored > 0 &&
-        sg.income === 1662 && sg.income > 0 && sg.expenses === 824 && minFunds > 0 &&
+        sg.garbage === 30 && sg.garbage < 100 && sg.garbageStored > 0 &&
+        sg.income === 1681 && sg.income > 0 && sg.expenses === 824 && minFunds > 0 &&
         Math.round(g.funds) === Math.round(funds0 + sum + newYearCash) &&
         levelsOk && maxLevel(g) === 2 && g.abandoned.size === 0 && g.buildings.size === 9 && g.zoneTiles.length === 56 &&
         sg.rci.every((v, i) => v === g.rci[i]) && g.dialogs.length === 0,
@@ -4545,7 +4545,7 @@ async function main() {
         maxLevel(med) === 3 && med.stats.watered === 100 && med.stats.population > 1000 &&
         maxLevel(hi) === 4 && hi.stats.population > 1000 &&
         freshKnobs.length === 19 && freshKnobs.every((v) => v === 0) &&
-        off.stats.income > off.stats.expenses && off.stats.garbage === 19 && on.stats.garbage === 0 &&
+        off.stats.income > off.stats.expenses && off.stats.garbage === 10 && on.stats.garbage === 0 &&
         on.stats.expenses === 1183 && off.stats.expenses === 826 &&
         on.stats.pollution < off.stats.pollution && on.stats.landValue > off.stats.landValue &&
         on.stats.aura > off.stats.aura && on.stats.traffic < off.stats.traffic && on.stats.clean > off.stats.clean &&

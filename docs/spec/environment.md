@@ -32,9 +32,9 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 ## Numeri nostri (`BALANCE.rules.garbage`, `BALANCE.thresholds`)
 | Voce | Valore |
 | --- | --- |
-| Rifiuti in ingresso | `abitanti × 0,016 + posti C × 0,008 + posti I × 0,018 + contratti × 4` |
-| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,008 + posti I × 0,018 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade dalla struttura, `roadAccessRadius` 3); la raccolta non supera i rifiuti raggiungibili |
-| Rifiuti smaltiti | `(inceneritori × 80 + riciclaggi × 24 + termovalorizzatori × 100) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio e dai rifiuti raggiungibili + decomposizione; contano solo le strutture collegate alla strada (almeno un tile dell'impronta con `garbageCover` 1) e si preleva prima nelle discariche, poi si brucia il resto (inceneritori, riciclaggio, termovalorizzatori) |
+| Rifiuti in ingresso | `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` |
+| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade dalla struttura, `roadAccessRadius` 3); la raccolta non supera i rifiuti raggiungibili |
+| Rifiuti smaltiti | `(inceneritori × 320 + riciclaggi × 100 + termovalorizzatori × 400) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio e dai rifiuti raggiungibili + decomposizione; contano solo le strutture collegate alla strada (almeno un tile dell'impronta con `garbageCover` 1) e si preleva prima nelle discariche, poi si brucia il resto (inceneritori, riciclaggio, termovalorizzatori) |
 | Discarica | capacità `lato² × 1.500` (2×2 = 6.000 unità), prelievo 16/giorno (× fattore knob), decomposizione 0,2%/giorno, riempimento mostrato in `stats.garbageStored` (0..100%) |
 | Compravendita vicini | vendita 10 di smaltimento e +85 §/giorno; acquisto +12 di smaltimento e −95 §/giorno |
 | Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
@@ -54,7 +54,7 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 ## Casi limite
 - Nessuna discarica/inceneritore/riciclaggio: i rifiuti salgono fino a 100 e
   l'approvazione cala; il dialogo `garbage` chiede di costruire un impianto e
-  entra in coda appena i rifiuti superano il 70% (giorno 54 nella sonda con
+  entra in coda appena i rifiuti superano il 70% (giorno 60 nella sonda con
   `gift_arco` e `gift_fusion` aperti, una sola voce alla volta).
 - Struttura senza strada (discarica, discarica a zona, inceneritore,
   riciclaggio o termovalorizzatore lontano da ogni strada): `garbageCover` 0 sul
@@ -70,9 +70,11 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   inceneritore con l'origine scoperta e il resto dell'impronta raggiunto tiene i
   rifiuti a 0% in una città di 20 zone; lo stesso inceneritore lontano da ogni
   strada lascia i rifiuti all'11%).
-- Un inceneritore collegato (80 × 0,55 = 44 al giorno) tiene a zero i rifiuti di
-  una città di 1.176 abitanti e 1.666 posti; senza impianti gli stessi rifiuti
-  arrivano al 100% (80% al giorno 120).
+- Un inceneritore collegato (320 × 0,55 = 176 al giorno) tiene a zero i rifiuti di
+  una città di 5.596 abitanti e 10.844 posti (0% al giorno 30, 60, 120 e 180);
+  senza impianti gli stessi rifiuti arrivano al 100% (72% al giorno 60, 15% al
+  30). Una città di 1.176 abitanti e 1.666 posti senza impianti sale all'89% al
+  giorno 180 e al 100% al 240; con un inceneritore resta a 0%.
 - Rifiuti a 0 o 100: sempre limitati tra 0 e 100.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
@@ -107,8 +109,8 @@ ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro
 «ordinanza 20: regolazione del traffico abbassa il traffico», «ordinanza 27:
 evasione fiscale abbassa le tasse» e «ordinanza 31: codice della crescita alza
 la crescita». In quarta tornata: «rifiuti: l'avviso entra in coda appena i
-rifiuti superano la soglia, anche con altri dialoghi aperti» (giorno 54 con
-rifiuti 71% e `gift_arco`/`gift_fusion` in coda, una sola voce) e «rifiuti: la
+rifiuti superano la soglia, anche con altri dialoghi aperti» (giorno 60 con
+rifiuti 100% e `gift_arco`/`gift_fusion` in coda, una sola voce) e «rifiuti: la
 struttura raccoglie sulla strada tutto quello attaccato (senza strada o
 scollegata resta a secco)» (60 giorni: stessa strada delle zone 57/57 raggiunte,
 rifiuti 12% e discarica a 443 unità; discarica isolata 0 raggiunte, 20% e
@@ -121,7 +123,7 @@ inceneritore lontano dalle strade: 11%).
 
 Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una
 città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta
-coerente» (rifiuti 65% e 22% stoccato nelle discariche dopo 180 giorni) e
+coerente» (rifiuti 30% e 22% stoccato nelle discariche dopo 180 giorni) e
 «gameplay: densità media e alta, ordinanze e bilancio sotto controllo»
-(ordinanze a 100% contro 0%: rifiuti 0 contro 19, inquinamento dell'acqua 31
+(ordinanze a 100% contro 0%: rifiuti 0 contro 10, inquinamento dell'acqua 31
 contro 41, pulizia 55 contro 24).

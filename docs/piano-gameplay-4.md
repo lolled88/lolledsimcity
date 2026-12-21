@@ -568,8 +568,8 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   aspettare `dialogs.length === 0` né il multiplo di 160 giorni (resta in
   coda dietro agli altri e arriva appena si libera il posto): sonda `ten10`
   (9 isolati R/C/I, carbone e quattro torri, 80 giorni con `gift_arco` e
-  `gift_fusion` in coda) → il dialogo `garbage` arriva al **giorno 54**
-  (rifiuti 71%, prima mai); una sola voce in coda.
+  `gift_fusion` in coda) → il dialogo `garbage` arriva al **giorno 60**
+  (rifiuti 100%, prima mai); una sola voce in coda.
 - **Test**: 543 test motore — nuovi «ruspa: i conteggi degli edifici si
   aggiornano subito (centrale esplosa)» e «rifiuti: l'avviso entra in coda
   appena i rifiuti superano la soglia, anche con altri dialoghi aperti».
@@ -586,9 +586,9 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   vigili e parco; 548 test in tutto):
   - «gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e
     servizi cresce e resta coerente» — dopo 180 giorni: popolazione 1.176,
-    corrente e acqua al 100% (fornitura = domanda), rifiuti 65% (22% stoccato
-    nelle discariche), entrate 1.662 §/giorno contro 824 di uscite, tesoro
-    154.716 § (= 15.230 dopo le opere da 14.770 § + 138.586 di bilanci
+    corrente e acqua al 100% (fornitura = domanda), rifiuti 30% (22% stoccato
+    nelle discariche), entrate 1.681 §/giorno contro 824 di uscite, tesoro
+    155.121 § (= 15.230 dopo le opere da 14.770 § + 138.991 di bilanci
     giornalieri + 900 del festival di Capodanno, minimo 12.871 § al giorno 4),
     livelli massimi 2 (entro `zoneLevelCap`), nessun edificio abbandonato,
     `stats.rci` uguale a `city.rci`, nessun dialogo;
@@ -596,7 +596,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
     densità media: livello 3 e acqua al 100%; densità alta con due parchi
     grandi: livello 4; ordinanze 13..31 a 100% contro 0% dopo 60 giorni:
     inquinamento 7 contro 11, valore 90 contro 63, aura 48 contro 30,
-    traffico 30 contro 35, pulizia 55 contro 24, rifiuti 0 contro 19,
+    traffico 30 contro 35, pulizia 55 contro 24, rifiuti 0 contro 10,
     inquinamento dell'acqua 31 contro 41, posti 1.714 contro 1.666, uscite
     1.183 contro 826, approvazione 50 contro 43, domanda C e I più alta;
     a città nuova le 19 ordinanze sono spente e il bilancio resta in attivo;
@@ -616,9 +616,9 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
     giorni (2 lotti non hanno tile liberi per le zone).
 - **Verifica**: `./tests/run.sh` verde con 548 test; sonda della partita
   completa di 400 giorni (banco + ospedale, mese che avanza ogni 4 giorni):
-  popolazione 1.176, corrente e acqua al 100% (542/542), rifiuti al 100% (40%
-  stoccato), entrate 1.616 contro 981 di uscite, tesoro 302.818 § (minimo
-  7.229 §), approvazione 38, livelli 2, nessun edificio abbandonato;
+  popolazione 1.176, corrente e acqua al 100% (542/542), rifiuti 53% (40%
+  stoccato), entrate 1.677 contro 981 di uscite, tesoro 320.920 § (minimo
+  7.229 §), approvazione 57, livelli 2, nessun edificio abbandonato;
   salvataggio a metà partita identico anche il giorno dopo.
 - **Schede**: `planning.md`, `utilities.md`, `finance.md`, `environment.md`,
   `terrain.md` (riferimento ai casi del banco), `sc3000-analysis.md`
@@ -683,10 +683,10 @@ partita di verifica (banco + ospedale, 400 giorni con il mese che avanza ogni
 | Posti di lavoro | 1.666 | 1.666 |
 | Corrente | 100%, fornitura = domanda | 100% (190/190) |
 | Acqua | 100%, fornitura = domanda | 100% (542/542) |
-| Rifiuti | 65% (22% stoccato) | 100% (40% stoccato) |
-| Entrate / uscite | 1.662 / 824 §/giorno | 1.616 / 981 §/giorno |
-| Tesoro | 154.716 § (minimo 12.871 §) | 302.818 § (minimo 7.229 §) |
-| Approvazione | 38 | 38 |
+| Rifiuti | 30% (22% stoccato) | 53% (40% stoccato) |
+| Entrate / uscite | 1.681 / 824 §/giorno | 1.677 / 981 §/giorno |
+| Tesoro | 155.121 § (minimo 12.871 §) | 320.920 § (minimo 7.229 §) |
+| Approvazione | 43 | 57 |
 | Livelli delle zone (massimo) | 2 | 2 |
 | Edifici abbandonati | 0 | 0 |
 | Salvataggio al giorno 90 | stato identico; giorno dopo: popolazione 1.176, entrate 1.681, uscite 825, approvazione 43 | |
