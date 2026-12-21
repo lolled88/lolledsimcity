@@ -34,11 +34,11 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 | Voce | Valore |
 | --- | --- |
 | Rifiuti in ingresso | `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` |
-| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade percorribili `isDriveCode`, superstrada compresa, dalla struttura, `roadAccessRadius` 3); la raccolta non supera i rifiuti raggiungibili |
+| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade percorribili `isDriveCode`, superstrada compresa, dalla struttura, `roadAccessRadius` 3); rifiuti raggiungibili in città = `garbageReachIn + rifiuti × giorni × garbageReachIn / garbageIn` (quelli di oggi più la quota raggiungibile di quelli già accumulati: 1% = giorni unità di rifiuti); la raccolta non supera i rifiuti raggiungibili |
 | Rifiuti smaltiti | `(inceneritori × 500 + riciclaggi × 150 + termovalorizzatori × 600) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio e dai rifiuti raggiungibili + decomposizione; contano solo le strutture collegate alla strada (almeno un tile dell'impronta con `garbageCover` 1) e si preleva prima nelle discariche, poi si brucia il resto (inceneritori, riciclaggio, termovalorizzatori) |
 | Discarica | capacità `lato² × 1.500` (2×2 = 6.000 unità), prelievo 16/giorno (× fattore knob), decomposizione 0,2%/giorno, riempimento mostrato in `stats.garbageStored` (0..100%) |
 | Compravendita vicini | vendita 10 di smaltimento e +85 §/giorno; acquisto +12 di smaltimento e −95 §/giorno |
-| Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
+| Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti; con gli impianti collegati alle zone i rifiuti già accumulati scendono |
 | Penalità rifiuti | oltre 50: `(rifiuti − 50) / 50 × 0,18` (su approvazione, land value e aura) |
 | Avviso rifiuti | dialogo `garbage` oltre 70: entra in coda appena i rifiuti superano la soglia e non è già in coda, senza aspettare `dialogs.length === 0` né un multiplo di giorni (resta dietro agli altri dialoghi e arriva appena si libera il posto) |
 | Inquinamento aria | `(fabbriche + industrie × 0,01) / 50 + vicini × 0,12 + traffico × 0,15`; industrie `(1 + livello) × (1 − knob 24 × 0,4)`; centrali `(1 − knob 22 × 0,3)`; ordinanza 13 (Pollution Regulation): `× (1 − 0,20 × knob 13 / 100)` |
@@ -80,6 +80,12 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   stesso (sonda: inceneritore in un distretto, 23 zone nell'altro → 23/23 zone
   raggiunte e rifiuti 0% in 60 giorni; senza il tratto di superstrada 0/23 e
   13%).
+- Rifiuti già accumulati al 100% con l'inceneritore collegato alle zone:
+  scendono di (smaltimento − entrata) / 60 al giorno fino a zero (sonda: città
+  di 20 zone e 840 abitanti, da 100% a 91% al giorno 1, 52% al 10, 8% al 20 e
+  0% al 30; città di 4.061 abitanti e 10.779 posti con 432/441 zone raggiunte:
+  98% al giorno 1, 81% al 10, 43% al 30, 0% al 52). Lo stesso inceneritore
+  lontano dalle strade (0 zone raggiunte) o nessun impianto: resta a 100%.
 - Rifiuti a 0 o 100: sempre limitati tra 0 e 100.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
@@ -125,7 +131,12 @@ angolo conta tutta l'impronta e tiene i rifiuti giù» (60 giorni: 20/20 zone
 raggiunte, rifiuti 0% con l'origine scoperta ma il resto dell'impronta no;
 inceneritore lontano dalle strade: 11%) e «rifiuti: la raccolta passa anche
 dalla superstrada (distretti collegati solo da lì)» (23/23 zone raggiunte e
-rifiuti 0% con il tratto di superstrada; senza tratto 0/23 e 13%).
+rifiuti 0% con il tratto di superstrada; senza tratto 0/23 e 13%). In
+revisione 81: «rifiuti: quelli già accumulati scendono con l'inceneritore
+collegato (senza collegamento restano a 100)» (città di 20 zone e 840
+abitanti: rifiuti portati a 100%, dopo 45 giorni 0% con l'inceneritore
+collegato all'impronta; lo stesso inceneritore lontano dalle strade resta a
+100%).
 
 
 Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una

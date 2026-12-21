@@ -3711,6 +3711,19 @@ async function main() {
         ic.reached === ic.zones && ic.zones === 20 && ic.garbage === 0 && ic.pop === 840 &&
         !!ifa.inc && ifa.reached === 0 && ifa.garbage === 11,
         [ic.inc ? ic.L.garbageCover[ic.inc.o] : -1, ic.reached, ic.garbage, ifa.reached, ifa.garbage]);
+      // rifiuti già accumulati (100%): con l'inceneritore collegato alle zone
+      // scendono fino a zero, senza collegamento restano a 100
+      ic.c.garbage = 100;
+      ifa.c.garbage = 100;
+      for (let d = 0; d < 45; d++) for (const cc of [ic.c, ifa.c]) {
+        cc.simulate([], []);
+        cc.settleDay();
+        for (const dlg of [...cc.dialogs]) cc.resolveDialog(dlg, false);
+      }
+      check('rifiuti: quelli già accumulati scendono con l\'inceneritore collegato (senza collegamento restano a 100)',
+        ic.c.stats.garbage === 0 && ifa.c.stats.garbage === 100 &&
+        ic.c.stats.population > 0 && ifa.c.stats.population > 0,
+        [ic.c.stats.garbage, ifa.c.stats.garbage, ic.c.stats.population, ifa.c.stats.population]);
     }
 
     // rifiuti: la raccolta passa anche dalla superstrada (i camion guidano su

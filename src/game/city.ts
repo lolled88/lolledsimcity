@@ -3620,9 +3620,12 @@ export class City {
     const garbageIn = pop * gb.inPop + jobsC * gb.inJobsC + jobsI * gb.inJobsI + contractGarbageLoad;
     const garbageReachIn = gPop * gb.inPop + gJobsC * gb.inJobsC + gJobsI * gb.inJobsI + contractGarbageLoad;
     const gKnob = gb.knobBase + this.knobs[18] / 100 * gb.knobScale;
-    // la raccolta non supera i rifiuti raggiungibili: fuori dalle strade
-    // collegate alle strutture i rifiuti restano in città
-    let reachLeft = Math.max(0, garbageReachIn);
+    // la raccolta non supera i rifiuti raggiungibili (quelli di oggi più la
+    // quota raggiungibile di quelli già accumulati, 1% = giorni unità di
+    // rifiuti): fuori dalle strade collegate alle strutture restano in città
+    const reachShare = garbageIn > 0 ? clamp(garbageReachIn / garbageIn, 0, 1) : 1;
+    const garbageReachStock = garbageReachIn + this.garbage * gb.days * reachShare;
+    let reachLeft = Math.max(0, garbageReachStock);
     let garbageOut = 0;
     const landfillList = buildings.filter((b) => b.key === 'landfill');
     const liveFills = new Set<number>(landfillList.map((b) => b.o));
@@ -3670,7 +3673,7 @@ export class City {
     for (const dl of this.contracts) if (dl.mode === 'buy' && dl.resource === 'garbage') garbageOut += gb.dealBuy;
     if (hasRegion && this.deals.garbage === -1) { dealIncome += fin.dealSell.garbage; garbageOut += gb.dealSell; }
     else if (hasRegion && this.deals.garbage === 1) { dealCost += fin.dealBuy.garbage; }
-    const collected = Math.min(garbageOut, garbageReachIn);
+    const collected = Math.min(garbageOut, garbageReachStock);
     this.garbage = clamp(this.garbage + (garbageIn - collected) / Math.max(1, gb.days), 0, 100);
     const garbagePenalty = this.garbage > gb.penaltyFrom ? ((this.garbage - gb.penaltyFrom) / (100 - gb.penaltyFrom)) * gb.penaltyScale : 0;
     s.waterPollution = Math.round(waterPoll * 100);
