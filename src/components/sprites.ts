@@ -1,5 +1,5 @@
 import { hash2i } from '../game/rng';
-import { BAKE, DETAILS, EFFECTS, FACADE, ISO, LIGHT, NIGHT, SHADOW, roofShade, shadowOffset, type MaterialKey } from '../game/renderSpec';
+import { BAKE, DETAILS, EFFECTS, FACADE, ISO, LIGHT, NIGHT, SHADOW, SPRITE_LOD, SPRITE_LOD_BUDGET, roofShade, shadowOffset, type MaterialKey } from '../game/renderSpec';
 import { paintVolumes, volRoofRise, type Vol, type VolBox, type VolRoofKind } from './buildingVolumes';
 import {
   buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
@@ -1058,14 +1058,14 @@ function castShift(rise: number): [number, number] {
  */
 function paintWithCast(
   g: G, canvas: HTMLCanvasElement, left: number, top: number, dx: number, dy: number, yScale: number,
-  draw: (g: G, ha: number, hb: number) => void, ha: number, hb: number,
+  draw: (g: G, ha: number, hb: number) => void, ha: number, hb: number, scale = SCALE,
 ) {
   const tmp = document.createElement('canvas');
   tmp.width = canvas.width;
   tmp.height = canvas.height;
   const tg = tmp.getContext('2d');
   if (!tg) { draw(g, ha, hb); return; }
-  tg.scale(SCALE, SCALE);
+  tg.scale(scale, scale);
   tg.translate(left, top);
   if (yScale !== 1) tg.scale(1, yScale);
   tg.lineJoin = 'round';
@@ -1076,14 +1076,14 @@ function paintWithCast(
   tg.fillRect(0, 0, tmp.width, tmp.height);
   tg.globalCompositeOperation = 'source-over';
   const n = Math.max(1, Math.round(SHADOW.castPasses));
-  const soft = SHADOW.castSoft * SCALE;
+  const soft = SHADOW.castSoft * scale;
   const mid = (n - 1) / 2;
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   for (let k = 0; k < n; k++) {
     const o = n === 1 ? 0 : (k - mid) * soft;
     g.globalAlpha = SHADOW.castAlpha * (n === 1 ? 1 : k === mid ? 0.55 : 0.225);
-    g.drawImage(tmp, dx * SCALE + o, dy * SCALE + o);
+    g.drawImage(tmp, dx * scale + o, dy * scale + o);
   }
   g.restore();
   draw(g, ha, hb);
@@ -1099,6 +1099,7 @@ export function makeTightSprite(
   draw: (g: G, ha: number, hb: number) => void,
   yScale = 1,
   rise = 0,
+  scale = SCALE,
 ): Sprite {
   if (!measureCanvas) {
     measureCanvas = document.createElement('canvas');
@@ -1126,27 +1127,27 @@ export function makeTightSprite(
   const w = Math.max(4, b.maxX - b.minX + pad * 2);
   const h = Math.max(4, b.maxY - b.minY + pad * 2);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * SCALE);
-  canvas.height = Math.ceil(h * SCALE);
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
   const g = canvas.getContext('2d');
   if (g) {
-    g.scale(SCALE, SCALE);
+    g.scale(scale, scale);
     g.translate(left, top);
     if (yScale !== 1) g.scale(1, yScale);
     g.lineJoin = 'round';
     g.lineCap = 'round';
-    if (csx > 0 || csy > 0) paintWithCast(g, canvas, left, top, csx, csy, yScale, draw, ha, hb);
+    if (csx > 0 || csy > 0) paintWithCast(g, canvas, left, top, csx, csy, yScale, draw, ha, hb, scale);
     else draw(g, ha, hb);
   }
-  return { canvas, ox: left, oy: top, scale: SCALE };
+  return { canvas, ox: left, oy: top, scale };
 }
 
 function makeSprite(
   ha: number, hb: number, rise: number,
   draw: (g: G, ha: number, hb: number) => void,
-  padTop = 24, padBottom = 18, padLeft = 18, padRight = 30, yScale = 1, tight = false,
+  padTop = 24, padBottom = 18, padLeft = 18, padRight = 30, yScale = 1, tight = false, scale = SCALE,
 ): Sprite {
-  if (tight) return makeTightSprite(ha, hb, draw, yScale, rise);
+  if (tight) return makeTightSprite(ha, hb, draw, yScale, rise, scale);
   const [csx, csy] = castShift(rise);
   const left = ha + padLeft;
   const right = ha + padRight + csx;
@@ -1155,18 +1156,18 @@ function makeSprite(
   const w = left + right;
   const h = top + bottom;
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * SCALE);
-  canvas.height = Math.ceil(h * SCALE);
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
   const g = canvas.getContext('2d');
-  if (!g) return { canvas, ox: left, oy: top, scale: SCALE };
-  g.scale(SCALE, SCALE);
+  if (!g) return { canvas, ox: left, oy: top, scale };
+  g.scale(scale, scale);
   g.translate(left, top);
   if (yScale !== 1) g.scale(1, yScale);
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  if (csx > 0 || csy > 0) paintWithCast(g, canvas, left, top, csx, csy, yScale, draw, ha, hb);
+  if (csx > 0 || csy > 0) paintWithCast(g, canvas, left, top, csx, csy, yScale, draw, ha, hb, scale);
   else draw(g, ha, hb);
-  return { canvas, ox: left, oy: top, scale: SCALE };
+  return { canvas, ox: left, oy: top, scale };
 }
 
 // ---------------------------------------------------------------------------
@@ -1186,6 +1187,14 @@ export const SPRITE_CACHE_BUDGET = {
 
 const cache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.zone);
 const buildingCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.building);
+// livello nitido (step 1 del piano grafica edifici 2): stessi sprite a scala 3,
+// in cache separate con il proprio tetto di pixel, popolate solo a zoom alto
+const crispCache = pixelCache<Sprite>(SPRITE_LOD_BUDGET.zone);
+const crispBuildingCache = pixelCache<Sprite>(SPRITE_LOD_BUDGET.building);
+
+/** Scala del livello (0 base a 2×, 1 nitido a 3×) e suffisso della chiave. */
+const lodScale = (lod: boolean) => (lod ? SPRITE_LOD.crispScale : SPRITE_LOD.baseScale);
+const lodSuffix = (lod: boolean) => (lod ? ':l1' : '');
 
 /**
  * Fase 4 (opzionale): sprite da un PNG di override scelto dall'utente. Si disegna
@@ -3293,11 +3302,13 @@ export function variantTheme(v: number): number {
   return Math.floor(Math.round(v) / base) % ZONE_THEMES;
 }
 
-export function getZoneSprite(zone: ZoneType, level: number, variant: number, night = false): Sprite {
+export function getZoneSprite(zone: ZoneType, level: number, variant: number, night = false, lod = 0): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
   const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
-  const key = `zone:${zone}:${lvl}:${vr}${night ? ':n' : ''}`;
-  let sp = cache.get(key);
+  const crisp = lod === 1;
+  const key = `zone:${zone}:${lvl}:${vr}${night ? ':n' : ''}${lodSuffix(crisp)}`;
+  const store = crisp ? crispCache : cache;
+  let sp = store.get(key);
   if (!sp) {
     const ov = night ? null : getOverride(zoneOverrideKey(zone, lvl, vr));
     if (ov) {
@@ -3307,9 +3318,9 @@ export function getZoneSprite(zone: ZoneType, level: number, variant: number, ni
       // la variante comprende stile, fascia di pregio e tema di colore (0..159)
       sp = makeSprite(HA, HB, ZONE_RISE[zone][lvl] ?? 60, (g, ha, hb) => {
         withNight(night, () => withTheme(variantTheme(vr), () => withBake(zone, vr, () => painter(g, ha * ZONE_FILL, hb * ZONE_FILL, vr))));
-      }, 0, 0, 0, 0, 1, true);
+      }, 0, 0, 0, 0, 1, true, lodScale(crisp));
     }
-    cache.set(key, sp);
+    store.set(key, sp);
   }
   return sp;
 }
@@ -5587,11 +5598,13 @@ export function buildingRise(key: string, size = 1): number {
 }
 
 /** Edificio disegnato con Building Architect Plus (cap. 34): colori, altezza e stile scelti dal sindaco. */
-export function getCustomBuildingSprite(color: string, accent: string, heightPx: number, size: number, variant: number): Sprite {
+export function getCustomBuildingSprite(color: string, accent: string, heightPx: number, size: number, variant: number, lod = 0): Sprite {
   const n = Math.max(1, Math.min(3, Math.round(size)));
   const h = Math.max(28, Math.min(130, Math.round(heightPx)));
-  const ck = `custom:${color}:${accent}:${h}:${n}:${variant % 16}`;
-  let sp = buildingCache.get(ck);
+  const crisp = lod === 1;
+  const ck = `custom:${color}:${accent}:${h}:${n}:${variant % 16}${lodSuffix(crisp)}`;
+  const store = crisp ? crispBuildingCache : buildingCache;
+  let sp = store.get(ck);
   if (!sp) {
     const wall = hex(color);
     const acc = hex(accent);
@@ -5628,8 +5641,8 @@ export function getCustomBuildingSprite(color: string, accent: string, heightPx:
         roofParts(g, crown, bha * 0.5, bhb * 0.5, v, true);
       }
       door(g, 0, 0, bha, bhb, bodyH, acc, 0.44);
-    }, 28, 22, 22, 36);
-    buildingCache.set(ck, sp);
+    }, 28, 22, 22, 36, 1, false, lodScale(crisp));
+    store.set(ck, sp);
   }
   return sp;
 }
@@ -5639,6 +5652,7 @@ export function getCustomBuildingSprite(color: string, accent: string, heightPx:
 // ---------------------------------------------------------------------------
 
 const designCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.design);
+const crispDesignCache = pixelCache<Sprite>(SPRITE_LOD_BUDGET.design);
 
 /** Posizione isometrica (ancora del blocco) di una cella del progetto. */
 function designPos(p: number, r: number, c: number, l: number, bh: number): { x: number; y: number } {
@@ -5655,14 +5669,16 @@ function designPos(p: number, r: number, c: number, l: number, bh: number): { x:
  * arredi a terra; senza blocchi si disegna la torre semplice del progetto.
  */
 export function getDesignSprite(
-  design: BuildingDesign, color: string, accent: string, heightPx: number, size: number, variant: number,
+  design: BuildingDesign, color: string, accent: string, heightPx: number, size: number, variant: number, lod = 0,
 ): Sprite {
   const n = Math.max(1, Math.min(4, Math.round(design.size || size)));
   const h = Math.max(28, Math.min(130, Math.round(heightPx)));
-  const ck = `design:${n}:${h}:${variant % 16}:${designKey(design)}`;
-  let sp = designCache.get(ck);
+  const crisp = lod === 1;
+  const ck = `design:${n}:${h}:${variant % 16}:${designKey(design)}${lodSuffix(crisp)}`;
+  const store = crisp ? crispDesignCache : designCache;
+  let sp = store.get(ck);
   if (!sp) {
-    if (designCache.size() > 80) designCache.clear();
+    if (store.size() > 80) store.clear();
     const fallbackWall = hex(color);
     const fallbackAcc = hex(accent);
     sp = makeSprite(n * HA, n * HB, h + 24, (g, ha, hb) => {
@@ -5799,8 +5815,8 @@ export function getDesignSprite(
           flagpole(g, cx, cy, 14, EFFECTS.flagCloth);
         }
       }
-    }, 28, 22, 22, 36);
-    designCache.set(ck, sp);
+    }, 28, 22, 22, 36, 1, false, lodScale(crisp));
+    store.set(ck, sp);
   }
   return sp;
 }
@@ -5832,10 +5848,12 @@ function dressSite(g: G, ha: number, hb: number, key: string, n: number) {
   }
 }
 
-export function getBuildingSprite(key: string, size: number, night = false): Sprite {
+export function getBuildingSprite(key: string, size: number, night = false, lod = 0): Sprite {
   const n = Math.max(1, Math.min(4, size));
-  const ck = `b:${key}:${n}${night ? ':n' : ''}`;
-  let sp = buildingCache.get(ck);
+  const crisp = lod === 1;
+  const ck = `b:${key}:${n}${night ? ':n' : ''}${lodSuffix(crisp)}`;
+  const store = crisp ? crispBuildingCache : buildingCache;
+  let sp = store.get(ck);
   if (!sp) {
     const ov = night ? null : getOverride(buildingOverrideKey(key, n));
     if (ov) {
@@ -5845,33 +5863,37 @@ export function getBuildingSprite(key: string, size: number, night = false): Spr
       sp = makeSprite(n * HA, n * HB, spec.rise, (g, ha, hb) => withNight(night, () => {
         spec.paint(g, ha, hb);
         dressSite(g, ha, hb, key, n);
-      }), 26, 20, 20, 34);
+      }), 26, 20, 20, 34, 1, false, lodScale(crisp));
     }
-    buildingCache.set(ck, sp);
+    store.set(ck, sp);
   }
   return sp;
 }
 
 const farmCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.farm);
+const crispFarmCache = pixelCache<Sprite>(SPRITE_LOD_BUDGET.farm);
 
-export function getFarmSprite(level: number, variant: number): Sprite {
+export function getFarmSprite(level: number, variant: number, lod = 0): Sprite {
   const lvl = level <= 1 ? 1 : 2;
   const vr = ((variant % 4) + 4) % 4;
-  const key = `farm:${lvl}:${vr}`;
-  let sp = farmCache.get(key);
+  const crisp = lod === 1;
+  const key = `farm:${lvl}:${vr}${lodSuffix(crisp)}`;
+  const store = crisp ? crispFarmCache : farmCache;
+  let sp = store.get(key);
   if (!sp) {
     const ov = getOverride(farmOverrideKey(lvl, vr));
     if (ov) {
       sp = makeOverrideSprite(ov, HB);
     } else {
-      sp = makeSprite(HA, HB, lvl === 1 ? 42 : 58, (g, ha, hb) => paintFarm(g, ha, hb, lvl, vr), 26, 18, 18, 30);
+      sp = makeSprite(HA, HB, lvl === 1 ? 42 : 58, (g, ha, hb) => paintFarm(g, ha, hb, lvl, vr), 26, 18, 18, 30, 1, false, lodScale(crisp));
     }
-    farmCache.set(key, sp);
+    store.set(key, sp);
   }
   return sp;
 }
 
 const lotCache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.lot);
+const crispLotCache = pixelCache<Sprite>(SPRITE_LOD_BUDGET.lot);
 
 /** Unità di un lotto: mezza larghezza di un tile interno (u) e mezza altezza (t). */
 function lotUnits(size: number, ha: number, hb: number): { u: number; t: number; at: (dr: number, dc: number) => P } {
@@ -6784,15 +6806,17 @@ function lotRise(zone: ZoneType, lvl: number, w: number, h = w): number {
  * 3×3 usano i progetti dedicati, gli altri (grandi 4×4, 4×3, 3×4, 4×2, 2×4, 3×2,
  * 2×3, 2×1, 1×2, ...) il progetto generico su misura.
  */
-export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number, rows = tiles, night = false): Sprite {
+export function getLotSprite(zone: ZoneType, level: number, tiles: number, variant: number, rows = tiles, night = false, lod = 0): Sprite {
   const lvl = Math.max(1, Math.min(4, level));
   const w = Math.max(1, Math.min(4, Math.round(tiles)));
   const h = Math.max(1, Math.min(4, Math.round(rows)));
   const vr = ((variant % ZONE_VARIANTS) + ZONE_VARIANTS) % ZONE_VARIANTS;
-  if (w === 1 && h === 1) return getZoneSprite(zone, lvl, vr, night);
+  const crisp = lod === 1;
+  if (w === 1 && h === 1) return getZoneSprite(zone, lvl, vr, night, lod);
   const square = w === h && (w === 2 || w === 3);
-  const key = `lot:${zone}:${lvl}:${w}x${h}:${vr}${night ? ':n' : ''}`;
-  let sp = lotCache.get(key);
+  const key = `lot:${zone}:${lvl}:${w}x${h}:${vr}${night ? ':n' : ''}${lodSuffix(crisp)}`;
+  const store = crisp ? crispLotCache : lotCache;
+  let sp = store.get(key);
   if (!sp) {
     const ov = night ? null : getOverride(lotOverrideKey(zone, lvl, w, h, vr));
     const ha = ((w + h) / 2) * HA;
@@ -6803,13 +6827,13 @@ export function getLotSprite(zone: ZoneType, level: number, tiles: number, varia
       const painter = LOT_PROJECTS[zone][w] ?? LOT_PROJECTS[zone][2];
       sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g, a, b) => {
         withNight(night, () => withTheme(variantTheme(vr), () => painter(g, a, b, lvl, vr)));
-      }, 0, 0, 0, 0, 1, true);
+      }, 0, 0, 0, 0, 1, true, lodScale(crisp));
     } else {
       sp = makeSprite(ha, hb, lotRise(zone, lvl, w, h), (g) => {
         withNight(night, () => withTheme(variantTheme(vr), () => withBake(zone, vr, () => lotGeneric(g, w, h, zone, lvl, vr))));
-      }, 0, 0, 0, 0, 1, true);
+      }, 0, 0, 0, 0, 1, true, lodScale(crisp));
     }
-    lotCache.set(key, sp);
+    store.set(key, sp);
   }
   return sp;
 }
@@ -6821,11 +6845,22 @@ export function clearOverrideSprites(): void {
   farmCache.clear();
   lotCache.clear();
   designCache.clear();
+  crispCache.clear();
+  crispBuildingCache.clear();
+  crispFarmCache.clear();
+  crispLotCache.clear();
+  crispDesignCache.clear();
 }
 
-/** Statistiche delle cache degli sprite (misure e test): sprite e pixel in memoria. */
+/** Statistiche delle cache degli sprite (misure e test): sprite e pixel in memoria, livello base e nitido. */
 export function spriteCacheInfo() {
   const one = (c: BoundedCache) => ({ size: c.size(), pixels: c.pixels() });
-  return { zone: one(cache), building: one(buildingCache), lot: one(lotCache), farm: one(farmCache), design: one(designCache) };
+  return {
+    zone: one(cache), building: one(buildingCache), lot: one(lotCache), farm: one(farmCache), design: one(designCache),
+    crisp: {
+      zone: one(crispCache), building: one(crispBuildingCache), lot: one(crispLotCache), farm: one(crispFarmCache),
+      design: one(crispDesignCache),
+    },
+  };
 }
 

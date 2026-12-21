@@ -1,8 +1,9 @@
 # Piano a step profondi: grafica degli edifici di seconda generazione
 
-**Stato**: step 0 ✅ (banco di qualità e tetti delle cache), step 2 ✅ (motore
-dei volumi in `src/components/buildingVolumes.ts` e 510 stili d'epoca costruiti
-con i volumi); step 1 e 3–9 da fare.
+**Stato**: step 0 ✅ (banco di qualità e tetti delle cache), step 1 ✅ (sprite
+nitido a scala 3 dai 1,4× di zoom), step 2 ✅ (motore dei volumi in
+`src/components/buildingVolumes.ts` e 510 stili d'epoca costruiti con i
+volumi); step 3–9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -64,11 +65,7 @@ vedono a zoom 1× e 2,2×:
   (2× e 3×), zoom 1,4 e tetti delle cache entro 120M pixel» e «materiali:
   passo dei corsi, tono per pezzo, giunti, riflesso e invecchiamento validi».
 
-## Step 1 — Nitidezza: pipeline a due scale (LOD 3×) e ricampionamento
-
-Da fare: `SPRITE_LOD` e `SPRITE_LOD_BUDGET` sono già in `renderSpec.ts` con i
-test dei tetti; mancano la scala in `makeSprite`/`makeTightSprite`, le cache
-nitide separate e la scelta del livello in `iso.ts`.
+## Step 1 — Nitidezza: pipeline a due scale (LOD 3×) e ricampionamento ✅
 
 - `renderSpec.ts`: nuovo blocco `SPRITE_LOD` — `baseScale` 2, `crispScale` 3,
   `crispZoom` 1,4, `crispLevels` [0, 1] (qualità piena e standard; in
@@ -84,6 +81,26 @@ nitide separate e la scelta del livello in `iso.ts`.
 - Verifica: nitidezza a 2,2× (screenshot), pixel in cache per livello,
   chiamate di scena invariate, tempi entro +5% o +0,2 ms; `scenecheck.js`:
   «lod: a zoom 1,6 si chiede lo sprite nitido, a 1 si chiede quello base».
+- **Esito** (fatto): `makeSprite` e `makeTightSprite` prendono la scala
+  (default 2); `paintWithCast` scala l'ombra portata con la stessa scala
+  (giro morbido e spostamento in pixel reali). Cache separate per il livello
+  nitido (`crispCache`, `crispBuildingCache`, `crispLotCache`, `crispFarmCache`,
+  `crispDesignCache`) con i tetti di `SPRITE_LOD_BUDGET` (zona 6M, edifici 8M,
+  lotti 8M, fattorie 0,5M, progetti 3M; somma con i base 91,5M ≤ 120M); chiavi
+  `:l1`, `clearOverrideSprites` e `spriteCacheInfo().crisp`. I getter
+  (`getZoneSprite`, `getBuildingSprite`, `getLotSprite`, `getFarmSprite`,
+  `getDesignSprite`, `getCustomBuildingSprite`) prendono `lod = 0 | 1`. In
+  `iso.ts` `drawScene` e `drawPreview` scelgono il livello da `zoom ≥ 1,4` e
+  qualità piena o standard (`SPRITE_LOD.crispLevels`), così il fantasma
+  coincide con l'edificio posato. Misure (banco `lod_bench.js` e
+  `lod_scene.js`): 1.122 sprite nitidi, 477.550 px medi (2,25× i base), massimo
+  1.280.940 (`nuclear_10`), 0,22 ms per sprite, cache nitide 18 sprite / 8,04M
+  px su 8M (edifici) e 46 sprite / 6,19M px su 6M (zone nitide: 1.920 sprite,
+  139.943 px medi, 0,53 ms); chiamate di scena invariate (zoom 1: 2.027 → 2.028
+  `drawImage`; zoom 1,6: 35 → 36); `scenecheck.js`: 240 verifiche (4 nuove:
+  livello a zoom 1,6 e 1, nitido 1,5× in cache separate, qualità essenziale
+  → base, cache LRU nitida entro 6M), aggiornate tre verifiche esistenti che a
+  zoom 1,4–1,5 ora confrontano lo sprite nitido.
 
 ## Step 2 — Motore di volumi in isometria (`src/components/buildingVolumes.ts`) ✅
 
@@ -310,7 +327,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.

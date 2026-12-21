@@ -17,7 +17,7 @@ import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } f
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
 import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
 import { zoneFarm, zoneLook } from './zoneLook';
-import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, NIGHT, PALETTE, RENDER_QUALITY, SHADOW } from '@/game/renderSpec';
+import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, NIGHT, PALETTE, RENDER_QUALITY, SHADOW, SPRITE_LOD } from '@/game/renderSpec';
 import {
   drawBush, drawGiantTree, drawSpeciesTree, getGroundSprite, getTreeSprite, groundSpritesFor, treeSpriteVariant,
   type GroundKind, type TreeKind, type TreeSpecies,
@@ -662,6 +662,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
   const pal = terrainPalette(city.seasonColor() as [number, number, number]);
   // punto 6: qualità adattiva — al livello essenziale terreno e strade tornano vettoriali
   const quality = qualityLevel();
+  // step 1 del piano grafica edifici 2: dai 1,4× di zoom e in qualità piena o
+  // standard gli edifici, le zone, i lotti e le fattorie usano lo sprite nitido
+  // a scala 3 (cache separate); sotto la soglia e in essenziale resta il base
+  const lod = zoom >= SPRITE_LOD.crispZoom && SPRITE_LOD.crispLevels.includes(quality) ? 1 : 0;
   // punto 6: sprite notturni (finestre accese) solo oltre la soglia di buio
   const nightOn = (input.night ?? 0) > NIGHT.nightSwitch;
   // sotto 1,55× il terreno e gli alberi usano gli sprite in cache (una chiamata per tile)
@@ -2213,16 +2217,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           drawConstruction(ctx, sx, sy, ha * 0.55, hb * 0.55, zoneRise(st.zone, lvl), prog, zWall, zAcc, zoom);
         }
       } else if (st.farm) {
-        blit(ctx, getFarmSprite(lvl, Math.floor(hash2i(st.c, st.r, 31) * 4)), sx, sy, zoom);
+        blit(ctx, getFarmSprite(lvl, Math.floor(hash2i(st.c, st.r, 31) * 4), lod), sx, sy, zoom);
       } else if (st.lotW && st.lotH && (st.lotW > 1 || st.lotH > 1)) {
         // in vista ruotata di 90° il rettangolo scambia larghezza e altezza
         const sw = rot % 2 === 0 ? st.lotW : st.lotH;
         const sh = rot % 2 === 0 ? st.lotH : st.lotW;
         const lotCx = sx + ((sw - sh) / 2) * ha;
         const lotCy = sy + ((sw + sh - 2) / 2) * hb;
-        blit(ctx, getLotSprite(st.zone, lvl, sw, variant, sh, nightOn), lotCx, lotCy, zoom);
+        blit(ctx, getLotSprite(st.zone, lvl, sw, variant, sh, nightOn, lod), lotCx, lotCy, zoom);
       } else {
-        blit(ctx, getZoneSprite(st.zone, lvl, variant, nightOn), sx, sy, zoom);
+        blit(ctx, getZoneSprite(st.zone, lvl, variant, nightOn, lod), sx, sy, zoom);
       }
     } else if (st.kind === 'building' && st.key) {
       const n = st.size ?? 1;
@@ -2248,7 +2252,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       } else if (custom) {
         blit(ctx, customSprite(custom), sx, sy + (n - 1) * hb, zoom);
       } else {
-        blit(ctx, getBuildingSprite(st.key, n, nightOn), sx, sy + (n - 1) * hb, zoom);
+        blit(ctx, getBuildingSprite(st.key, n, nightOn, lod), sx, sy + (n - 1) * hb, zoom);
       }
     }
   }
@@ -2948,7 +2952,9 @@ export function drawPreview(ctx: CanvasRenderingContext2D, input: PreviewInput) 
       const cb = city.customBuildings[fp.customId];
       if (cb) spr = customSprite(cb);
     } else if (fp.key) {
-      spr = getBuildingSprite(fp.key, n);
+      // stesso livello di nitidezza della posa: il fantasma coincide con l'edificio
+      const fpLod = zoom >= SPRITE_LOD.crispZoom && SPRITE_LOD.crispLevels.includes(qualityLevel()) ? 1 : 0;
+      spr = getBuildingSprite(fp.key, n, false, fpLod);
     }
     if (spr) {
       // il fantasma resta dentro i lotti che coprirà: si ritaglia al prisma

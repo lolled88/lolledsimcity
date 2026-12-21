@@ -1175,3 +1175,34 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   architrave in luce/ombra», «facciate: notte con accensione per piano,
   silhouette e alone sul muro», «stili d'epoca: corpi e tetti con i volumi …»,
   «volumi: determinismo (stessi colori e chiamate a ogni bake, niente filtri)».
+
+## Nitidezza: pipeline a due scale (piano grafica edifici 2, step 1)
+
+- **Scelta**: `SPRITE_LOD` (scala base 2, scala nitida 3, soglia `crispZoom`
+  1,4, livelli 0 piena e 1 standard; in essenziale resta la scala 2). In
+  `iso.ts` `drawScene` e `drawPreview` chiedono il livello 1 quando `zoom ≥
+  1,4` e la qualità è piena o standard; sotto la soglia e in essenziale il
+  livello 0. Il fantasma di piazzamento usa lo stesso livello della posa.
+- **Sprite**: `makeSprite` e `makeTightSprite` prendono la scala (2 o 3);
+  `paintWithCast` scala ombra morbida e spostamento con la stessa scala;
+  `blit` non cambia (`zoom / sp.scale`), quindi la posizione e l'ancora restano
+  identiche. Chiavi `:l1`; `getZoneSprite`, `getBuildingSprite`,
+  `getLotSprite`, `getFarmSprite`, `getDesignSprite` e
+  `getCustomBuildingSprite` prendono `lod = 0 | 1`.
+- **Cache**: cinque cache separate per il livello nitido con i tetti di
+  `SPRITE_LOD_BUDGET` (zona 6M, edifici 8M, lotti 8M, fattorie 0,5M, progetti
+  3M; somma con i base 91,5M ≤ 120M), LRU come le base;
+  `spriteCacheInfo().crisp` le riporta e `clearOverrideSprites` le svuota.
+- **Misure** (banchi `lod_bench.js` e `lod_scene.js`): 1.122 sprite nitidi,
+  477.550 px medi (2,25× i base), massimo 1.280.940 (`nuclear_10`), 0,22 ms per
+  sprite, 243 ms per tutti; cache nitide dopo il catalogo: 18 sprite / 8,04M px
+  su 8M (edifici); zone nitide: 1.920 sprite, 139.943 px medi, 0,53 ms per
+  sprite, cache 46 sprite / 6,19M px su 6M; chiamate di scena invariate (zoom
+  1: 2.027 → 2.028 `drawImage`; zoom 1,6: 35 → 36, il resto è vettoriale
+  sopra 1,55×).
+- **Test**: `scenecheck.js` — «lod: a zoom 1,6 si chiede lo sprite nitido, a 1
+  si chiede quello base», «lod: lo sprite nitido è 1,5× il base (scala 3) e sta
+  in cache separate», «lod: in qualità essenziale torna lo sprite base, in piena
+  e standard il nitido», «lod: cache LRU del livello nitido sotto il tetto di
+  pixel (zona 6M)»; aggiornate le tre verifiche esistenti su discarica,
+  sostituzione e fantasma, che a zoom 1,4–1,5 confrontano lo sprite nitido.
