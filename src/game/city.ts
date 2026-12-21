@@ -3496,6 +3496,14 @@ export class City {
     // rifiuti: i camion delle strutture raccolgono solo quello che le strade
     // collegate alla struttura raggiungono (garbageCover)
     const garbageCover = layers.garbageCover;
+    // una struttura è collegata alla strada se almeno un tile della sua
+    // impronta è raggiunto dalle strade rifiuti (non solo l'angolo d'origine)
+    const garbageAttached = (o: number, size: number) => {
+      for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
+        if (garbageCover[o + dy * MAP_W + dx] === 1) return true;
+      }
+      return false;
+    };
     let pop = 0, jobsC = 0, jobsI = 0, gPop = 0, gJobsC = 0, gJobsI = 0;
     for (const i of this.zoneTiles) {
       const z = this.zoneOf(i)!;
@@ -3521,7 +3529,7 @@ export class City {
       const bj = b.bt.jobs * 0.5 * on;
       jobsC += bj;
       jobsI += bj;
-      if (garbageCover[b.o] === 1) { gJobsC += bj; gJobsI += bj; }
+      if (garbageAttached(b.o, b.bt.size)) { gJobsC += bj; gJobsI += bj; }
     }
     // aeroporto e porto a zona danno posti di lavoro quando sono serviti
     jobsC += airportActive * 250 + seaportActive * 150;
@@ -3614,15 +3622,6 @@ export class City {
     // collegate alle strutture i rifiuti restano in città
     let reachLeft = Math.max(0, garbageReachIn);
     let garbageOut = 0;
-    for (const b of buildings) {
-      if (garbageCover[b.o] !== 1) continue;
-      const rate = b.key === 'incinerator' ? gb.outIncinerator * gKnob : b.key === 'recycling' ? gb.outRecycling * gKnob :
-        b.key === 'wte' ? gb.outWte * gKnob : 0;
-      if (rate <= 0) continue;
-      const take = Math.min(rate, reachLeft);
-      reachLeft -= take;
-      garbageOut += take;
-    }
     const landfillList = buildings.filter((b) => b.key === 'landfill');
     const liveFills = new Set<number>(landfillList.map((b) => b.o));
     for (const a of landfillZones) liveFills.add(a.o);
@@ -3631,7 +3630,7 @@ export class City {
     for (const b of landfillList) {
       const cap = b.bt.size * b.bt.size * gb.landfillPerTile;
       let fill = clamp(this.garbageFills.get(b.o) ?? 0, 0, cap);
-      const take = garbageCover[b.o] === 1 ? Math.min(Math.max(0, cap - fill), gb.outLandfill * gKnob, reachLeft) : 0;
+      const take = garbageAttached(b.o, b.bt.size) ? Math.min(Math.max(0, cap - fill), gb.outLandfill * gKnob, reachLeft) : 0;
       reachLeft -= take;
       fill += take;
       const decay = fill * gb.landfillDecay;
@@ -3645,7 +3644,7 @@ export class City {
     for (const a of landfillZones) {
       const cap = a.tiles.length * gb.landfillPerTile;
       let fill = clamp(this.garbageFills.get(a.o) ?? 0, 0, cap);
-      const take = garbageCover[a.o] === 1 ? Math.min(Math.max(0, cap - fill), 4 * a.tiles.length * gKnob, reachLeft) : 0;
+      const take = a.tiles.some((t) => garbageCover[t] === 1) ? Math.min(Math.max(0, cap - fill), 4 * a.tiles.length * gKnob, reachLeft) : 0;
       reachLeft -= take;
       fill += take;
       const decay = fill * gb.landfillDecay;
@@ -3654,6 +3653,17 @@ export class City {
       this.garbageFills.set(a.o, fill);
       stored += fill;
       storedCap += cap;
+    }
+    // inceneritori, riciclaggio e termovalorizzatori: bruciano quello che resta
+    // dei rifiuti raggiungibili (dopo il prelievo delle discariche)
+    for (const b of buildings) {
+      if (!garbageAttached(b.o, b.bt.size)) continue;
+      const rate = b.key === 'incinerator' ? gb.outIncinerator * gKnob : b.key === 'recycling' ? gb.outRecycling * gKnob :
+        b.key === 'wte' ? gb.outWte * gKnob : 0;
+      if (rate <= 0) continue;
+      const take = Math.min(rate, reachLeft);
+      reachLeft -= take;
+      garbageOut += take;
     }
     for (const dl of this.contracts) if (dl.mode === 'buy' && dl.resource === 'garbage') garbageOut += gb.dealBuy;
     if (hasRegion && this.deals.garbage === -1) { dealIncome += fin.dealSell.garbage; garbageOut += gb.dealSell; }

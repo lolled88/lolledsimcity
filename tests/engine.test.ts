@@ -3676,6 +3676,43 @@ async function main() {
           gl.reached, gl.zones, gl.garbage]);
     }
 
+    // rifiuti: l'inceneritore collegato alla strada per un angolo conta tutta
+    // l'impronta (non solo il tile d'origine) e tiene i rifiuti giù
+    {
+      const ctown = (kind: 'corner' | 'far') => {
+        const c = new City('corner1', 0, 0);
+        c.funds = 1000000;
+        for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        const ops: Op[] = [];
+        for (let cc = 41; cc <= 70; cc++) ops.push({ type: 'road', row: 60, col: cc });
+        for (let cc = 41; cc <= 60; cc++) ops.push({ type: 'zone', zone: 'r', density: 0, row: 61, col: cc });
+        ops.push({ type: 'coal', row: 50, col: 45 }, { type: 'water', row: 50, col: 52 });
+        if (kind === 'corner') ops.push({ type: 'incinerator', row: 57, col: 40 });
+        if (kind === 'far') ops.push({ type: 'incinerator', row: 80, col: 100 });
+        c.apply(ops);
+        for (let d = 0; d < 60; d++) {
+          c.simulate([], []);
+          c.settleDay();
+          for (const dlg of [...c.dialogs]) c.resolveDialog(dlg, false);
+        }
+        const L = c.siteLayers();
+        const inc = c.findBuildings('incinerator')[0];
+        return {
+          c, L, inc, garbage: c.stats.garbage, pop: c.stats.population, zones: c.zoneTiles.length,
+          reached: c.zoneTiles.filter((i) => L.garbageCover[i] === 1).length,
+        };
+      };
+      const ic = ctown('corner'), ifa = ctown('far');
+      check('rifiuti: l\'inceneritore collegato per un angolo conta tutta l\'impronta e tiene i rifiuti giù',
+        !!ic.inc && ic.L.garbageCover[ic.inc.o] === 0 && ic.L.garbageCover[ic.inc.o + MAP_W * 2 + 2] === 1 &&
+        ic.reached === ic.zones && ic.zones === 20 && ic.garbage === 0 && ic.pop === 840 &&
+        !!ifa.inc && ifa.reached === 0 && ifa.garbage === 11,
+        [ic.inc ? ic.L.garbageCover[ic.inc.o] : -1, ic.reached, ic.garbage, ifa.reached, ifa.garbage]);
+    }
+
     // aeroporto a zona: minimo 5×3, anno 1915, corrente e acqua per turismo e posti di lavoro
     const az = new City('regione-test', 24, 3);
     az.funds = 500000;
