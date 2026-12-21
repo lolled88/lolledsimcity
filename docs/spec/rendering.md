@@ -1103,3 +1103,73 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   lotto 4×4 di livello 4; con il tile nord a livello 1 → casa 2×1 di livello 1
   più lotto 4×3 di livello 4; i tile vuoti (livello 0) entrano ancora nel
   lotto, così una torre con un angolo senza corrente resta 4×4.
+
+## Volumi in isometria e stili d'epoca (piano grafica edifici 2, step 0 e 2)
+
+- **Motore** (`src/components/buildingVolumes.ts`, puro: solo `renderSpec` e
+  `rng`): solidi in prospettiva 2:1 — `VolBox` (parallelepipedo con piede in
+  tile, quota e altezza in px, colore, materiale, facciata, tetto) e `VolCyl`
+  (cilindro a tamburo) — disegnati da `paintVolumes(g, vols, { night, shadow })`
+  in ordine di profondità (`x + y`, poi quota e misura). `volRoofRise(box)` dice
+  quanto sale il tetto sopra il corpo: falde e padiglioni 0,34 della mezza
+  larghezza (6..22 px, o `roofH`), cupole 1,25 × 0,92 + semiasse + lanterna,
+  guglie 2,4 × + 2, denti di sega 7, piano e verde 0.
+- **Luce**: vettore `SUN` (azimuth 214°, elevazione 38°, `dir [-0,32, 0,52,
+  0,79]`, ambiente 0,78, sole 0,615, sotto 0,72) e `sunMul(nx, ny, nz) =
+  ambiente + sole × max(0, n·l)` (× `under` per le facce rivolte in basso). Le
+  facce piatte restano allineate a oggi (1,10 a sinistra, 0,78 a destra, 1,27
+  in alto); le facce inclinate hanno la loro luminanza: falda verso +y 1,36,
+  verso +x 1,04, padiglione 1,35 e 0,99, tetto piano 1,27.
+- **Materiali** (`MATERIALS`): corsi con tono per corso, conci o pannelli
+  sfalsati con tono proprio (jitter per pezzo) e bisello (luce in alto, ombra
+  in basso), giunti orizzontali, riflesso speculare a banda diagonale su vetro
+  e metallo, colature verticali e muffa alla base; forze per materiale (mattone:
+  corsi 2,4 px, giunti 0,16, invecchiamento 0,9; vetro: riflesso 0,38).
+- **Facciate**: finestre con vano (rientro in ombra 0,60 a sinistra e 0,48 a
+  destra), vetro in gradiente cielo → stanza, tenda o stanza in ombra diversa in
+  ogni finestra, riflesso del sole su una finestra su nove, montante e
+  davanzale; vetrata continua con pannelli per piano, montanti e fascia in
+  metallo; di notte accensione per piano (0,55) e per stanza con silhouette
+  nella stanza (tenda o mobile) e alone caldo sul muro sotto.
+- **Tetti**: piano con membrana, parapetto in luce/ombra, accessori (unità,
+  condotti, serbatoio o antenna), lucernario notturno e pannelli solari; falde
+  in x o y con file di tegole a fasce di tono, colmo in luce, gronda in ombra e
+  timpano; padiglione, cupola a spicchi con costole e lanterna, guglia con
+  antenna e sfera, verde con macchie, denti di sega.
+- **Occlusione e ombre**: ombra di contatto alla base (gradiente 0,16 sul 12%
+  dell'altezza) quando il volume poggia su un volume più largo (podio,
+  basamento); ombra portata della sagoma invariata (`paintWithCast`) e ombra
+  della sagoma dei volumi (`shadow: true`) per gli usi fuori dagli sprite.
+- **Edifici d'epoca** (`sprites.ts`): `eraBody`, `eraBlock`, `eraCivic`,
+  `eraPark`, `eraPlant`, `eraLandmark`, `eraTransport`, `eraPort`, `eraStop`
+  costruiscono i corpi con i volumi (luce dal sole, materiali dello stile,
+  facciate con vano o vetrata, tetti d'epoca, podio sugli stili alti, torre e
+  antenna con lo spazio che resta, portico a colonne e timpano per museo,
+  teatro e biblioteca, guglia per la cattedrale, arco a tre conci); restano i
+  segni propri di famiglia (camini 1–3, pale, antenna a disco, traliccio,
+  cisterne, vasche, cumuli, ruota, stadio, gru, fermata, parco con padiglione e
+  alberi). `dressSite` guarda la famiglia (`baseKeyOf`), così anche i 510 stili
+  hanno il verde attorno al piede.
+- **Misure** (banchi `sprite_quality.js` e `catalog_bench.js`, canvas finto,
+  1.122 sprite del catalogo; prima → dopo): colori distinti per sprite 45,1 →
+  83,7 (+86%; bersaglio +50%), colori distinti in tutto 50.576 → 93.954,
+  chiamate di bake per sprite 1.255 → 1.291 (+3%; massimo 7.646 → 6.547),
+  gradienti per sprite 28,1 → 21,4, pixel in cache 212.358 medi (invariati,
+  massimo 569.800 `nuclear_10`), bake 0,15–0,20 → 0,17–0,19 ms per sprite e
+  165–226 → 193–217 ms per tutti i 1.122 (dentro i budget: ≤ 1,5 ms e ≤ 220
+  ms). Una `drawImage` per edificio a frame (tutto nel bake), nessun
+  `ctx.filter`, nessun `Math.random()`: stessi colori e stesse chiamate a ogni
+  bake.
+- **Test**: motore — «sole: luce dal sole vera …», «sole: sunMul normalizza la
+  normale e resta fra 0,78 e 1,4», «nitidezza: due scale (2× e 3×), zoom 1,4 e
+  tetti delle cache entro 120M pixel», «materiali: passo dei corsi, tono per
+  pezzo, giunti, riflesso e invecchiamento validi», «tetti dei volumi: piano e
+  verde a 0, falde e padiglioni 6..22 px, guglie e cupole più alte»;
+  `scenecheck.js` — «volumi: luce dal sole …», «volumi: facce inclinate con
+  luminanza propria …», «volumi: occlusione fra due volumi vicini …»,
+  «materiali: corsi di mattoni con tono per concio e biselli», «materiali:
+  riflesso speculare legato al sole su vetro e metallo», «materiali: colature
+  sotto il davanzale e muffa alla base», «facciate: vano, davanzale e
+  architrave in luce/ombra», «facciate: notte con accensione per piano,
+  silhouette e alone sul muro», «stili d'epoca: corpi e tetti con i volumi …»,
+  «volumi: determinismo (stessi colori e chiamate a ogni bake, niente filtri)».

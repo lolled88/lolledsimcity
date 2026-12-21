@@ -1,5 +1,9 @@
 # Piano a step profondi: grafica degli edifici di seconda generazione
 
+**Stato**: step 0 ✅ (banco di qualità e tetti delle cache), step 2 ✅ (motore
+dei volumi in `src/components/buildingVolumes.ts` e 510 stili d'epoca costruiti
+con i volumi); step 1 e 3–9 da fare.
+
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
 sagoma, biselli, vetri, notte, verde) e `docs/piano-catalogo-edifici.md`
@@ -33,7 +37,7 @@ vedono a zoom 1× e 2,2×:
   generico; stadi, cattedrali, aeroporti, porti, centrali e monumenti non
   hanno una sagoma propria riconoscibile.
 
-## Step 0 — Banco, indicatori di qualità e tetti (prerequisito)
+## Step 0 — Banco, indicatori di qualità e tetti (prerequisito) ✅
 
 - Banco `sprite_quality.js` (scratchpad, canvas finto): per ogni sprite
   (561 × giorno/notte) misura **colori distinti** (fillStyle/strokeStyle
@@ -50,8 +54,21 @@ vedono a zoom 1× e 2,2×:
   oggi (zona 20M, lotti 24M, edifici 12M, fattorie 2M, progetti 8M) più il
   livello nitido dello step 1 a parte (edifici 8M, zona 6M, lotti 8M,
   progetti 3M, fattorie 0,5M); test dei budget: somma ≤ 120M.
+- **Esito**: banco `sprite_quality.js` (scratchpad, canvas finto: colori
+  distinti, chiamate, gradienti, pixel e ms per 1.122 sprite) e
+  `compare_quality.js` (prima/dopo su 20 chiavi d'epoca); base misurata prima
+  del motore: 45,1 colori distinti e 1.255 chiamate per sprite, 28,1
+  gradienti, 212.358 px medi (massimo 569.800 `nuclear_10`), 0,15–0,20 ms per
+  sprite (165–226 ms per tutti); `SPRITE_LOD`, `SPRITE_LOD_BUDGET` (25,5M) e
+  `MATERIALS` aggiunti a `renderSpec.ts` e coperti da «nitidezza: due scale
+  (2× e 3×), zoom 1,4 e tetti delle cache entro 120M pixel» e «materiali:
+  passo dei corsi, tono per pezzo, giunti, riflesso e invecchiamento validi».
 
 ## Step 1 — Nitidezza: pipeline a due scale (LOD 3×) e ricampionamento
+
+Da fare: `SPRITE_LOD` e `SPRITE_LOD_BUDGET` sono già in `renderSpec.ts` con i
+test dei tetti; mancano la scala in `makeSprite`/`makeTightSprite`, le cache
+nitide separate e la scelta del livello in `iso.ts`.
 
 - `renderSpec.ts`: nuovo blocco `SPRITE_LOD` — `baseScale` 2, `crispScale` 3,
   `crispZoom` 1,4, `crispLevels` [0, 1] (qualità piena e standard; in
@@ -68,7 +85,7 @@ vedono a zoom 1× e 2,2×:
   chiamate di scena invariate, tempi entro +5% o +0,2 ms; `scenecheck.js`:
   «lod: a zoom 1,6 si chiede lo sprite nitido, a 1 si chiede quello base».
 
-## Step 2 — Motore di volumi in isometria (`src/components/buildingVolumes.ts`)
+## Step 2 — Motore di volumi in isometria (`src/components/buildingVolumes.ts`) ✅
 
 Il cuore del salto: una piccola libreria di **solidi** disegnati in
 prospettiva 2:1 con luce vera.
@@ -101,6 +118,50 @@ prospettiva 2:1 con luce vera.
   propria», «volumi: ombra di una sporgenza sul muro sotto», «volumi:
   occlusione fra due volumi vicini»; prestazioni: nessuna chiamata in più
   a frame (tutto nel bake).
+- **Esito** (fatto, con quello che è cambiato rispetto al piano):
+  - `src/game/renderSpec.ts`: `SUN` (azimuth 214°, elevazione 38°, `dir
+    [-0,32, 0,52, 0,79]`, ambiente 0,78, sole 0,615, sotto 0,72), `sunMul`
+    (facce piatte allineate a oggi: 1,10 / 0,78 / 1,27), `SPRITE_LOD`,
+    `SPRITE_LOD_BUDGET`, `MATERIALS` (mattone, pietra, cemento, metallo,
+    intonaco, legno, vetro).
+  - `src/components/buildingVolumes.ts`: `paintVolumes(g, vols, { night,
+    shadow })` ordina per profondità; `VolBox` ha `roofH` (salita del tetto in
+    px), `volRoofRise(box)` dice quanto sale (serve a torri e antenne);
+    `paintMaterial` fa corsi e **conci con tono proprio e bisello** (luce in
+    alto, ombra in basso), giunti, riflesso speculare a banda diagonale (vetro
+    e metallo), colature e muffa; `paintWindow` ha vano (0,60 / 0,48), vetro
+    cielo → stanza, tenda o stanza diversa per finestra, riflesso su una
+    finestra su nove, montante e davanzale, silhouette nella stanza di notte e
+    alone sul muro; `paintFacade` ha fasce di piano con tono per piano, vetrata
+    continua con pannelli per piano, montanti e fascia in metallo, accensione
+    notturna per piano (0,55) e per stanza; `paintRoof`: piano con parapetto,
+    accessori, pannelli e lucernario, falde in x **o** y (colmo lungo x o y)
+    con file di tegole a fasce di tono, colmo in luce, gronda in ombra e
+    timpano, padiglione, cupola a spicchi con costole e lanterna, guglia con
+    antenna e sfera, verde, denti di sega. **Occlusione**: ombra di contatto
+    alla base (0,16 sul 12%) quando il volume poggia su un volume più largo
+    (podio, basamento) — non fra due volumi qualsiasi; le sporgenze (balconi,
+    pensiline) non hanno ancora l'ombra propria sul muro sotto (step 3).
+  - `src/components/sprites.ts`: i corpi sono volumi (`eraBody`, `eraBlock`)
+    con podio sugli stili alti, torre e antenna con lo spazio che resta,
+    ingresso con pensilina e porta; `eraPark` (padiglione), `eraPlant`
+    (capannone; camini 1–3 restano cilindri), `eraLandmark` (portico a colonne
+    e timpano per museo, teatro e biblioteca; guglia per la cattedrale; arco a
+    tre conci; torre TV con antenna; piramide a padiglione), `eraTransport`,
+    `eraPort`, `eraStop`; `dressSite` guarda `baseKeyOf` (verde anche per i
+    510 stili). Restano i segni di famiglia (pale, antenna a disco, traliccio,
+    cisterne, vasche, cumuli, ruota, stadio, gru, fermata).
+  - Misure (prima → dopo): colori distinti 45,1 → 83,7 per sprite (+86%;
+    bersaglio +50%), 50.576 → 93.954 in tutto; chiamate 1.255 → 1.291 per
+    sprite (+3%; massimo 7.646 → 6.547), gradienti 28,1 → 21,4; pixel
+    invariati (212.358 medi, 569.800 massimo); bake 0,17–0,19 ms per sprite e
+    193–217 ms per tutti i 1.122 (≤ 1,5 ms e ≤ 220 ms). Screenshot e misure
+    in `docs/spec/rendering.md`.
+  - Test: 5 casi motore (sole, sunMul, nitidezza e tetti delle cache,
+    materiali, tetti dei volumi) e 10 verifiche `scenecheck.js` (luce dal sole,
+    facce inclinate, occlusione fra volumi, mattoni a conci e biselli, riflesso
+    speculare, colature e muffa, vano e davanzale, notte per piano e alone,
+    stili d'epoca con i volumi, determinismo).
 
 ## Step 3 — Facciate di seconda generazione (profondità e vetro)
 

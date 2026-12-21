@@ -37,11 +37,25 @@ nome, aspetto, costo, capacità, posti, raggio, inquinamento e anno propri:
   un `incinerator_5` brucia i rifiuti, un `landfill_2` blocca la ruspa con i
   rifiuti, una `school_8` copre le zone come una scuola.
 - **Grafica**: ogni stile ha il suo sprite (`eraPaint` in
-  `src/components/sprites.ts`): corpo d'epoca (podio, torre, finestre o
-  vetrate, tetto, ingresso), kit della famiglia (camini uno-due-tre, pale,
-  pannelli, antenne, cisterne, vasche, cumuli, ruota, guglia, cupola, arco,
-  stadio, banchina, gru, fermata, parco). `rise` = quello della famiglia ×
-  `heightMul` dell'epoca (20..170 px); ombra della sagoma e bake comuni.
+  `src/components/sprites.ts`) costruito con il **motore dei volumi**
+  (`src/components/buildingVolumes.ts`, piano grafica edifici 2, step 2): il
+  corpo è un `VolBox` (`eraBody`) con luce dal sole vera (`SUN`), materiale
+  dello stile a pezzi (`MATERIALS`: corsi, conci con tono e bisello, giunti,
+  riflesso, colature), facciata con vano, davanzale, architrave, tende o
+  stanza e luci notturne per piano, tetto dello stile (falde in x o y con
+  file di tegole, padiglione, cupola con lanterna, guglia, verde, piano con
+  parapetto, accessori e pannelli solari), podio in pietra sugli stili alti
+  (con ombra di contatto fra i volumi), torre e antenna solo con lo spazio
+  che resta nello sprite, ingresso con pensilina e porta; il portico a
+  colonne e timpano per museo, teatro e biblioteca, la guglia per la
+  cattedrale e l'arco a tre conci sono volumi anch'essi. Restano i segni
+  propri di famiglia (camini uno-due-tre, pale, antenna a disco, traliccio,
+  cisterne, vasche, cumuli, ruota, stadio, gru, fermata, parco con
+  padiglione e alberi) e `dressSite` ora guarda la famiglia (`baseKeyOf`),
+  così gli stili hanno il verde attorno al piede. `rise` = quello della
+  famiglia × `heightMul` dell'epoca (20..170 px); ombra della sagoma e bake
+  comuni; misure in `docs/spec/rendering.md` (colori distinti 45,1 → 83,7 per
+  sprite, chiamate 1.255 → 1.291, pixel invariati).
 - **Palette** (`src/components/CityGame.tsx`): ogni famiglia mostra il tipo
   di base con il tasto rapido e, sotto, dieci pastiglie con l'anno dell'epoca
   (spente se non ancora inventate); l'icona è quella della famiglia.
@@ -86,4 +100,5 @@ catalogo ha i suoi numeri in BALANCE», «bilancio: il catalogo legge costi,
 uscite, raggi, capacità e anni da BALANCE».
 `scenecheck.js`: «catalogo ×10: 561 tipi e uno sprite (giorno e notte) per
 ogni stile d'epoca», «catalogo ×10: lo stile Futuro è più alto del
-Fondamenta (stessa impronta)».
+Fondamenta (stessa impronta)», «stili d'epoca: corpi e tetti con i volumi
+(luce dal sole, facce in luce e in ombra, bordo nitido)».

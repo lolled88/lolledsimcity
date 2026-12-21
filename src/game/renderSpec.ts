@@ -73,6 +73,68 @@ export const LIGHT = {
   roofBands: 4,
 } as const;
 
+/**
+ * Sole e luce dei volumi (piano grafica edifici 2, step 2): direzione verso il
+ * sole (x a destra, y a sinistra, z in alto), luce d'ambiente e del sole.
+ * La faccia sinistra resta la più chiara, la destra la più scura, il tetto il
+ * più chiaro di tutti; le superfici inclinate prendono la luce dal loro
+ * versore (il sole sulla falda esposta, ombra sull'altra).
+ */
+export const SUN = {
+  dir: [-0.32, 0.52, 0.79] as [number, number, number],
+  ambient: 0.78,
+  sun: 0.615,
+  /** facce rivolte in basso (intradossi di balconi e pensiline) */
+  under: 0.72,
+} as const;
+
+/** Luminanza di una faccia dal versore (nx, ny, nz): 0,78 in ombra, ~1,10 a sinistra, ~1,27 in alto. */
+export function sunMul(nx: number, ny: number, nz: number): number {
+  const l = Math.hypot(nx, ny, nz) || 1;
+  const d = Math.max(0, (nx * SUN.dir[0] + ny * SUN.dir[1] + nz * SUN.dir[2]) / l);
+  const base = SUN.ambient + SUN.sun * d;
+  return nz < 0 ? base * SUN.under : base;
+}
+
+/**
+ * Pipeline a due scale (piano grafica edifici 2, step 1): gli sprite si cuociono
+ * a scala 2; dai 1,4× di zoom e in qualità piena o standard si usa lo sprite
+ * nitido a scala 3 (cache dedicate).
+ */
+export const SPRITE_LOD = {
+  baseScale: 2,
+  crispScale: 3,
+  crispZoom: 1.4,
+  crispLevels: [0, 1] as number[],
+} as const;
+
+/** Tetti delle cache del livello nitido (pixel; somma con quelli base ≤ 120M). */
+export const SPRITE_LOD_BUDGET = {
+  zone: 6 * 1024 * 1024,
+  building: 8 * 1024 * 1024,
+  lot: 8 * 1024 * 1024,
+  farm: 0.5 * 1024 * 1024,
+  design: 3 * 1024 * 1024,
+} as const;
+
+/**
+ * Materiali delle facciate (piano grafica edifici 2, step 4): passo dei corsi e
+ * dei pezzi in px logici, variazione di tono per pezzo, forza del giunto,
+ * riflesso speculare (vetro e metallo) e invecchiamento (colature, muffa,
+ * muschio, ruggine).
+ */
+export const MATERIALS = {
+  brick: { courseH: 2.4, pieceW: 4.4, jitter: 0.07, joint: 0.16, specular: 0, weather: 0.9 },
+  stone: { courseH: 5, pieceW: 7.5, jitter: 0.06, joint: 0.14, specular: 0, weather: 0.7 },
+  concrete: { courseH: 9, pieceW: 9, jitter: 0.03, joint: 0.2, specular: 0.04, weather: 1 },
+  metal: { courseH: 14, pieceW: 3.4, jitter: 0.04, joint: 0.24, specular: 0.22, weather: 0.8 },
+  stucco: { courseH: 14, pieceW: 14, jitter: 0.03, joint: 0.06, specular: 0, weather: 0.8 },
+  wood: { courseH: 3.2, pieceW: 10, jitter: 0.08, joint: 0.2, specular: 0.02, weather: 0.6 },
+  glass: { courseH: 8, pieceW: 6, jitter: 0.02, joint: 0.12, specular: 0.38, weather: 0.3 },
+} as const;
+
+export type MaterialKey = keyof typeof MATERIALS;
+
 /** Ombra portata: sempre in basso a destra, azzurro scuro trasparente. */
 export const SHADOW = {
   /** rombo di contatto sotto il piede (morbido, stretto) */

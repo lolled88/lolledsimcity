@@ -70,9 +70,10 @@ import {
 } from '../src/game/exchange';
 import { cleanCustomBuilding } from '../src/game/customBuilding';
 import {
-  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MIX, MOTION, NIGHT, PALETTE, PARTICLES, RENDER_BUDGET, RENDER_QUALITY, REFERENCE_AVERAGES, ROAD, SHADOW, WATER_FX, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
-  luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, type Rgb,
+  ACTORS, BAKE, DETAILS, EFFECTS, FACADE, FEEDBACK, ISO, LANDSCAPE, LIGHT, LOD, MATERIALS, MIX, MOTION, NIGHT, PALETTE, PARTICLES, RENDER_BUDGET, RENDER_QUALITY, REFERENCE_AVERAGES, ROAD, SHADOW, SPRITE_LOD, SPRITE_LOD_BUDGET, SUN, WATER_FX, alphaOf, clampRgb, faceMul, faceShade, hexToRgb,
+  luminance, mixRgb, roofShade, seasonGrassRgb, shadeRgb, shadowOffset, sunMul, type Rgb,
 } from '../src/game/renderSpec';
+import { volRoofRise } from '../src/components/buildingVolumes';
 import { decodeShare, encodeBuildingShare, encodeScenarioShare } from '../src/game/share';
 import {
   DESIGN_MATERIALS, blockAt, cleanDesign, designKey, designLevelsUsed, emptyDesign, paintBlocks, resizeDesign,
@@ -7523,6 +7524,60 @@ async function main() {
       el0 && elRoad.changed && elZone.changed && zoneGone && elBld.changed && bldGone &&
       elPond.changed && pondGone && elMid && elDezone.changed && zoneBack && elDrain.changed && pondBack && elEnd,
       [el0, elRoad, elZone, zoneGone, elBld, bldGone, elPond, pondGone, elMid, elDezone, zoneBack, elDrain, pondBack, elEnd]);
+  }
+
+  // Volumi in isometria (piano grafica edifici 2): luce dal sole, materiali, scale e tetti
+  {
+    // sole: faccia a +y (sinistra) più chiara della +x (destra), tetto più chiaro di tutte
+    const lx = sunMul(1, 0, 0), ly = sunMul(0, 1, 0), lz = sunMul(0, 0, 1);
+    const under = sunMul(0, 0, -1);
+    const diag = sunMul(-0.32, 0.52, 0.79);
+    check('sole: luce dal sole vera (sinistra 1,10, destra 0,78, tetto 1,27, sotto in ombra)',
+      Math.abs(ly - LIGHT.leftMul) < 0.01 && Math.abs(lx - LIGHT.rightMul) < 0.01 && lz > ly && ly > lx &&
+      under < SUN.ambient && diag > lz && Math.abs(SUN.dir[0] ** 2 + SUN.dir[1] ** 2 + SUN.dir[2] ** 2 - 1) < 0.01 &&
+      SUN.ambient > 0 && SUN.sun > 0 && SUN.under > 0 && SUN.under < 1,
+      [lx, ly, lz, under, diag]);
+    // la normalizzazione rende il moltiplicatore indipendente dalla lunghezza: niente > 1,3
+    const big = Math.max(sunMul(1, 1, 1), sunMul(0.5, 0.5, 0.5), sunMul(0.2, 0.2, 0.2));
+    check('sole: sunMul normalizza la normale e resta fra 0,78 e 1,4',
+      big < 1.4 && sunMul(0, 0, 1) > 1.2 && sunMul(1, 0, 0) < 0.8 && sunMul(0, -1, 0) === SUN.ambient,
+      [big]);
+    // scala nitida: 2× base, 3× nitida da 1,4× di zoom in qualità piena e standard
+    const lodSum = SPRITE_LOD_BUDGET.zone + SPRITE_LOD_BUDGET.building + SPRITE_LOD_BUDGET.lot + SPRITE_LOD_BUDGET.farm + SPRITE_LOD_BUDGET.design;
+    const baseSum = SPRITE_CACHE_BUDGET.zone + SPRITE_CACHE_BUDGET.building + SPRITE_CACHE_BUDGET.lot + SPRITE_CACHE_BUDGET.farm + SPRITE_CACHE_BUDGET.design;
+    check('nitidezza: due scale (2× e 3×), zoom 1,4 e tetti delle cache entro 120M pixel',
+      SPRITE_LOD.baseScale === 2 && SPRITE_LOD.crispScale === 3 && SPRITE_LOD.crispScale / SPRITE_LOD.baseScale === 1.5 &&
+      SPRITE_LOD.crispZoom > 1 && SPRITE_LOD.crispZoom <= 2 && SPRITE_LOD.crispLevels.join() === '0,1' &&
+      SPRITE_LOD_BUDGET.building > 0 && SPRITE_LOD_BUDGET.farm < SPRITE_LOD_BUDGET.zone && SPRITE_LOD_BUDGET.lot <= SPRITE_LOD_BUDGET.building &&
+      lodSum + baseSum <= 120 * 1024 * 1024 && baseSum <= 80 * 1024 * 1024,
+      [lodSum, baseSum]);
+    // materiali: campi validi e monotoni (vetro e metallo riflettono, il mattone no)
+    const mats = Object.keys(MATERIALS);
+    const valsOk = mats.every((k) => {
+      const m = MATERIALS[k as keyof typeof MATERIALS];
+      return m.courseH > 0 && m.pieceW > 0 && m.jitter >= 0 && m.jitter <= 0.15 && m.joint > 0 && m.joint <= 0.4 &&
+        m.specular >= 0 && m.specular <= 0.5 && m.weather >= 0 && m.weather <= 1.2;
+    });
+    check('materiali: passo dei corsi, tono per pezzo, giunti, riflesso e invecchiamento validi',
+      mats.length === 7 && valsOk && MATERIALS.glass.specular > MATERIALS.metal.specular &&
+      MATERIALS.metal.specular > MATERIALS.brick.specular && MATERIALS.brick.specular === 0 &&
+      MATERIALS.brick.courseH < MATERIALS.concrete.courseH && MATERIALS.brick.jitter >= MATERIALS.concrete.jitter &&
+      MATERIALS.concrete.weather >= MATERIALS.glass.weather,
+      [mats.length, valsOk]);
+    // tetti dei volumi: falde e padiglioni 0,34 della mezza larghezza (6..22), guglie e cupole più alte
+    const flat = volRoofRise({ kind: 'box', x: 0, y: 0, w: 1, d: 1, z: 0, h: 10, color: [100, 100, 100], roof: 'flat' });
+    const green = volRoofRise({ kind: 'box', x: 0, y: 0, w: 1, d: 1, z: 0, h: 10, color: [100, 100, 100], roof: 'green' });
+    const gable = volRoofRise({ kind: 'box', x: 0, y: 0, w: 2, d: 2, z: 0, h: 10, color: [100, 100, 100], roof: 'gableX' });
+    const gableH = volRoofRise({ kind: 'box', x: 0, y: 0, w: 2, d: 2, z: 0, h: 10, color: [100, 100, 100], roof: 'gableX', roofH: 30 });
+    const hip = volRoofRise({ kind: 'box', x: 0, y: 0, w: 2, d: 2, z: 0, h: 10, color: [100, 100, 100], roof: 'hip' });
+    const spire = volRoofRise({ kind: 'box', x: 0, y: 0, w: 2, d: 2, z: 0, h: 10, color: [100, 100, 100], roof: 'spire' });
+    const dome = volRoofRise({ kind: 'box', x: 0, y: 0, w: 2, d: 2, z: 0, h: 10, color: [100, 100, 100], roof: 'dome' });
+    const tiny = volRoofRise({ kind: 'box', x: 0, y: 0, w: 0.2, d: 0.2, z: 0, h: 10, color: [100, 100, 100], roof: 'hip' });
+    const huge = volRoofRise({ kind: 'box', x: 0, y: 0, w: 6, d: 6, z: 0, h: 10, color: [100, 100, 100], roof: 'hip' });
+    check('tetti dei volumi: piano e verde a 0, falde e padiglioni 6..22 px, guglie e cupole più alte',
+      flat === 0 && green === 0 && gable === hip && gable > 6 && gable <= 22 && gableH === 30 &&
+      spire > hip && dome > hip && tiny === 6 && huge === 22,
+      [flat, gable, hip, spire, dome, tiny, huge]);
   }
 
   if (failures) {
