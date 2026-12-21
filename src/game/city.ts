@@ -3308,99 +3308,6 @@ export class City {
     const airportActive = airportZones.filter(zoneServed).length;
     const seaportActive = seaportZones.filter(zoneServed).length;
 
-    // --- crescita ed evoluzione delle zone
-    let extJobs = 0, extPop = 0;
-    let extRciI = 0;
-    for (const f of imported) { extJobs += f.jobsAvail; extPop += f.pop; extRciI += f.rci[2]; }
-    // la stazione ferroviaria porta pendolari dalle città vicine (posti di lavoro esterni)
-    for (const b of buildings) if (b.key === 'rail') extJobs += 45;
-    const laborApprox = s.population * rciT.laborShare + extPop * rciT.laborShare;
-    const jobsAvail = Math.max(0, s.jobs + extJobs - laborApprox);
-    const taxR = this.knobs[0] / 100, taxC = this.knobs[1] / 100, taxI = this.knobs[2] / 100;
-    // ordinanze (knob 13..31): effetto al 100% nei pesi di `BALANCE.thresholds.ordinances`
-    const ordT = th.ordinances;
-    const kn = (i: number) => this.knobs[i] / 100;
-    // aeroporto e porto: turismo e commercio (più domanda C) e merci per le fabbriche (più domanda I)
-    // ordinanze 30 (Aviation Regulation) e 29 (Port Regulation): turismo e merci +25% al 100%
-    const tourism = Math.min(rciT.tourismMax, (this.countBuildings('airport') + airportActive) * rciT.tourism) * (1 + kn(30) * ordT.tourism);
-    const freight = Math.min(rciT.freightMax, (this.countBuildings('seaport') + seaportActive) * rciT.freight) * (1 + kn(29) * ordT.freight);
-    // la difficoltà moltiplica la domanda; tasse e sussidi restano quelli dei regolamenti
-    // ordinanza 26 (Development Costs): domanda R/C/I +0,05 al 100%
-    const dev = kn(26) * ordT.development;
-    const demandR = clamp((rciT.base.r + jobsAvail / Math.max(rciT.laborMin.r, laborApprox * rciT.laborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r + dev, rciT.min.r, rciT.max);
-    const demandC = clamp((rciT.base.c + laborApprox / rciT.laborMin.c + tourism) * diff.demandMul - taxC * rciT.tax.c + this.knobs[11] / 100 * rciT.subsidy.c + dev, rciT.min.c, rciT.max);
-    const demandI = clamp((rciT.base.i + extRciI * rciT.extIndustry + freight) * diff.demandMul - taxI * rciT.tax.i + this.knobs[12] / 100 * rciT.subsidy.i + dev, rciT.min.i, rciT.max);
-    void layers.roadNode;
-    const demandBy: Record<ZoneType, number> = { r: demandR, c: demandC, i: demandI };
-    for (const zt of ['r', 'c', 'i'] as ZoneType[]) {
-      const d = demandBy[zt];
-      if (d <= rciT.growAbove) continue;
-      const baseN = Math.min(rciT.growthPerDay.max, Math.max(rciT.growthPerDay.min, Math.round(d * rciT.growthPerDay.scale)));
-      // ordinanza 31 (Growth Code): crescita +25% al 100%
-      const n = Math.max(1, Math.round(baseN * (1 + kn(31) * ordT.growth)));
-      const zCode = zt === 'r' ? 1 : zt === 'c' ? 2 : 3;
-      for (let k = 0; k < n; k++) {
-        let attempts = 0;
-        while (attempts++ < 40) {
-          const i = this.zoneTiles[Math.floor(rng() * this.zoneTiles.length)];
-          if (i === undefined || this.zoneOf(i) !== zt) continue;
-          if (!siteOk(i)) continue;
-          // densità: bassa si ferma alle villette, media ai palazzi, alta ai grattacieli
-          const dens = this.densityOf(i);
-          // il valore del quartiere decide se crescono le densità media e alta (WP-05)
-          const lvHere = this.valueAt(Math.floor(i / MAP_W), i % MAP_W);
-          if (dens === 1 && lvHere < rciT.density.medium) continue;
-          if (dens === 2 && lvHere < rciT.density.high) continue;
-          if (this.levelOf(i) >= zoneLevelCap(zt, dens)) continue;
-          this.promote(i, zCode);
-          break;
-        }
-      }
-    }
-    // declassamento periodico per zone senza servizi
-    if (this.generated % BALANCE.rules.decayEvery === 0) {
-      for (const i of this.zoneTiles) {
-        if (this.levelOf(i) === 0) continue;
-        if (poweredZones[i] && wateredZones[i]) continue;
-        if (rng() < BALANCE.rules.decayChance) this.demote(i);
-      }
-    }
-
-    // --- popolazione, lavoro, impiego
-    let pop = 0, jobsC = 0, jobsI = 0;
-    for (const i of this.zoneTiles) {
-      const z = this.zoneOf(i)!;
-      const lvl = this.levelOf(i);
-      const pw = poweredZones[i] ? 1 : 0.12;
-      const wt = wateredZones[i] ? 1 : 0.15;
-      if (z === 'r') pop += capacityFor('r', lvl) * pw * wt;
-      else if (z === 'c') jobsC += capacityFor('c', lvl) * pw * wt;
-      else jobsI += capacityFor('i', lvl) * pw * wt;
-    }
-    for (const b of buildings) {
-      if (!b.bt.jobs) continue;
-      if (this.abandoned.has(b.o)) continue;
-      const on = poweredZones[b.o] && wateredZones[b.o] ? 1 : 0.3;
-      jobsC += b.bt.jobs * 0.5 * on;
-      jobsI += b.bt.jobs * 0.5 * on;
-    }
-    // aeroporto e porto a zona danno posti di lavoro quando sono serviti
-    jobsC += airportActive * 250 + seaportActive * 150;
-    jobsI += airportActive * 250 + seaportActive * 150;
-    // ordinanza 25 (Telecom Laws): posti di lavoro commerciali +10% al 100%
-    jobsC *= 1 + kn(25) * ordT.jobsC;
-    pop = Math.round(pop);
-    const jobs = Math.round(jobsC + jobsI);
-    this.rci = [
-      clamp((rciT.base.r + jobsAvail / Math.max(rciT.gaugeLaborMin, laborApprox * rciT.gaugeLaborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r + dev, rciT.min.r, rciT.max),
-      demandC,
-      demandI,
-    ];
-    const labor = pop * rciT.laborShare;
-    s.population = pop;
-    s.jobs = jobs;
-    s.employed = Math.round(Math.min(labor, jobs + extJobs));
-
     // --- copertura
     let connected = 0, poweredN = 0, wateredN = 0;
     for (const i of this.zoneTiles) {
@@ -3491,6 +3398,101 @@ export class City {
     s.power = { supplied: Math.round(powerDemand * poweredRatio * supplyFactor), demand: Math.round(powerDemand), cap: Math.round(powerCap) };
     s.water = { supplied: Math.round(Math.min(waterDemand, waterCap) * wateredRatio), demand: Math.round(waterDemand), cap: Math.round(waterCap) };
     s.blackout = blackout;
+
+    // --- crescita ed evoluzione delle zone
+    let extJobs = 0, extPop = 0;
+    let extRciI = 0;
+    for (const f of imported) { extJobs += f.jobsAvail; extPop += f.pop; extRciI += f.rci[2]; }
+    // la stazione ferroviaria porta pendolari dalle città vicine (posti di lavoro esterni)
+    for (const b of buildings) if (b.key === 'rail') extJobs += 45;
+    const laborApprox = s.population * rciT.laborShare + extPop * rciT.laborShare;
+    const jobsAvail = Math.max(0, s.jobs + extJobs - laborApprox);
+    const taxR = this.knobs[0] / 100, taxC = this.knobs[1] / 100, taxI = this.knobs[2] / 100;
+    // ordinanze (knob 13..31): effetto al 100% nei pesi di `BALANCE.thresholds.ordinances`
+    const ordT = th.ordinances;
+    const kn = (i: number) => this.knobs[i] / 100;
+    // aeroporto e porto: turismo e commercio (più domanda C) e merci per le fabbriche (più domanda I)
+    // ordinanze 30 (Aviation Regulation) e 29 (Port Regulation): turismo e merci +25% al 100%
+    const tourism = Math.min(rciT.tourismMax, (this.countBuildings('airport') + airportActive) * rciT.tourism) * (1 + kn(30) * ordT.tourism);
+    const freight = Math.min(rciT.freightMax, (this.countBuildings('seaport') + seaportActive) * rciT.freight) * (1 + kn(29) * ordT.freight);
+    // la difficoltà moltiplica la domanda; tasse e sussidi restano quelli dei regolamenti
+    // ordinanza 26 (Development Costs): domanda R/C/I +0,05 al 100%
+    const dev = kn(26) * ordT.development;
+    const demandR = clamp((rciT.base.r + jobsAvail / Math.max(rciT.laborMin.r, laborApprox * rciT.laborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r + dev, rciT.min.r, rciT.max);
+    const demandC = clamp((rciT.base.c + laborApprox / rciT.laborMin.c + tourism) * diff.demandMul - taxC * rciT.tax.c + this.knobs[11] / 100 * rciT.subsidy.c + dev, rciT.min.c, rciT.max);
+    const demandI = clamp((rciT.base.i + extRciI * rciT.extIndustry + freight) * diff.demandMul - taxI * rciT.tax.i + this.knobs[12] / 100 * rciT.subsidy.i + dev, rciT.min.i, rciT.max);
+    void layers.roadNode;
+    const demandBy: Record<ZoneType, number> = { r: demandR, c: demandC, i: demandI };
+    for (const zt of ['r', 'c', 'i'] as ZoneType[]) {
+      const d = demandBy[zt];
+      if (d <= rciT.growAbove) continue;
+      const baseN = Math.min(rciT.growthPerDay.max, Math.max(rciT.growthPerDay.min, Math.round(d * rciT.growthPerDay.scale)));
+      // ordinanza 31 (Growth Code): crescita +25% al 100%; col blackout la crescita
+      // giornaliera si moltiplica per la fornitura (supplyFactor)
+      const n = Math.round(baseN * (1 + kn(31) * ordT.growth) * supplyFactor);
+      const zCode = zt === 'r' ? 1 : zt === 'c' ? 2 : 3;
+      for (let k = 0; k < n; k++) {
+        let attempts = 0;
+        while (attempts++ < 40) {
+          const i = this.zoneTiles[Math.floor(rng() * this.zoneTiles.length)];
+          if (i === undefined || this.zoneOf(i) !== zt) continue;
+          if (!siteOk(i)) continue;
+          // densità: bassa si ferma alle villette, media ai palazzi, alta ai grattacieli
+          const dens = this.densityOf(i);
+          // il valore del quartiere decide se crescono le densità media e alta (WP-05)
+          const lvHere = this.valueAt(Math.floor(i / MAP_W), i % MAP_W);
+          if (dens === 1 && lvHere < rciT.density.medium) continue;
+          if (dens === 2 && lvHere < rciT.density.high) continue;
+          if (this.levelOf(i) >= zoneLevelCap(zt, dens)) continue;
+          this.promote(i, zCode);
+          break;
+        }
+      }
+    }
+    // declassamento periodico per zone senza servizi
+    if (this.generated % BALANCE.rules.decayEvery === 0) {
+      for (const i of this.zoneTiles) {
+        if (this.levelOf(i) === 0) continue;
+        if (poweredZones[i] && wateredZones[i]) continue;
+        if (rng() < BALANCE.rules.decayChance) this.demote(i);
+      }
+    }
+
+    // --- popolazione, lavoro, impiego
+    let pop = 0, jobsC = 0, jobsI = 0;
+    for (const i of this.zoneTiles) {
+      const z = this.zoneOf(i)!;
+      const lvl = this.levelOf(i);
+      // blackout: la capacità delle zone alimentate segue la fornitura (supplyFactor)
+      const pw = poweredZones[i] ? supplyFactor : 0.12;
+      const wt = wateredZones[i] ? 1 : 0.15;
+      if (z === 'r') pop += capacityFor('r', lvl) * pw * wt;
+      else if (z === 'c') jobsC += capacityFor('c', lvl) * pw * wt;
+      else jobsI += capacityFor('i', lvl) * pw * wt;
+    }
+    for (const b of buildings) {
+      if (!b.bt.jobs) continue;
+      if (this.abandoned.has(b.o)) continue;
+      const on = poweredZones[b.o] && wateredZones[b.o] ? 1 : 0.3;
+      jobsC += b.bt.jobs * 0.5 * on;
+      jobsI += b.bt.jobs * 0.5 * on;
+    }
+    // aeroporto e porto a zona danno posti di lavoro quando sono serviti
+    jobsC += airportActive * 250 + seaportActive * 150;
+    jobsI += airportActive * 250 + seaportActive * 150;
+    // ordinanza 25 (Telecom Laws): posti di lavoro commerciali +10% al 100%
+    jobsC *= 1 + kn(25) * ordT.jobsC;
+    pop = Math.round(pop);
+    const jobs = Math.round(jobsC + jobsI);
+    this.rci = [
+      clamp((rciT.base.r + jobsAvail / Math.max(rciT.gaugeLaborMin, laborApprox * rciT.gaugeLaborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r + dev, rciT.min.r, rciT.max),
+      demandC,
+      demandI,
+    ];
+    const labor = pop * rciT.laborShare;
+    s.population = pop;
+    s.jobs = jobs;
+    s.employed = Math.round(Math.min(labor, jobs + extJobs));
     if (this.powerStress >= ps.explodeDays) {
       const plants = buildings.filter((b) => b.bt.power > 0 && b.key !== 'tower');
       if (plants.length > 0) {
@@ -3731,7 +3733,7 @@ export class City {
     s.approval = Math.round(clamp(
       ap.base + (health - ap.healthBase) * ap.health + (education - ap.educationBase) * ap.education - crime * ap.crime - taxR * ap.tax -
       traffic * ap.traffic + landValue * ap.landValue - pollution * ap.pollution + culture * ap.culture - garbagePenalty * ap.garbage +
-      ap.bonus + aura * ap.aura + clean * ap.clean + diff.approvalBias / 100,
+      ap.bonus + aura * ap.aura + clean * ap.clean + diff.approvalBias / 100 - (1 - supplyFactor) * ap.blackout,
       ap.min, ap.max) * 100);
     s.garbage = Math.round(this.garbage);
 

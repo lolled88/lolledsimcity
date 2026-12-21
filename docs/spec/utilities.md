@@ -80,7 +80,15 @@ Disasters pp. 386-407 (meltdown).
   sull'acqua; costo 5 § al tile.
 - Sovraccarico: `powerStress` sale di 1 al giorno se la domanda supera la
   capacità e cala di 1 altrimenti; `blackoutDays` 60, `explodeDays` 120,
-  `supplyMin` 0,35, approvazione −5 all'esplosione, centrale ricostruita in 12 giorni.
+  `supplyMin` 0,35, approvazione −5 all'esplosione, centrale ricostruita in
+  12 giorni. **Blackout**: dal giorno 60 `supplyFactor` cala da 1 a 0,35 (al
+  giorno 120) e si calcola all'inizio del giorno, prima della crescita e
+  della popolazione: la capacità delle zone alimentate segue la fornitura
+  (`pw = supplyFactor`, 0,12 per le zone non alimentate), la crescita
+  giornaliera `n` si moltiplica per `supplyFactor` e l'approvazione perde
+  `(1 − supplyFactor) × 0,12` (`thresholds.approval.blackout`): al 48% di
+  fornitura la popolazione cala del 52%, la crescita si ferma quasi e
+  l'approvazione perde 6,2 punti.
 
 ## Casi limite
 - Pompa o dissalatore senza corrente: non contano fra le sorgenti d'acqua
@@ -101,6 +109,11 @@ Disasters pp. 386-407 (meltdown).
   `isSeaWater`; laghi e fiumi restano dolci.
 - Centrali oltre l'anno di invenzione: rifiutate con `Not invented yet` (vedi
   `city-options.md`).
+- Blackout: la fornitura si calcola a inizio giorno (prima di crescita e
+  popolazione); al 48% di fornitura in una città di 4 isolati popolazione
+  726 → 328 abitanti, posti 466 → 205, livelli +7 → +3 e approvazione
+  34 → 29; con capacità sufficiente il contatore scende di 1 (60 → 59),
+  nessun blackout e popolazione e approvazione non cambiano (726, 34).
 
 ## Test
 `tests/engine.test.ts`: «elettricità coperta (> 80%)», «acqua coperta (> 80%)»,
@@ -127,7 +140,12 @@ sovraccarico esplode una centrale», «invenzioni: trattamento 1935, dissalazion
 1960, termovalorizzatore 2000, microonde 2020», «salvataggio: prestiti,
 discarica e sovraccarico restano dopo il reload» e «densità: con la centrale a
 carbone le zone a densità media crescono (valore ≥ 0,40)» (penalità locale
-0,16 × inquinamento entro 6 blocchi). In `scenecheck.js`:
+0,16 × inquinamento entro 6 blocchi), «blackout: la fornitura ridotta abbassa
+popolazione e posti» (popolazione 726 → 328, posti 466 → 205, livelli +7 → +3),
+«blackout: l'approvazione perde punti con la fornitura ridotta» (34 → 29) e
+«blackout: con capacità sufficiente popolazione e approvazione non cambiano»
+(contatore 60 → 59, popolazione 726, approvazione 34, fornitura 149/149). In
+`scenecheck.js`:
 «impianti WP-04» (4 sprite), «discarica: l'edificio con i rifiuti è disegnato
 nella scena», «vista sotterranea: le linee elettriche hanno l'alone dorato di 5
 tile».

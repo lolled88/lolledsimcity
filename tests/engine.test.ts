@@ -4080,6 +4080,61 @@ async function main() {
         [u0.stats.education, u1.stats.education, u0.stats.eqAdult, u1.stats.eqAdult]);
     }
 
+    // punto 7 gameplay (quarta tornata): blackout con conseguenze su crescita e approvazione
+    {
+      const small = () => {
+        const c = new City('ord5', 0, 0);
+        for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        c.funds = 1000000;
+        const R0 = 40, C0 = 40;
+        const ops: Op[] = [];
+        for (let k = 0; k < 4; k++) {
+          for (let cc = C0; cc <= C0 + 24; cc++) ops.push({ type: 'road', row: R0 + k * 8, col: cc });
+          for (let rr = R0; rr <= R0 + 24; rr++) ops.push({ type: 'road', row: rr, col: C0 + k * 8 });
+        }
+        c.apply(ops);
+        const zb = (z: ZoneType, br: number, bc: number) => {
+          const o: Op[] = [];
+          for (let r = R0 + br * 8 + 1; r < R0 + br * 8 + 8; r++) for (let cc = C0 + bc * 8 + 1; cc < C0 + bc * 8 + 8; cc++) {
+            o.push({ type: 'zone', zone: z, density: 0, row: r, col: cc });
+          }
+          return o;
+        };
+        c.apply([...zb('r', 0, 0), ...zb('c', 0, 1), ...zb('i', 1, 0)]);
+        c.apply([{ type: 'build', key: 'coal', row: R0 - 6, col: C0 }, { type: 'build', key: 'water', row: R0 - 6, col: C0 + 12 }]);
+        for (let d = 0; d < 8; d++) { c.simulate([], []); c.settleDay(); }
+        return c;
+      };
+      const lvSum = (c: City) => c.zoneTiles.reduce((a, i) => a + c.levelOf(i), 0);
+      const a = small(), b = small();
+      const aLv0 = lvSum(a), bLv0 = lvSum(b);
+      b.powerStress = 109;
+      a.simulate([], []); b.simulate([], []);
+      check('blackout: la fornitura ridotta abbassa popolazione e posti',
+        !a.stats.blackout && b.stats.blackout &&
+        a.stats.power.supplied === 149 && b.stats.power.supplied === 71 && b.stats.power.supplied < a.stats.power.supplied &&
+        a.stats.population === 726 && b.stats.population === 328 && b.stats.population < a.stats.population &&
+        a.stats.jobs === 466 && b.stats.jobs === 205 && b.stats.jobs < a.stats.jobs &&
+        lvSum(a) - aLv0 === 7 && lvSum(b) - bLv0 === 3 && lvSum(b) - bLv0 < lvSum(a) - aLv0,
+        [a.stats.power, b.stats.power, a.stats.population, b.stats.population, a.stats.jobs, b.stats.jobs,
+          lvSum(a) - aLv0, lvSum(b) - bLv0]);
+      check('blackout: l\'approvazione perde punti con la fornitura ridotta',
+        a.stats.approval === 34 && b.stats.approval === 29 && b.stats.approval < a.stats.approval,
+        [a.stats.approval, b.stats.approval, a.stats.power.supplied, b.stats.power.demand]);
+      // con capacità sufficiente il contatore scende e popolazione e approvazione non cambiano
+      const c = small(), d = small();
+      d.powerStress = 60;
+      c.simulate([], []); d.simulate([], []);
+      check('blackout: con capacità sufficiente popolazione e approvazione non cambiano',
+        !c.stats.blackout && !d.stats.blackout && c.powerStress === 0 && d.powerStress === 59 &&
+        c.stats.population === 726 && d.stats.population === 726 && c.stats.approval === 34 && d.stats.approval === 34 &&
+        c.stats.power.supplied === c.stats.power.demand && d.stats.power.supplied === d.stats.power.demand,
+        [c.powerStress, d.powerStress, c.stats.population, d.stats.population, c.stats.approval, d.stats.approval]);
+    }
+
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
     const iz = new City('regione-test', 24, 17);
     iz.funds = 800000;

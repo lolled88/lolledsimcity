@@ -487,6 +487,8 @@ export const BALANCE = {
       base: 0.52, health: 0.25, healthBase: 0.5, education: 0.2, educationBase: 0.4, crime: 0.3, tax: 0.15,
       traffic: 0.1, landValue: 0.12, pollution: 0.1, culture: 0.09, garbage: 1, bonus: 0.05, aura: 0.08,
       clean: 0.03, min: 0, max: 1,
+      /** blackout (WP-11): l'approvazione perde (1 − fornitura) × 0,12 */
+      blackout: 0.12,
     },
   },
   /** finanze (pp. 65-67, 86-92): formula tasse, spese, accordi, prestiti e budget ottimale */

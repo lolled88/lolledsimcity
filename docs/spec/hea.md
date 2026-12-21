@@ -62,7 +62,7 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
 | Regalo dei cittadini | aura ≥ 60, nessun dialogo aperto, `generated % 600 === 300`: dialogo `gift_cash` (10.000 §) |
 | Aura | `auraPre + parco 0,18 + piazza 0,12 + biblioteca 0,10 + museo 0,10 + teatro 0,08 + cattedrale 0,12 + stadio 0,08 + parco piccolo 0,08 + parco grande 0,18 + parco giochi 0,10 + zoo 0,18 + parco sportivo 0,12 + marina 0,08 − criminalità 0,2 + (istruzione − 0,4) × 0,1 + clean × 0,06` |
 | `auraPre` | `0,35 + parchi ponderati 0,022 + piazza 0,03 + cattedrale 0,04 + museo 0,025 + biblioteca 0,02 + teatro 0,02 + torre TV 0,03 + ruota 0,02 + piramide 0,03 + monumenti × 0,03 + parco piccolo 0,01 + parco grande 0,028 + parco giochi 0,014 + zoo 0,03 + parco sportivo 0,02 + marina 0,014 + fontana 0,01 + stagno 0,01 − inquinamento 0,4 − rifiuti × 0,6 + knob Ambiente/100 × 0,08 + knob Iniziative verdi/100 × 0,06 − business 0,02` |
-| Approvazione | `0,52 + (salute − 0,5) × 0,25 + (istruzione − 0,4) × 0,2 − criminalità × 0,3 − tasseR × 0,15 − traffico × 0,1 + valore × 0,12 − inquinamento × 0,1 + cultura × 0,09 − rifiuti × 0,18 + 0,05 + aura × 0,08 + clean × 0,03 + diff.approvalBias/100` |
+| Approvazione | `0,52 + (salute − 0,5) × 0,25 + (istruzione − 0,4) × 0,2 − criminalità × 0,3 − tasseR × 0,15 − traffico × 0,1 + valore × 0,12 − inquinamento × 0,1 + cultura × 0,09 − rifiuti × 0,18 + 0,05 + aura × 0,08 + clean × 0,03 + diff.approvalBias/100 − (1 − fornitura) × 0,12` |
 | Aura, clean, approvazione | sempre tra 0 e 1, poi ×100 |
 
 ## Casi limite
@@ -88,6 +88,10 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
 - Carcere: abbassa la criminalità (copertura × 0,3) ma è NIMBY: −0,02 al valore
   del terreno e −0,42 al valore del quartiere intorno.
 - Marina: si costruisce solo vicino all'acqua (`A marina must be near water`).
+- Blackout: l'approvazione perde `(1 − fornitura) × 0,12`
+  (`thresholds.approval.blackout`): 34 → 29 con fornitura 71/149 su una
+  città di 4 isolati (popolazione 726 → 328, crescita +7 → +3), mentre con
+  capacità sufficiente resta 34 (`utilities.md`).
 
 ## Test
 `tests/engine.test.ts`: «aura: un parco alza l'aura del quartiere», «aura:
@@ -106,5 +110,7 @@ media, EQ per età, forza lavoro e attrattiva», «NIMBY e regali: il carcere
 abbassa il valore del terreno, l'aura alta porta il regalo dei cittadini»,
 «scenari: obiettivi education, health e aura» e «ordinanza 21: il budget
 dell'università alza la copertura dell'università» (educazione 40 → 48, EQ
-adulti 21 → 28); in `scenecheck.js`: i 4 controlli
-sugli sprite nuovi (carcere, college, parchi e verde, marina/zoo/parco sportivo).
+adulti 21 → 28), e «blackout: l'approvazione perde punti con la fornitura
+ridotta» (34 → 29; con capacità sufficiente resta 34); in `scenecheck.js`: i
+4 controlli sugli sprite nuovi (carcere, college, parchi e verde,
+marina/zoo/parco sportivo).

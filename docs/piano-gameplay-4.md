@@ -42,7 +42,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Lotti della regione | `regionLots` sui 4 terreni predefiniti: 1.830–1.919 lotti, misure 1×1 … 4×1, area ≤ 6 settori, coprono tutto il 64×64; città su lotto 2×2 (512×512) e 1×2 (256×512): fondazione, 60 giorni, salvataggio e caricamento | ✅ dopo il punto 1 l'isola rende edificabili i lotti tutti d'acqua (6.196 tile sull'esempio di Archipelago) |
 | Strade e accesso | griglia 6×6 (612 opere, 576 tratti distinti): 5.760 § (10 § a tratto da `ROAD_INFO.road.cost`), accesso alle zone entro 3 tile | ✅ ok |
 | Zone e crescita | R/C/I a bassa densità: 3.042 abitanti al giorno 30, 9.024 al 60, 9.072 al 120 (tetto della densità bassa); livelli 0–2; declassamento senza corrente o acqua | ✅ dopo il punto 3 la densità media cresce con la centrale a carbone (valore 0,404; livello 3, 1.320 abitanti) |
-| Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ⚠️ il blackout non pesa su crescita e approvazione (punto 7); cache dei conteggi non svuotata (punto 10) |
+| Elettricità | carbone + linee: copertura 100%, capacità 2.387, sovraccarico, blackout dopo 60 giorni, esplosione dopo 120 con ricostruzione in 12 | ✅ dopo il punto 7 il blackout pesa su crescita, popolazione e approvazione (al 48% di fornitura popolazione 726 → 328 e approvazione 34 → 29); ⚠️ cache dei conteggi non svuotata (punto 10) |
 | Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ⚠️ la capacità non limita l'erogazione (punto 8) |
 | Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
@@ -449,7 +449,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   test), `hea.md` (università, ordinanza 21, test), `ui.md` (pannello Budget,
   sezione Services), `sc3000-analysis.md` (revisione 70).
 
-### 7. Blackout con conseguenze su crescita e approvazione — ⬜
+### 7. Blackout con conseguenze su crescita e approvazione — ✅
 
 - **Errore**: durante il blackout `supplyFactor` cambia solo
   `s.power.supplied`: la città continua a crescere e l'approvazione non ne
@@ -460,21 +460,33 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   capacità delle zone alimentate diventa `pw = poweredZones[i] ?
   supplyFactor : 0,12`, la crescita giornaliera `n` si moltiplica per
   `supplyFactor`, e l'approvazione perde `(1 − supplyFactor) × 0,12` (nuova
-  voce `blackout: 0.12` in `BALANCE.thresholds.approval`): al 35% di
-  fornitura la popolazione cala del 65%, la crescita si ferma quasi e
-  l'approvazione perde ~8 punti; il ticker continua a segnalare «Blackout:
+  voce `blackout: 0.12` in `BALANCE.thresholds.approval`): al 48% di
+  fornitura la popolazione cala del 52%, la crescita si ferma quasi e
+  l'approvazione perde 6,2 punti; il ticker continua a segnalare «Blackout:
   the power grid is overloaded».
-- **Verifica**: sonda — con capacità 2.389 e domanda 3.862: al giorno 60
-  (inizio blackout) popolazione 8.718, fornitura 3.522; al giorno 110
-  fornitura 1.735, popolazione 15.036 → circa 5.300; approvazione −8 punti
-  rispetto a prima; al giorno 120 esplode la centrale e la popolazione crolla
-  a 1.322 come prima; una città con capacità sufficiente non cambia nulla.
-- **Test**: nuovi casi motore «blackout: la fornitura ridotta abbassa
+- **Verifica**: sonde — partita di verifica con 18 file di zone R/C/I
+  (domanda 3.574–3.862) e una centrale a carbone (capacità 2.394): al giorno
+  60 (inizio blackout) fornitura 3.510/3.574, popolazione 8.718, posti 7.387,
+  approvazione 13; al giorno 70 popolazione 9.881, approvazione 2; al giorno
+  110 fornitura 1.730/3.844 (45%), capacità 2.390, popolazione **6.729** e
+  posti **5.607** (prima 14.988); al giorno 119 popolazione 5.376; al giorno
+  120 esplode la centrale (`powerStress` torna 0) e la popolazione è 5.223
+  (prima 15.036); al giorno 121 capacità 1.198, popolazione 1.523, posti
+  1.229, `powered` 0%, approvazione 7; al giorno 130 popolazione 1.268
+  (prima 1.322). Prova a coppie (`ord5`, 4 isolati R/C/I, carbone e torre
+  dell'acqua, 8 giorni): una città con `powerStress` 109 → fornitura 71/149,
+  popolazione 726 → **328**, posti 466 → **205**, approvazione 34 → **29**
+  (−5: −6,2 di penalità del blackout e +1 di traffico in meno, 19 → 9),
+  livelli +7 → +3; con capacità sufficiente (contatore a 0 o a 60, che
+  scende a 59) nessun blackout e nulla cambia: popolazione 726, posti 466,
+  approvazione 34, fornitura 149/149.
+- **Test**: 535 test motore — nuovi «blackout: la fornitura ridotta abbassa
   popolazione e posti», «blackout: l'approvazione perde punti con la
   fornitura ridotta» e «blackout: con capacità sufficiente popolazione e
   approvazione non cambiano».
 - **Schede**: `utilities.md` (sovraccarico, blackout, casi limite, test),
-  `finance.md` (approvazione), `hea.md` (approvazione).
+  `hea.md` (approvazione, casi limite, test), `sc3000-analysis.md`
+  (revisione 71).
 
 ### 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
 
@@ -593,7 +605,7 @@ salvataggio).
 4. Ordinanze spente all'avvio — ✅
 5. Ordinanze: un effetto per ognuna delle dodici mute — ✅
 6. Welfare & Pensions e University Budget al posto giusto — ✅
-7. Blackout con conseguenze su crescita e approvazione — ⬜
+7. Blackout con conseguenze su crescita e approvazione — ✅
 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
 10. Piccole incoerenze — ⬜
