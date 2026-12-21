@@ -3658,7 +3658,9 @@ export class City {
     const coverageOf = (key: Exclude<BuildingKey, ZoneType>) => {
       const base = this.zoneCoverageOf(key);
       const knob = budgetKnobOf[key];
-      return knob === undefined ? base : Math.min(1, base * budgetMul(knob));
+      const cov0 = knob === undefined ? base : Math.min(1, base * budgetMul(knob));
+      // ordinanza 21 (University Budget): copertura dell'università +50% al 100%
+      return key === 'university' ? Math.min(1, cov0 * (1 + kn(21) * ordT.university)) : cov0;
     };
     const cov = th.coverage;
     // polizia (WP-07): distretti con raggio ed efficacia dal budget (knob 4) e
@@ -3773,7 +3775,7 @@ export class City {
       (count('school') * up.school.upkeep + count('university') * up.university.upkeep) * k(7) + count('park') * up.park.upkeep * k(8) +
       count('landfill') * up.landfill.upkeep + count('seaport') * up.seaport.upkeep + count('airport') * up.airport.upkeep +
       transitExpenses +
-      powerCap * fin.powerUpkeep + waterCap * fin.waterUpkeep + pop * fin.populationUpkeep * (this.knobs[9] / 100) + taxIncome * this.knobs[21] / 100 * fin.welfare + extraUpkeep + dealCost +
+      powerCap * fin.powerUpkeep + waterCap * fin.waterUpkeep + pop * fin.populationUpkeep * (this.knobs[9] / 100) + taxIncome * this.knobs[9] / 100 * fin.welfare + extraUpkeep + dealCost +
       ordinanceCost + loanDue;
     const income = Math.round(taxIncome + dealIncome + ordinanceIncome + dealBusiness);
     s.income = income;

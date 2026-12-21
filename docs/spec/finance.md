@@ -65,9 +65,9 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Tesoro giornaliero | `City.settleDay()`: `funds += income − expenses` a ogni giorno simulato (valori §/giorno); il ciclo di `CityGame` lo chiama dopo `simulate` |
 | Acquisti | costo scalato a ogni opera riuscita in `City.apply`; ogni ramo di `applySingle`/`editTerrain` rifiuta con «Insufficient funds (N)» se `funds < costo` |
 | Costo vivo (anteprima) | `City.opCost(op, roadSet)` e `City.opsCost(ops)`: stesso costo di `apply` (0 se l'opera non cambia il tile o non è valida); il trascinamento mostra «N tile · § costo» o «Not enough funds · need § M more» |
-| Budget dei servizi | `coverageOf(key)` = `min(1, zoneCoverageOf(key) × k(knob))` per sanità (6), istruzione (7) e parchi e cultura (8); polizia e vigili restano `0,5 + 0,5 × budget` |
+| Budget dei servizi | `coverageOf(key)` = `min(1, zoneCoverageOf(key) × k(knob))` per sanità (6), istruzione (7) e parchi e cultura (8); polizia e vigili restano `0,5 + 0,5 × budget`; l'università riceve anche l'ordinanza 21 (University Budget): `coverageOf('university')` = `min(1, … × (1 + 0,50 × knob 21 / 100))`; Welfare & Pensions (9) non usa `k(knob)`: paga il 2% delle tasse e il 2% della popolazione |
 | Spese di servizio | `costo × (0,4 + knob/100 × 1,2)` (polizia 55, vigili 55, ospedale 160, scuola 90, università 300, parco 12) |
-| Manutenzione | centrali e rete elettrica `0,04 × capacità`, acqua `0,12 × capacità`, popolazione `0,02 × abitanti × knob Welfare`, università `0,02 × tasse × knob`, rifiuti/trasporti/porto/aeroporto dal catalogo |
+| Manutenzione | centrali e rete elettrica `0,04 × capacità`, acqua `0,12 × capacità`, popolazione `0,02 × abitanti × knob Welfare (9)`, welfare `0,02 × tasse × knob Welfare (9)`, rifiuti/trasporti/porto/aeroporto dal catalogo |
 | Sussidi | quota domanda: edilizia 0,25, commercio 0,25, industria 0,35 (knob 10–12) |
 | Accordi con i vicini | vendita energia `min(300, eccedenza) × 0,12`; vendita acqua `eccedenza × 0,08`; rifiuti venduti 85; acquisto energia 160, acqua 70, rifiuti 95 |
 | Contratti (2 anni) | vendita energia `min(240, eccedenza) × 0,10 × rate`; acqua `min(220, eccedenza) × 0,07 × rate`; rifiuti 45; acquisto 90 / 55 / 40 |
@@ -81,7 +81,7 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Proiezione di fine anno | `(entrate − uscite) × 4 giorni al mese × (12 − mese)` |
 | Business deals | `40 §/giorno × business` (casinò e prigione) |
 | Ordinanze | 19 voci (knob 13..31): costo e incasso giornalieri al 100%, mostrati nel Budget come annui sull'anno di gioco (`ordinanceYearly`: giornaliero × 48 giorni); es. Pubblicità turistica 35/15, Leggi telecomunicazioni 15/12, Rifiuti 28 (1.344 §/anno), Ambiente 18 (knob 23), Iniziative verdi 25 (knob 28) |
-| Ordinanze: effetto al 100% (`thresholds.ordinances`) | 13 inquinamento dell'aria −20%; 14 valore del terreno +0,08; 15 propagazione degli incendi −40%; 16 infiammabilità −40%; 17 bonus dei parchi sul valore +50%; 20 traffico −15%; 25 posti di lavoro commerciali +10%; 26 domanda R/C/I +0,05; 27 tasse −15%; 29 merci del porto +25%; 30 turismo dell'aeroporto +25%; 31 crescita +25% (al 50% metà, a 0% nessuno). Le altre: 18 rifiuti (discarica e inceneritore, `knobBase + knob/100 × knobScale`), 19 pubblicità turistica (valore +0,1), 21 università (punto 6), 22 inquinamento delle centrali (−30%), 23 consapevolezza ambientale (aura +0,08), 24 limiti alle fabbriche (inquinamento dell'acqua −40%, industrie `(1 + livello) × (1 − knob 24 × 0,4)`), 28 iniziative verdi (pulizia +0,18 e aura +0,06) |
+| Ordinanze: effetto al 100% (`thresholds.ordinances`) | 13 inquinamento dell'aria −20%; 14 valore del terreno +0,08; 15 propagazione degli incendi −40%; 16 infiammabilità −40%; 17 bonus dei parchi sul valore +50%; 20 traffico −15%; 25 posti di lavoro commerciali +10%; 26 domanda R/C/I +0,05; 27 tasse −15%; 29 merci del porto +25%; 30 turismo dell'aeroporto +25%; 31 crescita +25% (al 50% metà, a 0% nessuno). Le altre: 18 rifiuti (discarica e inceneritore, `knobBase + knob/100 × knobScale`), 19 pubblicità turistica (valore +0,1), 21 università (copertura dell'università × (1 + 0,50 × knob 21 / 100), limitata a 1: educazione 40 → 48 con metà delle zone coperte), 22 inquinamento delle centrali (−30%), 23 consapevolezza ambientale (aura +0,08), 24 limiti alle fabbriche (inquinamento dell'acqua −40%, industrie `(1 + livello) × (1 − knob 24 × 0,4)`), 28 iniziative verdi (pulizia +0,18 e aura +0,06) |
 | Budget ottimale (marcatore) | 50% per ogni dipartimento (polizia, vigili, sanità, istruzione, parchi, trasporti, utility) |
 
 ## Casi limite
@@ -133,8 +133,12 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   parchi); 20 traffico 19 → 16; 25 posti 38 → 39; 26 domanda 0,12 / 0,09 /
   0,09 → 0,17 / 0,14 / 0,14; 27 reddito 59 → 50; 29 domanda I +0,015 (porto);
   30 domanda C +0,0125 (aeroporto); 31 livelli 4 → 5 in un giorno. La 21
-  somma ancora al costo di catalogo la quota welfare di 2% delle tasse
-  (uscite 132 → 158, punto 6).
+  (University Budget) non somma più la quota welfare nascosta: nel Budget costa
+  solo i 25 §/giorno di catalogo (uscite 132 → 157) e alza la copertura
+  dell'università (metà delle zone coperte: educazione 40 → 48, EQ adulti 21 →
+  28); il 2% delle tasse è sul knob 9 (Welfare & Pensions), che paga anche il
+  2% della popolazione: uscite 386 → 472 con popolazione 2.016 e reddito 2.271
+  (2% popolazione 40 + 2% tasse 45 = 86 §/giorno).
 - Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
@@ -169,7 +173,12 @@ gioco» (28 §/giorno → 1.344 §/anno, 50% → 672 §, ticket 15 → 720 §, 3
 (0% contro 100%)» (13…31, anche 29 porto e 30 aeroporto a zona); «ordinanza
 16: prevenzione incendi abbassa l'infiammabilità del 40%»; «ordinanza 20:
 regolazione del traffico abbassa il traffico»; «ordinanza 27: evasione fiscale
-abbassa le tasse»; «ordinanza 31: codice della crescita alza la crescita».
+abbassa le tasse»; «ordinanza 31: codice della crescita alza la crescita»;
+«welfare: il knob 9 paga il 2% delle tasse e il 2% della popolazione»
+(uscite 386 → 429 al 50% → 472 al 100%, 86 §/giorno); «ordinanze: il costo del
+21 nel Budget combacia con le uscite» (25 §/giorno = costo di catalogo, non
+1.200 §/anno); «ordinanza 21: il budget dell'università alza la copertura
+dell'università» (metà delle zone coperte: educazione 40 → 48, EQ adulti 21 → 28).
 In WP-09: «vicini: energia con linea elettrica, acqua con tubo, rifiuti con
 strada; senza collegamento niente contratto», «vicini: porto o aeroporto
 attivo, la strada al confine collega tutte le risorse», «termini degli accordi:

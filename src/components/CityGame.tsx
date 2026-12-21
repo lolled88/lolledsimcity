@@ -3181,8 +3181,8 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                   <>
                     <div className="rounded-lg border border-[#5f78b8]/50 bg-white/65 p-2">
                       <div className="mb-1 border-b border-[#9fb0e0] pb-0.5 font-bold text-[#4a3410]">Services</div>
-                      {([3, 4, 5, 6, 7, 8] as const).map((i) => knobRow(i, KNOB_NAMES[i][0], { optimum: SERVICE_OPTIMUM[i] }))}
-                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">The blue marker shows the optimum level of each department budget (50%). Every budget multiplies cost and effectiveness: 40% at 0%, full at 50% and up to 160% at 100% (coverage stops at 100%). Police and Fire also set their station radius and strength; below 20% the service goes on strike.</p>
+                      {([3, 4, 5, 6, 7, 8, 9] as const).map((i) => knobRow(i, KNOB_NAMES[i][0], { optimum: SERVICE_OPTIMUM[i] }))}
+                      <p className="mt-1 text-[10px] leading-snug text-[#4a5a84]">The blue marker shows the optimum level of each department budget (50%). Every budget multiplies cost and effectiveness: 40% at 0%, full at 50% and up to 160% at 100% (coverage stops at 100%). Police and Fire also set their station radius and strength; below 20% the service goes on strike. Welfare &amp; Pensions: pays 2% of taxes and 2% of population at 100%.</p>
                       {(city.serviceStrike('police') || city.serviceStrike('fire')) && (
                         <p className="mt-1 rounded border border-rose-300 bg-rose-50 px-1.5 py-1 text-[10px] font-bold text-rose-700">
                           Strike: {city.serviceStrike('police') && city.serviceStrike('fire') ? 'police and firefighters are off duty' : city.serviceStrike('police') ? 'police officers are off duty' : 'firefighters are off duty'}. Raise the budget above 20%.

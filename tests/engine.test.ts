@@ -3826,8 +3826,20 @@ async function main() {
       const n26 = [fresh(26, 0), fresh(26, 100)] as const;
       const n27 = [fresh(27, 0), fresh(27, 100)] as const;
       const n28 = [fresh(28, 0), fresh(28, 100)] as const;
-      // 21 (University Budget): la quota welfare di 2% si somma al costo di catalogo
-      const n21 = [fresh(21, 0), fresh(21, 100)] as const;
+      // 21 (University Budget): copertura dell'università su metà delle zone → educazione ed EQ adulti
+      const uni21 = (v: number) => {
+        const c = flat((cc) => {
+          const uops: Op[] = [];
+          for (let r = 60; r <= 66; r++) for (let cc2 = 60; cc2 <= 66; cc2++) uops.push({ type: 'zone', zone: 'r', row: r, col: cc2 });
+          for (let r = 130; r <= 136; r++) for (let cc2 = 60; cc2 <= 66; cc2++) uops.push({ type: 'zone', zone: 'r', row: r, col: cc2 });
+          uops.push({ type: 'build', key: 'university', row: 52, col: 52 });
+          cc.apply(uops);
+        });
+        c.knobs[21] = v;
+        c.simulate([], []);
+        return c;
+      };
+      const u21 = [uni21(0), uni21(100)] as const;
       // 13 (Pollution Regulation) e 22 (Energy Regulation): sei centrali a carbone
       const sixCoal = (c: City) => {
         for (let k = 0; k < 6; k++) c.apply([{ type: 'build', key: 'coal', row: 40 + (k >> 1) * 4, col: 40 + (k & 1) * 4 }]);
@@ -3952,7 +3964,7 @@ async function main() {
       check('ordinanze: ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro 100%)',
         n14[1].stats.landValue === n14[0].stats.landValue + 8 &&
         n19[1].stats.landValue > n19[0].stats.landValue + 4 &&
-        n21[1].stats.expenses - n21[0].stats.expenses > 25 &&
+        u21[1].stats.education > u21[0].stats.education + 4 && u21[1].stats.eqAdult > u21[0].stats.eqAdult &&
         n23[1].stats.aura > n23[0].stats.aura + 4 &&
         n26[1].rci[0] > n26[0].rci[0] && n26[1].rci[1] > n26[0].rci[1] && n26[1].rci[2] > n26[0].rci[2] &&
         n27[1].stats.income < n27[0].stats.income &&
@@ -3971,7 +3983,7 @@ async function main() {
         az0.ok && az1.ok && az1.c.rci[1] > az0.c.rci[1] &&
         sp0.ok && sp1.ok && sp1.c.rci[2] > sp0.c.rci[2],
         [n14.map((c) => c.stats.landValue), n19.map((c) => c.stats.landValue),
-          n21.map((c) => c.stats.expenses), n23.map((c) => c.stats.aura),
+          [u21[0].stats.education, u21[1].stats.education], n23.map((c) => c.stats.aura),
           n26.map((c) => c.rci), n27.map((c) => c.stats.income), n28.map((c) => c.stats.clean),
           n13.map((c) => c.stats.pollution), n22.map((c) => c.stats.pollution),
           n17.map((c) => c.stats.landValue), n24.map((c) => c.stats.waterPollution),
@@ -3992,6 +4004,80 @@ async function main() {
       check('ordinanza 31: codice della crescita alza la crescita',
         levelsOf(s31[1]) > levelsOf(s31[0]) && levelsOf(s31[1]) === levelsOf(s31[0]) + 1,
         [levelsOf(s31[0]), levelsOf(s31[1])]);
+    }
+
+    // punto 6 gameplay (quarta tornata): Welfare & Pensions (9) e University Budget (21)
+    {
+      const fresh = (knob: number, v: number) => {
+        const c = new City('regione-test', 21, 6);
+        c.knobs[knob] = v;
+        c.simulate([], []);
+        return c;
+      };
+      // 9: paga il 2% delle tasse e il 2% della popolazione (a 100%)
+      const welfare = (v: number) => {
+        const c = new City('ord5', 0, 0);
+        for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        c.funds = 1000000;
+        const R0 = 40, C0 = 40;
+        const ops: Op[] = [];
+        for (let k = 0; k < 4; k++) {
+          for (let cc = C0; cc <= C0 + 24; cc++) ops.push({ type: 'road', row: R0 + k * 8, col: cc });
+          for (let rr = R0; rr <= R0 + 24; rr++) ops.push({ type: 'road', row: rr, col: C0 + k * 8 });
+        }
+        c.apply(ops);
+        const zb = (z: ZoneType, br: number, bc: number) => {
+          const o: Op[] = [];
+          for (let r = R0 + br * 8 + 1; r < R0 + br * 8 + 8; r++) for (let cc = C0 + bc * 8 + 1; cc < C0 + bc * 8 + 8; cc++) {
+            o.push({ type: 'zone', zone: z, density: 0, row: r, col: cc });
+          }
+          return o;
+        };
+        c.apply([...zb('r', 0, 0), ...zb('c', 0, 1), ...zb('i', 1, 0)]);
+        c.apply([{ type: 'build', key: 'coal', row: R0 - 6, col: C0 }, { type: 'build', key: 'water', row: R0 - 6, col: C0 + 12 }]);
+        for (let d = 0; d < 20; d++) { c.simulate([], []); c.settleDay(); }
+        c.knobs[9] = v;
+        c.simulate([], []);
+        return c;
+      };
+      const w9 = [welfare(0), welfare(50), welfare(100)] as const;
+      check('welfare: il knob 9 paga il 2% delle tasse e il 2% della popolazione',
+        w9[0].stats.population === 2016 && w9[0].stats.income === 2271 &&
+        w9[0].stats.expenses === 386 && w9[1].stats.expenses === 429 && w9[2].stats.expenses === 472 &&
+        w9[2].stats.expenses - w9[0].stats.expenses === 86 &&
+        Math.abs((w9[1].stats.expenses - w9[0].stats.expenses) * 2 - (w9[2].stats.expenses - w9[0].stats.expenses)) <= 1,
+        w9.map((c) => [c.stats.expenses, c.stats.population, c.stats.income]));
+      // 21: il costo nel Budget è quello di catalogo (25 §/giorno), senza quota welfare nascosta
+      const c21 = [fresh(21, 0), fresh(21, 100)] as const;
+      check('ordinanze: il costo del 21 nel Budget combacia con le uscite',
+        c21[1].stats.expenses - c21[0].stats.expenses === BALANCE.finance.ordinances[21].cost &&
+        ordinanceYearly(c21[1].stats.expenses - c21[0].stats.expenses, 100) === BALANCE.finance.ordinances[21].cost * 48,
+        [c21[0].stats.expenses, c21[1].stats.expenses, BALANCE.finance.ordinances[21].cost]);
+      // 21: l'ordinanza alza la copertura dell'università (educazione ed EQ adulti)
+      const uni = (v: number) => {
+        const c = new City('uni21', 0, 0);
+        for (let r = 20; r < 150; r++) for (let cc = 20; cc < 150; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        c.funds = 1000000;
+        const uops: Op[] = [];
+        for (let r = 60; r <= 66; r++) for (let cc = 60; cc <= 66; cc++) uops.push({ type: 'zone', zone: 'r', row: r, col: cc });
+        for (let r = 130; r <= 136; r++) for (let cc = 60; cc <= 66; cc++) uops.push({ type: 'zone', zone: 'r', row: r, col: cc });
+        uops.push({ type: 'build', key: 'university', row: 52, col: 52 });
+        c.apply(uops);
+        c.knobs[21] = v;
+        c.simulate([], []);
+        return c;
+      };
+      const u0 = uni(0), u1 = uni(100);
+      check('ordinanza 21: il budget dell\'università alza la copertura dell\'università',
+        u0.zoneCoverageOf('university') === 0.5 && u0.stats.education === 40 && u1.stats.education === 48 &&
+        u1.stats.eqAdult > u0.stats.eqAdult,
+        [u0.stats.education, u1.stats.education, u0.stats.eqAdult, u1.stats.eqAdult]);
     }
 
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)

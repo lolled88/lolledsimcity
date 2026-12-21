@@ -71,7 +71,10 @@ pp. 63-65; View Data pp. 65-67.
   con i budget di servizio e il **marcatore azzurro del livello ottimale**
   (50%): ogni budget (3..8) moltiplica costo ed efficacia (40% al 0%, 100% al
   50%, 160% al 100%; polizia e vigili regolano raggio e forza, sotto il 20%
-  sciopero), come dice la nota del pannello, e le **19 ordinanze** (knob
+  sciopero), come dice la nota del pannello, la sezione mostra anche il knob 9
+  **Welfare & Pensions** (0% all'avvio, senza marcatore di ottimo) e la nota
+  dice che paga il 2% delle tasse e il 2% della popolazione, e le **19
+  ordinanze** (knob
   13..31) con il costo e l'incasso annui dell'anno di gioco (48 giorni, 12
   mesi × 4, `ordinanceYearly`), non su 365 giorni; a città nuova sono tutte
   spente (0%, costo annuo zero) e si accendono dal pannello;
@@ -339,7 +342,9 @@ pp. 63-65; View Data pp. 65-67.
   ha `aria-label="City data map"`; la seconda copia animata del ticker è
   `aria-hidden`; schede e interruttori (Exchange, Help, Scenario Creator,
   Income/Expenditures, Map/3D) hanno `aria-pressed`; le ricerche di Help ed
-  Exchange hanno `aria-label`. La sonda `scratchpad/uicheck.js` legge i
+  Exchange hanno `aria-label`; le ricerche di Help ed
+  Exchange hanno `aria-label` e la sezione Services del Budget mostra il knob
+  9 (Welfare & Pensions). La sonda `scratchpad/uicheck.js` legge i
   sorgenti di `src/components` e verifica tutto (0 mancanti).
 - Numeri del pannello dello strumento e di Structures & costs: costo del cavo
   (`BALANCE.rules.wireCost` 5 §), del tubo (`BALANCE.rules.pipeCost` 5 §),
@@ -500,9 +505,9 @@ server, con una città da 3.360 abitanti pronta per il casinò): Help → Contro
 mostra `? or / · < or >` e nessun `÷`; Preferenze mostra «A short controls
 tip and the guided tutorial when a city opens.»; il dialogo del casinò dice
 «approval drops by 2» e il suo Impact Analysis mostra `Approval 24% → 22%
-(−2)`. La sonda `scratchpad/uicheck.js` (7 controlli sui sorgenti di
-`src/components`: finestre, chiusure, canvas, select, ticker, schede e
-ricerche) passa con 0 mancanti, e la prova dal vivo nelle pagine temporanee
+(−2)`. La sonda `scratchpad/uicheck.js` (8 controlli sui sorgenti di
+`src/components`: finestre, chiusure, canvas, select, ticker, schede,
+ricerche e knob 9 nel Budget) passa con 0 mancanti, e la prova dal vivo nelle pagine temporanee
 conferma nel DOM le finestre `[role="dialog"][aria-modal="true"]` con il loro
 nome (Help, Snapshot album, Region builder, Found city, Exchange, Help delle
 regioni), le chiusure con `aria-label`, il select «City data map», le

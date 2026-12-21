@@ -436,6 +436,8 @@ export const BALANCE = {
     ordinances: {
       pollution: 0.2, landValue: 0.08, fireSpread: 0.4, flammability: 0.4, parks: 0.5, traffic: 0.15,
       jobsC: 0.1, development: 0.05, tax: 0.15, freight: 0.25, tourism: 0.25, growth: 0.25,
+      /** ordinanza 21 (University Budget): copertura dell'università +50% al 100% */
+      university: 0.5,
     },
     landValue: {
       base: 0.28, parkBonus: 0.025, parkCap: 0.22, utilities: 0.16, pollution: 0.45, traffic: 0.12,

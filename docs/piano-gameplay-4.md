@@ -46,8 +46,8 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ⚠️ la capacità non limita l'erogazione (punto 8) |
 | Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
-| Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (restano i punti 5–6: ordinanze senza effetto, welfare e università) |
-| Ordinanze | 19 knob 13..31 | ✅ all'avvio sono spente (punto 4) e tutte cambiano una statistica oltre a costo e incasso (punto 5); resta Welfare/University scambiato (punto 6) |
+| Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (punto 6: il 2% delle tasse è sul knob Welfare e il costo del 21 è quello di catalogo) |
+| Ordinanze | 19 knob 13..31 | ✅ all'avvio sono spente (punto 4), tutte cambiano una statistica oltre a costo e incasso (punto 5) e Welfare/University sono al posto giusto (punto 6) |
 | Città di partenza | 824 città di partenza su 4 terreni predefiniti e lotti veri | ✅ dopo il punto 2 gli edifici si posano su terra libera (`missing` vuoto sui 48 lotti con terra); i mancanti sono elencati (175 su 824) |
 | Salvataggio e caricamento | `encodeCitySave` + `decodeCitySave` + `stateOf` + `applyState` su due semi diversi: stato identico e giorno dopo identico | ✅ ok |
 
@@ -416,31 +416,38 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   aeroporto), `planning.md` (14 e 17: valore), `sc3000-analysis.md`
   (revisione 69).
 
-### 6. Welfare & Pensions e University Budget al posto giusto — ⬜
+### 6. Welfare & Pensions e University Budget al posto giusto — ✅
 
-- **Errore**: il 2% delle tasse è sul knob 21 «University Budget» e
-  mostra solo 25 §/giorno nel Budget, mentre il knob 9 «Welfare & Pensions»
-  non è regolabile e la sua riga di manutenzione vale sempre 0 (problema 6).
-- **Correzione**: in `simulate` (`src/game/city.ts` riga 3684) il 2% delle
-  tasse si lega al knob 9: `taxIncome × knobs[9]/100 × fin.welfare` (con il
-  knob 9 a zero la città nuova non paga welfare); il pannello Budget
-  (`CityGame.tsx`, sezione Services, riga 3184) mostra anche il knob 9
-  «Welfare & Pensions» (percentuale, senza marcatore di ottimo) e la nota
-  della sezione dice che costa il 2% delle tasse e il 2% della popolazione;
-  il knob 21 «University Budget» alza la copertura dell'università:
-  `coverageOf('university') × (1 + 0,50 × knobs[21]/100)` limitata a 1.
-- **Verifica**: sonda — con il knob 9 a 100% e tasse 10.000 §/giorno le
-  uscite crescono di 200 §/giorno + 2% della popolazione; con il knob 21 a
-  100% la copertura dell'università cresce (educazione e EQ adulti più
-  alti), a parità di costo di catalogo (25 §/giorno); il Budget mostra il
-  knob 9 e il costo del 21 combacia con `stats.expenses`.
-- **Test**: nuovi casi motore «welfare: il knob 9 paga il 2% delle tasse e
-  il 2% della popolazione», «ordinanza 21: il budget dell'università alza la
-  copertura dell'università» e «ordinanze: il costo del 21 nel Budget
-  combacia con le uscite»; `uicheck.js` controlla che il pannello mostri il
-  knob 9.
-- **Schede**: `finance.md` (manutenzione, ordinanze, Budget), `hea.md`
-  (università), `ui.md` (pannello Budget, sezione Services).
+- **Errore**: il 2% delle tasse era sul knob 21 «University Budget» e
+  mostrava solo 25 §/giorno nel Budget, mentre il knob 9 «Welfare & Pensions»
+  non era regolabile e la sua riga di manutenzione valeva sempre 0 (problema 6).
+- **Correzione**: in `simulate` (`src/game/city.ts`) il 2% delle tasse si lega
+  al knob 9: `taxIncome × knobs[9]/100 × fin.welfare` (con il knob 9 a zero la
+  città nuova non paga welfare); il pannello Budget (`CityGame.tsx`, sezione
+  Services) mostra anche il knob 9 «Welfare & Pensions» (percentuale, senza
+  marcatore di ottimo: `SERVICE_OPTIMUM` non ha la voce 9) e la nota della
+  sezione dice che paga il 2% delle tasse e il 2% della popolazione; il knob 21
+  «University Budget» alza la copertura dell'università: `coverageOf('university')`
+  × (1 + 0,50 × knobs[21]/100) limitata a 1 (`thresholds.ordinances.university`
+  0.5).
+- **Verifica**: sonda — knob 9 in una città con popolazione 2.016 e reddito
+  2.271: uscite 386 → 429 al 50% → 472 al 100% (86 §/giorno = 2% della
+  popolazione 40 + 2% delle tasse 45); il knob 21 con metà delle zone coperte
+  dall'università: educazione 40 → 44 → 48 ed EQ adulti 21 → 25 → 28; il costo
+  del 21 nel Budget è quello di catalogo (uscite 132 → 157, +25 §/giorno, non
+  1.200 §/anno). Prova dal vivo (pagina temporanea `ui-preview` con `CityGame`
+  e un finto `/api/cities/c1`, poi tolta): Budget → Expenditures → Services
+  mostra «Welfare & Pensions 0%» e la nota «pays 2% of taxes and 2% of
+  population at 100%»; le ordinanze sono tutte a 0%
+  ([anteprima](freemilk://file?path=/scratchpad/screenshots/punto-6-pannello-budget-scheda-expenditures-la-sezione-servi.jpg)).
+- **Test**: 532 test motore — nuovi «welfare: il knob 9 paga il 2% delle tasse
+  e il 2% della popolazione», «ordinanze: il costo del 21 nel Budget combacia
+  con le uscite» e «ordinanza 21: il budget dell'università alza la copertura
+  dell'università»; aggiornato «ordinanze: ognuna delle 19…» (21: educazione
+  ed EQ adulti); `uicheck.js` con 8 controlli (il pannello mostra il knob 9).
+- **Schede**: `finance.md` (manutenzione, ordinanze, Budget, casi limite,
+  test), `hea.md` (università, ordinanza 21, test), `ui.md` (pannello Budget,
+  sezione Services), `sc3000-analysis.md` (revisione 70).
 
 ### 7. Blackout con conseguenze su crescita e approvazione — ⬜
 
@@ -585,7 +592,7 @@ salvataggio).
 3. Densità media: la centrale a carbone non spegne più il quartiere — ✅
 4. Ordinanze spente all'avvio — ✅
 5. Ordinanze: un effetto per ognuna delle dodici mute — ✅
-6. Welfare & Pensions e University Budget al posto giusto — ⬜
+6. Welfare & Pensions e University Budget al posto giusto — ✅
 7. Blackout con conseguenze su crescita e approvazione — ⬜
 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜
 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜

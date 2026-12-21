@@ -25,7 +25,11 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
   (knob 7: scuole, college, università, biblioteche, musei) e parchi e cultura
   (knob 8) moltiplica anche la loro copertura con `k = 0,4 + knob/100 × 1,2`
   (0,4 al 0%, 1,0 al 50%, 1,6 al 100%, copertura limitata a 1): al 50% i
-  numeri non cambiano.
+  numeri non cambiano. L'ordinanza 21 (**University Budget**) alza la
+  copertura dell'università: `coverageOf('university')` = `min(1, … × (1 +
+  0,50 × knob 21 / 100))` (metà delle zone coperte: educazione 40 → 44 → 48,
+  EQ adulti 21 → 25 → 28); Welfare & Pensions (knob 9) paga il 2% delle tasse
+  e il 2% della popolazione (vedi `finance.md`).
 - **Regali dei Sims**: con l'aura del quartiere almeno 60 e senza altri
   dialoghi aperti, ogni 600 giorni i cittadini offrono un regalo (dialogo
   `gift_cash`, 10.000 §).
@@ -70,6 +74,9 @@ pp. 355-358; Aura pp. 249-262; Meet/Advisors pp. 59-62.
 - Test motore: «budget: sanità, istruzione e parchi al 100% danno più
   copertura, allo 0% meno» e «budget: al 50% la copertura resta quella di
   prima».
+- Ordinanza 21 (University Budget): con metà delle zone coperte
+  dall'università l'educazione è 40 con l'ordinanza a 0%, 44 al 50% e 48 al
+  100%, e l'EQ adulti sale da 21 a 28; le altre ordinanze non toccano HEA.
 - Ospedale/scuola su tile occupati o su acqua: rifiutati dal catalogo.
 - Aura e clean: `clamp` tra 0 e 1 prima del ×100.
 - `approvalBias` della difficoltà: +6 (Easy), 0 (Normal), −6 (Hard).
@@ -97,5 +104,7 @@ gli edifici nuovi si piazzano con la loro impronta», «marina: vuole l'acqua
 accanto», «HEA: ospedale, scuole, college, biblioteche e musei alzano vita
 media, EQ per età, forza lavoro e attrattiva», «NIMBY e regali: il carcere
 abbassa il valore del terreno, l'aura alta porta il regalo dei cittadini»,
-«scenari: obiettivi education, health e aura»; in `scenecheck.js`: i 4 controlli
+«scenari: obiettivi education, health e aura» e «ordinanza 21: il budget
+dell'università alza la copertura dell'università» (educazione 40 → 48, EQ
+adulti 21 → 28); in `scenecheck.js`: i 4 controlli
 sugli sprite nuovi (carcere, college, parchi e verde, marina/zoo/parco sportivo).
