@@ -1351,3 +1351,4 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   servizi civici, trasporti e porti, parchi e monumenti).
 
 - **Civici**: ospedale con croce rossa in luce sul tetto piano (stili con tetto piano); scuola dal 1925 con albero nel cortile; verifiche «famiglie: ospedale con croce rossa in luce sul tetto piano (non sui tetti a falde)» (252 verifiche `scenecheck.js`).
+- **Altre famiglie**: carcere con torrette d'angolo in muratura (stili dal 1900) e università o college con timpano classico sul corpo; verifica «famiglie: carcere con torrette d'angolo e università con timpano classico» (253 verifiche `scenecheck.js`).

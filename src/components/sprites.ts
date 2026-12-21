@@ -5229,6 +5229,17 @@ function eraCivic(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraSt
     drawBox(g, 0, -(h + 1), HA * 0.17, HB * 0.17, 2.6, [206, 52, 46]);
     drawBox(g, 0, -(h + 1), HA * 0.05, HB * 0.17, 2.6, [206, 52, 46]);
   }
+  // carcere: torrette d'angolo in muratura davanti al corpo
+  if (base === 'jail' && e.id >= 2) {
+    const nn = ha / HA;
+    for (const s of [-1, 1]) {
+      drawBox(g, s * ha * 0.62, hb * 0.62, HA * 0.1 * nn, HB * 0.1 * nn, Math.max(10, h * 0.36), mixc(wall, accent, 0.4), { top: shade(accent, 1.1) });
+    }
+  }
+  // università e college: timpano classico in cima al corpo
+  if ((base === 'university' || base === 'college') && e.id >= 2) {
+    drawBox(g, 0, -h - 1, ha * 0.3, hb * 0.3, 4, mixc(wall, [232, 228, 218], 0.5), { top: shade(accent, 1.05) });
+  }
   // scuola: cortile con albero e bandiera (portico del museo per università e college)
   if (base === 'school' && e.id >= 3) {
     tree(g, ha * 0.42, hb * 0.34, 5.4, e.id);
