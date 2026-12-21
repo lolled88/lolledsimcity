@@ -1287,3 +1287,26 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   ghiaia a zone e impianti raggruppati», «tetti: tegole con tono per tegola,
   colmo in luce, gocciolatoio, abbaino e comignolo», «tetti: corona a gradoni
   con guglia e faro rosso acceso di notte» (246 verifiche).
+
+## Suolo, ingresso e composizione (piano grafica edifici 2, step 6)
+
+- **Piano del piede** (`eraPad` in `src/components/sprites.ts`): platea in
+  lastricato di pietra `rgb(192,182,164)` per gli stili storici (mattone,
+  pietra) o asfalto `rgb(148,152,156)` per i moderni, giunti a lastre, ombra
+  di contatto `SHADOW.color`, cordolo in luce (× 1,2) a sinistra e in ombra
+  (× 0,7) a destra, vialetto dalla porta sulla faccia in vista (+x) al bordo.
+- **Parcheggio e verde**: per i servizi (polizia, vigili, ospedale, scuola,
+  università, college, carcere, biblioteca, museo, teatro, stadio, aeroporto,
+  porto, rotaia) parcheggio con quattro stalli `rgba(236,232,220,0.7)` e auto
+  ferma; per gli altri siepe `rgb(58,116,64)` su un lato di dietro (a sinistra
+  o a destra secondo lo stile) e aiuola su due stili su tre; niente siepe su
+  fermata, raccordo e metrò. Tutto deterministico dallo stile.
+- **Ingresso**: pensilina e porta sulla faccia rivolta in basso a destra
+  (quella in vista), come nello step 2; il vialetto parte da lì.
+- **Misure**: colori distinti 99,5 per sprite (111.588 in tutto), chiamate
+  1.565 per sprite (1.755.644), pixel 212.358 medi (invariati), bake 0,21 ms
+  per sprite.
+- **Test**: `scenecheck.js` — «suolo: cordolo in luce e ombra, giunti,
+  vialetto, stalli e auto nel parcheggio», «suolo: ombra di contatto sotto il
+  piede, platea di pietra per gli stili storici, siepe e aiuola» (248
+  verifiche).

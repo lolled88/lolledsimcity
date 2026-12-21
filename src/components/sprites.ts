@@ -5499,6 +5499,77 @@ function eraStop(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraSty
   signBoard(g, ha * 0.46, hb * 0.1 - 20, 10, 5, accent);
 }
 
+/** Famiglie con parcheggio nel piano del piede (servizi civici, scuole, trasporti). */
+const ERA_PARKING: Record<string, boolean> = {
+  police: true, fire: true, hospital: true, school: true, university: true, college: true, jail: true, library: true,
+  museum: true, theater: true, stadium: true, airport: true, seaport: true, rail: true,
+};
+
+/**
+ * Piano del piede d'epoca (step 6): platea in lastricato o asfalto per epoca con
+ * giunti, cordolo in luce a sinistra e in ombra a destra, ombra di contatto,
+ * vialetto dalla porta al bordo, parcheggio con stalli e auto ferme per i
+ * servizi, siepe e aiuola per gli altri. La disposizione cambia con lo stile.
+ */
+function eraPad(g: G, ha: number, hb: number, base: string, e: EraStyle, style: StyleIndex) {
+  const r = ha * 0.95, rb = hb * 0.95;
+  // lastricato di pietra per gli stili storici, asfalto per quelli moderni
+  const paving: RGB = e.material === 'stone' || e.material === 'brick' ? [192, 182, 164] : [148, 152, 156];
+  fillDiamond(g, 0, 0, r, rb, css(paving));
+  // giunti della platea: lastre parallele ai lati
+  g.strokeStyle = css(shade(paving, 0.82), 0.5);
+  g.lineWidth = 0.6;
+  for (const t of [-0.5, 0, 0.5]) {
+    const k = 1 - Math.abs(t);
+    linef(g, [-r * k * 0.92, rb * t * 0.92], [r * k * 0.92, rb * t * 0.92]);
+    linef(g, [r * t * 0.92, -rb * k * 0.92], [r * t * 0.92, rb * k * 0.92]);
+  }
+  // ombra di contatto sotto il piede
+  shadowDiamond(g, 12, 6, ha * 0.84, hb * 0.84);
+  // cordolo: luce a sinistra (L–F) e ombra a destra (R–F)
+  g.lineWidth = 1.6;
+  g.strokeStyle = css(shade(paving, 1.2), 0.95);
+  linef(g, [-r, 0], [0, rb]);
+  g.strokeStyle = css(shade(paving, 0.7), 0.95);
+  linef(g, [r, 0], [0, rb]);
+  // vialetto d'ingresso: dalla porta sulla faccia in vista (+x) al bordo della platea
+  const p0 = facePoint(1, 0, 0, ha * 0.62, hb * 0.62, 0, 0.38, 1);
+  const p1 = facePoint(1, 0, 0, ha * 0.62, hb * 0.62, 0, 0.57, 1);
+  const len = r * 0.34 + (style % 4) * r * 0.02;
+  const dx = len * 0.894, dy = len * 0.447;
+  g.fillStyle = css(shade(paving, 1.12));
+  quad(g, [p0, p1, [p1[0] + dx, p1[1] + dy], [p0[0] + dx, p0[1] + dy]]);
+  g.fill();
+  g.strokeStyle = css(shade(paving, 0.76), 0.6);
+  g.lineWidth = 0.7;
+  linef(g, p0, [p0[0] + dx, p0[1] + dy]);
+  linef(g, p1, [p1[0] + dx, p1[1] + dy]);
+  if (ERA_PARKING[base]) {
+    // parcheggio a sinistra davanti: stalli in luce e auto ferme dipinte
+    const px = -r * 0.44, py = rb * 0.56;
+    g.fillStyle = css(shade(paving, 0.88));
+    quad(g, [
+      [px - r * 0.2, py - rb * 0.12], [px + r * 0.2, py - rb * 0.12],
+      [px + r * 0.2, py + rb * 0.14], [px - r * 0.2, py + rb * 0.14],
+    ]);
+    g.fill();
+    g.strokeStyle = css([236, 232, 220], 0.7);
+    g.lineWidth = 0.9;
+    for (let k = 0; k <= 3; k++) {
+      const sx = px - r * 0.2 + k * r * 0.133;
+      linef(g, [sx, py - rb * 0.12], [sx, py + rb * 0.14]);
+    }
+    parkedCar(g, px - r * 0.05, py + rb * 0.01, 0.5, style + 2, 0.62);
+  } else if (base !== 'busstop' && base !== 'onramp' && base !== 'subway' && base !== 'subway_rail') {
+    // siepe lungo un lato di dietro (a sinistra o a destra secondo lo stile) e aiuola
+    const hedgePts: P[] = style % 2 === 0
+      ? [[-r * 0.7, -rb * 0.26], [-r * 0.22, -rb * 0.7]]
+      : [[r * 0.7, -rb * 0.26], [r * 0.22, -rb * 0.7]];
+    hedge(g, hedgePts, [58, 116, 64], 3.2);
+    if (style % 3 !== 0) flowerBed(g, -r * 0.52, rb * 0.5, r * 0.16, rb * 0.14, style + 3);
+  }
+}
+
 /**
  * Pittore d'epoca: sceglie il kit della famiglia (parco, impianto, energia,
  * ruota, monumento, trasporti, porto, fermata, servizi) e disegna lo stile.
@@ -5508,8 +5579,9 @@ function eraPaint(g: G, ha: number, hb: number, base: string, style: StyleIndex,
   const bt = BUILDINGS[base as keyof typeof BUILDINGS];
   const wall = hex(bt?.color ?? '#b0a898');
   const accent = hex(bt?.accent ?? '#5a6a7a');
-  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, ERA_PAD[e.material] ?? '#a8a49a');
-  shadowDiamond(g, 12, 6, ha * 0.84, hb * 0.84);
+  // piano del piede d'epoca: platea, cordolo, vialetto, parcheggio o siepe
+  eraPad(g, ha, hb, base, e, style);
+  void ERA_PAD;
   const kit = ERA_KIT[base] ?? 'civic';
   if (kit === 'park') eraPark(g, ha, hb, wall, accent, e, rise);
   else if (kit === 'stack' || kit === 'burn') eraBurn(g, ha, hb, wall, accent, e, rise);

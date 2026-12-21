@@ -7,7 +7,8 @@ volumi), step 3 ✅ (facciate di seconda generazione: vano, architrave,
 stipiti, vetri sporchi, vetrata con riflesso del cielo, notte per piano e per
 stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature), step 5 ✅
 (tetti: copertina, ghiaia, impianti, tegole per pezzo, abbaino, comignolo,
-corona a gradoni e faro); step 6–9 da fare.
+corona a gradoni e faro), step 6 ✅ (piano del piede: platea, cordolo,
+vialetto, parcheggio, siepe e aiuola); step 7–9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -304,7 +305,7 @@ prospettiva 2:1 con luce vera.
   screenshot a 2 px per pixel logico di piano, falde, padiglione con corona,
   cattedrale e cupola.
 
-## Step 6 — Suolo, ingresso e composizione
+## Step 6 — Suolo, ingresso e composizione ✅
 
 - **Piano del piede**: marciapiede con cordolo e giunti (lastricato,
   asfalto o porfido per epoca), vialetto d'ingresso verso il lato in vista,
@@ -320,6 +321,7 @@ prospettiva 2:1 con luce vera.
 - Verifica: «suolo: cordolo in luce e ombra, stalli e auto nel parcheggio»,
   «suolo: contatto e ombra della sagoma senza tagli sul bordo»; pixel entro
   i tetti.
+- **Esito** (fatto): `eraPad` in `sprites.ts` — platea in lastricato di pietra per gli stili storici (mattone, pietra) o asfalto per i moderni, giunti a lastre, ombra di contatto, cordolo in luce (1,2) a sinistra e in ombra (0,7) a destra, vialetto dalla porta sulla faccia in vista (+x) al bordo, parcheggio con quattro stalli e auto ferma per i servizi (`ERA_PARKING`), siepe su un lato di dietro (secondo lo stile) e aiuola per gli altri; niente siepe su fermata, raccordo e metrò. L'ingresso resta sulla faccia in basso a destra, la disposizione del suolo cambia con lo stile. Misure: colori distinti 99,5 per sprite (111.588 in tutto), chiamate 1.565 per sprite (1.755.644), pixel invariati, bake 0,21 ms per sprite; `scenecheck.js` 248 verifiche (2 nuove sul suolo), 571 test motore.
 
 ## Step 7 — Notte e atmosfera
 
@@ -381,7 +383,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 → 7 → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 → 8 → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.
