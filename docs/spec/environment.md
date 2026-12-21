@@ -13,6 +13,13 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   e **centro di riciclaggio** (recupera parte dei rifiuti); la discarica piena
   abbassa l'approvazione e il valore del terreno; l'ordinanza di raccolta
   differenziata (knob 18) aumenta lo smaltimento.
+- **Raccolta sulla strada**: i camion delle strutture di smaltimento
+  (discarica, discarica a zona, inceneritore, riciclaggio, termovalorizzatore)
+  viaggiano sulla rete stradale: una struttura **collegata alla strada**
+  raccoglie i rifiuti di tutto quello che è **attaccato a quelle strade**
+  (zone ed edifici entro 3 tile da una strada collegata alla struttura); una
+  struttura senza strada, o su strade non collegate alle zone, non raccoglie
+  nulla; i rifiuti non raggiunti restano in città.
 - **Acqua**: scarichi industriali, inceneritori, discariche e
   termovalorizzatori sporcano l'acqua e riducono l'efficienza di pompe e
   dissalatori; il **trattamento acque** (1935) e i parchi la puliscono; la
@@ -26,7 +33,8 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 | Voce | Valore |
 | --- | --- |
 | Rifiuti in ingresso | `abitanti × 0,016 + posti C × 0,008 + posti I × 0,018 + contratti × 4` |
-| Rifiuti smaltiti | `(inceneritori × 30 + riciclaggi × 14 + termovalorizzatori × 50) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio + decomposizione |
+| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,008 + posti I × 0,018 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade dalla struttura, `roadAccessRadius` 3); la raccolta non supera i rifiuti raggiungibili |
+| Rifiuti smaltiti | `(inceneritori × 30 + riciclaggi × 14 + termovalorizzatori × 50) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio e dai rifiuti raggiungibili + decomposizione; contano solo le strutture collegate alla strada (`garbageCover` sul loro tile) |
 | Discarica | capacità `lato² × 1.500` (2×2 = 6.000 unità), prelievo 16/giorno (× fattore knob), decomposizione 0,2%/giorno, riempimento mostrato in `stats.garbageStored` (0..100%) |
 | Compravendita vicini | vendita 10 di smaltimento e +85 §/giorno; acquisto +12 di smaltimento e −95 §/giorno |
 | Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
@@ -48,6 +56,15 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   l'approvazione cala; il dialogo `garbage` chiede di costruire un impianto e
   entra in coda appena i rifiuti superano il 70% (giorno 54 nella sonda con
   `gift_arco` e `gift_fusion` aperti, una sola voce alla volta).
+- Struttura senza strada (discarica, discarica a zona, inceneritore,
+  riciclaggio o termovalorizzatore lontano da ogni strada): `garbageCover` 0 sul
+  suo tile, non preleva né brucia (discarica vuota, `garbageStored` 0) e i
+  rifiuti restano in città.
+- Struttura su strade non collegate alle zone: la discarica è collegata alla
+  sua strada (preleva e si riempie), ma le zone non sono raggiunte
+  (`garbageCover` 0): i rifiuti restano in città (sonda: 20% contro 12% con la
+  stessa strada delle zone). Con le due strade collegate da un tratto di strada
+  la raccolta torna a funzionare (11% contro 20%).
 - Rifiuti a 0 o 100: sempre limitati tra 0 e 100.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
@@ -83,12 +100,17 @@ ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro
 evasione fiscale abbassa le tasse» e «ordinanza 31: codice della crescita alza
 la crescita». In quarta tornata: «rifiuti: l'avviso entra in coda appena i
 rifiuti superano la soglia, anche con altri dialoghi aperti» (giorno 54 con
-rifiuti 71% e `gift_arco`/`gift_fusion` in coda, una sola voce).
+rifiuti 71% e `gift_arco`/`gift_fusion` in coda, una sola voce) e «rifiuti: la
+struttura raccoglie sulla strada tutto quello attaccato (senza strada o
+scollegata resta a secco)» (60 giorni: stessa strada delle zone 57/57 raggiunte,
+rifiuti 12% e discarica a 443 unità; discarica isolata 0 raggiunte, 20% e
+discarica vuota; discarica su strade scollegate 20% e discarica vuota; strade
+collegate 54/54 raggiunte, 11%).
 
 
 Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una
 città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta
-coerente» (rifiuti 64% e 22% stoccato nelle discariche dopo 180 giorni) e
+coerente» (rifiuti 65% e 22% stoccato nelle discariche dopo 180 giorni) e
 «gameplay: densità media e alta, ordinanze e bilancio sotto controllo»
 (ordinanze a 100% contro 0%: rifiuti 0 contro 19, inquinamento dell'acqua 31
 contro 41, pulizia 55 contro 24).

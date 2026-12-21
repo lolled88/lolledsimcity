@@ -586,9 +586,9 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   vigili e parco; 548 test in tutto):
   - «gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e
     servizi cresce e resta coerente» — dopo 180 giorni: popolazione 1.176,
-    corrente e acqua al 100% (fornitura = domanda), rifiuti 64% (22% stoccato
+    corrente e acqua al 100% (fornitura = domanda), rifiuti 65% (22% stoccato
     nelle discariche), entrate 1.662 §/giorno contro 824 di uscite, tesoro
-    154.732 § (= 15.230 dopo le opere da 14.770 § + 138.602 di bilanci
+    154.716 § (= 15.230 dopo le opere da 14.770 § + 138.586 di bilanci
     giornalieri + 900 del festival di Capodanno, minimo 12.871 § al giorno 4),
     livelli massimi 2 (entro `zoneLevelCap`), nessun edificio abbandonato,
     `stats.rci` uguale a `city.rci`, nessun dialogo;
@@ -617,7 +617,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 - **Verifica**: `./tests/run.sh` verde con 548 test; sonda della partita
   completa di 400 giorni (banco + ospedale, mese che avanza ogni 4 giorni):
   popolazione 1.176, corrente e acqua al 100% (542/542), rifiuti al 100% (40%
-  stoccato), entrate 1.616 contro 981 di uscite, tesoro 302.892 § (minimo
+  stoccato), entrate 1.616 contro 981 di uscite, tesoro 302.818 § (minimo
   7.229 §), approvazione 38, livelli 2, nessun edificio abbandonato;
   salvataggio a metà partita identico anche il giorno dopo.
 - **Schede**: `planning.md`, `utilities.md`, `finance.md`, `environment.md`,
@@ -683,9 +683,9 @@ partita di verifica (banco + ospedale, 400 giorni con il mese che avanza ogni
 | Posti di lavoro | 1.666 | 1.666 |
 | Corrente | 100%, fornitura = domanda | 100% (190/190) |
 | Acqua | 100%, fornitura = domanda | 100% (542/542) |
-| Rifiuti | 64% (22% stoccato) | 100% (40% stoccato) |
+| Rifiuti | 65% (22% stoccato) | 100% (40% stoccato) |
 | Entrate / uscite | 1.662 / 824 §/giorno | 1.616 / 981 §/giorno |
-| Tesoro | 154.732 § (minimo 12.871 §) | 302.892 § (minimo 7.229 §) |
+| Tesoro | 154.716 § (minimo 12.871 §) | 302.818 § (minimo 7.229 §) |
 | Approvazione | 38 | 38 |
 | Livelli delle zone (massimo) | 2 | 2 |
 | Edifici abbandonati | 0 | 0 |

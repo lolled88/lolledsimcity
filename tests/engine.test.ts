@@ -3112,12 +3112,18 @@ async function main() {
     const gc = new City('regione-test', 20, 23);
     gc.funds = 500000;
     const GA = findBuildable(gc, 12, 12);
-    const gres = gc.apply([{ type: 'landfill', row: GA.r, col: GA.c }]);
+    // strada accanto alla discarica, centrale, torre e case sulla strada: i camion
+    // raccolgono solo quello che le strade collegate raggiungono
+    const gops: Op[] = [{ type: 'landfill', row: GA.r, col: GA.c }];
+    for (let dx = 0; dx <= 10; dx++) gops.push({ type: 'road', row: GA.r + 2, col: GA.c + dx });
+    for (let dx = 1; dx <= 9; dx++) gops.push({ type: 'zone', zone: 'r', row: GA.r + 3, col: GA.c + dx });
+    gops.push({ type: 'coal', row: GA.r + 5, col: GA.c }, { type: 'water', row: GA.r + 1, col: GA.c + 5 });
+    const gres = gc.apply(gops);
     const landfillB = [...gc.buildings.values()].find((b) => b.key === 'landfill');
     const capL = landfillB ? landfillB.bt.size * landfillB.bt.size * BALANCE.rules.garbage.landfillPerTile : 0;
     const lo = landfillB?.o ?? 0;
     const lrow = Math.floor(lo / MAP_W), lcol = lo % MAP_W;
-    gc.simulate([], []);
+    for (let d = 0; d < 40; d++) { gc.simulate([], []); gc.settleDay(); }
     const fill1 = landfillB ? gc.garbageFills.get(lo) ?? 0 : 0;
     if (landfillB) gc.garbageFills.set(lo, 1000);
     gc.simulate([], []);
@@ -3594,7 +3600,14 @@ async function main() {
     const lzArea = lzAreas[0];
     const lzTile = LR * MAP_W + LC;
     const lzIsSpecial = isSpecialCode(lz.types[lzTile]) && specialOfCode(lz.types[lzTile]) === 'landfill';
-    lz.simulate([], []);
+    // case sulla strada, torre e centrale: i camion della discarica a zona
+    // raccolgono quello che le strade collegate raggiungono
+    lz.apply([
+      { type: 'zone', zone: 'r', row: LR + 4, col: LC }, { type: 'zone', zone: 'r', row: LR + 4, col: LC + 1 },
+      { type: 'zone', zone: 'r', row: LR + 4, col: LC + 2 }, { type: 'water', row: LR + 3, col: LC + 3 },
+      { type: 'coal', row: LR + 6, col: LC + 4 },
+    ]);
+    for (let d = 0; d < 40; d++) { lz.simulate([], []); lz.settleDay(); }
     const lzFill = lzArea ? lz.garbageFills.get(lzArea.o) ?? 0 : 0;
     const lzBlock = lz.apply([{ type: 'bulldoze', row: LR, col: LC }]);
     const lzDeBlock = lz.apply([{ type: 'dezone', row: LR + 1, col: LC + 1 }]);
@@ -3613,6 +3626,55 @@ async function main() {
       Math.abs(lzFull - (9 * 1500 - 9 * 1500 * BALANCE.rules.garbage.landfillDecay)) < 2 && lzClear.changed &&
       !isSpecialCode(lz.types[lzTile]),
       [smallLz, noRoadLz, lzRes, lzAreas.length, lzFill, lzBlock, lzDeBlock, lzFull, lzClear]);
+
+    // rifiuti: le strutture raccolgono sulla strada tutto quello attaccato alle
+    // strade collegate (senza strada, o con strade scollegate, non raccolgono)
+    {
+      type GWhere = 'street' | 'none' | 'other' | 'link';
+      const gtown = (where: GWhere) => {
+        const c = new City('road1', 0, 0);
+        c.funds = 1000000;
+        for (let r = 20; r < 160; r++) for (let cc = 20; cc < 160; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        const ops: Op[] = [];
+        for (let cc = 40; cc <= 70; cc++) ops.push({ type: 'road', row: 60, col: cc });
+        for (let r = 61; r <= 63; r++) for (let cc = 41; cc <= 59; cc++) ops.push({ type: 'zone', zone: 'r', density: 0, row: r, col: cc });
+        ops.push({ type: 'coal', row: 50, col: 41 }, { type: 'water', row: 50, col: 47 });
+        if (where === 'street') ops.push({ type: 'landfill', row: 61, col: 62 });
+        if (where === 'none') ops.push({ type: 'landfill', row: 80, col: 41 });
+        if (where === 'other' || where === 'link') {
+          for (let cc = 40; cc <= 46; cc++) ops.push({ type: 'road', row: 90, col: cc });
+          ops.push({ type: 'landfill', row: 88, col: 43 });
+          if (where === 'link') for (let r = 60; r <= 90; r++) ops.push({ type: 'road', row: r, col: 46 });
+        }
+        c.apply(ops);
+        for (let d = 0; d < 60; d++) {
+          c.simulate([], []);
+          c.settleDay();
+          for (const dlg of [...c.dialogs]) c.resolveDialog(dlg, false);
+        }
+        const L = c.siteLayers();
+        const lf = c.findBuildings('landfill')[0];
+        return {
+          c, L, lf, zones: c.zoneTiles.length,
+          reached: c.zoneTiles.filter((i) => L.garbageCover[i] === 1).length,
+          fill: lf ? c.garbageFills.get(lf.o) ?? 0 : -1, garbage: c.stats.garbage, pop: c.stats.population,
+        };
+      };
+      const gs = gtown('street'), gn = gtown('none'), go = gtown('other'), gl = gtown('link');
+      check('rifiuti: la struttura raccoglie sulla strada tutto quello attaccato (senza strada o scollegata resta a secco)',
+        gs.zones === 57 && gs.reached === gs.zones && gs.fill > 0 && gs.garbage === 12 && gs.pop === 2394 &&
+        gn.reached === 0 && gn.fill === 0 && gn.garbage === 20 &&
+        go.reached === 0 && go.fill === 0 && go.garbage === 20 &&
+        gl.zones === 54 && gl.reached === gl.zones && gl.fill > 0 && gl.garbage === 11 &&
+        gs.garbage < gn.garbage && gl.garbage < go.garbage &&
+        !!gs.lf && gs.L.garbageCover[gs.lf.o] === 1 && !!gn.lf && gn.L.garbageCover[gn.lf.o] === 0 &&
+        !!go.lf && go.L.garbageCover[go.lf.o] === 1,
+        [gs.reached, gs.zones, gs.fill, gs.garbage, gn.reached, gn.fill, gn.garbage, go.reached, go.fill, go.garbage,
+          gl.reached, gl.zones, gl.garbage]);
+    }
 
     // aeroporto a zona: minimo 5×3, anno 1915, corrente e acqua per turismo e posti di lavoro
     const az = new City('regione-test', 24, 3);
@@ -4423,7 +4485,7 @@ async function main() {
       check('gameplay: una città nuova con strade, zone, centrale, acqua, rifiuti e servizi cresce e resta coerente',
         sg.population === 1176 && sg.population > 1000 && sg.powered === 100 && sg.watered === 100 &&
         sg.power.supplied === sg.power.demand && sg.water.supplied === sg.water.demand &&
-        sg.garbage === 64 && sg.garbage < 100 && sg.garbageStored > 0 &&
+        sg.garbage === 65 && sg.garbage < 100 && sg.garbageStored > 0 &&
         sg.income === 1662 && sg.income > 0 && sg.expenses === 824 && minFunds > 0 &&
         Math.round(g.funds) === Math.round(funds0 + sum + newYearCash) &&
         levelsOk && maxLevel(g) === 2 && g.abandoned.size === 0 && g.buildings.size === 9 && g.zoneTiles.length === 56 &&
