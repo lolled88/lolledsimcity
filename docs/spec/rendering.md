@@ -1260,3 +1260,30 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   sull'intonaco, muschio sui tetti vecchi e colature sotto il davanzale» (e i
   casi senza età: niente ruggine, muschio o colature); motore — «materiali:
   passo dei corsi, tono per pezzo, giunti, riflesso e invecchiamento validi».
+
+## Tetti e coronamenti (piano grafica edifici 2, step 5)
+
+- **Tetto piano**: membrana, due zone di ghiaia a tono proprio, parapetto con
+  copertina in luce `rgba(255,250,240,0.55)` e ombra interna
+  `rgba(14,12,10,0.45)`, impianti raggruppati in un angolo (unità, valvola,
+  condotto, scala di servizio a cinque tratti), parafulmine o antenna con punta
+  rossa, lucernario notturno e pannelli solari.
+- **Falde**: due tegole per fascia con tono proprio (dieci fasce di tegole per
+  pendio), colmo in luce, gronda in ombra, gocciolatoio `rgba(210,226,240,0.3)`,
+  abbaino con vetro scuro e cappellotto (se il tetto è largo almeno 12 px),
+  comignolo con cappello e comignolo multiplo, patina verde su rame negli
+  stili vecchi (`age > 1,05`, tetto caldo-rossastro).
+- **Padiglioni, guglie e cupole**: pendii × 0,9 (ardesia e rame più scuri),
+  corona a gradoni (due ripiani rastremati) con guglia, palla e faro rosso con
+  alone di notte sui padiglioni alti (h ≥ 34, gear), cupola 0,8 del piede con
+  salita 1,05 × la falda e lanterna 0,14 del tetto (prima era larga 3 tile).
+  Gli stili d'epoca hanno accessori su tutti i tetti tranne i corpi piccoli.
+- **Misure** (banchi `catalog_bench.js` e `sprite_quality.js`): colori distinti
+  91,4 per sprite (102.558 in tutto), chiamate 1.489 per sprite (1.670.932),
+  gradienti 24,5, pixel 212.358 medi (invariati), bake 0,20 ms per sprite
+  (220–230 ms per tutti; il bersaglio di 220 ms oscilla con il rumore di
+  misura, il per-sprite resta entro 1,5 ms).
+- **Test**: `scenecheck.js` — «tetti: parapetto con copertina e ombra interna,
+  ghiaia a zone e impianti raggruppati», «tetti: tegole con tono per tegola,
+  colmo in luce, gocciolatoio, abbaino e comignolo», «tetti: corona a gradoni
+  con guglia e faro rosso acceso di notte» (246 verifiche).

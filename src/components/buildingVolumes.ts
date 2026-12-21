@@ -427,7 +427,7 @@ export function volRoofRise(b: VolBox): number {
   if (kind === 'gableX' || kind === 'gableY' || kind === 'hip') return riseH;
   if (kind === 'spire') return Math.round(riseH * 2.4) + 2;
   const lantern = b.gear !== false ? Math.max(3, Math.round(riseH * 0.22)) : 0;
-  return Math.round(hb + riseH * 1.25) + lantern;
+  return Math.round(hb * 0.8 + riseH * 1.05) + lantern;
 }
 
 /** Tetto del volume: piano con parapetto e accessori, a falde, a padiglione, a cupola, a guglia, verde o a denti di sega. Ritorna la salita sopra il corpo. */
@@ -447,23 +447,56 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     const rB: P = kind === 'gableX' ? iso(bg.x1, b.y, bg.zt + riseH) : iso(b.x, bg.y1, bg.zt + riseH);
     const e0 = kind === 'gableX' ? L : R, e1 = F;
     const slopeN = kind === 'gableX' ? sunMul(0, 0.62, 0.78) : sunMul(0.62, 0, 0.78);
-    // file di tegole parallele al colmo: fasce con tono proprio e bordo in ombra
+    // punto sulla falda: a = 0 gronda, 1 colmo; u = 0 e 1 i due lati del pendio
+    const at = (a: number, u: number): P => {
+      const p0x = e0[0] + (rA[0] - e0[0]) * a, p0y = e0[1] + (rA[1] - e0[1]) * a;
+      const p1x = e1[0] + (rB[0] - e1[0]) * a, p1y = e1[1] + (rB[1] - e1[1]) * a;
+      return [p0x + (p1x - p0x) * u, p0y + (p1y - p0y) * u];
+    };
+    // file di tegole parallele al colmo: fasce con tono proprio, tre tegole
+    // per fascia con tono proprio e bordo in ombra
     const bands = 5;
     for (let k = 0; k < bands; k++) {
       const a0 = k / bands, a1 = (k + 1) / bands;
-      const q: P[] = [
-        [e0[0] + (rA[0] - e0[0]) * a0, e0[1] + (rA[1] - e0[1]) * a0],
-        [e1[0] + (rB[0] - e1[0]) * a0, e1[1] + (rB[1] - e1[1]) * a0],
-        [e1[0] + (rB[0] - e1[0]) * a1, e1[1] + (rB[1] - e1[1]) * a1],
-        [e0[0] + (rA[0] - e0[0]) * a1, e0[1] + (rA[1] - e0[1]) * a1],
-      ];
-      const j = 0.93 + hash2i(k + seed, seed + bands * 7, 841) * 0.14;
-      fillQ(g, q, rgb(shadeC(base, slopeN * j)));
+      const jb = 0.93 + hash2i(k + seed, seed + bands * 7, 841) * 0.14;
+      for (let j = 0; j < 2; j++) {
+        const u0 = j / 2, u1 = (j + 1) / 2;
+        const jt = 0.94 + hash2i(k * 3 + j + seed, seed + 61, 859) * 0.12;
+        fillQ(g, [at(a0, u0), at(a0, u1), at(a1, u1), at(a1, u0)], rgb(shadeC(base, slopeN * jb * jt)));
+      }
       if (k > 0) {
         g.strokeStyle = rgb(shadeC(base, 0.62), 0.34);
         g.lineWidth = 0.9;
-        line(g, q[0], q[1]);
+        line(g, at(a0, 0), at(a0, 1));
       }
+    }
+    // gronda con gocciolatoio in luce
+    g.strokeStyle = rgb([210, 226, 240], 0.3);
+    g.lineWidth = 0.8;
+    line(g, at(0, 0), at(0, 1));
+    if (b.gear !== false) {
+      // abbaino: volume sul pendio con vetro scuro e cappellotto in luce
+      if (ha >= 12) {
+        const wallC = kind === 'gableX' ? sunMul(0, 1, 0) * 0.94 : sunMul(1, 0, 0) * 0.92;
+        fillQ(g, [at(0.16, 0.38), at(0.16, 0.62), at(0.52, 0.62), at(0.52, 0.38)], rgb(shadeC(b.color, wallC)));
+        fillQ(g, [at(0.24, 0.44), at(0.24, 0.56), at(0.4, 0.56), at(0.4, 0.44)], rgb(mixC(b.color, [24, 38, 56], 0.55)));
+        fillQ(g, [at(0.52, 0.34), at(0.52, 0.66), at(0.62, 0.5)], rgb(shadeC(base, slopeN * 1.04)));
+        g.strokeStyle = 'rgba(20, 16, 14, 0.3)';
+        g.lineWidth = 0.8;
+        line(g, at(0.16, 0.38), at(0.16, 0.62));
+      }
+      // comignolo in muratura con cappello e comignoli multipli
+      const cxh = b.x + (hash2i(seed, 43, 861) - 0.5) * bg.w * 0.36;
+      const cyh = b.y + (hash2i(seed, 47, 863) - 0.5) * bg.d * 0.36;
+      const chW = Math.max(0.07, Math.min(0.12, bg.w * 0.09));
+      const chZ = bg.zt + Math.round(riseH * 0.5);
+      miniBox(g, cxh, cyh, chW, chW, chZ, 6 + (seed % 2) * 2, mixC(b.color, [128, 100, 88], 0.5));
+      miniBox(g, cxh, cyh, chW * 1.3, chW * 1.3, chZ + 6 + (seed % 2) * 2, 1.6, [72, 68, 66]);
+      if (seed % 3 === 0) miniBox(g, cxh + chW * 0.8, cyh + chW * 0.6, chW * 0.7, chW * 0.7, chZ, 5, mixC(b.color, [128, 100, 88], 0.5));
+    }
+    // patina verde su rame e ardesia negli stili vecchi (tetto caldo-rossastro)
+    if (age > 1.05 && base[0] > base[2] * 1.25) {
+      fillQ(g, [at(0.1, 0.1), at(0.1, 0.9), at(0.7, 0.9), at(0.7, 0.1)], rgb([96, 150, 128], Math.min(0.2, 0.1 * age)));
     }
     // timpano: gableX sul lato +x (in ombra), gableY sul lato +y (in luce)
     if (kind === 'gableX') fillQ(g, [R, F, rB], rgb(shadeC(b.color, sunMul(1, 0, 0) * 0.92)));
@@ -478,43 +511,72 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     return riseH;
   }
   if (kind === 'hip' || kind === 'spire' || kind === 'dome') {
-    const topY = kind === 'dome' ? riseH * 1.25 : kind === 'spire' ? riseH * 1.9 : riseH;
+    const topY = kind === 'dome' ? riseH * 1.05 : kind === 'spire' ? riseH * 1.9 : riseH;
     const apex: P = [cx, cy - topY];
     if (kind === 'dome') {
       // cupola a spicchi sul rombo del tetto: arco in luce (sinistra) e in ombra
       // (destra) appoggiato alla metà davanti dell'ellisse di base, costole e
       // lanterna in cima
-      const topH = Math.round(hb + topY);
-      const gr = g.createLinearGradient(cx - ha, cy, cx + ha, cy);
+      const topH = Math.round(hb * 0.8 + topY);
+      const rx = ha * 0.8, ry = hb * 0.8;
+      const gr = g.createLinearGradient(cx - rx, cy, cx + rx, cy);
       gr.addColorStop(0, rgb(shadeC(base, 1.16)));
       gr.addColorStop(0.55, rgb(shadeC(base, 0.94)));
       gr.addColorStop(1, rgb(shadeC(base, 0.7)));
       g.fillStyle = gr;
       g.beginPath();
-      g.ellipse(cx, cy, ha, hb + topY, 0, Math.PI, 2 * Math.PI);
-      g.ellipse(cx, cy, ha, hb, 0, 0, Math.PI);
+      g.ellipse(cx, cy, rx, ry + topY, 0, Math.PI, 2 * Math.PI);
+      g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
       g.closePath();
       g.fill();
       // fascia di base in ombra e costole che salgono alla lanterna
       g.strokeStyle = rgb(shadeC(base, 0.6), 0.45);
       g.lineWidth = 0.8;
       for (const a of [0.28, 0.5, 0.72]) {
-        line(g, [cx + Math.cos(a * Math.PI) * ha, cy + Math.sin(a * Math.PI) * hb], [cx, cy - topH]);
+        line(g, [cx + Math.cos(a * Math.PI) * rx, cy + Math.sin(a * Math.PI) * ry], [cx, cy - topH]);
       }
       g.lineWidth = 1.1;
       g.strokeStyle = 'rgba(255, 245, 224, 0.3)';
       g.beginPath();
-      g.ellipse(cx, cy, ha, hb, 0, 0.08 * Math.PI, 0.92 * Math.PI);
+      g.ellipse(cx, cy, rx, ry, 0, 0.08 * Math.PI, 0.92 * Math.PI);
       g.stroke();
       const lanH = b.gear !== false ? Math.max(3, Math.round(riseH * 0.22)) : 0;
       if (lanH > 0) {
-        miniBox(g, b.x, b.y, Math.max(3, bg.w * 0.14), Math.max(3, bg.d * 0.14), bg.zt + topH - 2, lanH, shadeC(base, 1.12));
+        miniBox(g, b.x, b.y, Math.max(0.12, bg.w * 0.14), Math.max(0.12, bg.d * 0.14), bg.zt + topH - 2, lanH, shadeC(base, 1.12));
       }
       return topH + (lanH > 0 ? lanH - 2 : 0);
     }
     // padiglione o guglia: due falde, l'una in luce e l'altra in ombra
-    fillQ(g, [L, F, apex], rgb(shadeC(base, sunMul(0, 0.7, 0.72))));
-    fillQ(g, [F, R, apex], rgb(shadeC(base, sunMul(0.7, 0, 0.72))));
+    fillQ(g, [L, F, apex], rgb(shadeC(base, sunMul(0, 0.7, 0.72) * 0.9)));
+    fillQ(g, [F, R, apex], rgb(shadeC(base, sunMul(0.7, 0, 0.72) * 0.9)));
+    // patina verde su rame e ardesia negli stili vecchi
+    if (kind === 'hip' && age > 1.05 && base[0] > base[2] * 1.25) {
+      fillQ(g, [L, F, apex], rgb([96, 150, 128], Math.min(0.2, 0.1 * age)));
+    }
+    if (kind === 'hip' && b.gear !== false && b.h >= 34) {
+      // corona a gradoni: due ripiani rastremati, guglia e faro rosso di notte
+      const cr = Math.max(0.07, Math.min(0.2, bg.w * 0.14));
+      const crZ = bg.zt + Math.round(riseH) - 1;
+      miniBox(g, b.x, b.y, cr * 2, cr * 2, crZ, 4, shadeC(b.color, 1.06));
+      miniBox(g, b.x, b.y, cr, cr, crZ + 4, 3, shadeC(base, LIGHT_Z));
+      g.strokeStyle = rgb([80, 86, 94]);
+      g.lineWidth = 1.4;
+      line(g, [cx, cy - riseH - 7], [cx, cy - riseH - 18]);
+      g.fillStyle = rgb([230, 232, 236]);
+      g.beginPath();
+      g.arc(cx, cy - riseH - 18, 1.7, 0, Math.PI * 2);
+      g.fill();
+      if (night) {
+        g.fillStyle = rgb([230, 70, 60], 0.3);
+        g.beginPath();
+        g.arc(cx, cy - riseH - 18, 4.6, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = rgb([230, 70, 60]);
+        g.beginPath();
+        g.arc(cx, cy - riseH - 18, 1.8, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
     g.strokeStyle = 'rgba(255, 245, 224, 0.32)';
     g.lineWidth = 1;
     line(g, L, apex);
@@ -558,12 +620,21 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     if (b.solar) paintSolar(g, cx, cy, ha * 0.5, hb * 0.5, seed);
     return 0;
   }
-  // tetto piano: membrana o ghiaia, parapetto, accessori, pannelli solari
+  // tetto piano: membrana, ghiaia a zone, parapetto con copertina, accessori raggruppati, pannelli solari
   fillQ(g, bg.top, rgb(shadeC(base, LIGHT_Z)));
   g.strokeStyle = rgb(shadeC(base, 0.7), 0.5);
   g.lineWidth = 0.6;
   for (const t of [0.3, 0.6]) {
     line(g, [T[0] + (R[0] - T[0]) * t, T[1] + (R[1] - T[1]) * t], [L[0] + (F[0] - L[0]) * t, L[1] + (F[1] - L[1]) * t]);
+  }
+  // zone di ghiaia (tono proprio per zona) o di membrana più chiara
+  for (let k = 0; k < 2; k++) {
+    const gx = (hash2i(k + seed, seed + 53, 865) - 0.5) * 0.6, gy = (hash2i(k + 7, seed + 59, 867) - 0.5) * 0.6;
+    const jx = shadeC(base, LIGHT_Z * (0.94 + hash2i(k + seed * 3, 71, 869) * 0.1));
+    fillQ(g, [
+      [cx + ha * gx - ha * 0.16, cy + hb * gy], [cx + ha * gx, cy + hb * gy - hb * 0.18],
+      [cx + ha * gx + ha * 0.16, cy + hb * gy], [cx + ha * gx, cy + hb * gy + hb * 0.18],
+    ], rgb(jx));
   }
   if (b.parapet !== false) {
     g.lineWidth = 1.2;
@@ -573,16 +644,33 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
     g.strokeStyle = rgb([14, 12, 10], 0.38);
     line(g, T, R);
     line(g, R, F);
+    // copertina del parapetto in luce e ombra interna del muro
+    g.lineWidth = 1;
+    g.strokeStyle = rgb([255, 250, 240], 0.55);
+    line(g, [T[0] + (L[0] - T[0]) * 0.07, T[1] + (L[1] - T[1]) * 0.07], [L[0] + (F[0] - L[0]) * 0.07, L[1] + (F[1] - L[1]) * 0.07]);
+    line(g, [L[0] + (T[0] - L[0]) * 0.07, L[1] + (T[1] - L[1]) * 0.07], [F[0] + (L[0] - F[0]) * 0.07, F[1] + (L[1] - F[1]) * 0.07]);
+    g.strokeStyle = rgb([14, 12, 10], 0.45);
+    g.lineWidth = 0.9;
+    line(g, [T[0] + (R[0] - T[0]) * 0.07, T[1] + (R[1] - T[1]) * 0.07], [R[0] + (F[0] - R[0]) * 0.07, R[1] + (F[1] - R[1]) * 0.07]);
   }
   if (b.gear !== false) {
-    const n = Math.min(3, 1 + (seed % 2));
-    for (let k = 0; k < n; k++) {
-      const px = b.x + (hash2i(k + seed, seed + 13, 835) - 0.5) * bg.w * 0.4;
-      const py = b.y + (hash2i(k + 5, seed + 17, 837) - 0.5) * bg.d * 0.4;
-      miniBox(g, px, py, bg.w * 0.12, bg.d * 0.12, bg.zt, 4 + (k % 2) * 2, mixC(k % 2 === 0 ? [176, 182, 188] : [150, 156, 164], base, 0.35));
-    }
-    // serbatoio o antenna
-    if (hash2i(seed, 19, 839) < 0.6) {
+    // impianti raggruppati in un angolo: unità, valvola, condotto e scala di servizio
+    const ux = b.x + bg.w * 0.16, uy = b.y + bg.d * 0.16;
+    const vx = b.x + bg.w * 0.02, vy = b.y + bg.d * 0.3;
+    miniBox(g, ux, uy, bg.w * 0.2, bg.d * 0.2, bg.zt, 6, mixC([176, 182, 188], base, 0.35));
+    miniBox(g, vx, vy, bg.w * 0.11, bg.d * 0.11, bg.zt, 3.6, mixC([150, 156, 164], base, 0.35));
+    g.strokeStyle = rgb([120, 126, 134], 0.85);
+    g.lineWidth = 1.2;
+    line(g, iso(ux, uy, bg.zt + 3), iso(vx, vy, bg.zt + 2.6));
+    // scala di servizio al bordo del tetto: due montanti e pioli
+    g.strokeStyle = rgb([96, 102, 110], 0.85);
+    g.lineWidth = 0.9;
+    const l0 = fp(L, F[0] - L[0], F[1] - L[1], 0, 0.7, 0), l1 = fp(L, F[0] - L[0], F[1] - L[1], 0, 0.76, 0);
+    line(g, l0, [l0[0], l0[1] - 9]);
+    line(g, l1, [l1[0], l1[1] - 9]);
+    for (let k = 0; k < 3; k++) line(g, [l0[0], l0[1] - 2 - k * 2.6], [l1[0], l1[1] - 2 - k * 2.6]);
+    // parafulmine o antenna con punta in luce
+    if (hash2i(seed, 19, 839) < 0.7) {
       g.strokeStyle = rgb([60, 66, 74]);
       g.lineWidth = 1.2;
       line(g, [cx + ha * 0.5, cy - hb * 0.1], [cx + ha * 0.5, cy - hb * 0.1 - 16]);

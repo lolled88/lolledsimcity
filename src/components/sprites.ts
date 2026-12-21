@@ -5152,7 +5152,8 @@ function eraBody(
         glass: opts.glass ?? e.glass, seed,
       },
     roof: kind, roofColor: opts.roofColor ?? eraRoofColor(wall, accent, kind), roofH: opts.roofH,
-    solar: opts.solar ?? (e.eco && s >= 0.7), gear: opts.gear ?? (kind === 'flat' && s >= 0.7),
+    solar: opts.solar ?? (e.eco && s >= 0.7),
+    gear: opts.gear ?? (kind === 'flat' ? s >= 0.7 : kind === 'hip' || kind === 'gableX' || kind === 'gableY' || kind === 'dome' || kind === 'spire' ? s >= 0.9 : false),
     parapet: opts.parapet ?? true, night: opts.night ?? e.night > 0,
   };
 }

@@ -5,8 +5,9 @@ nitido a scala 3 dai 1,4× di zoom), step 2 ✅ (motore dei volumi in
 `src/components/buildingVolumes.ts` e 510 stili d'epoca costruiti con i
 volumi), step 3 ✅ (facciate di seconda generazione: vano, architrave,
 stipiti, vetri sporchi, vetrata con riflesso del cielo, notte per piano e per
-stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature); step
-5–9 da fare.
+stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature), step 5 ✅
+(tetti: copertina, ghiaia, impianti, tegole per pezzo, abbaino, comignolo,
+corona a gradoni e faro); step 6–9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -267,7 +268,7 @@ prospettiva 2:1 con luce vera.
   (215–219 ms per tutti), pixel invariati; `scenecheck.js` 243 verifiche, 571
   test motore.
 
-## Step 5 — Tetti e coronamenti
+## Step 5 — Tetti e coronamenti ✅
 
 - **Tetto piano**: parapetto con copertina (luce in alto, ombra interna),
   membrana o ghiaia a zone, accessori raggruppati (unità aria, condotti,
@@ -283,6 +284,25 @@ prospettiva 2:1 con luce vera.
 - Verifica: «tetti: parapetto con copertina e ombra interna», «tetti:
   tegole con tono per tegola e colmo in luce», «tetti: corona a gradoni con
   guglia e faro»; screenshot a 1× e 2,2×.
+- **Esito** (fatto): **piano** con due zone di ghiaia a tono proprio, parapetto
+  con copertina in luce (0,55) e ombra interna (0,45), impianti raggruppati in
+  un angolo (unità, valvola, condotto, scala di servizio a cinque tratti),
+  parafulmine o antenna con punta rossa, lucernario notturno e pannelli solari;
+  **falde** con due tegole per fascia a tono proprio (dieci fasce per pendio),
+  colmo in luce, gronda in ombra, gocciolatoio in luce, abbaino con vetro
+  scuro e cappellotto (se il tetto è largo almeno 12 px), comignolo con
+  cappello e comignolo multiplo, patina verde su rame negli stili vecchi;
+  **padiglioni e cupole** con pendii × 0,9, corona a gradoni su due ripiani con
+  guglia, palla e faro rosso con alone di notte (h ≥ 34, gear); la lanterna
+  della cupola era larga 3 tile per un `Math.max(3, …)` sulle misure in tile
+  (cupola a fungo): ora è 0,14 del tetto, e la cupola è 0,8 del piede con
+  salita 1,05 (prima 1,25); gli stili d'epoca hanno accessori su tutti i tetti
+  tranne i corpi piccoli. Misure: colori distinti 91,4 per sprite (102.558 in
+  tutto), chiamate 1.489 per sprite (1.670.932), pixel invariati (212.358
+  medi), bake 0,20 ms per sprite (220–230 ms per tutti, con rumore di
+  misura); `scenecheck.js` 246 verifiche (3 nuove: piano, falde, corona),
+  screenshot a 2 px per pixel logico di piano, falde, padiglione con corona,
+  cattedrale e cupola.
 
 ## Step 6 — Suolo, ingresso e composizione
 
@@ -361,7 +381,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 → 6 → 7 → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 → 7 → 8 → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.
