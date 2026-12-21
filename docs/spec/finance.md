@@ -81,6 +81,7 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 | Proiezione di fine anno | `(entrate − uscite) × 4 giorni al mese × (12 − mese)` |
 | Business deals | `40 §/giorno × business` (casinò e prigione) |
 | Ordinanze | 19 voci (knob 13..31): costo e incasso giornalieri al 100%, mostrati nel Budget come annui sull'anno di gioco (`ordinanceYearly`: giornaliero × 48 giorni); es. Pubblicità turistica 35/15, Leggi telecomunicazioni 15/12, Rifiuti 28 (1.344 §/anno), Ambiente 18 (knob 23), Iniziative verdi 25 (knob 28) |
+| Ordinanze: effetto al 100% (`thresholds.ordinances`) | 13 inquinamento dell'aria −20%; 14 valore del terreno +0,08; 15 propagazione degli incendi −40%; 16 infiammabilità −40%; 17 bonus dei parchi sul valore +50%; 20 traffico −15%; 25 posti di lavoro commerciali +10%; 26 domanda R/C/I +0,05; 27 tasse −15%; 29 merci del porto +25%; 30 turismo dell'aeroporto +25%; 31 crescita +25% (al 50% metà, a 0% nessuno). Le altre: 18 rifiuti (discarica e inceneritore, `knobBase + knob/100 × knobScale`), 19 pubblicità turistica (valore +0,1), 21 università (punto 6), 22 inquinamento delle centrali (−30%), 23 consapevolezza ambientale (aura +0,08), 24 limiti alle fabbriche (inquinamento dell'acqua −40%, industrie `(1 + livello) × (1 − knob 24 × 0,4)`), 28 iniziative verdi (pulizia +0,18 e aura +0,06) |
 | Budget ottimale (marcatore) | 50% per ogni dipartimento (polizia, vigili, sanità, istruzione, parchi, trasporti, utility) |
 
 ## Casi limite
@@ -126,7 +127,14 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
 - Ordinanze a 0%: costo e incasso zero (a città nuova sono tutte a 0%,
   spente); a 100%: costo e incasso pieni; il valore annuo del Budget è sempre
   il giornaliero × 48 giorni di gioco (es. Rifiuti 28 §/giorno = 1.344 §/anno,
-  non 10.220 §).
+  non 10.220 §). Effetti delle dodici ordinanze mute (sonda a 0% contro 100%):
+  13 inquinamento 9 → 7 (sei centrali a carbone); 14 valore +8; 15 incendio
+  picco 13 → 9; 16 infiammabilità 0,25 → 0,15; 17 valore 53 → 60 (tre
+  parchi); 20 traffico 19 → 16; 25 posti 38 → 39; 26 domanda 0,12 / 0,09 /
+  0,09 → 0,17 / 0,14 / 0,14; 27 reddito 59 → 50; 29 domanda I +0,015 (porto);
+  30 domanda C +0,0125 (aeroporto); 31 livelli 4 → 5 in un giorno. La 21
+  somma ancora al costo di catalogo la quota welfare di 2% delle tasse
+  (uscite 132 → 158, punto 6).
 - Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
@@ -156,7 +164,12 @@ un contratto applica la penale», «accordi: massimo 6 contratti attivi», «acc
 i contratti restano nel salvataggio», «auto budget: il bilancio si apre solo se i
 fondi sono negativi», «ordinanze: costo annuo = giornaliero × 48 giorni di
 gioco» (28 §/giorno → 1.344 §/anno, 50% → 672 §, ticket 15 → 720 §, 35 →
-1.680 §, mai × 365), test su `ROAD_INFO`/`BALANCE` e sul catalogo.
+1.680 §, mai × 365), test su `ROAD_INFO`/`BALANCE` e sul catalogo;
+«ordinanze: ognuna delle 19 cambia una statistica oltre a costo e incasso
+(0% contro 100%)» (13…31, anche 29 porto e 30 aeroporto a zona); «ordinanza
+16: prevenzione incendi abbassa l'infiammabilità del 40%»; «ordinanza 20:
+regolazione del traffico abbassa il traffico»; «ordinanza 27: evasione fiscale
+abbassa le tasse»; «ordinanza 31: codice della crescita alza la crescita».
 In WP-09: «vicini: energia con linea elettrica, acqua con tubo, rifiuti con
 strada; senza collegamento niente contratto», «vicini: porto o aeroporto
 attivo, la strada al confine collega tutte le risorse», «termini degli accordi:

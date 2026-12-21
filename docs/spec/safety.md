@@ -33,8 +33,8 @@ Crime pp. 236-248; Disasters pp. 386-407.
 | Efficacia in un punto | somma di `efficacia × (1 − d / raggio)` per ogni stazione (d = distanza dal centro) |
 | Criminalità | `0,6 − efficacia polizia × 0,5 − knob Polizia/100 × 0,08 − copertura carcere × 0,3 × (1 − quota senza posto × 0,25) + business × 0,08` |
 | Carceri | capacità 500 per carcere (dalla scheda dell'edificio); criminali attesi = `popolazione × criminalità × 0,02`; `Criminals in jail` = rinchiusi |
-| Incendi | fiamme 8 giorni; propagazione 0,4 × infiammabilità per vicino al giorno; i vigili tolgono efficacia × 3 giorni al giorno |
-| Infiammabilità | acqua 0; bosco 0,55; alberi e alberi giganti 0,6; sabbia 0,04; prato 0,08; industrie 0,5 + livello × 0,06; altre zone 0,25 + livello × 0,05; discariche 0,8; edifici 0,35; edifici storici 0 |
+| Incendi | fiamme 8 giorni; propagazione 0,4 × infiammabilità per vicino al giorno (ordinanza 15, Building Code: × (1 − 0,40 × knob 15 / 100)); i vigili tolgono efficacia × 3 giorni al giorno |
+| Infiammabilità | acqua 0; bosco 0,55; alberi e alberi giganti 0,6; sabbia 0,04; prato 0,08; industrie 0,5 + livello × 0,06; altre zone 0,25 + livello × 0,05; discariche 0,8; edifici 0,35; edifici storici 0; ordinanza 16 (Fire Prevention): × (1 − 0,40 × knob 16 / 100) (zona 0,25 → 0,15) |
 | Tagliafuoco | ruspa su un tile vuoto in fiamme: 2 § |
 | Soccorsi | pompieri 800 § / 1 giorno × unità, polizia 600 § / 1 giorno × unità, riparazioni 900 § / 2 giorni (e −3 giorni alla coda) |
 | Polizia per | rivolta, tornado, UFO, detriti spaziali; pompieri per incendi accesi, disastro di fuoco o meltdown |
@@ -88,8 +88,11 @@ protezione di 3 giorni», «sirena: falso allarme senza incendi (−1 approvazio
 allarme vero con le fiamme e dura 2 giorni», «soccorsi: unità = stazioni + 1,
 costo per intervento, incendi spenti, coda di ricostruzione e disastri»,
 «salvataggio: dialoghi nuovi, disastro in corso e contatori di incendi e carceri
-restano dopo il reload»; oltre ai test esistenti di scudo, disastri casuali,
-ticker, query e abbandono.
+restano dopo il reload»; con le ordinanze (WP-11): «ordinanza 16: prevenzione
+incendi abbassa l'infiammabilità del 40%» (zona 0,25 → 0,15) e «ordinanze:
+ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro
+100%)» (15: picco incendi 13 → 9). Oltre ai test esistenti di scudo, disastri
+casuali, ticker, query e abbandono.
 `scenecheck.js`: «incendi: fiamme rosse, arancio e gialle, fumo grigio e giorni
 rimasti sul tile», «sirena: onde sonore gialle che si allargano dal centro
 città», «disastri nuovi: nube tossica verde, vortice a spirale, locuste con

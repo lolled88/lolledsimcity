@@ -48,13 +48,14 @@ per mese), moltiplicata per il budget Trasporti `k(3) = 0,4 + knob 3 / 100 × 1,
 | Bus Stop | — | 150 | 12 | 0 | 0 | raggio 10, capacità 150 (`BALANCE.transit.busCapacity`); vuole una strada (street/road/avenue) accanto |
 | Subway-to-Rail | — | 900 | 30 | −4 | 10 | vuole una rotaia e un binario metro accanto |
 | On-Ramp | — | 300 | 20 | 0 | 0 | angolo tra superstrada e strada (o superstrada e superstrada) |
-| Seaport | — | 6.000 | 180 | −20 | 300 | su acqua; +0,06 domanda I per porto (max 0,25) |
-| Airport | 1915 | 15.000 | 450 | −40 | 500 | +0,05 domanda C per aeroporto (max 0,25), inquinamento 0,5 |
+| Seaport | — | 6.000 | 180 | −20 | 300 | su acqua; +0,06 domanda I per porto (max 0,25); ordinanza 29 (Port Regulation): × (1 + 0,25 × knob 29 / 100) |
+| Airport | 1915 | 15.000 | 450 | −40 | 500 | +0,05 domanda C per aeroporto (max 0,25), inquinamento 0,5; ordinanza 30 (Aviation Regulation): × (1 + 0,25 × knob 30 / 100) |
 
 Capacità traffico: `200 + somma capacità strade × usura + 150 × fermate bus +
 1.800 × stazioni metro + 400 × stazioni treni` (i mezzi pubblici valgono 0
 durante lo sciopero). Auto: `(min(lavoro, posti) × 0,6 + popolazione × 0,15 +
-posti I × 0,1) × (1 − quota mezzi × 0,5)`; traffico = auto / max(160, capacità).
+posti I × 0,1) × (1 − quota mezzi × 0,5)`; traffico = auto / max(160, capacità)
+× (1 − 0,15 × knob 20 / 100) (ordinanza 20, Traffic Regulation).
 
 ## Casi limite
 - Fondi insufficienti: l'opera è rifiutata con «Insufficient funds (N)»;
@@ -95,7 +96,10 @@ la stazione ferroviaria porta pendolari e alza la domanda residenziale»,
 «strutture: porto e stazione di pompaggio consumano energia», «strutture:
 l'aeroporto alza la domanda commerciale», «strutture: il porto alza la domanda
 industriale», «bilancio: strade, viali e superstrade hanno capacità, costo e
-manutenzione crescenti».
+manutenzione crescenti»; con le ordinanze (WP-11): «ordinanze: ognuna delle 19
+cambia una statistica oltre a costo e incasso (0% contro 100%)» (29 porto:
+domanda I +0,015; 30 aeroporto: domanda C +0,0125) e «ordinanza 20:
+regolazione del traffico abbassa il traffico» (19 → 16).
 `scratchpad/scenecheck.js`: incroci, curve, ponti, gallerie, portali, corsie.
 
 

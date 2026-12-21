@@ -1763,24 +1763,26 @@ export class City {
   flammabilityAt(i: number): number {
     const row = Math.floor(i / MAP_W), col = i % MAP_W;
     if (!this.inBounds(row, col)) return 0;
+    // ordinanza 16 (Fire Prevention): infiammabilità −40% al 100%
+    const ord16 = 1 - this.knobs[16] / 100 * BALANCE.thresholds.ordinances.flammability;
     const t = this.terrain.tiles[i];
     if (t === T.WATER || t === T.RIVER) return 0;
-    if (t === T.FOREST) return 0.55;
-    if (t === T.TREES || t === T.GIANT_TREE) return 0.6;
+    if (t === T.FOREST) return 0.55 * ord16;
+    if (t === T.TREES || t === T.GIANT_TREE) return 0.6 * ord16;
     const code = this.types[i];
     if (isZoneCode(code)) {
       const lvl = this.levelOf(i);
-      return this.zoneOf(i) === 'i' ? 0.5 + lvl * 0.06 : 0.25 + lvl * 0.05;
+      return (this.zoneOf(i) === 'i' ? 0.5 + lvl * 0.06 : 0.25 + lvl * 0.05) * ord16;
     }
-    if (isSpecialCode(code)) return specialOfCode(code) === 'landfill' ? 0.8 : 0.25;
-    if (code === 0 && t === T.SAND) return 0.04;
+    if (isSpecialCode(code)) return (specialOfCode(code) === 'landfill' ? 0.8 : 0.25) * ord16;
+    if (code === 0 && t === T.SAND) return 0.04 * ord16;
     const b = this.buildingAt(i);
     if (b) {
       if (this.historical.has(b.o)) return 0;
-      if (b.key === 'landfill') return 0.8;
-      return 0.35;
+      if (b.key === 'landfill') return 0.8 * ord16;
+      return 0.35 * ord16;
     }
-    return 0.08;
+    return 0.08 * ord16;
   }
 
   /** Accende un incendio sul tile se è infiammabile (edifici storici e acqua no). */
@@ -3315,19 +3317,27 @@ export class City {
     const laborApprox = s.population * rciT.laborShare + extPop * rciT.laborShare;
     const jobsAvail = Math.max(0, s.jobs + extJobs - laborApprox);
     const taxR = this.knobs[0] / 100, taxC = this.knobs[1] / 100, taxI = this.knobs[2] / 100;
+    // ordinanze (knob 13..31): effetto al 100% nei pesi di `BALANCE.thresholds.ordinances`
+    const ordT = th.ordinances;
+    const kn = (i: number) => this.knobs[i] / 100;
     // aeroporto e porto: turismo e commercio (più domanda C) e merci per le fabbriche (più domanda I)
-    const tourism = Math.min(rciT.tourismMax, (this.countBuildings('airport') + airportActive) * rciT.tourism);
-    const freight = Math.min(rciT.freightMax, (this.countBuildings('seaport') + seaportActive) * rciT.freight);
+    // ordinanze 30 (Aviation Regulation) e 29 (Port Regulation): turismo e merci +25% al 100%
+    const tourism = Math.min(rciT.tourismMax, (this.countBuildings('airport') + airportActive) * rciT.tourism) * (1 + kn(30) * ordT.tourism);
+    const freight = Math.min(rciT.freightMax, (this.countBuildings('seaport') + seaportActive) * rciT.freight) * (1 + kn(29) * ordT.freight);
     // la difficoltà moltiplica la domanda; tasse e sussidi restano quelli dei regolamenti
-    const demandR = clamp((rciT.base.r + jobsAvail / Math.max(rciT.laborMin.r, laborApprox * rciT.laborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r, rciT.min.r, rciT.max);
-    const demandC = clamp((rciT.base.c + laborApprox / rciT.laborMin.c + tourism) * diff.demandMul - taxC * rciT.tax.c + this.knobs[11] / 100 * rciT.subsidy.c, rciT.min.c, rciT.max);
-    const demandI = clamp((rciT.base.i + extRciI * rciT.extIndustry + freight) * diff.demandMul - taxI * rciT.tax.i + this.knobs[12] / 100 * rciT.subsidy.i, rciT.min.i, rciT.max);
+    // ordinanza 26 (Development Costs): domanda R/C/I +0,05 al 100%
+    const dev = kn(26) * ordT.development;
+    const demandR = clamp((rciT.base.r + jobsAvail / Math.max(rciT.laborMin.r, laborApprox * rciT.laborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r + dev, rciT.min.r, rciT.max);
+    const demandC = clamp((rciT.base.c + laborApprox / rciT.laborMin.c + tourism) * diff.demandMul - taxC * rciT.tax.c + this.knobs[11] / 100 * rciT.subsidy.c + dev, rciT.min.c, rciT.max);
+    const demandI = clamp((rciT.base.i + extRciI * rciT.extIndustry + freight) * diff.demandMul - taxI * rciT.tax.i + this.knobs[12] / 100 * rciT.subsidy.i + dev, rciT.min.i, rciT.max);
     void layers.roadNode;
     const demandBy: Record<ZoneType, number> = { r: demandR, c: demandC, i: demandI };
     for (const zt of ['r', 'c', 'i'] as ZoneType[]) {
       const d = demandBy[zt];
       if (d <= rciT.growAbove) continue;
-      const n = Math.min(rciT.growthPerDay.max, Math.max(rciT.growthPerDay.min, Math.round(d * rciT.growthPerDay.scale)));
+      const baseN = Math.min(rciT.growthPerDay.max, Math.max(rciT.growthPerDay.min, Math.round(d * rciT.growthPerDay.scale)));
+      // ordinanza 31 (Growth Code): crescita +25% al 100%
+      const n = Math.max(1, Math.round(baseN * (1 + kn(31) * ordT.growth)));
       const zCode = zt === 'r' ? 1 : zt === 'c' ? 2 : 3;
       for (let k = 0; k < n; k++) {
         let attempts = 0;
@@ -3377,10 +3387,12 @@ export class City {
     // aeroporto e porto a zona danno posti di lavoro quando sono serviti
     jobsC += airportActive * 250 + seaportActive * 150;
     jobsI += airportActive * 250 + seaportActive * 150;
+    // ordinanza 25 (Telecom Laws): posti di lavoro commerciali +10% al 100%
+    jobsC *= 1 + kn(25) * ordT.jobsC;
     pop = Math.round(pop);
     const jobs = Math.round(jobsC + jobsI);
     this.rci = [
-      clamp((rciT.base.r + jobsAvail / Math.max(rciT.gaugeLaborMin, laborApprox * rciT.gaugeLaborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r, rciT.min.r, rciT.max),
+      clamp((rciT.base.r + jobsAvail / Math.max(rciT.gaugeLaborMin, laborApprox * rciT.gaugeLaborMul)) * diff.demandMul - taxR * rciT.tax.r + this.knobs[10] / 100 * rciT.subsidy.r + dev, rciT.min.r, rciT.max),
       demandC,
       demandI,
     ];
@@ -3530,13 +3542,15 @@ export class City {
     const fullCars = Math.min(labor, jobs + extJobs) * 0.6 + pop * 0.15 + jobsI * 0.1;
     // i mezzi pubblici tolgono auto dalla strada (fino al 30% con copertura piena)
     const cars = fullCars * (1 - transit.share * 0.5);
-    const traffic = clamp(cars / Math.max(160, capacity), 0, 1);
+    // ordinanza 20 (Traffic Regulation): traffico −15% al 100%
+    const traffic = clamp(cars / Math.max(160, capacity) * (1 - kn(20) * ordT.traffic), 0, 1);
     let pollSrc = 0;
     for (const b of buildings) pollSrc += b.bt.pollution * (1 - this.knobs[22] / 100 * 0.3);
     const landfillZTiles = landfillZones.reduce((a, z) => a + z.tiles.length, 0);
     pollSrc += airportActive * 0.5 + seaportActive * 0.25 + landfillZTiles * 0.02;
     const extPol = exported.reduce((a, c) => a + c.lastFlow.pol, 0) / Math.max(1, exported.length + 1);
-    const pollution = clamp((pollSrc + fabs * 0.01) / 50 + extPol * 0.12 + traffic * 0.15 - transit.share * 0.04, 0, 1);
+    // ordinanza 13 (Pollution Regulation): inquinamento dell'aria −20% al 100%
+    const pollution = clamp(((pollSrc + fabs * 0.01) / 50 + extPol * 0.12 + traffic * 0.15 - transit.share * 0.04) * (1 - kn(13) * ordT.pollution), 0, 1);
     // rifiuti: si accumulano con la città; inceneritori, riciclaggio e
     // termovalorizzatori li bruciano, le discariche li stoccano fino alla
     // capacità (4 tile × 1.500 unità) e li decompongono lentamente
@@ -3612,13 +3626,16 @@ export class City {
     const nimbyPen = this.countBuildings('jail') * nimby.jail + this.countBuildings('incinerator') * nimby.incinerator +
       this.countBuildings('wte') * nimby.wte + this.countBuildings('landfill') * nimby.landfill + landfillZones.length * nimby.landfill +
       (this.countBuildings('airport') + airportActive) * nimby.airport + (this.countBuildings('seaport') + seaportActive) * nimby.seaport;
+    // ordinanza 17 (Parks Regulation): bonus dei parchi sul valore +50% al 100%
+    const parkBonus = Math.min(lvT.parkCap, parks * lvT.parkBonus * (1 + kn(17) * ordT.parks));
     const landValue = clamp(
-      lvT.base + Math.min(lvT.parkCap, parks * lvT.parkBonus) + (poweredRatio + wateredRatio) * lvT.utilities - pollution * lvT.pollution - traffic * lvT.traffic +
+      lvT.base + parkBonus + (poweredRatio + wateredRatio) * lvT.utilities - pollution * lvT.pollution - traffic * lvT.traffic +
       this.knobs[19] / 100 * lvT.tourismAds + (1 - taxR) * lvT.tax +
       this.countBuildings('plaza') * lvT.plaza + this.countBuildings('cathedral') * lvT.cathedral + this.countBuildings('museum') * lvT.museum +
       this.countBuildings('tv_tower') * lvT.tvTower +
       this.countBuildings('ferris') * lvT.ferris + this.countBuildings('pyramid') * lvT.pyramid + centerBonus -
-      garbagePenalty * lvT.garbage - this.business * lvT.business + auraPre * lvT.aura + cleanPre * lvT.clean + customLandmarks * lvT.customLandmark - nimbyPen,
+      garbagePenalty * lvT.garbage - this.business * lvT.business + auraPre * lvT.aura + cleanPre * lvT.clean +
+      customLandmarks * lvT.customLandmark + kn(14) * ordT.landValue - nimbyPen,
       lvT.min, lvT.max);
     s.traffic = Math.round(traffic * 100);
     s.pollution = Math.round(pollution * 100);
@@ -3721,7 +3738,8 @@ export class City {
     const tax = fin.tax;
     // tasse = aliquota × (abitanti, posti C e posti I) × valore del terreno
     const taxBase = pop * tax.pop * taxR * tax.popMul + jobsC * tax.jobsC * taxC * tax.jobsCMul + jobsI * tax.jobsI * taxI * tax.jobsIMul + tax.base;
-    const taxIncome = taxBase * (tax.landValueBase + landValue * tax.landValueBoost);
+    // ordinanza 27 (Tax Evasion): tasse −15% al 100%
+    const taxIncome = taxBase * (tax.landValueBase + landValue * tax.landValueBoost) * (1 - kn(27) * ordT.tax);
     // ordinanze (knob 13..31): costo e incasso giornalieri in base alla percentuale
     let ordinanceCost = 0, ordinanceIncome = 0;
     for (let i = 13; i <= 31; i++) {
@@ -3785,7 +3803,8 @@ export class City {
           if (!this.inBounds(rr, cc)) continue;
           const j = rr * MAP_W + cc;
           if (this.fires.has(j) || next.has(j)) continue;
-          if (hash2i(cc + 7, rr + 11, 401 + this.generated) >= fsT.chance * this.flammabilityAt(j)) continue;
+          // ordinanza 15 (Building Code): propagazione degli incendi −40% al 100%
+          if (hash2i(cc + 7, rr + 11, 401 + this.generated) >= fsT.chance * (1 - kn(15) * ordT.fireSpread) * this.flammabilityAt(j)) continue;
           next.set(j, fsT.days);
         }
       }

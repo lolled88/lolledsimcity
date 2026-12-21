@@ -47,7 +47,7 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
 | Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (restano i punti 5–6: ordinanze senza effetto, welfare e università) |
-| Ordinanze | 19 knob 13..31 | ⚠️ all'avvio sono spente (punto 4 ✅); restano 12 senza effetto e Welfare/University scambiati (punti 5–6) |
+| Ordinanze | 19 knob 13..31 | ✅ all'avvio sono spente (punto 4) e tutte cambiano una statistica oltre a costo e incasso (punto 5); resta Welfare/University scambiato (punto 6) |
 | Città di partenza | 824 città di partenza su 4 terreni predefiniti e lotti veri | ✅ dopo il punto 2 gli edifici si posano su terra libera (`missing` vuoto sui 48 lotti con terra); i mancanti sono elencati (175 su 824) |
 | Salvataggio e caricamento | `encodeCitySave` + `decodeCitySave` + `stateOf` + `applyState` su due semi diversi: stato identico e giorno dopo identico | ✅ ok |
 
@@ -364,24 +364,26 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   casi limite, test), `ui.md` (pannello Ordinances all'avvio),
   `sc3000-analysis.md` (revisione 68).
 
-### 5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
+### 5. Ordinanze: un effetto per ognuna delle dodici mute — ✅
 
-- **Errore**: 12 ordinanze su 19 si pagano e basta (problema 4).
+- **Errore**: 12 ordinanze su 19 si pagavano e basta (problema 4).
 - **Correzione**: in `simulate` (`src/game/city.ts`) ognuna delle dodici
-  entra in una formula, con i pesi in `BALANCE` (`thresholds` e `rules`),
-  così che dal Budget (0%) al 100% cambi una statistica oltre a costo e
-  incasso:
+  entra in una formula, con i pesi in `BALANCE.thresholds.ordinances`
+  (`pollution 0.2, landValue 0.08, fireSpread 0.4, flammability 0.4, parks 0.5,
+  traffic 0.15, jobsC 0.1, development 0.05, tax 0.15, freight 0.25,
+  tourism 0.25, growth 0.25`), così che dal Budget (0%) al 100% cambi una
+  statistica oltre a costo e incasso:
 
   | Knob | Ordinanza | Effetto al 100% |
   | --- | --- | --- |
   | 13 | Pollution Regulation | inquinamento dell'aria −20% (`pollution` × (1 − 0,20 × knob/100)) |
-  | 14 | Land Elasticity | valore del terreno +0,08 (`lvT.elasticity`) |
+  | 14 | Land Elasticity | valore del terreno +0,08 (`ordT.landValue`) |
   | 15 | Building Code | propagazione degli incendi −40% (`fsT.chance` × (1 − 0,40 × knob/100)) |
   | 16 | Fire Prevention | infiammabilità −40% (`flammabilityAt` × (1 − 0,40 × knob/100)) |
   | 17 | Parks Regulation | bonus dei parchi sul valore +50% (`parks × parkBonus` × (1 + 0,50 × knob/100)) |
   | 20 | Traffic Regulation | traffico −15% (`traffic` × (1 − 0,15 × knob/100)) |
   | 25 | Telecom Laws | posti di lavoro commerciali +10% (`jobsC` × (1 + 0,10 × knob/100)) |
-  | 26 | Development Costs | domanda R/C/I +0,05 (`+ knobs[26]/100 × 0,05` nelle tre domande) |
+  | 26 | Development Costs | domanda R/C/I +0,05 (`+ knobs[26]/100 × 0,05` nelle tre domande e nella barra R) |
   | 27 | Tax Evasion | tasse −15% (`taxIncome` × (1 − 0,15 × knob/100)) |
   | 29 | Port Regulation | merci del porto +25% (`freight` × (1 + 0,25 × knob/100)) |
   | 30 | Aviation Regulation | turismo dell'aeroporto +25% (`tourism` × (1 + 0,25 × knob/100)) |
@@ -390,24 +392,29 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   La 18 (Waste Management) resta sullo smaltimento dei rifiuti (con
   discarica o inceneritore), la 19 sul turismo, la 22 sull'inquinamento
   delle centrali, la 23 sull'aura, la 24 sulle fabbriche, la 28 sulla
-  pulizia, la 21 sull'università (punto 6). Il glossario e la scheda
-  `finance.md` ricevono la tabella completa.
-- **Verifica**: sonda a coppie su una città con parchi, strade, centrali,
-  discarica e inceneritore: per ognuno dei knob 13..31 il passaggio da 0% a
-  100% cambia almeno una statistica oltre a costo/incasso (inquinamento,
-  valore, infiammabilità, traffico, posti, domanda, tasse, aura, pulizia,
-  crescita); rifiuti con la 18: discarica riempita più in fretta; i 12 casi
-  della vecchia sonda non finiscono più in «NESSUN EFFETTO».
-- **Test**: nuovo caso motore «ordinanze: ognuna delle 19 cambia una
-  statistica oltre a costo e incasso (0% contro 100%)»; casi singoli per le
-  più visibili («ordinanza 16: prevenzione incendi abbassa l'infiammabilità
-  del 40%», «ordinanza 20: regolazione del traffico abbassa il traffico»,
-  «ordinanza 27: evasione fiscale abbassa le tasse», «ordinanza 31: codice
-  della crescita alza la crescita»).
+  pulizia, la 21 sull'università (punto 6).
+- **Verifica**: sonda a coppie (0% contro 100%) — 13 inquinamento 9 → 7 (sei
+  centrali a carbone); 14 valore 36 → 44; 15 picco incendi 13 → 9; 16
+  infiammabilità 0,25 → 0,15; 17 valore 53 → 60 (tre parchi); 18 rifiuti 9 → 0
+  e discarica 272 → 443 unità; 20 traffico 19 → 16; 21 uscite 132 → 158
+  (+26: 25 di catalogo e la quota welfare 2%); 22 inquinamento 9 → 6; 23 aura
+  24 → 32; 24 inquinamento acqua 17 → 12; 25 posti 38 → 39; 26 domanda
+  0,12 / 0,09 / 0,09 → 0,17 / 0,14 / 0,14; 27 reddito 59 → 50; 28 pulizia
+  22 → 40; 29 domanda I 0,150 → 0,165 (porto a zona); 30 domanda C 0,140 →
+  0,153 (aeroporto a zona); 31 livelli 4 → 5 in un giorno. I 12 casi della
+  vecchia sonda non finiscono più in «NESSUN EFFETTO».
+- **Test**: 529 test motore — nuovo caso «ordinanze: ognuna delle 19 cambia
+  una statistica oltre a costo e incasso (0% contro 100%)» e casi singoli per
+  le più visibili («ordinanza 16: prevenzione incendi abbassa
+  l'infiammabilità del 40%», «ordinanza 20: regolazione del traffico abbassa
+  il traffico», «ordinanza 27: evasione fiscale abbassa le tasse»,
+  «ordinanza 31: codice della crescita alza la crescita»).
 - **Schede**: `finance.md` (tabella delle 19 ordinanze con effetti e pesi,
   casi limite, test), `glossary.ts` (testo dell'ordinanza), `environment.md`
-  (regolamenti), `safety.md` (prevenzione incendi), `transport.md` (porto e
-  aeroporto).
+  (13, 22, 23, 24, 28: inquinamento, pulizia e aura), `safety.md` (15 e 16:
+  incendi e infiammabilità), `transport.md` (20, 29 e 30: traffico, porto e
+  aeroporto), `planning.md` (14 e 17: valore), `sc3000-analysis.md`
+  (revisione 69).
 
 ### 6. Welfare & Pensions e University Budget al posto giusto — ⬜
 
@@ -577,7 +584,7 @@ salvataggio).
 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ✅
 3. Densità media: la centrale a carbone non spegne più il quartiere — ✅
 4. Ordinanze spente all'avvio — ✅
-5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
+5. Ordinanze: un effetto per ognuna delle dodici mute — ✅
 6. Welfare & Pensions e University Budget al posto giusto — ⬜
 7. Blackout con conseguenze su crescita e approvazione — ⬜
 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ⬜

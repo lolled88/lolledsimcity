@@ -428,6 +428,15 @@ export const BALANCE = {
       /** valore del quartiere minimo per la densità media e alta (WP-05) */
       density: { medium: 0.4, high: 0.5 },
     },
+    /**
+     * Ordinanze (knob 13..31, WP-11): effetto al 100% di ogni regolamento;
+     * al 50% vale metà, a 0% nessuno (la 18, la 19, la 21, la 22, la 23, la
+     * 24 e la 28 hanno i loro pesi in `rules`, `landValue` e `aura`).
+     */
+    ordinances: {
+      pollution: 0.2, landValue: 0.08, fireSpread: 0.4, flammability: 0.4, parks: 0.5, traffic: 0.15,
+      jobsC: 0.1, development: 0.05, tax: 0.15, freight: 0.25, tourism: 0.25, growth: 0.25,
+    },
     landValue: {
       base: 0.28, parkBonus: 0.025, parkCap: 0.22, utilities: 0.16, pollution: 0.45, traffic: 0.12,
       tourismAds: 0.1, tax: 0.05, plaza: 0.03, cathedral: 0.04, museum: 0.02, tvTower: 0.08,

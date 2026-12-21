@@ -32,9 +32,10 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 | Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
 | Penalità rifiuti | oltre 50: `(rifiuti − 50) / 50 × 0,18` (su approvazione, land value e aura) |
 | Avviso rifiuti | dialogo `garbage` oltre 70 |
-| Inquinamento aria | `(fabbriche + industrie × 0,01) / 50 + vicini × 0,12 + traffico × 0,15`; industrie `(1 + livello) × (1 − knob 24 × 0,4)`; centrali `(1 − knob 22 × 0,3)` |
+| Inquinamento aria | `(fabbriche + industrie × 0,01) / 50 + vicini × 0,12 + traffico × 0,15`; industrie `(1 + livello) × (1 − knob 24 × 0,4)`; centrali `(1 − knob 22 × 0,3)`; ordinanza 13 (Pollution Regulation): `× (1 − 0,20 × knob 13 / 100)` |
 | Inquinamento acqua | `0,05 + industrie × 0,006 + inceneritori × 0,05 + discariche × 0,06 + termovalorizzatori × 0,04 − trattamento × 0,12 − parchi × 0,004` (0..1, in `stats.waterPollution` 0..100) |
-| Industria pulita `clean` | base 0,25 + eolico 0,08 + solare 0,12 + fusione 0,12 + reattore 0,2 + riciclaggio 0,07 + inceneritore 0,03 − inquinamento 0,65 + regolamenti + istruzione |
+| Industria pulita `clean` | base 0,25 + eolico 0,08 + solare 0,12 + fusione 0,12 + reattore 0,2 + riciclaggio 0,07 + inceneritore 0,03 − inquinamento 0,65 + regolamenti (ordinanza 28: `+ 0,18 × knob 28 / 100`; ordinanza 23: `+ 0,10 × knob 23 / 100`) + istruzione |
+| Aura (quartiere) | base 0,35 + parchi, piazze, cultura e servizi − inquinamento × 0,4 − rifiuti × 0,6 + ordinanza 23 (consapevolezza: `+ 0,08 × knob 23 / 100`) + ordinanza 28 (verde: `+ 0,06 × knob 28 / 100`) − business × 0,02 |
 | Discarica come edificio | taglia 2, costo 1.500 §, manutenzione 80, inquinamento 0,9, capacità 6.000 unità |
 | Trattamento acque | taglia 2, costo 3.000 §, manutenzione 110, energia −25, anno 1935, raggio 50 |
 | Dissalazione | taglia 3, costo 12.000 §, manutenzione 220, energia −60, acqua +2.500, anno 1960 (sul mare) |
@@ -48,6 +49,12 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 - Rifiuti a 0 o 100: sempre limitati tra 0 e 100.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
+- Ordinanze 13 (Pollution Regulation) e 24 (Factory Limits): a 100%
+  l'inquinamento dell'aria scende del 20% (sei centrali: 9 → 7) e quello
+  dell'acqua del 40% sulle industrie (venti zone I: 17 → 12); ordinanza 22
+  (Energy Regulation): inquinamento delle centrali −30% (9 → 6). Ordinanze 23
+  (Environmental Awareness) e 28 (Green Initiatives): aura 24 → 32 e pulizia
+  22 → 40 a 100%.
 - Disastri spenti: l'incendio di un inceneritore non si innesca da solo.
 - Discarica piena (6.000 unità): prelievo 0, solo decomposizione; ruspa bloccata
   finché il contenuto supera 0,5 (`The landfill still holds garbage`).
@@ -67,4 +74,9 @@ dei rifiuti resta). In WP-04 si aggiungono i test di «discarica: capacità 4 ×
 acque: riduce l'inquinamento dell'acqua», «inquinamento acqua: la pompa sporca
 rende meno e il trattamento la aiuta», «dissalazione: sul mare si costruisce il
 dissalatore (1960), non la pompa» e «salvataggio: prestiti, discarica e
-sovraccarico restano dopo il reload».
+sovraccarico restano dopo il reload». Con le ordinanze (WP-11): «ordinanze:
+ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro
+100%)», «ordinanza 16: prevenzione incendi abbassa l'infiammabilità del 40%»,
+«ordinanza 20: regolazione del traffico abbassa il traffico», «ordinanza 27:
+evasione fiscale abbassa le tasse» e «ordinanza 31: codice della crescita alza
+la crescita».

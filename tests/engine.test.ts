@@ -3790,6 +3790,210 @@ async function main() {
         [near, far7, far8, far7 - near]);
     }
 
+    // punto 5 gameplay (quarta tornata): le dodici ordinanze mute cambiano una statistica
+    {
+      const fresh = (knob: number, v: number) => {
+        const c = new City('regione-test', 21, 6);
+        c.knobs[knob] = v;
+        c.simulate([], []);
+        return c;
+      };
+      const flat = (fn: (c: City) => void) => {
+        const c = new City('ord5', 0, 0);
+        for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        c.funds = 1000000;
+        fn(c);
+        return c;
+      };
+      const flatPair = (knob: number, fn: (c: City) => void, days = 1) => {
+        const mk = (v: number) => {
+          const c = flat(fn);
+          c.knobs[knob] = v;
+          for (let d = 0; d < days; d++) { c.simulate([], []); c.settleDay(); }
+          if (days === 0) c.simulate([], []);
+          return c;
+        };
+        return [mk(0), mk(100)] as const;
+      };
+      // 14 (Land Elasticity), 19 (Tourism Advertising), 23 (Environmental Awareness),
+      // 26 (Development Costs), 27 (Tax Evasion), 28 (Green Initiatives): città nuova
+      const n14 = [fresh(14, 0), fresh(14, 100)] as const;
+      const n19 = [fresh(19, 0), fresh(19, 100)] as const;
+      const n23 = [fresh(23, 0), fresh(23, 100)] as const;
+      const n26 = [fresh(26, 0), fresh(26, 100)] as const;
+      const n27 = [fresh(27, 0), fresh(27, 100)] as const;
+      const n28 = [fresh(28, 0), fresh(28, 100)] as const;
+      // 21 (University Budget): la quota welfare di 2% si somma al costo di catalogo
+      const n21 = [fresh(21, 0), fresh(21, 100)] as const;
+      // 13 (Pollution Regulation) e 22 (Energy Regulation): sei centrali a carbone
+      const sixCoal = (c: City) => {
+        for (let k = 0; k < 6; k++) c.apply([{ type: 'build', key: 'coal', row: 40 + (k >> 1) * 4, col: 40 + (k & 1) * 4 }]);
+      };
+      const n13 = flatPair(13, sixCoal), n22 = flatPair(22, sixCoal);
+      // 17 (Parks Regulation): tre parchi
+      const n17 = flatPair(17, (c) => { for (let k = 0; k < 3; k++) c.apply([{ type: 'park', row: 60 + k * 4, col: 60 }]); });
+      // 24 (Factory Limits): venti zone industriali
+      const n24 = flatPair(24, (c) => {
+        for (let r = 60; r < 64; r++) for (let cc = 60; cc < 65; cc++) c.apply([{ type: 'zone', zone: 'i', row: r, col: cc }]);
+      });
+      // 16 (Fire Prevention): infiammabilità di una zona (0,25 → 0,15)
+      const f16 = flatPair(16, (c) => { c.apply([{ type: 'zone', zone: 'r', row: 60, col: 60 }]); }, 0);
+      const f16i = 60 * MAP_W + 60;
+      // 15 (Building Code): propagazione di un incendio in un blocco industriale
+      const firePeak = (v: number) => {
+        const c = flat((cc) => {
+          for (let dy = 0; dy <= 4; dy++) for (let dx = 0; dx <= 4; dx++) cc.apply([{ type: 'zone', zone: 'i', row: 80 + dy, col: 80 + dx }]);
+        });
+        c.ignite(80, 80); c.ignite(82, 82); c.ignite(84, 84);
+        c.knobs[15] = v;
+        let peak = 0;
+        for (let d = 0; d < 4; d++) { c.simulate([], []); peak = Math.max(peak, c.fires.size); }
+        return peak;
+      };
+      const peak15 = [firePeak(0), firePeak(100)] as const;
+      // 20, 25, 31, 18: piccola città con zone R/C/I, centrale e torre dell'acqua
+      const small = (c: City) => {
+        const R0 = 40, C0 = 40;
+        const ops: Op[] = [];
+        for (let k = 0; k < 4; k++) {
+          for (let cc = C0; cc <= C0 + 24; cc++) ops.push({ type: 'road', row: R0 + k * 8, col: cc });
+          for (let rr = R0; rr <= R0 + 24; rr++) ops.push({ type: 'road', row: rr, col: C0 + k * 8 });
+        }
+        c.apply(ops);
+        const zb = (z: ZoneType, br: number, bc: number) => {
+          const o: Op[] = [];
+          for (let r = R0 + br * 8 + 1; r < R0 + br * 8 + 8; r++) for (let cc = C0 + bc * 8 + 1; cc < C0 + bc * 8 + 8; cc++) {
+            o.push({ type: 'zone', zone: z, density: 0, row: r, col: cc });
+          }
+          return o;
+        };
+        c.apply([...zb('r', 0, 0), ...zb('c', 0, 1), ...zb('i', 1, 0)]);
+        c.apply([{ type: 'build', key: 'coal', row: R0 - 6, col: C0 }, { type: 'build', key: 'water', row: R0 - 6, col: C0 + 12 }]);
+      };
+      const s25 = flatPair(25, small), s31 = flatPair(31, small);
+      const s20 = flatPair(20, small, 8);
+      const levelsOf = (c: City) => c.zoneTiles.reduce((a, i) => a + c.levelOf(i), 0);
+      const w18 = (v: number) => {
+        const c = flat((cc) => {
+          small(cc);
+          cc.apply([{ type: 'build', key: 'landfill', row: 66, col: 40 }, { type: 'build', key: 'incinerator', row: 66, col: 52 }]);
+        });
+        for (let d = 0; d < 20; d++) { c.simulate([], []); c.settleDay(); }
+        c.knobs[18] = v;
+        for (let d = 0; d < 12; d++) { c.simulate([], []); c.settleDay(); }
+        return c;
+      };
+      const wA = w18(0), wB = w18(100);
+      // 30 (Aviation Regulation): aeroporto attivo → turismo +25%
+      const airport30 = (v: number) => {
+        const c = new City('regione-test', 24, 3);
+        c.funds = 500000;
+        const AA = findBuildable(c, 20, 20);
+        const AR = snap(AA.r, 3) + 3, AC = snap(AA.c, 3) + 3;
+        const aops: Op[] = [];
+        for (let dx = 0; dx < 5; dx++) aops.push({ type: 'road', row: AR - 1, col: AC + dx });
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 5; dx++) aops.push({ type: 'special', kind: 'airport', row: AR + dy, col: AC + dx });
+        aops.push({ type: 'tower', row: AR + 3, col: AC + 2 }, { type: 'water', row: AR, col: AC + 5 });
+        const res = c.apply(aops);
+        c.knobs[30] = v;
+        c.simulate([], []);
+        return { c, ok: res.changed };
+      };
+      const az0 = airport30(0), az1 = airport30(100);
+      // 29 (Port Regulation): porto a zona sulla costa → merci +25%
+      const seaport29 = (v: number) => {
+        const c = new City('regione-test', 0, 0);
+        c.funds = 500000;
+        c.terrainRegenerate(generateCityTerrain('regione-test', 0, 0, 1, 1, { relief: 0, water: 0, trees: 0, border: 'coast', center: 'plain' }, 1));
+        let spot: { r: number; c: number } | null = null;
+        for (let r = MAP_H - 12; r >= 8 && !spot; r--) for (let cc = 8; cc < MAP_W - 12; cc++) {
+          let ok = true;
+          for (let dy = 0; dy < 2 && ok; dy++) for (let dx = 0; dx < 6; dx++) {
+            const i = (r + dy) * MAP_W + cc + dx;
+            if (!c.isBuildable(r + dy, cc + dx) || c.terrain.tiles[i] === T.SNOW || c.types[i] !== 0) { ok = false; break; }
+          }
+          if (!ok) continue;
+          let shore = false;
+          for (let dx = 0; dx < 6; dx++) if (isWater(c.terrain.tiles[(r + 2) * MAP_W + cc + dx])) shore = true;
+          if (!shore) continue;
+          let roadOk = true;
+          for (let dx = 0; dx < 6; dx++) {
+            if (c.types[(r - 1) * MAP_W + cc + dx] !== 0 || !c.isBuildable(r - 1, cc + dx)) roadOk = false;
+          }
+          if (roadOk) spot = { r, c: cc };
+        }
+        if (!spot) return { c, ok: false };
+        const ops: Op[] = [];
+        for (let dx = 0; dx < 6; dx++) ops.push({ type: 'road', row: spot.r - 1, col: spot.c + dx });
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 6; dx++) ops.push({ type: 'special', kind: 'seaport', row: spot.r + dy, col: spot.c + dx });
+        let okAll = c.apply(ops).changed;
+        let twS: { row: number; col: number } | null = null, wtS: { row: number; col: number } | null = null;
+        for (let dy = -2; dy <= 3; dy++) for (let dx = -2; dx <= 7; dx++) {
+          if (wtS) continue;
+          const rr = spot.r + dy, ccc = spot.c + dx;
+          if (rr < 0 || ccc < 0 || rr >= MAP_H || ccc >= MAP_W) continue;
+          if (dy >= -1 && dy <= 1 && dx >= 0 && dx <= 5) continue;
+          const i2 = rr * MAP_W + ccc;
+          if (c.types[i2] !== 0 || !c.isBuildable(rr, ccc) || c.terrain.tiles[i2] === T.SNOW) continue;
+          if (!twS) twS = { row: rr, col: ccc };
+          else wtS = { row: rr, col: ccc };
+        }
+        if (twS) okAll = c.apply([{ type: 'tower', row: twS.row, col: twS.col }]).changed && okAll;
+        if (wtS) okAll = c.apply([{ type: 'water', row: wtS.row, col: wtS.col }]).changed && okAll;
+        c.knobs[29] = v;
+        c.simulate([], []);
+        return { c, ok: okAll };
+      };
+      const sp0 = seaport29(0), sp1 = seaport29(100);
+
+      check('ordinanze: ognuna delle 19 cambia una statistica oltre a costo e incasso (0% contro 100%)',
+        n14[1].stats.landValue === n14[0].stats.landValue + 8 &&
+        n19[1].stats.landValue > n19[0].stats.landValue + 4 &&
+        n21[1].stats.expenses - n21[0].stats.expenses > 25 &&
+        n23[1].stats.aura > n23[0].stats.aura + 4 &&
+        n26[1].rci[0] > n26[0].rci[0] && n26[1].rci[1] > n26[0].rci[1] && n26[1].rci[2] > n26[0].rci[2] &&
+        n27[1].stats.income < n27[0].stats.income &&
+        n28[1].stats.clean > n28[0].stats.clean + 8 &&
+        n13[1].stats.pollution < n13[0].stats.pollution &&
+        n22[1].stats.pollution < n22[0].stats.pollution &&
+        n17[1].stats.landValue > n17[0].stats.landValue &&
+        n24[1].stats.waterPollution < n24[0].stats.waterPollution &&
+        f16[1].flammabilityAt(f16i) < f16[0].flammabilityAt(f16i) &&
+        peak15[1] < peak15[0] &&
+        wB.stats.garbage < wA.stats.garbage &&
+        [...wB.garbageFills.values()].some((u) => u > ([...wA.garbageFills.values()][0] ?? 0)) &&
+        s25[1].stats.jobs > s25[0].stats.jobs &&
+        levelsOf(s31[1]) > levelsOf(s31[0]) &&
+        s20[1].stats.traffic < s20[0].stats.traffic &&
+        az0.ok && az1.ok && az1.c.rci[1] > az0.c.rci[1] &&
+        sp0.ok && sp1.ok && sp1.c.rci[2] > sp0.c.rci[2],
+        [n14.map((c) => c.stats.landValue), n19.map((c) => c.stats.landValue),
+          n21.map((c) => c.stats.expenses), n23.map((c) => c.stats.aura),
+          n26.map((c) => c.rci), n27.map((c) => c.stats.income), n28.map((c) => c.stats.clean),
+          n13.map((c) => c.stats.pollution), n22.map((c) => c.stats.pollution),
+          n17.map((c) => c.stats.landValue), n24.map((c) => c.stats.waterPollution),
+          [...f16].map((c) => c.flammabilityAt(f16i)), peak15, [wA.stats.garbage, wB.stats.garbage],
+          s25.map((c) => c.stats.jobs), s31.map(levelsOf), s20.map((c) => c.stats.traffic),
+          [az0.c.rci[1], az1.c.rci[1]], [sp0.c.rci[2], sp1.c.rci[2]]]);
+      check('ordinanza 16: prevenzione incendi abbassa l\'infiammabilità del 40%',
+        f16[0].flammabilityAt(f16i) === 0.25 && Math.abs(f16[1].flammabilityAt(f16i) - 0.15) < 1e-9,
+        [f16[0].flammabilityAt(f16i), f16[1].flammabilityAt(f16i)]);
+      check('ordinanza 20: regolazione del traffico abbassa il traffico',
+        s20[1].stats.traffic < s20[0].stats.traffic &&
+        Math.abs(s20[1].stats.traffic - Math.round(s20[0].stats.traffic * 0.85)) <= 1,
+        [s20[0].stats.traffic, s20[1].stats.traffic]);
+      check('ordinanza 27: evasione fiscale abbassa le tasse',
+        n27[1].stats.income < n27[0].stats.income &&
+        Math.abs(n27[1].stats.income - Math.round(n27[0].stats.income * 0.85)) <= 1,
+        [n27[0].stats.income, n27[1].stats.income]);
+      check('ordinanza 31: codice della crescita alza la crescita',
+        levelsOf(s31[1]) > levelsOf(s31[0]) && levelsOf(s31[1]) === levelsOf(s31[0]) + 1,
+        [levelsOf(s31[0]), levelsOf(s31[1])]);
+    }
+
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)
     const iz = new City('regione-test', 24, 17);
     iz.funds = 800000;
