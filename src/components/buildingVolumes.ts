@@ -40,6 +40,8 @@ export interface VolBox {
   color: RGB;
   material?: MaterialKey;
   seed?: number;
+  /** età del muro: 1 oggi, > 1 stili vecchi (più sporchi e rovinati), < 1 nuovi ed ecologici */
+  age?: number;
   facade?: VolFacade | null;
   roof?: VolRoofKind | null;
   roofColor?: RGB;
@@ -128,7 +130,7 @@ const LIGHT_Z = sunMul(0, 0, 1);
 
 /** Materiale a pezzi su una faccia: corsi e conci (o pannelli) con tono e bisello propri, giunti, riflesso e invecchiamento. */
 function paintMaterial(
-  g: G, p: P, ux: number, uy: number, h: number, col: RGB, mat: MaterialKey, seed: number, side: 0 | 1,
+  g: G, p: P, ux: number, uy: number, h: number, col: RGB, mat: MaterialKey, seed: number, side: 0 | 1, age = 1,
 ) {
   const m = MATERIALS[mat];
   const rows = Math.max(1, Math.min(24, Math.round(h / m.courseH)));
@@ -153,11 +155,14 @@ function paintMaterial(
       if (t1 - t0 < 0.03) continue;
       const j = (hash2i(c * 5 + r * 3 + seed, seed * 7 + c + side * 11, 815) - 0.5) * 1.8 * m.jitter;
       fillQ(g, faceQuad(p, ux, uy, h, t0, vb0, t1, vb1), rgb(shadeC(col, 1 + j)));
-      g.lineWidth = 0.5;
+      g.lineWidth = 0.55;
       g.strokeStyle = rgb(shadeC(col, side === 0 ? 1.2 : 0.96), m.joint + 0.1);
       line(g, fp(p, ux, uy, h, t0, vb0), fp(p, ux, uy, h, t1, vb0));
-      g.strokeStyle = rgb(shadeC(col, side === 0 ? 0.84 : 0.74), m.joint + 0.08);
-      line(g, fp(p, ux, uy, h, t0, vb1), fp(p, ux, uy, h, t1, vb1));
+      // ombra del giunto sotto il pezzo solo su un corso su due (costa meno, stesso disegno)
+      if ((r & 1) === 0) {
+        g.strokeStyle = rgb(shadeC(col, side === 0 ? 0.84 : 0.74), m.joint + 0.08);
+        line(g, fp(p, ux, uy, h, t0, vb1), fp(p, ux, uy, h, t1, vb1));
+      }
     }
   }
   // giunti orizzontali dei corsi
@@ -180,15 +185,15 @@ function paintMaterial(
     gr.addColorStop(1, 'rgba(255, 255, 255, 0)');
     fillQ(g, faceQuad(p, ux, uy, h, 0, 0, 1, 1), gr);
   }
-  // invecchiamento: colature verso il basso e muffa alla base
-  const wth = m.weather;
+  // invecchiamento: colature verso il basso e muffa alla base (forza per epoca)
+  const wth = m.weather * age;
   if (wth > 0) {
     const baseY = p[1] + uy * 0.5;
     const damp = g.createLinearGradient(0, baseY - h * 0.18, 0, baseY);
     damp.addColorStop(0, 'rgba(28, 34, 30, 0)');
-    damp.addColorStop(1, rgb([28, 34, 30], 0.16 * wth));
+    damp.addColorStop(1, rgb([28, 34, 30], Math.min(0.3, 0.16 * wth)));
     fillQ(g, faceQuad(p, ux, uy, h, 0, 0.82, 1, 1), damp);
-    g.strokeStyle = rgb([40, 34, 28], 0.12 * wth);
+    g.strokeStyle = rgb([40, 34, 28], Math.min(0.25, 0.12 * wth));
     g.lineWidth = 0.8;
     for (let k = 0; k < 3; k++) {
       const t = 0.14 + hash2i(k + seed, side * 11 + seed, 815) * 0.72;
@@ -196,12 +201,44 @@ function paintMaterial(
       line(g, fp(p, ux, uy, h, t, v0), fp(p, ux, uy, h, t, 0.97));
     }
   }
+  // ruggine attorno ai giunti metallici (stili vecchi e industriali)
+  if (mat === 'metal' && age >= 0.8) {
+    const rr = Math.min(0.3, 0.18 * age);
+    for (let k = 0; k < 2; k++) {
+      const t = 0.16 + hash2i(k + 11 + seed, side * 5 + seed, 843) * 0.68;
+      const v = 0.1 + hash2i(k + 17, seed + side * 3, 845) * 0.72;
+      const dt = 0.06 + hash2i(k + 23, seed + side, 847) * 0.06;
+      const dv = Math.min(0.16, h > 0 ? 5 / h : 0.1);
+      fillQ(g, faceQuad(p, ux, uy, h, t - dt, v, t + dt, Math.min(1, v + dv + 0.02)), rgb([150, 84, 40], rr));
+    }
+  }
+  // crepe a spezzata deterministica sull'intonaco vecchio
+  if (mat === 'stucco' && age >= 0.8) {
+    g.strokeStyle = rgb([50, 42, 34], Math.min(0.4, 0.28 * age));
+    g.lineWidth = 0.7;
+    for (let k = 0; k < 2; k++) {
+      const t0 = 0.16 + hash2i(k + seed * 3, side * 7 + seed, 849) * 0.68;
+      const v0 = 0.08 + hash2i(k + 5, seed + side * 9, 851) * 0.5;
+      const seg = 3;
+      let t = t0, v = v0;
+      g.beginPath();
+      let pt = fp(p, ux, uy, h, t, v);
+      g.moveTo(pt[0], pt[1]);
+      for (let q = 0; q < seg; q++) {
+        t += (hash2i(q + k + seed, seed + side * 3, 853) - 0.5) * 0.12;
+        v += 0.05 + hash2i(q + k + 7, seed + side, 855) * 0.06;
+        pt = fp(p, ux, uy, h, t, v);
+        g.lineTo(pt[0], pt[1]);
+      }
+      g.stroke();
+    }
+  }
 }
 
 /** Finestra con vano: rientro in ombra, vetro (giorno o luce accesa), tenda o stanza, montante e davanzale. */
 function paintWindow(
   g: G, p: P, ux: number, uy: number, h: number, col: RGB, side: 0 | 1,
-  tc: number, vc: number, wt: number, wv: number, lit: RGB | null, seed: number,
+  tc: number, vc: number, wt: number, wv: number, lit: RGB | null, seed: number, age = 1,
 ) {
   const t0 = tc - wt / 2, t1 = tc + wt / 2, v0 = vc - wv / 2, v1 = vc + wv / 2;
   const hs = hash2i(Math.round(tc * 97) + seed, Math.round(vc * 53), 821);
@@ -265,6 +302,14 @@ function paintWindow(
   line(g, fp(p, ux, uy, h, t0 - grow, v0), fp(p, ux, uy, h, t1 + grow, v0));
   g.strokeStyle = side === 0 ? 'rgba(255, 250, 238, 0.3)' : 'rgba(20, 16, 14, 0.28)';
   line(g, fp(p, ux, uy, h, t0 - grow, v0 - grow), fp(p, ux, uy, h, t0 - grow, v1 + grow));
+  // colature sotto il davanzale (stili vecchi): due dita che scendono sul muro
+  if (age > 1.02) {
+    g.strokeStyle = rgb([40, 34, 28], Math.min(0.22, 0.1 * age));
+    g.lineWidth = 0.7;
+    for (const tt of [t0 + wt * 0.22, t1 - wt * 0.24]) {
+      line(g, fp(p, ux, uy, h, tt, v1 + grow), fp(p, ux, uy, h, tt, Math.min(0.98, v1 + grow + wv * 1.4)));
+    }
+  }
   // di notte la luce accesa sporca il muro sotto (alone caldo)
   if (lit) {
     const s0 = fp(p, ux, uy, h, t0, v1), s1 = fp(p, ux, uy, h, t0, Math.min(1, v1 + wv * 1.2));
@@ -277,7 +322,7 @@ function paintWindow(
 
 /** Facciata: finestre a griglia per piano (o vetrata continua), luci accese per piano e stanza. */
 function paintFacade(
-  g: G, p: P, ux: number, uy: number, h: number, col: RGB, side: 0 | 1, fac: VolFacade, night: boolean,
+  g: G, p: P, ux: number, uy: number, h: number, col: RGB, side: 0 | 1, fac: VolFacade, night: boolean, age = 1,
 ) {
   const floors = Math.max(1, Math.min(10, Math.round(fac.floors)));
   const cols = Math.max(1, Math.min(5, Math.round(fac.cols)));
@@ -339,7 +384,7 @@ function paintFacade(
       if (floorLit && wx < NIGHT.roomLit) {
         lit = wx < 0.16 ? LIT_DIM : wx < 0.28 ? LIT_COOL : fac.lit;
       }
-      paintWindow(g, p, ux, uy, h, col, side, tc, vc, dt * 0.56, dv * 0.54, lit, seed + f * 5 + c);
+      paintWindow(g, p, ux, uy, h, col, side, tc, vc, dt * 0.56, dv * 0.54, lit, seed + f * 5 + c, age);
     }
   }
 }
@@ -387,6 +432,7 @@ export function volRoofRise(b: VolBox): number {
 
 /** Tetto del volume: piano con parapetto e accessori, a falde, a padiglione, a cupola, a guglia, verde o a denti di sega. Ritorna la salita sopra il corpo. */
 function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
+  const age = b.age ?? 1;
   const kind = b.roof ?? 'flat';
   const base = b.roofColor ?? shadeC(b.color, 0.72);
   const seed = b.seed ?? 1;
@@ -546,6 +592,18 @@ function paintRoof(g: G, bg: BoxG, b: VolBox, night: boolean): number {
       g.fill();
     }
   }
+  // muschio sui tetti esposti degli stili vecchi: macchie al bordo di nord-ovest
+  if (age > 1.05) {
+    for (let k = 0; k < 2; k++) {
+      const t = 0.12 + hash2i(k + seed, seed + 31, 857) * 0.3;
+      const px = cx + (T[0] - cx) * (1 - t) + (R[0] - T[0]) * (0.1 + t * 0.5);
+      const py = cy + (T[1] - cy) * (1 - t) + (R[1] - T[1]) * (0.1 + t * 0.5);
+      g.fillStyle = rgb([72, 104, 60], Math.min(0.24, 0.14 * age));
+      g.beginPath();
+      g.ellipse(px, py, 2.6 + k * 0.8, 1.4 + k * 0.4, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   if (b.solar) paintSolar(g, cx, cy, ha * 0.5, hb * 0.5, seed);
   if (night) {
     // lucernario acceso di notte
@@ -591,6 +649,7 @@ function paintBox(g: G, b: VolBox, night: boolean, ao = 0) {
   const uxL = bg.left[3][0] - bg.left[0][0], uyL = bg.left[3][1] - bg.left[0][1];
   const uxR = bg.right[3][0] - bg.right[0][0], uyR = bg.right[3][1] - bg.right[0][1];
   const seed = b.seed ?? 1;
+  const age = b.age ?? 1;
   // ombra di contatto alla base
   g.strokeStyle = 'rgba(8, 18, 32, 0.22)';
   g.lineWidth = 1.6;
@@ -602,13 +661,13 @@ function paintBox(g: G, b: VolBox, night: boolean, ao = 0) {
     fillQ(g, bg.left, rgb(lc));
     fillQ(g, bg.right, rgb(rc));
     // materiale a pezzi (corsi, giunti, riflesso, invecchiamento) sotto le finestre
-    paintMaterial(g, bg.lp, uxL, uyL, b.h, lc, mat, seed, 0);
-    paintMaterial(g, bg.rp, uxR, uyR, b.h, rc, mat, seed + 7, 1);
+    paintMaterial(g, bg.lp, uxL, uyL, b.h, lc, mat, seed, 0, age);
+    paintMaterial(g, bg.rp, uxR, uyR, b.h, rc, mat, seed + 7, 1, age);
   }
   if (b.facade) {
     const lit = night && b.night !== false;
-    paintFacade(g, bg.lp, uxL, uyL, b.h, lc, 0, b.facade, lit);
-    paintFacade(g, bg.rp, uxR, uyR, b.h, rc, 1, b.facade, lit);
+    paintFacade(g, bg.lp, uxL, uyL, b.h, lc, 0, b.facade, lit, age);
+    paintFacade(g, bg.rp, uxR, uyR, b.h, rc, 1, b.facade, lit, age);
   }
   // ombra di occlusione del volume sotto (podio o basamento più largo)
   paintAO(g, bg.lp, uxL, uyL, b.h, ao);

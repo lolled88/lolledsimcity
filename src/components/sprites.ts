@@ -5139,10 +5139,12 @@ function eraBody(
   } = {},
 ): VolBox {
   const kind: VolRoofKind = opts.roof && opts.roof !== 'auto' ? opts.roof : eraRoofKind(e, seed);
+  // età dei muri per epoca: stili vecchi più sporchi e rovinati, ecologici e futuri più puliti
+  const age = e.id <= 3 ? 1.3 : e.id <= 5 ? 1.05 : e.id <= 7 ? 0.85 : 0.55;
   const cols = opts.cols ?? Math.max(2, Math.min(5, Math.round((s * HA) / 8)));
   const floors = opts.floors ?? Math.max(1, Math.min(10, Math.round(h / 10)));
   return {
-    kind: 'box', x: opts.x ?? 0, y: opts.y ?? 0, w: s, d: s, z, h, color: wall, material: opts.material ?? e.material, seed,
+    kind: 'box', x: opts.x ?? 0, y: opts.y ?? 0, w: s, d: s, z, h, color: wall, material: opts.material ?? e.material, seed, age,
     facade: opts.plain
       ? null
       : {

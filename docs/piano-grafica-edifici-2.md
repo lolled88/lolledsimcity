@@ -5,7 +5,8 @@ nitido a scala 3 dai 1,4× di zoom), step 2 ✅ (motore dei volumi in
 `src/components/buildingVolumes.ts` e 510 stili d'epoca costruiti con i
 volumi), step 3 ✅ (facciate di seconda generazione: vano, architrave,
 stipiti, vetri sporchi, vetrata con riflesso del cielo, notte per piano e per
-stanza); step 4–9 da fare.
+stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature); step
+5–9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -224,7 +225,7 @@ prospettiva 2:1 con luce vera.
   chiamate 1.449 per sprite, 0,19 ms di bake per sprite (214 ms per tutti),
   pixel invariati; `scenecheck.js` 242 verifiche, 571 test motore.
 
-## Step 4 — Materiali e luce (riflessi, sporco, età)
+## Step 4 — Materiali e luce (riflessi, sporco, età) ✅
 
 - **Libreria materiali** (`src/game/materials.ts`, puro): per ogni
   materiale (mattone, pietra, cemento, metallo, intonaco, legno, vetro,
@@ -249,6 +250,22 @@ prospettiva 2:1 con luce vera.
   concio», «materiali: riflesso speculare legato al sole su vetro e
   metallo», «materiali: colature sotto il davanzale e muffa alla base»;
   motore: campi di `MATERIALS` validi e monotoni.
+- **Esito** (fatto): la libreria `MATERIALS` sta in `renderSpec.ts` (non in un
+  `materials.ts` a parte: la usano `buildingVolumes.ts` e i test motore); corsi
+  e conci con tono e bisello, giunti, riflesso speculare a banda diagonale
+  (vetro e metallo), colature e muffa alla base erano già nello step 2. Qui:
+  **età** del muro (`VolBox.age`: 1,3 stili 1850–1925, 1,05 1950–1970, 0,85
+  1990–2000, 0,55 2010–2035) che pesa sulle colature, la muffa e le crepe;
+  **ruggine** attorno ai giunti dei pannelli metallici (due macchie rosse
+  150,84,40 sugli stili con età ≥ 0,8); **crepe** a spezzata deterministica
+  sull'intonaco vecchio (due spezzate di tre tratti, 50,42,34); **muschio** sui
+  tetti piani esposti degli stili vecchi (macchie 72,104,60 al bordo di
+  nord-ovest); **colature sotto il davanzale** delle finestre (due dita 40,34,28
+  che scendono sul muro). Il bisello in ombra dei conci resta su un corso su due
+  (stesso disegno, meno chiamate). Misure: colori distinti 87,3 per sprite
+  (97.978 in tutto), chiamate 1.454 per sprite, bake 0,19–0,20 ms per sprite
+  (215–219 ms per tutti), pixel invariati; `scenecheck.js` 243 verifiche, 571
+  test motore.
 
 ## Step 5 — Tetti e coronamenti
 
@@ -344,7 +361,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 → 5 → 6 → 7 → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 → 6 → 7 → 8 → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.

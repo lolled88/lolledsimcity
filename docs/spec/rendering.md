@@ -1234,3 +1234,29 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
 - **Rimandato allo step 8**: vetrine con oggetti esposti, porta a vetri,
   insegna con bordo in luce, tenda con ombra vera sul muro, gradini e pensilina
   come volumi sporgenti.
+
+## Materiali e luce: età dei muri, ruggine, crepe, muschio e colature (piano grafica edifici 2, step 4)
+
+- **Libreria**: `MATERIALS` in `src/game/renderSpec.ts` (un modulo a parte non
+  serve: `buildingVolumes.ts` e i test motore la leggono da lì): per mattone,
+  pietra, cemento, metallo, intonaco, legno e vetro il passo dei corsi e dei
+  pezzi, il jitter per pezzo, i giunti, il riflesso speculare e
+  l'invecchiamento.
+- **Età**: `VolBox.age` (1,3 stili 1850–1925; 1,05 1950–1970; 0,85 1990–2000;
+  0,55 2010–2035, da `eraBody`) moltiplica colature, muffa, crepe, ruggine e
+  colature sotto il davanzale; con età ≤ 1,02 le colature delle finestre non
+  ci sono e sotto 0,8 ruggine e crepe spariscono.
+- **Segni**: ruggine `rgba(150,84,40,0.18)` sui giunti dei pannelli metallici
+  (due macchie), crepe a spezzata deterministica `rgba(50,42,34,0.28)`
+  sull'intonaco (due spezzate di tre tratti), muschio `rgba(72,104,60,…)` sui
+  tetti piani esposti (due macchie al bordo di nord-ovest), colature
+  `rgba(40,34,28,…)` sotto il davanzale (due dita sul muro).
+- **Misure** (banchi `catalog_bench.js` e `sprite_quality.js`): colori distinti
+  87,3 per sprite (97.978 in tutto), chiamate 1.454 per sprite (1.631.074),
+  gradienti 24,5, pixel 212.358 medi (invariati), bake 0,19–0,20 ms per sprite
+  (215–219 ms per tutti; budget ≤ 1,5 ms e ≤ 220 ms). Il bisello in ombra dei
+  conci resta su un corso su due: stesso disegno, meno chiamate.
+- **Test**: `scenecheck.js` — «materiali: ruggine sui giunti metallici, crepe
+  sull'intonaco, muschio sui tetti vecchi e colature sotto il davanzale» (e i
+  casi senza età: niente ruggine, muschio o colature); motore — «materiali:
+  passo dei corsi, tono per pezzo, giunti, riflesso e invecchiamento validi».
