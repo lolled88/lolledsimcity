@@ -198,7 +198,11 @@ async function main() {
   });
   check('la città cresce (popolazione > 1500)', s.population > 1500, s.population);
   check('elettricità coperta (> 80%)', s.powered > 80, s.powered);
-  check('acqua coperta (> 80%)', s.watered > 80, s.watered);
+  // copertura dell'acqua: quota di zone annaffiate (la fornitura corta, cioè la
+  // capacità sotto la domanda, si vede a parte e abbassa `stats.watered`)
+  const covL = city.siteLayers();
+  const waterCov = city.zoneTiles.filter((i) => covL.watered[i] === 1).length / Math.max(1, city.zoneTiles.length) * 100;
+  check('acqua coperta (> 80%)', waterCov > 80, [Math.round(waterCov), s.watered, s.water.demand, s.water.cap]);
   check('RCI entro i limiti', s.rci.every((v) => v >= -100 && v <= 100), s.rci);
 
   const raw = encodeCity(city.types, city.levA, city.levB, city.levR, city.levC, city.knobAnchors, undefined, city.pipes, city.wires);
@@ -235,6 +239,10 @@ async function main() {
   city2.garbage = city.garbage;
   city2.rci = [city.rci[0], city.rci[1], city.rci[2]];
   city2.business = city.business;
+  // i giorni senza servizi delle zone e l'età degli edifici restano quelli della
+  // città (come nello stato salvato: `ages` e i contatori dei giorni)
+  city2.zoneUnserved = new Map(city.zoneUnserved);
+  city2.ages = new Map(city.ages);
   city2.rebuild();
   check('edifici ricreati dopo il reload', city2.buildings.size === city.buildings.size, [city2.buildings.size, city.buildings.size]);
   check('zone ricreate dopo il reload', city2.zoneTiles.length === city.zoneTiles.length);
@@ -3085,6 +3093,31 @@ async function main() {
       lay2.wireReach[120 * MAP_W + 30] === 1,
       [lay2.powered[wz5], lay2.powered[wz6], lay2.wireReach[120 * MAP_W + 30]]);
 
+    // la catena fra edifici non dipende dall'ordine di costruzione: prima tre
+    // giri bastavano solo se gli edifici erano messi nell'ordine giusto, e dopo
+    // un caricamento (che li riordina per posizione) la copertura cambiava
+    const chainCity = (rev: boolean) => {
+      const c = new City('catena', 20, 22);
+      c.funds = 500000;
+      for (let r = 80; r < 140; r++) for (let cc = 10; cc < 250; cc++) {
+        c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+        c.terrain.height[r * MAP_W + cc] = 0.2;
+      }
+      const ops: Op[] = [{ type: 'coal', row: 100, col: 12 }];
+      for (let k = 1; k <= 38; k++) ops.push({ type: 'park', row: 100, col: 12 + k * 5 });
+      ops.push({ type: 'zone', zone: 'r', row: 102, col: 205 });
+      c.apply(rev ? [ops[0], ...ops.slice(1).reverse()] : ops);
+      return c;
+    };
+    const chF = chainCity(false), chR = chainCity(true);
+    const lf = chF.siteLayers(), lr = chR.siteLayers();
+    check('elettricità: la catena fra edifici non dipende dall\'ordine di costruzione (stessa copertura su 38 parchi)',
+      chF.buildings.size === 39 && chR.buildings.size === 39 &&
+      lf.poweredBuildings.size === 39 && lr.poweredBuildings.size === 39 &&
+      lf.powered[102 * MAP_W + 205] === 1 && lr.powered[102 * MAP_W + 205] === 1,
+      [chF.buildings.size, chR.buildings.size, lf.poweredBuildings.size, lr.poweredBuildings.size,
+        lf.powered[102 * MAP_W + 205], lr.powered[102 * MAP_W + 205]]);
+
     // acqua: la torre annaffia entro il suo raggio (40 tile) e i tubi entro 7
     // tile, non a catena; una fila di tubi staccata dalla torre non annaffia
     const wc = new City('regione-test', 20, 21);
@@ -4072,6 +4105,53 @@ async function main() {
         tMax(tPark) === zoneLevelCap('r', 2) && parkLvls.every((l) => l > 1 && l <= zoneLevelCap('r', 2)) &&
         tPark.c.valueAt(tPark.BR + 8, tPark.BC) >= 0.5 && tPark.c.stats.population > tOk.c.stats.population,
         [parkLvls, tPark.c.valueAt(tPark.BR + 8, tPark.BC), tPark.c.stats.population, tOk.c.stats.population]);
+    }
+
+    // declassamento: la zona perde un livello solo dopo `decayGraceDays` (24)
+    // giorni consecutivi senza corrente o acqua; con i servizi il contatore
+    // torna a zero. Prima perdeva subito: un blackout di 12 giorni svuotava i
+    // blocchi, che poi tornavano in cantiere ricrescendo
+    {
+      const dc = new City('decay24', 0, 0);
+      dc.funds = 500000;
+      for (let r = 80; r < 120; r++) for (let cc = 30; cc < 80; cc++) {
+        dc.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+        dc.terrain.height[r * MAP_W + cc] = 0.2;
+      }
+      const R0 = 90, C0 = 40;
+      const ops: Op[] = [];
+      for (let dx = 0; dx <= 10; dx++) ops.push({ type: 'road', row: R0 + 4, col: C0 + dx });
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx <= 10; dx++) {
+        ops.push({ type: 'zone', zone: 'r', density: 2, row: R0 + dy, col: C0 + dx });
+      }
+      ops.push({ type: 'coal', row: R0 - 4, col: C0 }, { type: 'water', row: R0 - 3, col: C0 + 6 });
+      for (let dx = 0; dx <= 10; dx++) ops.push({ type: 'pipe', row: R0 + 4, col: C0 + dx });
+      for (let r = R0 - 3; r <= R0 + 4; r++) ops.push({ type: 'pipe', row: r, col: C0 + 6 });
+      ops.push({ type: 'large_park', row: R0 - 6, col: C0 + 8 });
+      const res = dc.apply(ops);
+      const run = (days: number) => {
+        for (let d = 0; d < days; d++) {
+          dc.simulate([], []);
+          dc.settleDay();
+          for (const dlg of [...dc.dialogs]) dc.resolveDialog(dlg, false);
+        }
+      };
+      const lvlSum = () => dc.zoneTiles.reduce((a, i) => a + dc.levelOf(i), 0);
+      run(80);
+      const before = lvlSum();
+      const popBefore = dc.stats.population;
+      const coal = dc.findBuildings('coal')[0];
+      const cut = dc.bulldoze(coal.o, true);
+      // 23 giorni senza corrente: i livelli restano quelli di prima
+      run(BALANCE.rules.decayGraceDays - 1);
+      const during = lvlSum();
+      // dopo altri 100 giorni il blocco è declassato
+      run(100);
+      const after = lvlSum();
+      check('declassamento: la zona perde un livello solo dopo i giorni di tolleranza senza servizi',
+        res.changed && cut.changed && dc.zoneTiles.length === 44 && before === 132 && popBefore === 7920 &&
+        during === before && after === 11 && after < before,
+        [before, during, after, dc.zoneTiles.length, popBefore]);
     }
 
     // punto 5 gameplay (quarta tornata): le dodici ordinanze mute cambiano una statistica

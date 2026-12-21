@@ -13,7 +13,10 @@ Development pp. 174-195; Land Value pp. 197-213.
   domanda d'acqua supera la capacità della rete, la crescita giornaliera si
   moltiplica per `waterFactor = min(1, capacità / domanda)` e popolazione e
   posti perdono la stessa quota (vedi `utilities.md`).
-- Una zona senza servizi si **declassa** periodicamente (un livello ogni tanto).
+- Una zona senza servizi si **declassa** periodicamente (un livello ogni tanto):
+  dopo `decayGraceDays` (24) giorni **consecutivi** senza corrente o acqua; con
+  i servizi il contatore dei giorni torna a zero, così una perdita breve non
+  toglie livelli (prima il declassamento partiva subito).
 - **Primo edificio e valore del terreno**: il primo edificio (livello 0 → 1, il
   lotto piccolo) cresce con la domanda in ogni tile servito, di qualunque
   densità; oltre il primo livello (`thresholds.rci.density.fromLevel` 1) la
@@ -69,7 +72,7 @@ Development pp. 174-195; Land Value pp. 197-213.
 | Domanda I | `(0,34 + rciI vicini × 0,004 + merci) × diff − tasseI × 0,5 + sussidioIndustria × 0,35` |
 | Limiti domanda | R/C da −0,4 a 1, I da −0,3 a 1; sotto 0,05 la zona non cresce |
 | Crescita al giorno | da 1 a 28 tentativi = `round(domanda × 16)` |
-| Declassamento | ogni 5 giorni, 25% di probabilità se manca energia o acqua |
+| Declassamento | dopo **24 giorni consecutivi** senza corrente o acqua (`decayGraceDays`), poi ogni 5 giorni 25% di probabilità (un livello per volta; prima partiva subito) |
 | Turismo/merci | +0,05 per aeroporto (max 0,25), +0,06 per porto (max 0,25) |
 | Valore del terreno | base 0,28 + parchi (max 0,22, 0,025 l'uno; ponderati: parco piccolo 0,5, grande 1,6, fontana/stagno 0,4, parco giochi 0,6, zoo 1,3, parco sportivo 1,1, marina 0,6; ordinanza 17: bonus × (1 + 0,50 × knob 17 / 100)) + reti (0,16) − inquinamento 0,45 − traffico 0,12 + turismo 0,1 + (1 − tasse) 0,05 + centro del lotto (fino a 0,16 entro 160 tile) + cultura − rifiuti 0,4 − business 0,03 + aura 0,12 + clean 0,07 + ordinanza 14 (Land Elasticity: + 0,08 × knob 14 / 100) − NIMBY (carcere 0,02, discarica 0,025, aeroporto 0,02, porto 0,015, termovalorizzatore 0,02, inceneritore 0,015); aura, clean e cultura usano le coperture di parchi (knob 8) e istruzione (knob 7) moltiplicate per `k(knob)` |
 
@@ -86,7 +89,9 @@ forte parte da 0,6.
 - Zona su strada/cavo/tubo/edificio: rifiutata; l'edificio sostituisce la zona
   e azzera i livelli.
 - Zona senza energia **o** senza acqua: capacità ridotta (0,12 e 0,15) e
-  declassamento. Acqua corta (domanda sopra la capacità): popolazione, posti
+  declassamento (dopo 24 giorni consecutivi senza servizi: sonda, blocco di 44
+  zone R ad alta densità con 132 livelli, tolta la centrale → 132 per 25 giorni,
+  poi 11 al giorno 123). Acqua corta (domanda sopra la capacità): popolazione, posti
   e crescita giornaliera × `waterFactor` e `watered` ridotto (9 isolati con una
   torre: popolazione 6.048 → 3.241, `watered` 54%; con quattro torri torna
   6.048 e 100%).

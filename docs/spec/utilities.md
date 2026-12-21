@@ -8,7 +8,10 @@ Disasters pp. 386-407 (meltdown).
 - **Elettricità**: ogni **centrale** alimenta **entro il suo raggio** (96 tile
   carbone, petrolio, gas, nucleare, microonde e fusione; 80 solare; 60 eolico;
   120 il reattore; 42 la torre dell'energia); gli altri edifici alimentati
-  accendono quelli e le zone **entro 5 tile** (catena); le **linee elettriche**
+  accendono quelli e le zone **entro 5 tile** (catena), che cresce a giri
+  successivi finché trova edifici o linee nuovi (fino a 64 giri: la copertura
+  non dipende dall'ordine di costruzione né da quello dopo un caricamento);
+  le **linee elettriche**
   portano energia a qualsiasi distanza e irradiano 5 tile lungo il percorso;
   attraversano acqua e terreno, non la montagna; niente linee sulla strada, e
   le strade non conducono energia.
@@ -143,6 +146,8 @@ laghi restano dolci», «dissalazione: sul mare si costruisce il dissalatore
 (1960), non la pompa», «elettricità: la centrale alimenta entro il suo raggio
 (zona a 50 sì, a 98 no)», «elettricità: catena fra edifici entro 5 tile»,
 «elettricità: la linea elettrica porta corrente a distanza e irradia 5 tile»,
+«elettricità: la catena fra edifici non dipende dall'ordine di costruzione
+(stessa copertura su 38 parchi)»,
 «acqua: la torre annaffia entro il suo raggio (40 tile) e i tubi entro 7 tile
 (non a catena)», «trattamento acque», «inquinamento
 acqua: la pompa sporca rende meno», «discarica: capacità 4 × 1.500 unità,

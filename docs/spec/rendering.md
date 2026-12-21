@@ -1086,3 +1086,20 @@ padiglione e alberi. `rise` = `rise` della famiglia × `heightMul` dell'epoca
 sono quelli comuni. Misure (banco `catalog_bench.js`, canvas finto): 561
 tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
 168 ms di bake una volta sola; cache edifici 56 sprite / 12,49M px su 12M.
+
+## Lotti di zona e livello (revisione 85)
+
+- **Regola**: un lotto prende solo i tile con lo **stesso codice** (zona e
+  densità) e con lo **stesso livello** (oppure vuoti, livello 0):
+  `lotTileFits(lvlAt, lvl)` in `src/game/lots.ts` (`lvlAt === 0 || lvlAt ===
+  lvl`); `trySize` in `iso.ts` chiede `types[j] === code && lotTileFits(city.levelOf(j), lvl)`.
+  Il tile d'origine del lotto resta il primo in ordine di disegno (nord, poi
+  est): prima bastava un tile di livello 1 (per esempio una casa cresciuta con
+  la domanda in un blocco di valore basso) perché l'intero grappolo di torri
+  diventasse una casa 2×1 (o un cantiere di 6 giorni) e le torri sparissero;
+  ora il tile di livello 1 resta un lotto suo (1×1 o 2×1) e le torri tengono
+  il lotto di livello 4 (4×3): il costruito non "regredisce".
+- **Casi**: un grappolo di 4×4 zone R ad alta densità tutte a livello 4 →
+  lotto 4×4 di livello 4; con il tile nord a livello 1 → casa 2×1 di livello 1
+  più lotto 4×3 di livello 4; i tile vuoti (livello 0) entrano ancora nel
+  lotto, così una torre con un angolo senza corrente resta 4×4.

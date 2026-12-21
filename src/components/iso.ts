@@ -11,7 +11,7 @@ import {
   surfacePoint, surfaceRect, wallFace, type CornerLifts, type TileStamp,
 } from '@/game/roadPaint';
 import { hash2i } from '@/game/rng';
-import { lotCandidates } from '@/game/lots';
+import { lotCandidates, lotTileFits } from '@/game/lots';
 import type { OverlayKind } from '@/game/minimap';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
@@ -2131,7 +2131,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
               if (ww < 1 || hh < 1 || r + hh > MAP_H || c + ww > MAP_W) return false;
               for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < ww; dx++) {
                 const j = (r + dy) * MAP_W + c + dx;
-                if (claimed.has(j) || types[j] !== code) return false;
+                // stesso codice (zona e densità) e stesso livello (o vuoto):
+                // una casetta nuova non toglie il lotto a una torre
+                if (claimed.has(j) || types[j] !== code || !lotTileFits(city.levelOf(j), lvl)) return false;
               }
               return true;
             };

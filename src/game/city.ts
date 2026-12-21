@@ -472,6 +472,8 @@ export class City {
   abandoned = new Map<number, { reason: string; days: number }>();
   /** giorni consecutivi senza corrente o acqua per ogni edificio */
   unserved = new Map<number, number>();
+  /** giorni consecutivi senza corrente o acqua per ogni zona (prima del declassamento) */
+  zoneUnserved = new Map<number, number>();
   /** giorni di protezione dai disastri attivati da un codice segreto */
   disasterShield = 0;
   /** scenario in corso (cap. 32): obiettivo a tempo con medaglia e premio */
@@ -1672,6 +1674,7 @@ export class City {
     for (const k of [...this.historical]) if (!this.buildings.has(k)) this.historical.delete(k);
     for (const k of [...this.abandoned.keys()]) if (!this.buildings.has(k)) this.abandoned.delete(k);
     for (const k of [...this.unserved.keys()]) if (!this.buildings.has(k)) this.unserved.delete(k);
+    for (const k of [...this.zoneUnserved.keys()]) if (!isZoneCode(this.types[k])) this.zoneUnserved.delete(k);
     this.deckCache.clear();
     this.updateLocalValue();
   }
@@ -2462,6 +2465,7 @@ export class City {
       this.fires.delete(i);
       this.types[i] = zoneCode(op.zone, op.density ?? 0);
       this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
+      this.zoneUnserved.delete(i);
       this.clearTrees(i);
       this.zoneTiles.push(i);
       this.stats.buildings++;
@@ -2964,6 +2968,7 @@ export class City {
     if (!isZoneCode(c)) return;
     const k = this.zoneTiles.indexOf(i);
     if (k >= 0) this.zoneTiles.splice(k, 1);
+    this.zoneUnserved.delete(i);
     this.levA[i] = this.levB[i] = this.levR[i] = this.levC[i] = 0;
   }
   private dropSpecial(i: number) {
@@ -3186,25 +3191,31 @@ export class City {
     };
     for (const b of buildings) if (b.bt.power > 0 || baseKeyOf(b.key) === 'tower') energize(b);
     let wireReach: Uint8Array = new Uint8Array(TILE);
-    for (let pass = 0; pass < 3; pass++) {
+    // la catena cresce finché trova edifici o linee nuove (max 64 giri): la
+    // copertura non dipende dall'ordine di costruzione né da quello dopo un
+    // caricamento (rebuild riordina gli edifici per posizione)
+    let wireSeeds = 0;
+    for (let pass = 0; pass < 64; pass++) {
+      let changed = false;
       const seeds: number[] = [];
       for (let i = 0; i < TILE; i++) if (this.wires[i] === 1 && powerCover[i] === 1) seeds.push(i);
-      if (seeds.length) {
+      // le linee si riaccendono solo quando un pezzo nuovo tocca la copertura
+      if (seeds.length > wireSeeds) {
+        wireSeeds = seeds.length;
         wireReach = this.flood(seeds, (i) => this.wires[i] === 1);
         const wireCover = new Uint8Array(TILE);
         for (let i = 0; i < TILE; i++) if (wireReach[i] === 1) stampCover(wireCover, i, wireR);
-        for (let i = 0; i < TILE; i++) if (wireCover[i] === 1) powerCover[i] = 1;
+        for (let i = 0; i < TILE; i++) if (wireCover[i] === 1 && powerCover[i] !== 1) { powerCover[i] = 1; changed = true; }
       }
-      let grew = false;
       for (const b of buildings) {
         if (poweredBuildings.has(b.o)) continue;
         let hit = false;
         for (let dy = 0; dy < b.bt.size && !hit; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
           if (powerCover[b.o + dy * MAP_W + dx] === 1) { hit = true; break; }
         }
-        if (hit) { energize(b); grew = true; }
+        if (hit) { energize(b); changed = true; }
       }
-      if (!grew && pass > 0) break;
+      if (!changed) break;
     }
 
     // --- acqua: torri, pompe e dissalatori sono sorgenti (pompe e dissalatori
@@ -3506,12 +3517,22 @@ export class City {
         }
       }
     }
-    // declassamento periodico per zone senza servizi
+    // declassamento: si contano i giorni consecutivi senza corrente o acqua;
+    // la zona perde un livello solo dopo la tolleranza `decayGraceDays` (poi
+    // ogni `decayEvery` giorni, con probabilità `decayChance`). Con i servizi
+    // il contatore torna a zero: una perdita breve non toglie livelli
+    const decayGrace = BALANCE.rules.decayGraceDays;
+    for (const i of this.zoneTiles) {
+      if (poweredZones[i] && wateredZones[i]) { this.zoneUnserved.delete(i); continue; }
+      this.zoneUnserved.set(i, (this.zoneUnserved.get(i) ?? 0) + 1);
+    }
     if (this.generated % BALANCE.rules.decayEvery === 0) {
       for (const i of this.zoneTiles) {
         if (this.levelOf(i) === 0) continue;
         if (poweredZones[i] && wateredZones[i]) continue;
-        if (rng() < BALANCE.rules.decayChance) this.demote(i);
+        // il sorteggio si fa sempre: la sequenza casuale resta quella di prima
+        const roll = rng() < BALANCE.rules.decayChance;
+        if (roll && (this.zoneUnserved.get(i) ?? 0) >= decayGrace) this.demote(i);
       }
     }
 

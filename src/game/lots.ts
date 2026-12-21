@@ -36,3 +36,13 @@ export function lotCandidates(lvl: number, rnd: number, zone: ZoneType = 'c'): [
   candidateCache.set(key, shapes);
   return shapes;
 }
+
+/**
+ * Vero se il tile di livello `lvlAt` entra nel lotto di livello `lvl`: il
+ * lotto prende i tile vuoti (livello 0) e quelli dello stesso livello, non
+ * quelli a un livello diverso. Così una casetta di livello 1 non porta via il
+ * lotto a una torre di livello 4: la torre resta e la casa prende il suo tile.
+ */
+export function lotTileFits(lvlAt: number, lvl: number): boolean {
+  return lvlAt === 0 || lvlAt === lvl;
+}
