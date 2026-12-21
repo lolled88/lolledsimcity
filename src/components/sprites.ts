@@ -5452,6 +5452,16 @@ function eraLandmark(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: Er
       night: true,
     });
     paintVolumes(g, [body, tower], { night, shadow: false });
+    // rosone sulla facciata in vista (+x): vetro scuro con bordo in luce
+    const rb0 = ha * 0.44, rbh = ha * 0.22;
+    const rc = facePoint(1, 0, 0, rb0, rbh, Math.max(20, Math.min(rise - 44, 24 + e.id * 3)), 0.5, 0.6);
+    g.fillStyle = css(mixc(wall, [24, 38, 56], 0.5));
+    g.beginPath(); g.arc(rc[0], rc[1], 2.8, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = css([250, 244, 226], 0.7);
+    g.lineWidth = 0.8;
+    g.beginPath(); g.arc(rc[0], rc[1], 2.8, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(rc[0] - 2.8, rc[1]); g.lineTo(rc[0] + 2.8, rc[1]);
+    g.moveTo(rc[0], rc[1] - 2.8); g.lineTo(rc[0], rc[1] + 2.8); g.stroke();
     return;
   }
   if (base === 'stadium') {
