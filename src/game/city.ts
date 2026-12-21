@@ -162,7 +162,12 @@ export const KNOB_NAMES: [string, string][] = [
   ['Tax Evasion', '%'], ['Green Initiatives', '%'], ['Port Regulation', '%'],
   ['Aviation Regulation', '%'], ['Growth Code', '%'],
 ];
-export const DEFAULT_KNOBS = [50, 50, 50, 50, 50, 50, 50, 50, 50, 0, 0, 0, 0, 50, 60, 50, 50, 50, 50, 0, 50, 50, 50, 0, 50, 50, 50, 50, 0, 50, 50, 50];
+// tasse e budget dei servizi al 50%, welfare e sussidi a 0, ordinanze (13..31)
+// tutte spente all'avvio: il sindaco accende quelle che vuole dal Budget
+export const DEFAULT_KNOBS = [
+  50, 50, 50, 50, 50, 50, 50, 50, 50, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
 
 const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 

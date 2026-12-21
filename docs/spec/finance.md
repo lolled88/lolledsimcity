@@ -43,7 +43,10 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   Budget mostra il costo e l'incasso annui sull'anno di gioco di 48 giorni
   (12 mesi × 4 giorni, `GAME_DAYS_PER_YEAR` in `balance.ts`), non su 365
   giorni: `ordinanceYearly(giornaliero, pct) = arrotonda(giornaliero × pct/100
-  × 48)`.
+  × 48)`. **A città nuova sono tutte spente** (`DEFAULT_KNOBS`: knob 13..31 a
+  zero, tasse e budget dei servizi al 50%, welfare e sussidi a 0): il sindaco
+  accende quelle che vuole dal Budget; i salvataggi esistenti tengono i loro
+  knob.
 - **Business deals** (casinò, prigione): ogni accordo attivo porta uno
   stipendio giornaliero.
 - **Accordi con i vicini** (cap. 25): vendita o acquisto di energia, acqua e
@@ -89,8 +92,10 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   centrali da 4.000 § in un solo `apply` con 6.000 § → una sola; con 0 §
   de-zone e ruspa non toccano nulla.
 - Città senza impianti: le uscite base (capacità di riserva 1.200 di energia ×
-  0,04 e 700 d'acqua × 0,12, più le altre) superano le entrate; il tesoro
-  scende di ~209 §/giorno finché non si costruisce.
+  0,04 e 700 d'acqua × 0,12, più le altre) superano le entrate; con le
+  ordinanze spente il tesoro scende di ~73 §/giorno (uscite 132 contro entrate
+  59) finché non si costruisce; con le ordinanze al 50–60% scende di ~209
+  §/giorno (uscite 274 contro 65).
 - Contratto in scadenza: `daysLeft` scende ogni giorno, a 0 il contratto esce,
   arriva il dialogo `deal_expired` se non ci sono altri dialoghi aperti.
 - Rinegoziazione: proposta se ci sono accordi attivi, dopo 730 giorni
@@ -118,18 +123,23 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   `repayLoan` restituisce false; la rata mensile entra nelle uscite del giorno
   in cui `generated % 4 === 3`, il capitale cala di rata − interessi e a fine
   durata il prestito esce.
-- Ordinanze a 0%: costo e incasso zero; a 100%: costo e incasso pieni; il
-  valore annuo del Budget è sempre il giornaliero × 48 giorni di gioco (es.
-  Rifiuti 28 §/giorno = 1.344 §/anno, non 10.220 §).
+- Ordinanze a 0%: costo e incasso zero (a città nuova sono tutte a 0%,
+  spente); a 100%: costo e incasso pieni; il valore annuo del Budget è sempre
+  il giornaliero × 48 giorni di gioco (es. Rifiuti 28 §/giorno = 1.344 §/anno,
+  non 10.220 §).
 - Tasse: il valore del terreno moltiplica la base da 0,8 a 1,3 (LV da 0 a 1).
 
 ## Test
 `tests/engine.test.ts`: «prestiti: a città nuova la rata oltre il 25% viene
 rifiutata» (città nuova: 50.000 § rifiutato con «no income yet» e 2,220 §/giorno
-necessari; dopo un giorno: 1.400 § sì, 1.500 § no, servono 68 §/giorno);
+necessari; dopo un giorno con le ordinanze spente: reddito 59 §/giorno, 1.300 §
+sì, 1.400 § no, servono 64 §/giorno);
 «tesoro: ogni giorno aggiunge entrate − uscite del
 bilancio» (due giorni di `settleDay()` sommano il bilancio intero, non 1/24) e
-«tesoro: senza impianti le uscite base superano le entrate e il tesoro scende»;
+«tesoro: senza impianti le uscite base superano le entrate e il tesoro scende»
+(entrate 59, uscite 132, saldo −73); «ordinanze: a città nuova tutte le 19
+ordinanze sono spente (knob 13..31 a zero) e il costo del giorno 1 è quello
+base» (tasse e servizi 50, welfare e sussidi 0, costo ordinanze 0, uscite 132);
 «budget: sanità, istruzione e parchi al 100% danno più copertura, allo 0% meno»
 e «budget: al 50% la copertura resta quella di prima»;
 «fondi: le strade costano solo se il tesoro basta (mai sotto zero)», «fondi: le

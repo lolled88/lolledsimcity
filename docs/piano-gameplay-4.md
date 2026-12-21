@@ -46,8 +46,8 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 | Acqua | torre 500 § e raggio 40, tubi a 7 tile, pompe e dissalatori, inquinamento dell'acqua | ⚠️ la capacità non limita l'erogazione (punto 8) |
 | Rifiuti | discarica 2×2 (4 × 1.500 unità), inceneritore, riciclaggio, termovalorizzatore, avviso rifiuti | ⚠️ l'avviso resta in coda dietro gli altri dialoghi (punto 10) |
 | Servizi | scuola, polizia, vigili, ospedale e parco: coperture, budget che moltiplica costo ed efficacia, scioperi sotto il 20% | ✅ ok |
-| Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (ma le ordinanze partono accese: punti 4–6) |
-| Ordinanze | 19 knob 13..31 | ⚠️ 12 senza effetto, 16 accese all'avvio, Welfare e University Budget scambiati (punti 4–6) |
+| Bilancio | tesoro = entrate − uscite con `settleDay()`, prestiti con rata ≤ 25%, proiezione di fine anno | ✅ ok (restano i punti 5–6: ordinanze senza effetto, welfare e università) |
+| Ordinanze | 19 knob 13..31 | ⚠️ all'avvio sono spente (punto 4 ✅); restano 12 senza effetto e Welfare/University scambiati (punti 5–6) |
 | Città di partenza | 824 città di partenza su 4 terreni predefiniti e lotti veri | ✅ dopo il punto 2 gli edifici si posano su terra libera (`missing` vuoto sui 48 lotti con terra); i mancanti sono elencati (175 su 824) |
 | Salvataggio e caricamento | `encodeCitySave` + `decodeCitySave` + `stateOf` + `applyState` su due semi diversi: stato identico e giorno dopo identico | ✅ ok |
 
@@ -337,25 +337,32 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
   casi limite, test), `utilities.md` (inquinamento delle centrali),
   `sc3000-analysis.md` (revisione 67).
 
-### 4. Ordinanze spente all'avvio — ⬜
+### 4. Ordinanze spente all'avvio — ✅
 
 - **Errore**: 16 ordinanze su 19 partono al 50–60% e costano 142 §/giorno
   dalla fondazione (problema 5).
-- **Correzione**: `DEFAULT_KNOBS` (`src/game/city.ts` riga 165) porta i
-  knob 13..31 a zero: `[50 × 9, 0 × 23]` (tasse 50, budget dei servizi 50,
-  welfare e sussidi 0, ordinanze spente); una città nuova spende solo le
-  uscite base (132 §/giorno, entrate 59, calo 73 §/giorno) e il sindaco
-  accende le ordinanze che vuole dal Budget. I salvataggi esistenti tengono
-  i loro knob.
+- **Correzione**: `DEFAULT_KNOBS` (`src/game/city.ts`) porta i knob 13..31
+  a zero: `[50 × 9, 0 × 23]` (tasse e budget dei servizi 50, welfare e
+  sussidi 0, ordinanze spente); una città nuova spende solo le uscite base
+  (132 §/giorno, entrate 59, calo 73 §/giorno) e il sindaco accende le
+  ordinanze che vuole dal Budget (es. Rifiuti al 100% → uscite 160, +28 §).
+  I salvataggi esistenti tengono i loro knob.
 - **Verifica**: sonda a città nuova: giorno 1 entrate 59 §/giorno, uscite
-  132, calo 73 §/giorno (prima 274 e 209 con le ordinanze accese); nessuna
-  ordinanza nel costo del giorno 1; `yearProjection()` negativa come prima.
-- **Test**: nuovo caso motore «ordinanze: a città nuova tutte le 19 ordinanze
-  sono spente (knob 13..31 a zero) e il costo del giorno 1 è quello base»;
-  aggiornato «tesoro: senza impianti le uscite base superano le entrate e
-  il tesoro scende» (uscite 132, entrate 59).
+  132, saldo −73 §/giorno, proiezione di fine anno −3.504 § (prima 274 e
+  209 con le 16 ordinanze accese al 50–60%); costo delle ordinanze 0 nel
+  giorno 1; con le stesse ordinanze accese la sonda torna 274 e 209; il
+  caso motore «tesoro: senza impianti…» dà entrate 59, uscite 132, saldo
+  −73; `prestiti: a città nuova…` ora ha reddito 59 (1.300 § sì, 1.400 §
+  no, servono 64 §/giorno).
+- **Test**: 524 test motore — nuovo «ordinanze: a città nuova tutte le 19
+  ordinanze sono spente (knob 13..31 a zero) e il costo del giorno 1 è
+  quello base»; aggiornati «tesoro: senza impianti le uscite base superano
+  le entrate e il tesoro scende» (59 / 132 / −73) e «prestiti: a città
+  nuova la rata oltre il 25% viene rifiutata» (reddito 59, 1.300 § sì,
+  1.400 § no, servono 64 §/giorno).
 - **Schede**: `finance.md` (numeri del tesoro senza impianti, ordinanze,
-  casi limite), `ui.md` (pannello Ordinances all'avvio).
+  casi limite, test), `ui.md` (pannello Ordinances all'avvio),
+  `sc3000-analysis.md` (revisione 68).
 
 ### 5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
 
@@ -569,7 +576,7 @@ salvataggio).
 1. Lotti senza terra: un'isola per i lotti tutti d'acqua — ✅
 2. Città di partenza: edifici su terra libera e mancanti dichiarati — ✅
 3. Densità media: la centrale a carbone non spegne più il quartiere — ✅
-4. Ordinanze spente all'avvio — ⬜
+4. Ordinanze spente all'avvio — ✅
 5. Ordinanze: un effetto per ognuna delle dodici mute — ⬜
 6. Welfare & Pensions e University Budget al posto giusto — ⬜
 7. Blackout con conseguenze su crescita e approvazione — ⬜

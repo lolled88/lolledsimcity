@@ -3225,14 +3225,14 @@ async function main() {
     const freshSmall = freshL.takeLoan(1000);
     freshL.simulate([], []);
     const freshInc = freshL.stats.income;
-    const dayLoan = freshL.takeLoan(1400);
-    const tooRisky = freshL.takeLoan(1500);
+    const dayLoan = freshL.takeLoan(1300);
+    const tooRisky = freshL.takeLoan(1400);
     check('prestiti: a città nuova la rata oltre il 25% viene rifiutata',
       !freshBig.ok && /no income yet/.test(freshBig.message ?? '') && /25%/.test(freshBig.message ?? '') &&
       /2,220/.test(freshBig.message ?? '') && /raise income to/.test(freshBig.message ?? '') &&
       !freshSmall.ok && /no income yet/.test(freshSmall.message ?? '') && /44/.test(freshSmall.message ?? '') &&
-      freshL.loans.length === 1 && freshInc === 65 && dayLoan.ok && !tooRisky.ok &&
-      /25%/.test(tooRisky.message ?? '') && /68/.test(tooRisky.message ?? '') &&
+      freshL.loans.length === 1 && freshInc === 59 && dayLoan.ok && !tooRisky.ok &&
+      /25%/.test(tooRisky.message ?? '') && /64/.test(tooRisky.message ?? '') &&
       /raise income to/.test(tooRisky.message ?? ''),
       [freshBig, freshSmall, freshInc, dayLoan, tooRisky]);
 
@@ -3333,14 +3333,36 @@ async function main() {
     const empty = new City('regione-test', 21, 6);
     empty.simulate([], []);
     const eStart = empty.funds;
-    const eNet = empty.stats.income - empty.stats.expenses;
+    const eInc = empty.stats.income, eExp = empty.stats.expenses;
+    const eNet = eInc - eExp;
     const eApplied = empty.settleDay();
     empty.simulate([], []);
     const eFunds2 = empty.funds;
     check('tesoro: senza impianti le uscite base superano le entrate e il tesoro scende',
-      eNet < 0 && eApplied === eNet && empty.funds === eStart + eNet &&
+      eInc === 59 && eExp === 132 && eNet === -73 && eApplied === eNet &&
+      empty.funds === eStart + eNet &&
       eFunds2 === empty.funds && empty.yearProjection() < 0,
-      [eNet, eStart, empty.funds, empty.yearProjection()]);
+      [eInc, eExp, eNet, eStart, empty.funds, empty.yearProjection()]);
+
+    // punto 4 gameplay (quarta tornata): ordinanze spente all'avvio
+    {
+      const nw = new City('regione-test', 21, 6);
+      const off = nw.knobs.slice(13).every((v) => v === 0);
+      const ordCost = (c: City) => {
+        let sum = 0;
+        for (let i = 13; i <= 31; i++) sum += (BALANCE.finance.ordinances[i]?.cost ?? 0) * ((c.knobs[i] ?? 0) / 100);
+        return sum;
+      };
+      const before = ordCost(nw);
+      nw.simulate([], []);
+      const s = nw.stats;
+      check('ordinanze: a città nuova tutte le 19 ordinanze sono spente (knob 13..31 a zero) e il costo del giorno 1 è quello base',
+        off && nw.knobs.length === 32 && nw.knobs.slice(0, 9).every((v) => v === 50) &&
+        nw.knobs.slice(9, 13).every((v) => v === 0) && before === 0 &&
+        s.income === 59 && s.expenses === 132 && s.income - s.expenses === -73 &&
+        nw.yearProjection() === Math.round((s.income - s.expenses) * 4 * (12 - nw.month)),
+        [nw.knobs.slice(13), s.income, s.expenses, before]);
+    }
   }
 
   // punto 2 gameplay (terza tornata): fondi controllati in ogni acquisto

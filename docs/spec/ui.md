@@ -73,7 +73,8 @@ pp. 63-65; View Data pp. 65-67.
   50%, 160% al 100%; polizia e vigili regolano raggio e forza, sotto il 20%
   sciopero), come dice la nota del pannello, e le **19 ordinanze** (knob
   13..31) con il costo e l'incasso annui dell'anno di gioco (48 giorni, 12
-  mesi × 4, `ordinanceYearly`), non su 365 giorni;
+  mesi × 4, `ordinanceYearly`), non su 365 giorni; a città nuova sono tutte
+  spente (0%, costo annuo zero) e si accendono dal pannello;
   pannelli City data, Structures & costs, Advisors, News, Help, Scenario,
   Architect, Community; zoom, rotazione 90°, pan, griglia con `G`, overlay con
   `M`, pausa/velocità con `?` o `/`, `<` o `,`, `>` o `.` (Help: `? or / · < or >`),
