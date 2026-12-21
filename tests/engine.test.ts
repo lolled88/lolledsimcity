@@ -6582,6 +6582,11 @@ async function main() {
       SHADOW.castAlpha > alphaOf(SHADOW.color) && SHADOW.castAlpha <= 0.4 &&
       SHADOW.castPasses === 3 && SHADOW.castSoft > 0 && SHADOW.castSoft <= 2,
       SHADOW);
+    check('rendering: biselli e occlusioni (bordo chiaro a sinistra, scuro a destra, occlusione e rimbalzo)',
+      LIGHT.edgeLight > 0.2 && LIGHT.edgeLight <= 0.5 && LIGHT.edgeShade > 0.15 && LIGHT.edgeShade <= 0.5 &&
+      LIGHT.aoTop > 0.08 && LIGHT.aoTop < 0.3 && LIGHT.skyRim > 0 && LIGHT.skyRim < 0.3 &&
+      LIGHT.groundBounce > 0 && LIGHT.groundBounce < 0.2 && LIGHT.edgeLight > LIGHT.skyRim &&
+      LIGHT.edgeShade > LIGHT.skyRim, [LIGHT.edgeLight, LIGHT.edgeShade, LIGHT.aoTop, LIGHT.skyRim, LIGHT.groundBounce]);
     check('rendering: soglie LOD in ordine e preferenze di base allineate',
       LOD.constructionZoom === 0.6 && LOD.boatsZoom === 0.7 && LOD.trafficLightsZoom === 0.75 && LOD.extraPedZoom === 0.8 &&
       LOD.carsDefault === DEFAULT_PREFS.trafficZoom && LOD.pedsDefault === DEFAULT_PREFS.pedZoom &&
@@ -6908,7 +6913,18 @@ async function main() {
         alphaOf(BAKE.carShadow) === 0.26 && alphaOf(BAKE.carTyre) === 0.8 && alphaOf(BAKE.contactShadow) === 0.22 &&
         BAKE.hvacChance > 0 && BAKE.hvacChance < 1 && BAKE.plantChance > 0 && BAKE.plantChance < 1 &&
         BAKE.flowerBedChance > 0 && BAKE.flowerBedChance < 1 && BAKE.parkedCarChance > 0 && BAKE.parkedCarChance < 1 &&
-        SPRITE_CACHE_BUDGET.lot === 24 * 1024 * 1024,
+        SPRITE_CACHE_BUDGET.lot === 24 * 1024 * 1024 &&
+        BAKE.paneSky.length === 3 && BAKE.paneRoom.length === 3 &&
+        luminance(BAKE.paneSky) > luminance(BAKE.paneRoom) &&
+        alphaOf(BAKE.blind) === 0.92 && alphaOf(BAKE.blindSlat) === 0.32 &&
+        BAKE.blindChance > 0.1 && BAKE.blindChance < 0.6 &&
+        alphaOf(BAKE.streak) === 0.12 && alphaOf(BAKE.damp) === 0.18 &&
+        alphaOf(BAKE.moss) === 0.14 && alphaOf(BAKE.rust) === 0.18 &&
+        BAKE.streakChance > 0.2 && BAKE.streakChance < 1 &&
+        alphaOf(NIGHT.windowSpill) === 0.16 &&
+        luminance(NIGHT.windowLit) > luminance(NIGHT.windowLitCool) &&
+        luminance(NIGHT.windowLit) > luminance(NIGHT.windowLitDim) &&
+        luminance(NIGHT.windowLitCool) !== luminance(NIGHT.windowLitDim),
         BAKE);
       // acqua animata: frame, chiave stabile, LOD, battigia e tetto di pixel
       const wk = waterSpriteKey('water', 5, 2, 1);

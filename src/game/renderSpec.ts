@@ -41,6 +41,14 @@ export const LIGHT = {
   /** cornice sotto il tetto e occlusione ambientale a terra */
   corniceAlpha: 0.32,
   aoAlpha: 0.22,
+  /** biselli e occlusioni (piano grafica edifici): bordo esterno della faccia sinistra
+   *  (luce) e destra (ombra), occlusione sotto il tetto, rimbalzo del prato alla
+   *  base, luce del cielo sul bordo alto */
+  edgeLight: 0.34,
+  edgeShade: 0.3,
+  aoTop: 0.18,
+  skyRim: 0.12,
+  groundBounce: 0.07,
   /** finestre: cornice chiara/scura, davanzale, ombra in alto e luci accese */
   windowFrameLight: 'rgba(236, 228, 212, 0.55)',
   windowFrameShade: 'rgba(96, 84, 72, 0.55)',
@@ -222,6 +230,19 @@ export const BAKE = {
   carShadow: 'rgba(8, 18, 32, 0.26)',
   carTyre: 'rgba(20, 22, 26, 0.8)',
   contactShadow: 'rgba(8, 18, 32, 0.22)',
+  /** piano grafica edifici: vetri con gradiente (cielo in alto, stanza in basso), tapparelle,
+   *  strisce di sporco sotto i davanzali, muffa alla base e muschio sui tetti */
+  paneSky: [204, 230, 248] as Rgb,
+  paneRoom: [26, 38, 52] as Rgb,
+  blind: 'rgba(216, 208, 192, 0.92)',
+  blindSlat: 'rgba(44, 40, 34, 0.32)',
+  blindChance: 0.3,
+  streak: 'rgba(40, 34, 28, 0.12)',
+  damp: 'rgba(28, 34, 30, 0.18)',
+  moss: 'rgba(72, 104, 60, 0.14)',
+  streakChance: 0.55,
+  /** ruggine dei pannelli metallici e crepe dell'intonaco alla base */
+  rust: 'rgba(150, 84, 40, 0.18)',
   /** probabilità (sorteggio del tile) di accessori e piante */
   hvacChance: 0.6,
   plantChance: 0.55,
@@ -638,6 +659,10 @@ export const NIGHT = {
   /** finestre accese di notte: probabilità e colore caldo */
   windowLitChance: 0.78,
   windowLit: [255, 214, 128] as Rgb,
+  windowLitDim: [204, 166, 104] as Rgb,
+  windowLitCool: [148, 190, 232] as Rgb,
+  /** alone caldo della finestra accesa sul muro sotto */
+  windowSpill: 'rgba(255, 214, 128, 0.16)',
   /** vetrate dei grattacieli: probabilità e luce calda */
   glassLitChance: 0.46,
   glassLitLeft: 'rgba(255, 232, 168, 0.92)',

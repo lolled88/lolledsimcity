@@ -179,10 +179,13 @@ function drawBox(
       // corsi di mattoni e conci sfalsati su entrambe le facciate
       const rows = Math.max(1, Math.floor(h / FACADE.courseStep));
       for (const side of [0, 1] as const) {
-        g.lineWidth = 0.6;
-        g.strokeStyle = side === 0 ? FACADE.courseLight : FACADE.courseShade;
+        // corsi alternati: ogni terzo corso è più marcato (due tinte di mattone)
         for (let k = 1; k < rows; k++) {
           const v = k / rows;
+          g.lineWidth = k % 3 === 0 ? 0.8 : 0.6;
+          g.strokeStyle = k % 3 === 0
+            ? (side === 0 ? 'rgba(80, 60, 44, 0.1)' : 'rgba(16, 12, 10, 0.14)')
+            : (side === 0 ? FACADE.courseLight : FACADE.courseShade);
           linef(g, facePoint(side, cx, cyBase, ha, hb, h, 0, v), facePoint(side, cx, cyBase, ha, hb, h, 1, v));
         }
         // conci sfalsati: trattini verticali brevi a metà di ogni corso
@@ -207,6 +210,17 @@ function drawBox(
           facePoint(side, cx, cyBase, ha, hb, h, 1, 1), facePoint(side, cx, cyBase, ha, hb, h, 0, 1),
         ]);
         g.fill();
+        // conci di tono diverso: un corso su due più scuro
+        for (let k = 0; k < rows; k++) {
+          if (hash2i(k + 3, side + 7, 613) > 0.5) continue;
+          const v0 = k / rows, v1 = (k + 1) / rows;
+          g.fillStyle = css(BAKE.stoneTint, side === 0 ? 0.05 : 0.035);
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, 0, v0), facePoint(side, cx, cyBase, ha, hb, h, 1, v0),
+            facePoint(side, cx, cyBase, ha, hb, h, 1, v1), facePoint(side, cx, cyBase, ha, hb, h, 0, v1),
+          ]);
+          g.fill();
+        }
         g.lineWidth = 0.7;
         g.strokeStyle = side === 0 ? BAKE.stoneJointLight : BAKE.stoneJointShade;
         for (let k = 1; k < rows; k++) {
@@ -255,6 +269,17 @@ function drawBox(
           g.ellipse(p[0], p[1], 2.4, 1.9, 0, 0, Math.PI * 2);
           g.fill();
         }
+        // strisce verticali di sporco che scendono dall'alto
+        for (let k = 0; k < 3; k++) {
+          const tt = 0.12 + hash2i(k + (side ? 5 : 0), Math.round(h), 619) * 0.76;
+          const v0 = hash2i(k + 9, side + Math.round(ha), 621) * 0.4;
+          g.fillStyle = BAKE.concreteStain;
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, tt - 0.016, v0), facePoint(side, cx, cyBase, ha, hb, h, tt + 0.016, v0),
+            facePoint(side, cx, cyBase, ha, hb, h, tt + 0.01, 1), facePoint(side, cx, cyBase, ha, hb, h, tt - 0.01, 1),
+          ]);
+          g.fill();
+        }
       }
     } else if (mat === 'metal') {
       // pannelli metallici: coste verticali, giunti orizzontali e riflesso in alto
@@ -279,6 +304,17 @@ function drawBox(
           facePoint(side, cx, cyBase, ha, hb, h, 0.97, 0.16), facePoint(side, cx, cyBase, ha, hb, h, 0.03, 0.16),
         ]);
         g.fill();
+        // ruggine: due colature sotto i giunti dei pannelli
+        for (let k = 0; k < 2; k++) {
+          const tt = 0.18 + hash2i(k + (side ? 7 : 0), Math.round(h / 4), 623) * 0.64;
+          const v0 = 0.2 + hash2i(k + 3, side + Math.round(ha), 625) * 0.3;
+          g.fillStyle = BAKE.rust;
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, tt - 0.01, v0), facePoint(side, cx, cyBase, ha, hb, h, tt + 0.012, v0),
+            facePoint(side, cx, cyBase, ha, hb, h, tt + 0.008, 1), facePoint(side, cx, cyBase, ha, hb, h, tt - 0.008, 1),
+          ]);
+          g.fill();
+        }
       }
     } else {
       // intonaco con macchie e crepe
@@ -302,6 +338,52 @@ function drawBox(
         g.stroke();
       }
     }
+  }
+  // pioggia e tempo: muffa e umidità salgono dalla base (piano grafica edifici)
+  if (h >= 8) {
+    const dmp = g.createLinearGradient(0, cyBase - h * 0.16, 0, cyBase);
+    dmp.addColorStop(0, 'rgba(28, 34, 30, 0)');
+    dmp.addColorStop(1, BAKE.damp);
+    g.fillStyle = dmp;
+    for (const side of [0, 1] as const) {
+      quad(g, [
+        facePoint(side, cx, cyBase, ha, hb, h, 0, 0.84), facePoint(side, cx, cyBase, ha, hb, h, 1, 0.84),
+        facePoint(side, cx, cyBase, ha, hb, h, 1, 1), facePoint(side, cx, cyBase, ha, hb, h, 0, 1),
+      ]);
+      g.fill();
+    }
+  }
+  // biselli e occlusioni (piano grafica edifici): occlusione sotto il tetto e
+  // luce del cielo in alto, rimbalzo del prato sulla fascia bassa, bordo esterno
+  // chiaro sulla faccia sinistra e scuro sulla destra
+  if (h >= 6) {
+    const band = Math.min(0.22, 10 / h);
+    for (const side of [0, 1] as const) {
+      const a0 = facePoint(side, cx, cyBase, ha, hb, h, 0, 0);
+      const a1 = facePoint(side, cx, cyBase, ha, hb, h, 1, 0);
+      const gTop = g.createLinearGradient(0, a0[1], 0, a0[1] + h * band);
+      gTop.addColorStop(0, `rgba(10, 14, 22, ${LIGHT.aoTop})`);
+      gTop.addColorStop(0.55, `rgba(10, 14, 22, ${LIGHT.aoTop * 0.35})`);
+      gTop.addColorStop(1, 'rgba(10, 14, 22, 0)');
+      g.fillStyle = gTop;
+      quad(g, [a0, a1, facePoint(side, cx, cyBase, ha, hb, h, 1, band), facePoint(side, cx, cyBase, ha, hb, h, 0, band)]);
+      g.fill();
+      const b0 = facePoint(side, cx, cyBase, ha, hb, h, 0, 1);
+      const b1 = facePoint(side, cx, cyBase, ha, hb, h, 1, 1);
+      const gBot = g.createLinearGradient(0, b0[1] - h * band, 0, b0[1]);
+      gBot.addColorStop(0, 'rgba(120, 160, 96, 0)');
+      gBot.addColorStop(1, `rgba(120, 160, 96, ${LIGHT.groundBounce})`);
+      g.fillStyle = gBot;
+      quad(g, [b0, b1, facePoint(side, cx, cyBase, ha, hb, h, 1, 1 - band), facePoint(side, cx, cyBase, ha, hb, h, 0, 1 - band)]);
+      g.fill();
+    }
+    g.lineWidth = Math.max(1, 1.2);
+    g.strokeStyle = `rgba(255, 250, 238, ${LIGHT.edgeLight})`;
+    linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0, 0.02), facePoint(0, cx, cyBase, ha, hb, h, 0, 0.98));
+    g.strokeStyle = `rgba(10, 12, 18, ${LIGHT.edgeShade})`;
+    linef(g, facePoint(1, cx, cyBase, ha, hb, h, 0, 0.02), facePoint(1, cx, cyBase, ha, hb, h, 0, 0.98));
+    g.strokeStyle = `rgba(214, 238, 252, ${LIGHT.skyRim})`;
+    linef(g, facePoint(0, cx, cyBase, ha, hb, h, 0.03, 0), facePoint(0, cx, cyBase, ha, hb, h, 1, 0));
   }
   // cornice sporgente sotto il tetto: fascia chiara a sinistra e in ombra a destra
   if (h >= 10) {
@@ -413,7 +495,12 @@ function windowGrid(
         const p4 = facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2);
         const litChance = nightBake ? NIGHT.windowLitChance : (opts.litChance ?? LIGHT.windowLitChance);
         const lit = hash2i(c + seed * 7 + side * 31, r * 13 + seed * 3, 73) < litChance;
-        const litCol = opts.lit ? (nightBake ? NIGHT.windowLit : opts.lit) : undefined;
+        const litNight = hash2i(c * 3 + seed + side * 7, r * 5 + seed, 71);
+        const litCol = opts.lit
+          ? (nightBake
+            ? (litNight < 0.22 ? NIGHT.windowLitDim : litNight < 0.4 ? NIGHT.windowLitCool : NIGHT.windowLit)
+            : opts.lit)
+          : undefined;
         // frame
         const ft = wt * LIGHT.windowFrameInset, fv = wv * LIGHT.windowFrameInset;
         quad(g, [
@@ -424,15 +511,22 @@ function windowGrid(
         ]);
         g.fillStyle = side === 0 ? LIGHT.windowFrameLight : LIGHT.windowFrameShade;
         g.fill();
-        g.fillStyle = css(lit && litCol ? litCol : opts.dark);
+        const glassCol = lit && litCol ? litCol : opts.dark;
+        g.fillStyle = css(glassCol);
         quad(g, [p1, p2, p3, p4]);
         g.fill();
-        // vetro più scuro a metà, riflesso del cielo in alto a sinistra e montanti
-        if (wt > 0.014) {
-          const glassCol = lit && litCol ? litCol : opts.dark;
-          g.fillStyle = css(shade(glassCol, hash2i(c + seed * 5, r * 7 + side * 3, 79) < 0.5 ? 1 : FACADE.paneDark));
+        // velo in gradiente sul vetro: cielo chiaro in alto e stanza scura in basso (piano grafica edifici)
+        if (wt > 0.02) {
+          const gg = g.createLinearGradient(p1[0], p1[1], p4[0], p4[1]);
+          gg.addColorStop(0, css(BAKE.paneSky, lit ? 0.22 : 0.4));
+          gg.addColorStop(0.5, css(BAKE.paneSky, 0.06));
+          gg.addColorStop(1, css(BAKE.paneRoom, 0.42));
+          g.fillStyle = gg;
           quad(g, [p1, p2, p3, p4]);
           g.fill();
+        }
+        // riflesso del cielo in alto a sinistra, sole su una finestra ogni nove e montanti
+        if (wt > 0.014) {
           g.fillStyle = FACADE.paneReflect;
           quad(g, [
             facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.42, vc - wv * 0.4),
@@ -441,10 +535,51 @@ function windowGrid(
             facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.46, vc - wv * 0.04),
           ]);
           g.fill();
+          if (hash2i(c + seed * 9, r * 11 + side * 5, 89) < 0.12) {
+            g.fillStyle = 'rgba(255, 250, 230, 0.2)';
+            quad(g, [
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.3, vc - wv * 0.42),
+              facePoint(side, cx, cyBase, ha, hb, h, tc + wt * 0.05, vc - wv * 0.42),
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.05, vc - wv * 0.12),
+              facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.4, vc - wv * 0.12),
+            ]);
+            g.fill();
+          }
           g.strokeStyle = FACADE.paneDivide;
-          g.lineWidth = 0.5;
+          g.lineWidth = 0.8;
           linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc, vc + wv / 2));
           linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc));
+        }
+        // tapparella a metà su una finestra su tre (di giorno)
+        if (!nightBake && wt > 0.03 && hash2i(c + seed * 13 + side * 7, r * 5 + seed, 87) < BAKE.blindChance) {
+          g.fillStyle = BAKE.blind;
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv / 2),
+            facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2),
+            facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv * 0.06),
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv * 0.06),
+          ]);
+          g.fill();
+          g.strokeStyle = BAKE.blindSlat;
+          g.lineWidth = 0.5;
+          for (const k of [0.16, 0.3, 0.44]) {
+            const vv = vc - wv / 2 + wv * k;
+            linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vv), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vv));
+          }
+        }
+        // di notte la luce della finestra sporca il muro sotto (alone caldo)
+        if (nightBake && lit && wt > 0.02) {
+          const sp = g.createLinearGradient(p4[0], p4[1], p4[0], p4[1] + wv * 1.1);
+          sp.addColorStop(0, NIGHT.windowSpill);
+          sp.addColorStop(1, 'rgba(255, 214, 128, 0)');
+          g.fillStyle = sp;
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2),
+            facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc + wv / 2),
+            facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc + wv / 2 + wv * 1.1),
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc + wv / 2 + wv * 1.1),
+          ]);
+          g.fill();
         }
         // tende: due bande laterali su alcune finestre
         if (opts.curtains && wt > 0.045) {
@@ -472,6 +607,18 @@ function windowGrid(
         g.strokeStyle = LIGHT.windowSill;
         g.lineWidth = 0.7;
         linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2 - ft, vc + wv / 2 + fv + 0.4), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2 + ft, vc + wv / 2 + fv + 0.4));
+        // striscia di sporco sotto il davanzale (pioggia e tempo)
+        if (!nightBake && hash2i(c + seed * 17, r * 3 + side * 11, 91) < BAKE.streakChance) {
+          const dv = Math.min(0.12, wv * 0.6);
+          g.fillStyle = BAKE.streak;
+          quad(g, [
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.34, vc + wv / 2 + fv + 0.01),
+            facePoint(side, cx, cyBase, ha, hb, h, tc + wt * 0.34, vc + wv / 2 + fv + 0.01),
+            facePoint(side, cx, cyBase, ha, hb, h, tc + wt * 0.14, vc + wv / 2 + fv + 0.01 + dv),
+            facePoint(side, cx, cyBase, ha, hb, h, tc - wt * 0.18, vc + wv / 2 + fv + 0.01 + dv),
+          ]);
+          g.fill();
+        }
         g.strokeStyle = LIGHT.windowTopShade;
         linef(g, facePoint(side, cx, cyBase, ha, hb, h, tc - wt / 2, vc - wv / 2), facePoint(side, cx, cyBase, ha, hb, h, tc + wt / 2, vc - wv / 2));
         // persiane: due ante ai lati della finestra con stecche orizzontali
@@ -635,6 +782,16 @@ function roofTiles(g: G, pts: P[], roof: RGB, mul: number) {
   g.strokeStyle = `rgba(${LIGHT.roofBandColor[0]}, ${LIGHT.roofBandColor[1]}, ${LIGHT.roofBandColor[2]}, ${LIGHT.roofBandAlpha})`;
   g.lineWidth = 0.7;
   const lerp = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  // muschio sui tetti esposti (pioggia e tempo)
+  if (hash2i(Math.round(pts[0][0] * 7), Math.round(pts[0][1] * 5 + roof[1]), 631) < 0.4) {
+    g.fillStyle = BAKE.moss;
+    for (const k of [0.3, 0.62]) {
+      const c = lerp(lerp(pts[0], pts[3], k), lerp(pts[1], pts[2], k), 0.5);
+      g.beginPath();
+      g.ellipse(c[0], c[1], 2.4, 1.1, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   for (let k = 1; k < LIGHT.roofBands; k++) {
     const t = k / LIGHT.roofBands;
     const a = lerp(pts[0], pts[3], t);
@@ -713,6 +870,14 @@ function roofEdge(g: G, eave1: [P, P], eave2: [P, P], ridgeA: P, ridgeB: P) {
   g.strokeStyle = DETAILS.ridgeLight;
   g.lineWidth = 0.9;
   linef(g, ridgeA, ridgeB);
+  // bordo del tetto: luce sulla costa illuminata, ombra su quella in ombra
+  const litR = ridgeA[1] <= ridgeB[1] ? ridgeA : ridgeB;
+  const darkR = litR === ridgeA ? ridgeB : ridgeA;
+  g.lineWidth = 1;
+  g.strokeStyle = `rgba(255, 250, 238, ${LIGHT.edgeLight})`;
+  linef(g, eave1[0], litR);
+  g.strokeStyle = `rgba(10, 12, 18, ${LIGHT.edgeShade})`;
+  linef(g, eave2[1], darkR);
 }
 
 /** Tetto a padiglione (piramidale). */
@@ -736,6 +901,12 @@ function pyramidRoof(g: G, cx: number, cyTop: number, ha: number, hb: number, ri
   g.strokeStyle = DETAILS.ridgeLight;
   g.lineWidth = 0.9;
   linef(g, apex, top);
+  // costa del padiglione: luce a sinistra, ombra a destra
+  g.lineWidth = 1;
+  g.strokeStyle = `rgba(255, 250, 238, ${LIGHT.edgeLight})`;
+  linef(g, apex, left);
+  g.strokeStyle = `rgba(10, 12, 18, ${LIGHT.edgeShade})`;
+  linef(g, apex, right);
 }
 
 function tree(g: G, x: number, y: number, r: number, hue = 0) {
