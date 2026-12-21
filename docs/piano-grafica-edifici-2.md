@@ -3,7 +3,9 @@
 **Stato**: step 0 ✅ (banco di qualità e tetti delle cache), step 1 ✅ (sprite
 nitido a scala 3 dai 1,4× di zoom), step 2 ✅ (motore dei volumi in
 `src/components/buildingVolumes.ts` e 510 stili d'epoca costruiti con i
-volumi); step 3–9 da fare.
+volumi), step 3 ✅ (facciate di seconda generazione: vano, architrave,
+stipiti, vetri sporchi, vetrata con riflesso del cielo, notte per piano e per
+stanza); step 4–9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -182,7 +184,7 @@ prospettiva 2:1 con luce vera.
     speculare, colature e muffa, vano e davanzale, notte per piano e alone,
     stili d'epoca con i volumi, determinismo).
 
-## Step 3 — Facciate di seconda generazione (profondità e vetro)
+## Step 3 — Facciate di seconda generazione (profondità e vetro) ✅
 
 - **Finestre con vano**: quattro pezzi per finestra — vano in ombra
   (rientro), vetro arretrato con gradiente cielo/stanza, davanzale
@@ -206,6 +208,21 @@ prospettiva 2:1 con luce vera.
   luce/ombra», «facciate: notte con accensione per piano e silhouette»,
   «facciate: vetrata con montanti e riflesso legato alla faccia»; costi di
   bake misurati.
+- **Esito** (fatto in gran parte con lo step 2, completato qui): vano (rientro
+  0,60/0,48), davanzale, tenda o stanza per finestra, riflesso del sole su una
+  finestra su nove e silhouette nella stanza c'erano già; aggiunti **architrave**
+  in luce, **stipiti** (chiaro a sinistra, in ombra a destra), **vetri sporchi**
+  su circa una finestra su quattro (gradiente polveroso `rgba(76,70,62,…)`),
+  **vetrata continua** con riflesso del cielo legato alla normale della faccia
+  (più forte sulla faccia in luce, 0,26, velo 0,12 sull'altra) oltre a pannelli
+  per piano, montanti e fasce di metallo; **notte** con `NIGHT.floorLit` 0,55
+  per piano, `NIGHT.roomLit` 0,72 di stanza e tre temperature
+  (`NIGHT.windowLitDim`, `windowLitCool`, `windowLit` dello stile) e alone.
+  Restano per lo step 8: vetrine con oggetti esposti, porta a vetri, insegna
+  con bordo in luce, tenda con ombra vera sul muro, gradini e pensilina come
+  volumi sporgenti. Misure: colori distinti 86,8 per sprite (97.376 in tutto),
+  chiamate 1.449 per sprite, 0,19 ms di bake per sprite (214 ms per tutti),
+  pixel invariati; `scenecheck.js` 242 verifiche, 571 test motore.
 
 ## Step 4 — Materiali e luce (riflessi, sporco, età)
 
@@ -327,7 +344,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 → 5 → 6 → 7 → 8 → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.

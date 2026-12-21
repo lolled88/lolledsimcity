@@ -1206,3 +1206,31 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
   e standard il nitido», «lod: cache LRU del livello nitido sotto il tetto di
   pixel (zona 6M)»; aggiornate le tre verifiche esistenti su discarica,
   sostituzione e fantasma, che a zoom 1,4–1,5 confrontano lo sprite nitido.
+
+## Facciate di seconda generazione: architrave, vetri sporchi e vetrata con riflesso del cielo (piano grafica edifici 2, step 3)
+
+- **Finestra**: vano in ombra (0,60 a sinistra, 0,48 a destra), vetro in
+  gradiente cielo → stanza, tenda o stanza diversa per finestra, riflesso del
+  sole su una finestra su nove, **architrave** in luce sopra il vano con linea
+  d'ombra sotto, **stipiti** (chiaro a sinistra, in ombra a destra), davanzale,
+  **vetri sporchi** su circa una finestra su quattro (gradiente polveroso
+  `rgba(76,70,62,…)` in basso, solo di giorno).
+- **Vetrata continua**: pannelli per piano con giunti, montanti, fascia in
+  metallo con tono per piano, luci interne per piano di notte e **riflesso del
+  cielo legato alla normale della faccia** (gradiente 0,26 sulla faccia in luce,
+  0,12 sull'altra).
+- **Notte**: `NIGHT.floorLit` 0,55 (piano acceso), `NIGHT.roomLit` 0,72 (stanze
+  accese nel piano) con tre temperature (`windowLitDim`, `windowLitCool`,
+  `windowLit` dello stile), silhouette nella stanza e alone caldo sul muro.
+- **Misure** (banchi `catalog_bench.js` e `sprite_quality.js`): colori distinti
+  86,8 per sprite (97.376 in tutto), chiamate 1.449 per sprite (1.625.542),
+  gradienti 24,5, pixel 212.358 medi (invariati), bake 0,19 ms per sprite
+  (214 ms per tutti; budget ≤ 1,5 ms e ≤ 220 ms).
+- **Test**: motore — «notte: accensione per piano (0,55) e per stanza (0,72) con
+  tre temperature e alone caldo»; `scenecheck.js` — «facciate: architrave in
+  luce, stipiti e vetri sporchi su una finestra su quattro», «facciate: vetrata
+  continua con montanti, fasce e riflesso del cielo legato alla faccia» (242
+  verifiche).
+- **Rimandato allo step 8**: vetrine con oggetti esposti, porta a vetri,
+  insegna con bordo in luce, tenda con ombra vera sul muro, gradini e pensilina
+  come volumi sporgenti.

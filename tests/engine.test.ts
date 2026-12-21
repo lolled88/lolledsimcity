@@ -7580,6 +7580,15 @@ async function main() {
       [flat, gable, hip, spire, dome, tiny, huge]);
   }
 
+  // Facciate di seconda generazione (step 3): notte per piano e per stanza, tre temperature
+  {
+    check('notte: accensione per piano (0,55) e per stanza (0,72) con tre temperature e alone caldo',
+      NIGHT.floorLit === 0.55 && NIGHT.roomLit > NIGHT.floorLit && NIGHT.roomLit < 1 &&
+      NIGHT.windowLitChance >= NIGHT.roomLit && luminance(NIGHT.windowLit) > luminance(NIGHT.windowLitDim) &&
+      luminance(NIGHT.windowLit) > luminance(NIGHT.windowLitCool) && NIGHT.windowSpill.indexOf('0.16') > 0,
+      [NIGHT.floorLit, NIGHT.roomLit]);
+  }
+
   if (failures) {
     console.log(`\n${failures} test falliti`);
     throw new Error('test falliti');

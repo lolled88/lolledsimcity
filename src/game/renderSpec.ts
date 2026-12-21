@@ -720,6 +720,9 @@ export const NIGHT = {
   veilMidMul: 0.55,
   /** finestre accese di notte: probabilità e colore caldo */
   windowLitChance: 0.78,
+  /** accensione per piano: probabilità che il piano sia acceso e quota di stanze accese */
+  floorLit: 0.55,
+  roomLit: 0.72,
   windowLit: [255, 214, 128] as Rgb,
   windowLitDim: [204, 166, 104] as Rgb,
   windowLitCool: [148, 190, 232] as Rgb,

@@ -5,7 +5,7 @@
 // Tutto deterministico (semi da hash), niente filtri canvas, solo gradienti,
 // composizione e passate: il costo sta tutto nel bake, una volta sola.
 // ---------------------------------------------------------------------------
-import { ISO, MATERIALS, SHADOW, sunMul, type MaterialKey } from '../game/renderSpec';
+import { ISO, MATERIALS, NIGHT, SHADOW, sunMul, type MaterialKey } from '../game/renderSpec';
 import { hash2i } from '../game/rng';
 
 const HA = ISO.halfW;
@@ -120,6 +120,9 @@ function boxGeom(b: VolBox): BoxG {
 }
 
 const LIGHT_X = sunMul(1, 0, 0);
+// tre temperature della luce accesa (fioca, schermo, calda: quella dello stile)
+const LIT_DIM: RGB = [NIGHT.windowLitDim[0], NIGHT.windowLitDim[1], NIGHT.windowLitDim[2]];
+const LIT_COOL: RGB = [NIGHT.windowLitCool[0], NIGHT.windowLitCool[1], NIGHT.windowLitCool[2]];
 const LIGHT_Y = sunMul(0, 1, 0);
 const LIGHT_Z = sunMul(0, 0, 1);
 
@@ -236,6 +239,15 @@ function paintWindow(
       fillQ(g, faceQuad(p, ux, uy, h, t0 + wt * 0.12, v0 + wv * 0.1, t0 + wt * 0.42, v1 - wv * 0.2), 'rgba(255, 252, 236, 0.28)');
     }
   }
+  // vetri sporchi su una finestra su quattro (di giorno): alone polveroso in basso
+  const dh = hash2i(Math.round(tc * 41) + seed * 3 + 7, Math.round(vc * 29) + 13, 836);
+  if (!lit && dh > NIGHT.roomLit) {
+    const d0 = fp(p, ux, uy, h, tc, v0 + wv * 0.34), d1 = fp(p, ux, uy, h, tc, v1);
+    const dg = g.createLinearGradient(d0[0], d0[1], d1[0], d1[1]);
+    dg.addColorStop(0, rgb([76, 70, 62], 0));
+    dg.addColorStop(1, rgb([76, 70, 62], 0.06 + (dh - NIGHT.roomLit) * 0.4));
+    fillQ(g, faceQuad(p, ux, uy, h, t0 + wt * 0.06, v0 + wv * 0.34, t1 - wt * 0.06, v1 - wv * 0.04), dg);
+  }
   // montante e davanzale: tono che varia da finestra a finestra
   const frame = 0.54 + hs * 0.14;
   g.strokeStyle = rgb(shadeC(col, side === 0 ? frame : frame + 0.1), 0.72);
@@ -244,6 +256,15 @@ function paintWindow(
   g.strokeStyle = side === 0 ? 'rgba(255, 250, 238, 0.4)' : 'rgba(20, 16, 14, 0.35)';
   g.lineWidth = 0.9;
   line(g, fp(p, ux, uy, h, t0 - grow, v1 + grow), fp(p, ux, uy, h, t1 + grow, v1 + grow));
+  // architrave in luce sopra il vano e stipiti (chiaro a sinistra, in ombra a destra)
+  g.lineWidth = 0.9;
+  g.strokeStyle = rgb(shadeC(col, side === 0 ? 1.1 : 0.88), 0.6);
+  line(g, fp(p, ux, uy, h, t0 - grow, v0 - grow), fp(p, ux, uy, h, t1 + grow, v0 - grow));
+  g.strokeStyle = 'rgba(20, 16, 14, 0.3)';
+  g.lineWidth = 0.6;
+  line(g, fp(p, ux, uy, h, t0 - grow, v0), fp(p, ux, uy, h, t1 + grow, v0));
+  g.strokeStyle = side === 0 ? 'rgba(255, 250, 238, 0.3)' : 'rgba(20, 16, 14, 0.28)';
+  line(g, fp(p, ux, uy, h, t0 - grow, v0 - grow), fp(p, ux, uy, h, t0 - grow, v1 + grow));
   // di notte la luce accesa sporca il muro sotto (alone caldo)
   if (lit) {
     const s0 = fp(p, ux, uy, h, t0, v1), s1 = fp(p, ux, uy, h, t0, Math.min(1, v1 + wv * 1.2));
@@ -278,7 +299,7 @@ function paintFacade(
     const bot = mixC(col, [24, 38, 56], 0.5);
     for (let f = 0; f < floors; f++) {
       const v0 = padV + f * dv, v1 = v0 + dv * 0.82;
-      const floorLit = night && hash2i(f + seed * 3, seed + side * 19, 823) < 0.55;
+      const floorLit = night && hash2i(f + seed * 3, seed + side * 19, 823) < NIGHT.floorLit;
       const gr = g.createLinearGradient(p[0], p[1], p[0], p[1] - h);
       if (floorLit) {
         gr.addColorStop(0, rgb(mixC(fac.lit, [255, 255, 240], 0.25), 0.85));
@@ -299,16 +320,24 @@ function paintFacade(
       const fj = 0.8 + (hash2i(f * 3 + seed, seed + side * 23, 824) - 0.5) * 0.14;
       fillQ(g, faceQuad(p, ux, uy, h, 0.02, v1, 0.98, v0 + dv), rgb(shadeC(col, side === 0 ? fj : fj - 0.14)));
     }
+    // riflesso del cielo legato alla normale della faccia: più forte dove batte il
+    // sole (+y, faccia sinistra), velo più tenue sulla faccia in ombra
+    const skyC = mixC(col, [206, 230, 248], 0.55);
+    const sky = g.createLinearGradient(p[0], p[1] - h, p[0] + ux, p[1] + uy - h * 0.4);
+    sky.addColorStop(0, rgb(skyC, side === 0 ? 0.26 : 0.12));
+    sky.addColorStop(0.45, rgb(skyC, 0.04));
+    sky.addColorStop(1, rgb(skyC, 0));
+    fillQ(g, faceQuad(p, ux, uy, h, 0.03, 0, 0.97, 1), sky);
     return;
   }
   for (let f = 0; f < floors; f++) {
-    const floorLit = night && hash2i(f + seed * 5, seed + side * 17, 825) < 0.55;
+    const floorLit = night && hash2i(f + seed * 5, seed + side * 17, 825) < NIGHT.floorLit;
     for (let c = 0; c < cols; c++) {
       const tc = padT + (c + 0.5) * dt, vc = padV + (f + 0.5) * dv;
       const wx = hash2i(c + f * 7 + seed, seed + side * 13, 827);
       let lit: RGB | null = null;
-      if (floorLit && wx < 0.72) {
-        lit = wx < 0.16 ? [204, 166, 104] : wx < 0.26 ? [148, 190, 232] : fac.lit;
+      if (floorLit && wx < NIGHT.roomLit) {
+        lit = wx < 0.16 ? LIT_DIM : wx < 0.28 ? LIT_COOL : fac.lit;
       }
       paintWindow(g, p, ux, uy, h, col, side, tc, vc, dt * 0.56, dv * 0.54, lit, seed + f * 5 + c);
     }
