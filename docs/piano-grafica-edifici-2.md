@@ -1,0 +1,276 @@
+# Piano a step profondi: grafica degli edifici di seconda generazione
+
+Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
+con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
+sagoma, biselli, vetri, notte, verde) e `docs/piano-catalogo-edifici.md`
+(catalogo ×10: 51 famiglie × 10 stili d'epoca = 561 tipi, già fatti). Qui si
+lavora sulla **qualità del disegno**: luci e volumi veri, facciate con
+profondità, materiali, tetti, suolo, notte, arte per famiglia, nitidezza.
+
+## Perché serve un secondo salto
+
+Oggi ogni edificio è un canvas 2D cotto a scala 2 (`SCALE`, `sprites.ts`):
+facce con gradiente chiaro/scuro, materiali a righe, finestre con cornice e
+velo in gradiente, tre varianti di luce notturna, ombra della sagoma in
+proporzione all'altezza; gli stili d'epoca usano un pittore generico
+(`eraPaint`) con podio, torre, tetto e un kit di famiglia. I limiti che si
+vedono a zoom 1× e 2,2×:
+
+- **nitidezza**: a 2,2× lo sprite è ingrandito dell'1,1× e i dettagli fini
+  (montanti, corsi, ringhiere) si impastano;
+- **volumi**: ogni edificio è una scatola sola (più podio/torre): niente
+  corpi multipli, arretramenti, sporgenze, colonnati, archi, coperture a
+  più falde con normali diverse;
+- **luce**: chiaro a sinistra, scuro a destra, tetto ×1,24: non c'è una
+  direzione del sole vera, niente luce di cielo sulle superfici inclinate,
+  niente occlusione fra volumi, niente riflesso speculare su vetro e metallo;
+- **facciate**: le finestre sono un rettangolo con cornice: niente
+  profondità (vano, davanzale sporgente, architrave), niente piani con
+  luci accese in grappoli, niente vetrine con interni;
+- **tetti**: accessori generici (`roofParts`) e poche coperture;
+- **suolo**: un marciapiede piatto e qualche albero attorno al piede;
+- **arte per famiglia**: gli stili d'epoca condividono lo stesso pittore
+  generico; stadi, cattedrali, aeroporti, porti, centrali e monumenti non
+  hanno una sagoma propria riconoscibile.
+
+## Step 0 — Banco, indicatori di qualità e tetti (prerequisito)
+
+- Banco `sprite_quality.js` (scratchpad, canvas finto): per ogni sprite
+  (561 × giorno/notte) misura **colori distinti** (fillStyle/strokeStyle
+  diversi nelle chiamate), **chiamate di disegno del bake**, gradienti,
+  pixel, ms di bake; per la città densa: chiamate `drawScene` e
+  `drawAnimations` (devono restare quelle di oggi: una `drawImage` per
+  edificio).
+- Indicatori di qualità da registrare prima e dopo ogni step (bersaglio in
+  basso): colori distinti per edificio +50%; chiamate di bake +60% (sono
+  una volta sola); pixel in cache entro i tetti; ms di bake ≤ 1,5 ms per
+  sprite (canvas finto; oggi 0,15 ms) e ≤ 220 ms per tutti i 1.122 sprite
+  (oggi 168 ms).
+- Tetti delle cache aggiornati solo con misura: proposta base scala 2 come
+  oggi (zona 20M, lotti 24M, edifici 12M, fattorie 2M, progetti 8M) più il
+  livello nitido dello step 1 a parte (edifici 8M, zona 6M, lotti 8M,
+  progetti 3M, fattorie 0,5M); test dei budget: somma ≤ 120M.
+
+## Step 1 — Nitidezza: pipeline a due scale (LOD 3×) e ricampionamento
+
+- `renderSpec.ts`: nuovo blocco `SPRITE_LOD` — `baseScale` 2, `crispScale` 3,
+  `crispZoom` 1,4, `crispLevels` [0, 1] (qualità piena e standard; in
+  essenziale resta 2).
+- `sprites.ts`: `makeSprite`/`makeTightSprite` prendono la scala (2 o 3);
+  `getBuildingSprite`, `getZoneSprite`, `getLotSprite`, `getFarmSprite`,
+  `getDesignSprite` aggiungono il livello alla chiave (`:l1`) e usano cache
+  LRU separate (`pixelCache`) per il livello nitido.
+- `iso.ts`: al momento della richiesta sceglie il livello da `zoom >= crispZoom`
+  e da `qualityLevel()`; `blit` resta com'è (`zoom / sp.scale`).
+- Ricampionamento: il livello nitido si cuoce alla scala 3 e si disegna
+  diretto; il livello base resta a 2. Niente `ctx.filter`.
+- Verifica: nitidezza a 2,2× (screenshot), pixel in cache per livello,
+  chiamate di scena invariate, tempi entro +5% o +0,2 ms; `scenecheck.js`:
+  «lod: a zoom 1,6 si chiede lo sprite nitido, a 1 si chiede quello base».
+
+## Step 2 — Motore di volumi in isometria (`src/components/buildingVolumes.ts`)
+
+Il cuore del salto: una piccola libreria di **solidi** disegnati in
+prospettiva 2:1 con luce vera.
+
+- **Solidi**: parallelepipedo (anche con base in coordinate iso, non solo
+  scatola isometrica), prisma a base poligonale (cilindri e torri tonde a
+  spicchi), cuneo (tetti a una falda, contrafforti, rampe), piramide/tronco
+  di piramide (cupole a spicchi e guglie), arco (fornice passante),
+  balcone/pensilina sporgente, colonna.
+- **Luce**: un vettore sole (`SUN`: azimuth 214°, elevazione 38° — da
+  sinistra in alto, coerente con l'ancora attuale) più luce di cielo
+  (emisfero): ogni faccia ha luminanza = `ambient × cielo(n) + sun × max(0, n·l)`
+  con `ambient` 0,42 e `sun` 0,72; la luminanza diventa il moltiplicatore
+  del colore del materiale (sostituisce i fattori fissi 1,10 / 0,78 / 1,24
+  per le facce inclinate; le facce piatte restano allineate a oggi).
+- **Ordinamento**: i solidi si disegnano in ordine di profondità
+  (painter's algorithm per R+C e quota), con le facce visibili in ordine
+  corretto (fondo, destra, sinistra, alto).
+- **Occlusione fra volumi**: per ogni solido, i vicini che lo toccano lo
+  scuriscono alla base (AO da contatto, 0,16 su 12% dell'altezza) e le
+  sporgenze (balconi, pensiline, cornicioni, arretramenti) proiettano
+  un'ombra morbida sul muro o sul tetto sotto (un quadrilatero in ombra
+  con gradiente, non un filtro).
+- **API**: `volumeBox`, `volumeCylinder`, `volumeWedge`, `volumeDome`,
+  `volumeArch`, `volumeShelf`; ogni solido accetta materiale, colore,
+  `rows/cols` di facciata (per le finestre dello step 3) e un seme per la
+  variazione.
+- Verifica: `scenecheck.js` — «volumi: luce dal sole (faccia sinistra più
+  chiara della destra, tetto più chiaro), facce inclinate con luminanza
+  propria», «volumi: ombra di una sporgenza sul muro sotto», «volumi:
+  occlusione fra due volumi vicini»; prestazioni: nessuna chiamata in più
+  a frame (tutto nel bake).
+
+## Step 3 — Facciate di seconda generazione (profondità e vetro)
+
+- **Finestre con vano**: quattro pezzi per finestra — vano in ombra
+  (rientro), vetro arretrato con gradiente cielo/stanza, davanzale
+  sporgente (sotto in ombra, sopra in luce), architrave; cornice per lato
+  esterno del vano; riflesso del sole (banda diagonale) su una finestra su
+  nove; vetri sporchi o con tende su una su quattro (colori `BAKE`).
+- **Piani e grappoli di luci**: le finestre si generano per piano (fasce
+  continue: spandrel, vetro, spandrel); di notte l'accensione è per piano e
+  per stanza (probabilità di piano `NIGHT.floorLit` 0,55, poi per stanza
+  0,3/0,5), con tre temperature (calda, fioca, schermo) e **silhouette**
+  dentro la stanza (tenda, mobile, pianta): niente più puntini casuali.
+- **Vetrate continue**: pannelli con giunti e montanti a resistenza
+  variabile, riflesso del cielo a gradiente legato alla normale della
+  faccia (dal motore dello step 2), fasce di piano in metallo, luci interne
+  per piano, leggero viraggio del vetro per epoca.
+- **Vetrine e ingressi**: vetrina con oggetti esposti, luce interna calda,
+  porta a vetri, insegna con bordo in luce, tenda con ombra vera sul muro,
+  gradini e pensilina come volumi sporgenti; portone con pannelli e maniglia
+  come oggi.
+- Verifica: `scenecheck.js` — «facciate: vano, davanzale e architrave in
+  luce/ombra», «facciate: notte con accensione per piano e silhouette»,
+  «facciate: vetrata con montanti e riflesso legato alla faccia»; costi di
+  bake misurati.
+
+## Step 4 — Materiali e luce (riflessi, sporco, età)
+
+- **Libreria materiali** (`src/game/materials.ts`, puro): per ogni
+  materiale (mattone, pietra, cemento, metallo, intonaco, legno, vetro,
+  ardesia, rame) parametri di: modulo (passo dei corsi, dimensioni dei
+  conci), jitter di tono per pezzo (da hash), giunti (luce/ombra), rugosità,
+  riflesso speculare (forza e larghezza), invecchiamento (forza per età).
+- **Applicazione** nel motore dei volumi: le superfici si riempiono con
+  **mattonelle** in coordinate di faccia (non righe a caso): corsi di
+  mattoni con tono per concio (±8%), conci di pietra di misura variabile
+  con bisello chiaro/scuro, pannelli di cemento con giunti e fori dei
+  tiranti, doghe o pannelli metallici con costa in luce e ombra, assi di
+  legno con venatura.
+- **Riflessi**: per vetro e metallo, banda speculare calcolata dalla
+  normale della faccia e dal vettore sole (larghezza e posizione
+  deterministiche), riflesso del cielo in alto, orizzonte in basso.
+- **Invecchiamento** (`weathering`): colature sotto davanzali e cornici
+  (gravità, verso il basso), muffa e ristagni alla base, ruggine attorno ai
+  giunti metallici, crepe a spezzata deterministica sull'intonaco, muschio
+  sui tetti esposti; forza per epoca (stili vecchi più sporchi, Ecologico e
+  Futuro più puliti) e per esposizione.
+- Verifica: `scenecheck.js` — «materiali: corsi di mattoni con tono per
+  concio», «materiali: riflesso speculare legato al sole su vetro e
+  metallo», «materiali: colature sotto il davanzale e muffa alla base»;
+  motore: campi di `MATERIALS` validi e monotoni.
+
+## Step 5 — Tetti e coronamenti
+
+- **Tetto piano**: parapetto con copertina (luce in alto, ombra interna),
+  membrana o ghiaia a zone, accessori raggruppati (unità aria, condotti,
+  valvola, serbatoio, scala di servizio come volume), lucernari, tetto
+  verde con macchie di vegetazione e vialetti, pannelli solari con griglia
+  e scintillio, antenna e parafulmine.
+- **Tetti a falde**: tegole a file sfalsate con tono per tegola, colmo e
+  converse in luce, gronda con gocciolatoio, abbaini (volume con vetro),
+  comignoli con cappello e comignolo multiplo, patina su rame e ardesia.
+- **Corone delle torri**: arretramenti a gradoni, guglie, corone con
+  antenne e fari, eliporto, orologi, cupole a spicchi con occhio di bue;
+  fari rossi accesi di notte.
+- Verifica: «tetti: parapetto con copertina e ombra interna», «tetti:
+  tegole con tono per tegola e colmo in luce», «tetti: corona a gradoni con
+  guglia e faro»; screenshot a 1× e 2,2×.
+
+## Step 6 — Suolo, ingresso e composizione
+
+- **Piano del piede**: marciapiede con cordolo e giunti (lastricato,
+  asfalto o porfido per epoca), vialetto d'ingresso verso il lato in vista,
+  parcheggio con stalli e auto ferme, siepi, aiuole, alberi, piscine e
+  piazze per i servizi civici.
+- **Ombre a terra**: contatto sotto il piede (come oggi) più occlusione
+  attorno alle sporgenze e ombra della sagoma (già attiva) con bordo più
+  morbido alle basse altezze.
+- **Ingresso e orientamento**: l'ingresso principale sta sulla faccia
+  rivolta verso il basso a destra (quella che si vede); variazione
+  deterministica della posizione (hash del seme) per non avere tutti gli
+  edifici identici.
+- Verifica: «suolo: cordolo in luce e ombra, stalli e auto nel parcheggio»,
+  «suolo: contatto e ombra della sagoma senza tagli sul bordo»; pixel entro
+  i tetti.
+
+## Step 7 — Notte e atmosfera
+
+- **Luci**: accensione per piano (step 3), silhouette nelle stanze,
+  temperature per epoca (calda fioca per gli stili storici, LED fredde per
+  Smart e Futuro), vetrine e insegne accese con alone, lampioni del suolo
+  accesi, luci di servizio sui tetti, fari rossi su camini e antenne.
+- **Bagliore**: alone caldo sul muro e sul marciapiede sotto le finestre
+  accese (`createRadialGradient`, una volta nel bake), alone delle insegne
+  (due passate), finestre del piano terra più luminose delle alte.
+- **Transizione**: lo sprite notturno resta separato (`:n`) con la stessa
+  geometria del giorno; la velatura notturna (`NIGHT`) non cambia.
+- Verifica: «notte: accensione per piano con silhouette», «notte: alone su
+  muro e marciapiede», «notte: stessa misura del giorno»; screenshot
+  notturno.
+
+## Step 8 — Arte per famiglia (51 famiglie × 10 stili, sagome proprie)
+
+Con il motore degli step 2–6, ogni famiglia riceve una **ricetta propria**
+invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
+
+- **Energia**: centrali a carbone/petrolio/gas con sala caldaie, caldaie,
+  camini multipli (uno per stile, fino a tre) e torri di raffreddamento;
+  nucleare con contenimento e torre; fusione con anello e bobine; eolico
+  con pale a tre razze e gondola; solare a file di pannelli; microonde con
+  piatto e fascio; torre elettrica a traliccio.
+- **Acqua e rifiuti**: torre dell'acqua con serbatoio e gambe; pompe e
+  dissalatori con vasche, condotte e pontile; trattamento con vasche a
+  gradoni e edificio di servizio; discarica a terrazze con ruspe e cumuli;
+  inceneritore, riciclaggio e termovalorizzatore con forno, nastro e camino.
+- **Servizi civici**: polizia con ingresso, garitta e bandiera; vigili con
+  rimessa e torretta; ospedale con ali, eliporto e croce; scuola con
+  campanile o portico e cortile; università con campus e timpano; biblioteca,
+  museo, teatro e cattedrale con colonnati, cupole, guglie e rosone; stadio
+  a gradoni con torri faro; carcere con muro e torrette; college con corte.
+- **Trasporti e porti**: stazione con pensilina a volta e binari; metro con
+  ingresso e scala; fermata con pensilina; raccordo e rampa; porto con
+  banchine, gru a cavalletto e container; aeroporto con terminal, torre di
+  controllo, hangar e pista segnata.
+- **Parchi e monumenti**: parchi con vialetti, laghetti, giochi e stagioni
+  d'epoca; monumenti con piedistallo, statua o arco; torre TV con fusto,
+  ballatoio e antenna; ruota panoramica con cabine; piramide a gradoni.
+- Verifica: per ogni gruppo, `scenecheck.js` con sagome riconoscibili
+  (camini, pale, pannelli, vasche, cupole, guglie, colonne, banchine),
+  screenshot a 1× e 2,2×, pixel e bake entro i tetti.
+
+## Step 9 — Prestazioni, memoria, schede e chiusura
+
+- Misure finali: banco `sprite_quality.js` su 1.122 sprite (scala 2) e
+  1.122 sprite nitidi (scala 3); chiamate `drawScene` e `drawAnimations`
+  invariate; tempi entro +5% o +0,2 ms; bake a freddo misurato; pixel in
+  cache per famiglia e livello.
+- Test e schede: `tests/engine.test.ts` (campi nuovi di `SPRITE_LOD`,
+  `SUN`, `MATERIALS`, `ROOF`, `NIGHT`), `scenecheck.js` con le verifiche
+  degli step 1–8, `uicheck.js`; aggiornati `docs/spec/rendering.md` (tabella
+  prima/dopo), `docs/spec/buildings.md`, `docs/sc3000-analysis.md` (una
+  revisione per step) e questo piano (✅ per ogni step).
+- `run_app`, commit, push, e2e live 12/12.
+
+## Ordine e criteri
+
+- Ordine: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni step: misure
+  accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
+  --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
+  push.
+- Si accetta solo se: chiamate per frame identiche (una `drawImage` per
+  edificio), tempi entro +5% o +0,2 ms, pixel entro i tetti, bake entro
+  i budget dello step 0, niente `ctx.filter`, niente asset esterni, tutto
+  deterministico (semi da hash).
+- Se uno step sfora: prima si riduce il dettaglio (mattonelle, passate),
+  poi lo si limita al livello nitido, infine si alza il tetto con misura.
+
+## Rischi e trappole
+
+- **Bake**: il motore dei volumi è più costoso (tasselli per faccia):
+  misurare per primo; le cache LRU restano l'unico tetto e il bake avviene
+  una volta sola, ma il primo frame a freddo non deve superare ~110 ms
+  sulla città densa.
+- **Memoria**: scala 3 = 2,25× pixel per sprite; il livello nitido va in
+  cache separate, popolate solo a zoom alto (meno sprite visibili).
+- **Fake canvas dei test**: `getImageData` restituisce zeri; non usarlo per
+  la grafica vera (solo gradienti, composite e passate). `trackBounds` non
+  vede `drawImage`: gli sprite stretti allargano l'ingombro a mano.
+- **Determinismo**: nessun `Math.random()` nel bake; solo `hash2i` con semi
+  fissi, così sprite e test sono riproducibili.
+- **Compatibilità**: i 51 tipi di base e i 510 stili restano con le stesse
+  chiavi, codici, numeri e anni; cambia solo il disegno.
+- **Nomi e dati**: tutto originale, niente nomi, edifici o dati del manuale.
