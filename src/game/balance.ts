@@ -3,7 +3,8 @@
 // Le schede in docs/spec/ spiegano ogni numero (regole del manuale, scelte
 // nostre, casi limite e test). Nessun dato del gioco originale.
 // ---------------------------------------------------------------------------
-import type { BuildingKey, ZoneType } from './types';
+import type { BuildingKey, StyleIndex, ZoneType } from './types';
+import { BASE_BUILDING_KEYS, STYLE_IDS, eraOf, splitStyleKey, styleKey, styleYear } from './buildingStyles';
 
 export type BuildingBalanceKey = Exclude<BuildingKey, ZoneType>;
 
@@ -100,6 +101,9 @@ export const INVENTIONS: Record<InventionKey, number> = {
 
 /** Anno di invenzione di un edificio (null se è sempre disponibile). */
 export function inventionYear(key: string): number | null {
+  // gli stili d'epoca arrivano dodici anni dopo la famiglia, uno stile alla volta
+  const sp = splitStyleKey(key);
+  if (sp && sp.style > 0) return styleYear(inventionYear(sp.base), sp.style as StyleIndex);
   // il termovalorizzatore usa il nome breve dell'edificio, l'invenzione è quella del 2000
   if (key === 'wte') return INVENTIONS.waste_to_energy;
   return Object.prototype.hasOwnProperty.call(INVENTIONS, key) ? INVENTIONS[key as InventionKey] : null;
@@ -329,10 +333,43 @@ const ROADS = {
   railtrack: { cost: 15, bridge: 22, tunnel: 45, capacity: 12, upkeep: 0.8, wearYears: 20 },
 } satisfies Record<string, RoadBalance>;
 
-/** Tutte le strutture non-zona: il catalogo di buildingTypes legge i numeri qui. */
-const BUILDINGS_BALANCE: Record<BuildingBalanceKey, StructureBalance> = {
+const BASE_BALANCE: Record<string, StructureBalance> = {
   ...PLANTS, ...SERVICES, ...UTILITIES, ...TRANSPORT_BUILDINGS,
 };
+
+/**
+ * Tutte le strutture non-zona: le 51 famiglie più i dieci stili d'epoca di
+ * ognuna (piano catalogo edifici). I numeri degli stili scalano quelli della
+ * famiglia con i moltiplicatori di `ERA_STYLES`; l'anno è quello della
+ * famiglia più dodici anni per stile. Il catalogo di buildingTypes legge i
+ * numeri qui.
+ */
+const BUILDINGS_BALANCE = (() => {
+  const out: Record<string, StructureBalance> = { ...BASE_BALANCE };
+  for (const base of BASE_BUILDING_KEYS) {
+    const b = BASE_BALANCE[base];
+    if (!b) continue;
+    for (const st of STYLE_IDS) {
+      const e = eraOf(st);
+      const cap = (v: number | undefined) => (v === undefined ? undefined : Math.max(1, Math.round(v * e.capMul)));
+      const jobs = cap(b.jobs);
+      const capacity = cap(b.capacity);
+      out[styleKey(base, st)] = {
+        cost: Math.max(10, Math.round(b.cost * e.costMul)),
+        upkeep: Math.max(1, Math.round(b.upkeep * e.costMul)),
+        power: b.power === 0 ? 0 : Math.round(b.power * e.capMul),
+        water: b.water === 0 ? 0 : Math.round(b.water * e.capMul),
+        pollution: Math.min(1, Math.round(b.pollution * e.pollMul * 100) / 100),
+        radius: b.radius === 0 ? 0 : Math.max(2, Math.round(b.radius * e.radiusMul)),
+        ...(jobs !== undefined ? { jobs } : {}),
+        ...(capacity !== undefined ? { capacity } : {}),
+        year: styleYear(b.year ?? inventionYear(base), st),
+        ...(b.life !== undefined ? { life: b.life } : {}),
+      };
+    }
+  }
+  return out as Record<BuildingBalanceKey, StructureBalance>;
+})();
 
 /** Giorni di un anno di gioco: 12 mesi di 4 giorni (come DAYS_PER_MONTH). */
 export const GAME_DAYS_PER_YEAR = 48;

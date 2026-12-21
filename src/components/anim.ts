@@ -1,4 +1,5 @@
 import { ROAD_CODES, isDriveCode, zoneOfCode, type City } from '@/game/city';
+import { baseKeyOf } from '@/game/buildingStyles';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T } from '@/game/terrain';
 import { hash2i } from '@/game/rng';
@@ -569,7 +570,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
   // ============================================================== navi
   const ports: P[] = [];
   for (const b of city.buildings.values()) {
-    if (b.key === 'seaport') ports.push([Math.floor(b.o / MAP_W), b.o % MAP_W]);
+    if (baseKeyOf(b.key) === 'seaport') ports.push([Math.floor(b.o / MAP_W), b.o % MAP_W]);
   }
   const nearPort = (r: number, c: number) => {
     for (const [pr, pc] of ports) if (Math.abs(pr - r) <= 24 && Math.abs(pc - c) <= 24) return true;
@@ -663,7 +664,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const [sx, sy] = anchor(r, c, n);
     const cyBase = sy + (n - 1) * hb;
     const fxList = SMOKE_SOURCES[b.key];
-    if (b.key === 'fusion_plant') {
+    if (baseKeyOf(b.key) === 'fusion_plant') {
       for (const fx of [-0.42, 0.42]) smokeStack(ctx, sx + fx * n * HA * zoom, cyBase - 34 * zoom, zoom, time, hash2i(c, r, 241) + fx);
     }
     if (!fxList) continue;
@@ -737,8 +738,8 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const n = b.bt.size;
     const [sx, sy] = anchor(r, c, n);
     const cyBase = sy + (n - 1) * hb;
-    const ox = b.key === 'plaza' ? 0 : ha * 0.24;
-    const oy = b.key === 'plaza' ? 2 * zoom : -hb * 0.16;
+    const ox = baseKeyOf(b.key) === 'plaza' ? 0 : ha * 0.24;
+    const oy = baseKeyOf(b.key) === 'plaza' ? 2 * zoom : -hb * 0.16;
     for (let k = 0; k < 6; k++) {
       const ph = fract(time * 0.8 + k / 6 + hash2i(c, r, 251));
       const dx = Math.sin(time * 2.2 + k * 1.7) * 5 * zoom * (0.4 + ph);
@@ -755,7 +756,7 @@ export function drawAnimations(ctx: CanvasRenderingContext2D, input: AnimInput, 
     const r = Math.floor(b.o / MAP_W);
     const c = b.o % MAP_W;
     if (!inView(r, c)) continue;
-    const key = b.key;
+    const key = baseKeyOf(b.key);
     let pos: P | null = null;
     if (key === 'tv_tower') pos = [0, -130];
     else if (key === 'airport') pos = [b.bt.size * HA * 0.42, -64];

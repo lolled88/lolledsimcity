@@ -3,6 +3,7 @@ import {
   type City, type CustomBuilding, type SpecialKind,
 } from '@/game/city';
 import { buildingType } from '@/game/buildingTypes';
+import { baseKeyOf } from '@/game/buildingStyles';
 import { MAP_W, MAP_H } from '@/game/constants';
 import { T, tileElevation } from '@/game/terrain';
 import {
@@ -2523,15 +2524,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
         const isPipe = city.pipes[i] === 1;
         const isWire = city.wires[i] === 1;
         const isSubway = city.subway[i] === 1;
-        const isWaterB = key === 'water' || key === 'pump' || key === 'desalination' || key === 'treatment';
-        const isPowerB = key === 'tower' || key === 'coal' || key === 'oil' || key === 'gas' || key === 'nuclear' || key === 'fusion' || key === 'fusion_plant' || key === 'wind' || key === 'solar' || key === 'microwave' || key === 'wte';
-        const isSubwayB = key === 'subway' || key === 'subway_rail';
+        const bk = key ? baseKeyOf(key) : '';
+        const isWaterB = bk === 'water' || bk === 'pump' || bk === 'desalination' || bk === 'treatment';
+        const isPowerB = bk === 'tower' || bk === 'coal' || bk === 'oil' || bk === 'gas' || bk === 'nuclear' || bk === 'fusion' || bk === 'fusion_plant' || bk === 'wind' || bk === 'solar' || bk === 'microwave' || bk === 'wte';
+        const isSubwayB = bk === 'subway' || bk === 'subway_rail';
         if (!isPipe && !isWire && !isSubway && !isWaterB && !isPowerB && !isSubwayB) continue;
         const p = screenAt(R, C, r, c);
         if (p.x < -ha * 8 || p.x > w + ha * 8 || p.y < -hb * 8 || p.y > h + hb * 10) continue;
         if (isSubwayB) {
           // raggio di copertura della stazione della metropolitana (viola)
-          const bt = buildingType(key);
+          const bt = buildingType(key!);
           const rad = Math.max(3, bt.radius);
           ctx.save();
           ctx.translate(p.x, p.y);
@@ -2553,7 +2555,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
           ctx.restore();
         } else if (isWaterB || isPowerB) {
           // raggio di copertura reale dell'impianto (in tile), ellisse isometrica
-          const bt = buildingType(key);
+          const bt = buildingType(key!);
           const rad = Math.max(3, bt.radius);
           ctx.save();
           ctx.translate(p.x, p.y);

@@ -1,4 +1,5 @@
 import { BALANCE, type BuildingBalanceKey, type StructureBalance } from './balance';
+import { BASE_BUILDING_KEYS, STYLE_IDS, eraOf, mixHex, styleKey } from './buildingStyles';
 import type { BuildingKey, ZoneType } from './types';
 
 export interface BuildingType {
@@ -47,7 +48,7 @@ const mk = (t: Partial<BuildingType> & Pick<BuildingType, 'key' | 'label' | 'cat
   };
 };
 
-export const BUILDINGS: Record<Exclude<BuildingKey, ZoneType>, BuildingType> = {
+const BASE_BUILDINGS: Record<string, BuildingType> = {
   coal: mk({ key: 'coal', label: 'Coal Power Plant', category: 'power', size: 3, color: '#6b5b4b', accent: '#2b2b2b', desc: 'Cheap and reliable, but polluting. Needed to grow the city.' }),
   gas: mk({ key: 'gas', label: 'Gas Power Plant', category: 'power', size: 2, color: '#7c8a96', accent: '#3d4a55', desc: 'Cleaner than coal, medium cost.' }),
   fusion: mk({ key: 'fusion', label: 'Nuclear Fusion Plant', category: 'power', size: 4, color: '#c9d6e3', accent: '#4a90d9', desc: 'Huge, clean power (the technological gift that came to the region).' }),
@@ -100,6 +101,48 @@ export const BUILDINGS: Record<Exclude<BuildingKey, ZoneType>, BuildingType> = {
   zoo: mk({ key: 'zoo', label: 'Zoo', category: 'civic', size: 4, color: '#9cc48a', accent: '#5a7a3a', desc: 'Animals and gardens for families: big culture and aura boost.' }),
   sports_park: mk({ key: 'sports_park', label: 'Sports Park', category: 'civic', size: 3, color: '#7fbf8a', accent: '#3a8a4a', desc: 'Fields and courts for the whole city: jobs, culture and aura.' }),
 };
+
+
+const rgbToHex = (c: [number, number, number]): string =>
+  `#${c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
+
+/** Nota dello stile d'epoca: materiale, copertura, vetrate, verde. */
+export function styleNote(style: number): string {
+  const e = eraOf(Math.max(1, Math.min(10, Math.round(style))) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10);
+  const roof = e.roof === 'gable' ? 'gabled roof' : e.roof === 'hip' ? 'hipped roof'
+    : e.roof === 'green' ? 'green roof' : e.roof === 'dome' ? 'domed roof' : 'flat roof';
+  return `${e.name} look: ${e.material} walls, ${roof}${e.glass ? ', glass curtain wall' : ''}${e.eco ? ', solar panels and roof gardens' : ''}.`;
+}
+
+/**
+ * Catalogo completo (piano catalogo edifici): le 51 famiglie più i dieci stili
+ * d'epoca di ognuna (561 tipi). Etichetta, colori e testo dello stile vengono
+ * dalla famiglia e dall'epoca (materiale, anno, tinta); i numeri da
+ * `BALANCE.buildings` (riga `mk`).
+ */
+export const BUILDINGS = (() => {
+  const out: Record<string, BuildingType> = { ...BASE_BUILDINGS };
+  for (const base of BASE_BUILDING_KEYS) {
+    const b = BASE_BUILDINGS[base];
+    if (!b) continue;
+    for (const st of STYLE_IDS) {
+      const e = eraOf(st);
+      out[styleKey(base, st)] = mk({
+        key: styleKey(base, st) as BuildingKey,
+        label: `${e.name} ${b.label}`,
+        category: b.category,
+        size: b.size,
+        color: mixHex(b.color, rgbToHex(e.tint), e.tintMix),
+        accent: mixHex(b.accent, rgbToHex(e.accentTint), e.accentMix),
+        desc: `${b.desc} ${styleNote(st)}`,
+        ...(b.needsWater ? { needsWater: true } : {}),
+        ...(b.landmark ? { landmark: true } : {}),
+      });
+    }
+  }
+  return out as Record<Exclude<BuildingKey, ZoneType>, BuildingType>;
+})();
+
 
 export const ZONE_TYPES: Record<ZoneType, BuildingType> = {
   r: mk({ key: 'r', label: 'Residential', short: 'R', category: 'zone', size: 1, cost: BALANCE.zones.cost, color: '#8dd35f', accent: '#4e9a2a', desc: 'Where people live. Near jobs, shops and services it grows taller.' }),

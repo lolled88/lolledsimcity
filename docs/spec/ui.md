@@ -127,6 +127,12 @@ pp. 63-65; View Data pp. 65-67.
   crescita; pulsanti **Make Historical** (la ruspa non demolisce più
   l'edificio, che può comunque andare in abbandono) e **Replace…** (apre
   l'Architect con nome e misura; WP-08 completa la sostituzione).
+- **Palette degli edifici ×10** (piano catalogo edifici): ogni famiglia del
+  catalogo mostra il tipo di base con il tasto rapido e, sotto, dieci
+  pastiglie con l'anno dell'epoca (1850, 1900, 1925, 1950, 1970, 1990, 2000,
+  2010, 2020, 2035): la pastiglia spenta è uno stile non ancora inventato
+  («Not invented yet (available in year)» nel titolo); l'icona e la misura
+  sono quelle della famiglia.
 - **View City Layers** (WP-06): pannello con Above ground (Transportation,
   Power lines, Flora, Zoned buildings, Other buildings, Zones), Underground
   (Subways, Water pipes), City data views (Aura, Crime, Density, Electric

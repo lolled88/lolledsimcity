@@ -9,6 +9,7 @@ import {
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
 } from '@/game/city';
 import { BUILDINGS, buildingType, type BuildingType } from '@/game/buildingTypes';
+import { BASE_BUILDING_KEYS, STYLE_IDS, eraOf, styleKey } from '@/game/buildingStyles';
 import { MAP_H, MAP_W } from '@/game/constants';
 import {
   BALANCE, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOK_ORDER, LOOKS, MAYOR_MAX, YEAR_MAX, YEAR_MIN,
@@ -34,7 +35,7 @@ import { DEAL_CONNECTION_LABEL, DEAL_LABEL } from '@/game/neighbors';
 import Architect from './Architect';
 import ScenarioCreator from './ScenarioCreator';
 import GameIcon from './GameIcon';
-import type { BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
+import type { BaseBuildingKey, BuildingKey, CityStats, GridSnapshot, ZoneType } from '@/game/types';
 import type { CityNeighbor, CityPayload } from '@/lib/apiTypes';
 import { animBudgetInfo, drawAnimations } from './anim';
 import { dragTiles } from '@/game/roadPaint';
@@ -56,6 +57,8 @@ const ZOOM_STEPS = [0.65, 0.85, 1.1, 1.55, 2.2];
 const DRAG_TOOLS: Tool[] = [...ZONE_TOOL_KEYS, ...SPECIAL_TOOL_KEYS, ...ROAD_TOOLS, 'wire', 'pipe', 'subwayrail', 'bulldoze', 'dezone', 'raise', 'lower', 'level', 'tree', 'pond'];
 
 const TOOL_ICON = (tool: Tool): string => {
+  // uno stile d'epoca usa l'icona della famiglia
+  if (typeof tool === 'string' && /_(10|[1-9])$/.test(tool)) return TOOL_ICON(tool.replace(/_(10|[1-9])$/, '') as Tool);
   if (tool === 'pan') return '🖐️';
   if (tool === 'query') return '🔍';
   if (tool === 'raise') return '🏔️';
@@ -133,6 +136,8 @@ interface PaletteItem {
   key?: string;
   /** sezione del menu (Water, Power, Waste, ...) */
   section?: string;
+  /** dieci stili d'epoca della famiglia (piano catalogo edifici) */
+  styles?: { tool: Tool; short: string; name: string; year: number | null }[];
 }
 type GroupKind = 'view' | 'land' | 'zones' | 'tools' | 'dispatch' | 'action';
 interface PaletteGroup {
@@ -153,14 +158,24 @@ const toolSizeTag = (t: Tool): string | null => {
   const bt = BUILDINGS[t as Exclude<BuildingKey, ZoneType>];
   return bt ? `${bt.size}×${bt.size}` : null;
 };
+/** Famiglie del catalogo (le 51 di base): gli stili d'epoca si scelgono a parte. */
+const FAMILY_KEYS = BASE_BUILDING_KEYS.filter((k) => !!BUILDINGS[k]);
+/** Dieci stili d'epoca di una famiglia, dal 1850 al 2035 (piano catalogo edifici). */
+const styleItems = (k: Exclude<BuildingKey, ZoneType>): NonNullable<PaletteItem['styles']> =>
+  STYLE_IDS.map((st) => {
+    const tool = styleKey(k as BaseBuildingKey, st);
+    const bt = BUILDINGS[tool as Exclude<BuildingKey, ZoneType>];
+    return { tool: tool as Tool, short: eraOf(st).short, name: bt?.label ?? tool, year: bt?.year ?? null };
+  });
 const keysIn = (...cats: BuildingType['category'][]): PaletteItem[] =>
-  BUILDING_KEYS.filter((k) => cats.includes(BUILDINGS[k].category)).map((k) => ({
+  FAMILY_KEYS.filter((k) => cats.includes(BUILDINGS[k].category)).map((k) => ({
     tool: k as Tool,
     label: BUILDINGS[k].label,
     key: KEY_HINT[k as Tool],
+    styles: styleItems(k),
   }));
 const keysOf = (...keys: Exclude<BuildingKey, ZoneType>[]): PaletteItem[] =>
-  keys.map((k) => ({ tool: k as Tool, label: BUILDINGS[k].label, key: KEY_HINT[k as Tool] }));
+  keys.map((k) => ({ tool: k as Tool, label: BUILDINGS[k].label, key: KEY_HINT[k as Tool], styles: styleItems(k) }));
 /** Mette l'intestazione di sezione sul primo elemento di un gruppo. */
 const withSection = (section: string, items: PaletteItem[]): PaletteItem[] =>
   items.map((it, i) => (i === 0 ? { ...it, section } : it));
@@ -2560,27 +2575,49 @@ export default function CityGame({ cityId, onExit, onLogout }: { cityId: string;
                 const items = openPalette.items ?? [];
                 const hasSections = items.some((it) => it.section);
                 const renderTool = (it: PaletteItem) => (
-                  <button
-                    key={it.tool}
-                    onClick={() => pickTool(it.tool)}
-                    onMouseEnter={() => setHoverTool(it.tool)}
-                    onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
-                    className={`flex items-center gap-1.5 rounded-xl border px-1.5 py-1.5 text-left transition ${
-                      tool === it.tool ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808] shadow-inner'
-                        : 'border-[#7f95d4] bg-white/70 text-[#1b2852] hover:bg-white/95'
-                    }`}
-                  >
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base shadow-inner ${
-                      tool === it.tool ? 'border-[#9a7a2a]/60 bg-white/50' : 'border-[#15305a]/40 bg-gradient-to-b from-[#dcecff] to-[#9fbde6]'
-                    }`}>{TOOL_ICON(it.tool)}</span>
-                    <span className="min-w-0 flex-1 text-[10px] font-semibold leading-tight">{it.label}</span>
-                    {toolSizeTag(it.tool) && (
-                      <span className="shrink-0 rounded border border-[#1b2852]/25 bg-[#1b2852]/10 px-1 py-0.5 text-[8px] font-bold tabular-nums text-[#1b2852]" title="Footprint size">
-                        {toolSizeTag(it.tool)}
-                      </span>
+                  <div key={it.tool} className="flex flex-col gap-1">
+                    <button
+                      onClick={() => pickTool(it.tool)}
+                      onMouseEnter={() => setHoverTool(it.tool)}
+                      onMouseLeave={() => setHoverTool((h) => (h === it.tool ? null : h))}
+                      className={`flex items-center gap-1.5 rounded-xl border px-1.5 py-1.5 text-left transition ${
+                        tool === it.tool ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808] shadow-inner'
+                          : 'border-[#7f95d4] bg-white/70 text-[#1b2852] hover:bg-white/95'
+                      }`}
+                    >
+                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base shadow-inner ${
+                        tool === it.tool ? 'border-[#9a7a2a]/60 bg-white/50' : 'border-[#15305a]/40 bg-gradient-to-b from-[#dcecff] to-[#9fbde6]'
+                      }`}>{TOOL_ICON(it.tool)}</span>
+                      <span className="min-w-0 flex-1 text-[10px] font-semibold leading-tight">{it.label}</span>
+                      {toolSizeTag(it.tool) && (
+                        <span className="shrink-0 rounded border border-[#1b2852]/25 bg-[#1b2852]/10 px-1 py-0.5 text-[8px] font-bold tabular-nums text-[#1b2852]" title="Footprint size">
+                          {toolSizeTag(it.tool)}
+                        </span>
+                      )}
+                      {it.key && <span className="shrink-0 rounded bg-[#1b2852]/80 px-1 py-0.5 text-[8px] font-bold text-white">{it.key}</span>}
+                    </button>
+                    {it.styles && (
+                      <div className="flex flex-wrap gap-0.5">
+                        {it.styles.map((st) => {
+                          const invented = st.year === null || !city || st.year <= city.year;
+                          return (
+                            <button
+                              key={st.tool}
+                              onClick={() => pickTool(st.tool)}
+                              title={invented ? `${st.name} · ${st.year ?? ''}` : `${st.name} · Not invented yet (available in ${st.year})`}
+                              className={`rounded border px-1 py-0.5 text-[8px] font-bold tabular-nums transition ${
+                                tool === st.tool ? 'border-[#d8a52a] bg-gradient-to-b from-[#ffe58a] to-[#f0c24e] text-[#3a2808]'
+                                  : invented ? 'border-[#7f95d4]/80 bg-white/55 text-[#1b2852] hover:bg-white/95'
+                                    : 'border-[#7f95d4]/40 bg-white/30 text-[#5a6890]/70 hover:bg-white/60'
+                              }`}
+                            >
+                              {st.short}
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
-                    {it.key && <span className="shrink-0 rounded bg-[#1b2852]/80 px-1 py-0.5 text-[8px] font-bold text-white">{it.key}</span>}
-                  </button>
+                  </div>
                 );
                 if (!hasSections) {
                   return (

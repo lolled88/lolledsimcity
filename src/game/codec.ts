@@ -2,7 +2,8 @@
 // Formato di salvataggio (sempre DEFLATE, per stare comodamente in una colonna
 // `bytea` di Postgres anche a mappa piena). Il formato è "knobs" + RLE:
 //   4 byte  magic "SC3W"
-//   1 byte  versione (7; il decoder accetta anche la 2, la 3, la 4, la 5 e la 6)
+//   1 byte  versione (8; il decoder accetta anche la 2, la 3, la 4, la 5, la 6 e la 7)
+//           dalla 8 i tipi di tile (types) sono a 2 byte (catalogo degli edifici ×10)
 //   1 byte  flags (bit0 = deflate, bit1 = knob, bit2 = terreno modificato, bit3 = condutture, bit4 = elettricità, bit5 = metropolitana)
 //   se versione 6: varint width, varint height (mappa anche rettangolare, es. 512×256)
 //   varint  length(mappa)
@@ -20,7 +21,7 @@ import { MAP_W, MAP_H } from './constants';
 import { KNOB_COUNT } from './city';
 
 const MAGIC = 0x53433357; // SC3W
-const VERSION = 7;
+const VERSION = 8;
 const MAX_DIM = 1024;
 const VERSION_MIN = 2;
 const F_TERRAIN = 4;
@@ -42,7 +43,7 @@ export interface SavedKnob {
 }
 
 export function encodeCity(
-  types: Uint8Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array,
+  types: Uint8Array | Uint16Array, levA: Uint8Array, levB: Uint8Array, levR: Uint8Array, levC: Uint8Array,
   knobs?: SavedKnob[], terrain?: SavedTerrain, pipes?: Uint8Array, wires?: Uint8Array,
   width = MAP_W, height = MAP_H, subway?: Uint8Array,
 ): Uint8Array {
@@ -58,14 +59,15 @@ export function encodeCity(
     while (v >= 0x80) { buf[p++] = (v & 0x7f) | 0x80; v >>>= 7; }
     buf[p++] = v;
   };
-  const rle = (vals: ArrayLike<number>, get: (i: number) => number) => {
+  const rle = (vals: ArrayLike<number>, get: (i: number) => number, wide = false) => {
     let i = 0;
     while (i < vals.length) {
       const v = get(i);
       let run = 1;
       while (i + run < vals.length && get(i + run) === v && run < 0x7fffffff) run++;
       varint(run);
-      u8(v);
+      if (wide) u16(v);
+      else u8(v);
       i += run;
     }
   };
@@ -90,7 +92,7 @@ export function encodeCity(
   for (const lev of [levA, levB, levR, levC]) {
     for (let i = 0; i < TILE; i++) buf[p++] = lev[i] & 0xff;
   }
-  rle(types, (i) => types[i]);
+  rle(types, (i) => types[i], true);
   if (includePipes) rle(pipes!, (i) => pipes![i]);
   if (includeWires) rle(wires!, (i) => wires![i]);
   if (includeSubway) rle(subway!, (i) => subway![i]);
@@ -109,7 +111,7 @@ export function encodeCity(
 }
 
 export interface DecodedCity {
-  types: Uint8Array;
+  types: Uint16Array;
   levA: Uint8Array;
   levB: Uint8Array;
   levR: Uint8Array;
@@ -164,19 +166,20 @@ export function decodeCity(buf: Uint8Array): DecodedCity {
     for (let i = 0; i < TILE; i++) lev[i] = u8();
   }
   const [levA, levB, levR, levC] = levels;
-  const readRle = (out: { [i: number]: number }) => {
+  const readRle = (out: { [i: number]: number }, wide = false) => {
     let i = 0;
     while (i < TILE) {
       const run = readVarint();
-      const v = u8();
+      const v = wide ? ((u8() << 8) | u8()) : u8();
       if (run === 0) throw new Error('Salvataggio corrotto');
       const end = Math.min(TILE, i + run);
       for (let k = i; k < end; k++) out[k] = v;
       i = end;
     }
   };
-  const types = new Uint8Array(TILE);
-  readRle(types);
+  // dalla versione 8 i tipi sono a 2 byte; i blob vecchi (1 byte) si leggono lo stesso
+  const types = new Uint16Array(TILE);
+  readRle(types, version >= 8);
   let pipes: Uint8Array | undefined;
   if (version >= 4 && (flags & F_PIPES)) {
     pipes = new Uint8Array(TILE);

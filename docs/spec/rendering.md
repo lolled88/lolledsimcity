@@ -1069,3 +1069,20 @@ architetto, fattorie) perché passano dagli helper condivisi (`drawBox`,
   finestre con gradiente del vetro …», «bake: muschio sui tetti e ruggine …»,
   «edifici di servizio: alberi ai margini del piede …» e «notte: finestre
   accese con tre varianti …»; verifica visiva a zoom 1× e 2,2×.
+
+## Stili d'epoca degli edifici (catalogo ×10)
+
+In `src/components/sprites.ts` `buildingSpec` riconosce le chiavi
+`<famiglia>_<stile>` e chiama `eraPaint`: corpo d'epoca (podio sugli stili
+alti, torre, finestre con persiane sui primi tre stili o vetrate
+`glassWall`, tetto a capanna, padiglione, piano con accessori, verde o
+cupola, ingresso con pensilina, pannelli solari e giardini pensili sugli
+stili ecologici) e kit della famiglia (`ERA_KIT`): camini 1–3 per le
+centrali, pale per l'eolico, pannelli per il solare, antenna a disco,
+traliccio elettrico, cisterna, vasche, cumuli della discarica, ruota, guglia,
+cupola, arco, stadio, banchina con gru, fermata con pensilina, parco con
+padiglione e alberi. `rise` = `rise` della famiglia × `heightMul` dell'epoca
+(0,72 … 1,62), tra 20 e 170 px; ombra della sagoma, biselli e materiali
+sono quelli comuni. Misure (banco `catalog_bench.js`, canvas finto): 561
+tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
+168 ms di bake una volta sola; cache edifici 56 sprite / 12,49M px su 12M.

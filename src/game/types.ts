@@ -1,6 +1,6 @@
 export type ZoneType = 'r' | 'c' | 'i';
-export type BuildingKey =
-  | ZoneType
+/** Le 51 famiglie di edifici del catalogo (stile 0, codici e salvataggi storici). */
+export type BaseBuildingKey =
   | 'coal'
   | 'gas'
   | 'fusion'
@@ -52,6 +52,10 @@ export type BuildingKey =
   | 'marina'
   | 'zoo'
   | 'sports_park';
+/** Dieci stili d'epoca per famiglia (piano catalogo edifici): chiave `<famiglia>_<stile>`. */
+export type StyleIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type StyleBuildingKey = `${BaseBuildingKey}_${StyleIndex}`;
+export type BuildingKey = ZoneType | BaseBuildingKey | StyleBuildingKey;
 
 export interface RegionMeta {
   id: number;

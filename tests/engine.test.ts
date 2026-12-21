@@ -4,6 +4,7 @@ import {
   zoneLevelCap, type CustomBuilding, type Op,
 } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
+import { BASE_BUILDING_KEYS, STYLE_CODE_BASE, STYLE_IDS, baseKeyOf, splitStyleKey, styleOf } from '../src/game/buildingStyles';
 import {
   BALANCE, DEFAULT_CITY_OPTIONS, DIFFICULTY_INFO, DIFFICULTY_ORDER, INVENTIONS, LOOKS, LOOK_ORDER,
   GAME_DAYS_PER_YEAR, MAYOR_MAX, MAYOR_MIN, YEAR_MAX, YEAR_MIN, cleanCityOptions, difficultyOf, inventedBy, inventionYear,
@@ -955,7 +956,7 @@ async function main() {
     const bld = ac.buildings.get(o);
     check('architetto: edificio piazzato e registrato nella simulazione',
       pr.changed && ac.funds === 50000 - 2000 && !!bld && bld.customId === 0 && bld.bt.label === 'Sun Tower' &&
-      bld.bt.jobs === 120 && ac.types[o] >= 100,
+      bld.bt.jobs === 120 && ac.types[o] >= CUSTOM_CODE_BASE,
       [pr, bld && bld.customId, ac.funds]);
     ac.simulate([], []);
     check('architetto: l\'edificio personalizzato entra nei dati della città',
@@ -1438,6 +1439,71 @@ async function main() {
       byCat('power') >= 6 && byCat('water') >= 2 && byCat('utility') >= 3 && byCat('transport') >= 4 &&
       byCat('civic') >= 9 && byCat('gift') >= 3,
       [byCat('power'), byCat('water'), byCat('utility'), byCat('transport'), byCat('civic'), byCat('gift')]);
+    // catalogo ×10 (piano catalogo edifici): 51 famiglie × (1 + 10 stili) = 561 tipi
+    const famKeys = BASE_BUILDING_KEYS.filter((k) => !!BUILDINGS[k]);
+    const styleKeys = keys.filter((k) => /_(10|[1-9])$/.test(k));
+    const stCodes = styleKeys.map((k) => BUILDING_CODE[k]);
+    check('catalogo ×10: 561 tipi (51 famiglie e 10 stili l\'una), codici 110..619 e architetto dal 1000',
+      keys.length === 561 && famKeys.length === 51 && styleKeys.length === 510 && STYLE_IDS.length === 10 &&
+      new Set(stCodes).size === 510 && stCodes.every((c) => c >= STYLE_CODE_BASE && c < STYLE_CODE_BASE + 510) &&
+      BUILDING_CODE.coal === 7 && BUILDING_CODE.police === 13 && BUILDING_CODE.sports_park === 72 &&
+      BUILDING_CODE.police_1 === STYLE_CODE_BASE + BASE_BUILDING_KEYS.indexOf('police') * 10 &&
+      CUSTOM_CODE_BASE === 1000 && keys.every((k) => famKeys.includes(baseKeyOf(k) as never)),
+      [keys.length, famKeys.length, styleKeys.length, stCodes[0], CUSTOM_CODE_BASE]);
+    check('catalogo ×10: ogni stile ha numeri e anno propri (costo, capacità, inquinamento, anno)',
+      BUILDINGS.police_10.cost > BUILDINGS.police.cost && BUILDINGS.police_10.capacity! > BUILDINGS.police.capacity! &&
+      BUILDINGS.police_1.cost < BUILDINGS.police.cost && BUILDINGS.police_1.capacity! < BUILDINGS.police.capacity! &&
+      BUILDINGS.coal_10.power > BUILDINGS.coal.power && BUILDINGS.coal_1.power < BUILDINGS.coal.power &&
+      BUILDINGS.coal_10.pollution < BUILDINGS.coal_1.pollution && BUILDINGS.school_8.pollution <= BUILDINGS.school.pollution &&
+      (inventionYear('police_1') ?? 0) > 1900 && (inventionYear('police_10') ?? 0) > (inventionYear('police_1') ?? 0) &&
+      BUILDINGS.police_10.label.includes('Future') && BUILDINGS.police_10.desc.length > BUILDINGS.police.desc.length &&
+      baseKeyOf('police_7') === 'police' && styleOf('police_7') === 7 && styleOf('police') === 0 &&
+      splitStyleKey('small_park_3')?.base === 'small_park' && splitStyleKey('small_park_3')?.style === 3 &&
+      splitStyleKey('subway_rail')?.base === 'subway_rail' && splitStyleKey('nope_3') === null,
+      [BUILDINGS.police_1.capacity, BUILDINGS.police_10.capacity, BUILDINGS.coal_1.pollution, inventionYear('police_10')]);
+    // uno stile d'epoca si piazza, conta come la famiglia e rispetta l'anno
+    const stc = new City('regione-test', 28, 9);
+    stc.funds = 500000;
+    const SA = findBuildable(stc, 10, 10);
+    const sp1 = stc.canPlaceBuilding('police_10', SA.r, SA.c);
+    const sb1 = stc.apply([{ type: 'build', key: 'police_10', row: SA.r, col: SA.c }]);
+    stc.simulate([], []);
+    const stb = stc.findBuildings('police')[0];
+    const sq = stc.queryDetails(SA.r, SA.c);
+    const early = new City('regione-test', 28, 10, undefined, undefined, 1, 1, { startYear: 1900 });
+    early.funds = 500000;
+    const EA = findBuildable(early, 10, 10);
+    const ep = early.canPlaceBuilding('police_3', EA.r, EA.c);
+    check('catalogo ×10: uno stile d\'epoca si piazza, conta come la famiglia e rispetta l\'anno',
+      sp1.ok && sb1.changed && sb1.cost === BUILDINGS.police_10.cost && !!stb && stb.key === 'police_10' &&
+      stc.countBuildings('police') === 1 && stc.findBuildings('police').length === 1 &&
+      !!sq.building && sq.building.label === 'Future Police Station' &&
+      !ep.ok && ep.message === 'Not invented yet (available in 1936)',
+      [sp1, sb1, stb?.key, sq.building?.label, ep]);
+    // uno stile conta anche nei rifiuti: l'inceneritore d'epoca brucia come la famiglia
+    {
+      const gc = new City('stile-rifiuti', 0, 0);
+      gc.funds = 1000000;
+      for (let r = 20; r < 140; r++) for (let c2 = 20; c2 < 140; c2++) {
+        gc.terrain.tiles[r * MAP_W + c2] = T.GRASS;
+        gc.terrain.height[r * MAP_W + c2] = 0.2;
+      }
+      const hops: Op[] = [];
+      for (let c2 = 41; c2 <= 70; c2++) hops.push({ type: 'road', row: 60, col: c2 });
+      for (let c2 = 41; c2 <= 60; c2++) hops.push({ type: 'zone', zone: 'r', density: 0, row: 61, col: c2 });
+      hops.push({ type: 'coal', row: 50, col: 45 }, { type: 'water', row: 50, col: 52 });
+      hops.push({ type: 'incinerator_5', row: 57, col: 40 });
+      gc.apply(hops);
+      for (let d = 0; d < 60; d++) {
+        gc.simulate([], []);
+        gc.settleDay();
+        for (const dlg of [...gc.dialogs]) gc.resolveDialog(dlg, false);
+      }
+      check('catalogo ×10: l\'inceneritore d\'epoca brucia i rifiuti come la famiglia',
+        gc.findBuildings('incinerator').length === 1 && gc.countBuildings('incinerator') === 1 &&
+        gc.stats.garbage === 0 && gc.stats.population > 0,
+        [gc.findBuildings('incinerator').length, gc.stats.garbage, gc.stats.population]);
+    }
     const B = BUILDINGS;
     check('strutture: costi e benefici delle centrali sono coerenti',
       B.coal.cost < B.gas.cost && B.gas.cost < B.nuclear.cost && B.nuclear.cost < B.fusion.cost &&
@@ -2707,10 +2773,26 @@ async function main() {
     const decV7 = decodeCity(rawV7);
     const oldRaw = encodeCity(sc.types, sc.levA, sc.levB, sc.levR, sc.levC, undefined, undefined, sc.pipes, sc.wires, sc.w, sc.h);
     const oldDec = decodeCity(oldRaw);
-    check('codec v7: il layer della metropolitana entra nel blob (bit 5) e i vecchi blob restano letti',
-      rawV7[4] === 7 && !!decV7.subway && decV7.subway[sMid] === 1 && decV7.subway.length === TILE &&
-      oldDec.subway === undefined && !!oldDec.pipes && oldDec.pipes[sMid - 1] === 1,
-      [rawV7[4], decV7.subway?.[sMid], oldDec.subway]);
+    // blob v7 scritto a mano (tipi a 1 byte): il decoder lo legge ancora e lo allarga a 2 byte
+    const v7Buf = (() => {
+      const W7 = 16, T7 = W7 * W7;
+      const arr: number[] = [];
+      const u8b = (v7: number) => arr.push(v7 & 0xff);
+      const vint = (v7: number) => { while (v7 >= 0x80) { u8b((v7 & 0x7f) | 0x80); v7 >>>= 7; } u8b(v7); };
+      u8b(0x53); u8b(0x43); u8b(0x33); u8b(0x57);
+      u8b(7); u8b(0);
+      vint(W7); vint(W7); vint(T7);
+      for (let k = 0; k < 4; k++) for (let i = 0; i < T7; i++) u8b(0);
+      vint(10); u8b(7); vint(T7 - 10); u8b(0);
+      return new Uint8Array(arr);
+    })();
+    const v7Dec = decodeCity(v7Buf);
+    check('codec v8: il layer della metropolitana entra nel blob (bit 5), i blob v7 (tipi a 1 byte) restano letti',
+      rawV7[4] === 8 && !!decV7.subway && decV7.subway[sMid] === 1 && decV7.subway.length === TILE &&
+      oldDec.subway === undefined && !!oldDec.pipes && oldDec.pipes[sMid - 1] === 1 &&
+      v7Dec.width === 16 && v7Dec.types.length === 256 && v7Dec.types[0] === 7 && v7Dec.types[10] === 0 &&
+      v7Dec.types instanceof Uint16Array,
+      [rawV7[4], decV7.subway?.[sMid], oldDec.subway, v7Dec.types[0], v7Dec.types[10]]);
     check('metropolitana: binario e stazioni restano dopo il salvataggio',
       subBack.subway[sMid] === 1 && subBack.findBuildings('subway').length === 1 &&
       subBack.findBuildings('subway_rail').length === 1 && subBack.types[sMid] === sc.types[sMid]);
@@ -5599,7 +5681,7 @@ async function main() {
     const p8b = pl8.buildings.get(p8o);
     check('architetto a blocchi: l\'edificio 4×4 si piazza con la sua impronta e entra nella simulazione',
       p8add.ok && p8res.changed && !!p8b && p8b.customId === p8add.id && p8b.bt.size === 4 &&
-      pl8.types[p8o] === 100 + (p8add.id as number) && pl8.funds === 500000 - 3000,
+      pl8.types[p8o] === CUSTOM_CODE_BASE + (p8add.id as number) && pl8.funds === 500000 - 3000,
       [p8add, p8res, p8b?.customId, pl8.funds, p8o]);
 
     // condivisione M3K1-B2-… (progetto a blocchi) e vecchio M3K1-B-… (progetto semplice)

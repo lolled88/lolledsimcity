@@ -23,6 +23,7 @@ Regole comuni:
 | [finance.md](finance.md) | Tasse, bilancio, sussidi, prestiti, ordinanze, accordi vicini | WP-04 | Fatto |
 | [transport.md](transport.md) | Strade, ponti (causeway/sospesi), gallerie, treni, metro, bus, on-ramp, usura e scioperi | WP-03 | Fatto |
 | [planning.md](planning.md) | Zone R/C/I, densità, zone speciali, valore del terreno, domanda | WP-05 | Fatto |
+| [buildings.md](buildings.md) | Catalogo ×10: 51 famiglie × 10 stili d'epoca, codici 110..619, blob v8 e palette | Catalogo ×10 | Fatto |
 | [environment.md](environment.md) | Inquinamento aria/acqua, rifiuti, discarica, riciclaggio, termovalorizzazione | WP-04 | Fatto |
 | [safety.md](safety.md) | Polizia, vigili del fuoco, carceri, incendi, disastri, soccorsi | WP-07 | Fatto |
 | [neighbors.md](neighbors.md) | Vicini, Meet, petizioni, Impact Analysis, Rewards & Opportunities | WP-09 | Fatto |

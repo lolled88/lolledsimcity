@@ -203,3 +203,34 @@ tre luci notturne, alberi ai margini).
 - Gli stili non inventati non si costruiscono (anno), ma restano nel catalogo
   e nelle schede: i test devono coprire sia il caso «anno passato» sia «anno
   futuro».
+
+## Esito (revisione 84)
+
+Fatti i punti 0–5 e 6 (lo sprite nitido a scala 3 resta rimandato):
+
+- **Punto 0**: `City.types` a 2 byte (`Uint16Array`), codici nuovi 110..619,
+  architetto a `CUSTOM_CODE_BASE` 1000, blob v8 (tipi a 2 byte) con lettura
+  dei blob v2–v7 (1 byte) in `Uint16Array`.
+- **Punto 1**: `docs/spec/buildings.md` e `src/game/buildingStyles.ts`
+  (51 famiglie × 10 stili d'epoca, anni +12 per stile, moltiplicatori di
+  costo 0,6..3,5, capacità 0,6..4,5, inquinamento 1,3..0,25, raggio
+  0,8..1,4); `BUILDINGS` e `BALANCE.buildings` generati (561 tipi).
+- **Punto 2**: `buildingSpec` con stile; `eraPaint` in `sprites.ts` con
+  corpo d'epoca (podio, torre, finestre o vetrate, tetto a capanna,
+  padiglione, piano, verde o cupola) e kit della famiglia (camini, pale,
+  pannelli, antenne, cisterne, vasche, cumuli, ruota, guglia, arco, stadio,
+  banchina, gru, fermata, parco).
+- **Punto 3**: la volumetria e le coperture per stile sono nel pittore; lo
+  sprite nitido a scala 3 dai 1,4× di zoom resta da fare (misurato: 1.122
+  sprite, 212.358 px medi, 908,9 MB se tutti in cache; il LRU ne tiene 56).
+- **Punto 4**: luci notturne per stile (calde fioche per gli stili storici,
+  LED fredde per i moderni) nelle finestre e nelle vetrate; verde e ambiente
+  nel kit del parco.
+- **Punto 5**: palette con dieci pastiglie d'anno sotto ogni famiglia
+  (spente se non inventate), icona e scheda della famiglia, tasto rapido
+  invariato.
+- **Punto 6**: banco `catalog_bench.js` (561 tipi × giorno/notte = 1.122
+  sprite, 0 argomenti NaN, 0 canvas vuoti, 168 ms di bake, cache edifici 56
+  sprite / 12,49M px su 12M); 563 test motore, 226 verifiche
+  `scenecheck.js`, 8 `uicheck.js`; il comportamento degli stili segue la
+  famiglia (`countBuildings`, `findBuildings`, rifiuti, parchi, NIMBY, posa).

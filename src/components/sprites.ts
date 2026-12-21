@@ -4,7 +4,10 @@ import {
   buildingOverrideKey, farmOverrideKey, getOverride, lotOverrideKey, zoneOverrideKey, type OverrideBitmap,
 } from '../game/assetOverride';
 import { DESIGN_DECALS, DESIGN_MATERIALS, DESIGN_PROPS, designKey, designLevelsUsed, type BuildingDesign } from '../game/design';
-import type { ZoneType } from '../game/types';
+import type { StyleIndex, ZoneType } from '../game/types';
+import { BUILDINGS } from '../game/buildingTypes';
+import { eraOf, splitStyleKey } from '../game/buildingStyles';
+import type { EraStyle } from '../game/buildingStyles';
 import { pixelCache, type BoundedCache } from './spriteStore';
 
 // ---------------------------------------------------------------------------
@@ -5060,8 +5063,407 @@ function drawSportsPark(g: G, ha: number, hb: number) {
 // ------------------------------------------------------------------ builders
 type Painter = (g: G, ha: number, hb: number) => void;
 
+// ============================================================================
+//  STILI D'EPOCA (piano catalogo edifici): dieci architetture per famiglia
+//  (1850 -> 2035): podio, ali, torre, finestre o vetrate, tetto d'epoca e
+//  dettagli propri (camini, pale, pannelli, cupole, guglie, banchine).
+// ============================================================================
+
+type EraKit = 'stack' | 'turbine' | 'solar' | 'dish' | 'pylon' | 'tank' | 'basin' | 'mound' | 'burn' | 'park'
+  | 'landmark' | 'wheel' | 'civic' | 'transport' | 'port' | 'busstop';
+
+const ERA_KIT: Record<string, EraKit> = {
+  coal: 'stack', oil: 'stack', gas: 'stack', nuclear: 'stack', fusion: 'stack', fusion_plant: 'stack',
+  incinerator: 'burn', wte: 'burn', recycling: 'burn', microwave: 'dish', wind: 'turbine', solar: 'solar',
+  tower: 'pylon', water: 'tank', pump: 'basin', desalination: 'basin', treatment: 'basin', landfill: 'mound',
+  rail: 'transport', subway: 'transport', subway_rail: 'transport', onramp: 'transport', busstop: 'busstop',
+  seaport: 'port', airport: 'port', ferris: 'wheel', tv_tower: 'landmark', pyramid: 'landmark', arco: 'landmark',
+  cathedral: 'landmark', museum: 'landmark', theater: 'landmark', library: 'landmark', stadium: 'landmark',
+  park: 'park', small_park: 'park', large_park: 'park', plaza: 'park', fountain: 'park', park_pond: 'park',
+  playground: 'park', zoo: 'park', marina: 'park', sports_park: 'park',
+  police: 'civic', fire: 'civic', hospital: 'civic', school: 'civic', university: 'civic', jail: 'civic', college: 'civic',
+};
+
+const ERA_PAD: Record<string, string> = {
+  brick: '#a89c8a', stone: '#b4ae9c', concrete: '#a4a6a2', metal: '#9aa0a8', stucco: '#a8ac9e',
+};
+
+/** Camino d'epoca: canna in muratura o metallo, anelli, bordo scuro e fiamma in cima. */
+function eraStack(g: G, x: number, y: number, r: number, h: number, wall: RGB, bands: boolean) {
+  cylinder(g, x, y, r, h, mixc(wall, [150, 148, 146], 0.55), { bands, cap: [66, 64, 62] });
+  g.fillStyle = 'rgba(40, 38, 36, 0.45)';
+  g.beginPath(); g.ellipse(x, y - h, r * 0.9, r * 0.4, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255, 138, 64, 0.82)';
+  g.beginPath(); g.ellipse(x, y - h - 0.6, r * 0.5, r * 0.22, 0, 0, Math.PI * 2); g.fill();
+}
+
+/** Corpo d'epoca: podio, torre, finestre o vetrate, tetto e dettagli dello stile; ritorna la cima. */
+function eraBlock(g: G, ha: number, hb: number, h: number, wall: RGB, accent: RGB, e: EraStyle, seed: number): number {
+  const mat: FacadeMaterial = e.material;
+  const bha = ha * 0.62, bhb = hb * 0.62;
+  // podio in pietra sugli stili alti
+  const podH = e.floors >= 6 ? 6 : 0;
+  if (podH > 0) {
+    drawBox(g, 0, 0, bha * 1.12, bhb * 1.12, podH, mixc(wall, [150, 148, 140], 0.4), { top: shade(wall, 0.9), material: 'stone' });
+  }
+  const bodyH = Math.max(10, h - podH);
+  const cy = podH > 0 ? -podH : 0;
+  const t = drawBox(g, 0, cy, bha, bhb, bodyH, wall, { top: shade(wall, 1.06), material: mat, foundation: mixc(wall, [92, 84, 72], 0.55) });
+  const floors = Math.max(1, Math.round(bodyH / 10));
+  const cols = Math.max(2, Math.round(bha / 8));
+  if (e.glass) {
+    glassWall(g, 0, cy, bha, bhb, bodyH, mixc(wall, [206, 228, 244], 0.55), mixc(accent, [24, 40, 60], 0.5), floors, cols, seed);
+  } else {
+    windowGrid(g, 0, cy, bha, bhb, bodyH, cols, floors, {
+      dark: [80, 100, 120], lit: e.night === 2 ? [210, 232, 255] : [255, 232, 160], litChance: 0.42, seed, padT: 0.12, padV: 0.14,
+      ...(e.floors <= 3 ? { shutters: mixc(accent, [74, 60, 46], 0.5), box: true, curtains: true } : { curtains: true }),
+    });
+  }
+  // ingresso con pensilina e porta
+  entrance(g, 0, cy, bha, bhb, bodyH, accent);
+  door(g, 0, cy, bha, bhb, bodyH, accent);
+  // tetto dello stile
+  let top = t;
+  if (e.roof === 'gable') { gableRoof(g, 0, t, bha * 1.06, bhb * 1.06, 8 + (e.id % 3) * 2, shade(wall, 0.7), true); top = t - 10; }
+  else if (e.roof === 'hip') { pyramidRoof(g, 0, t, bha * 1.06, bhb * 1.06, 9 + (e.id % 3) * 2, shade(wall, 0.72)); top = t - 11; }
+  else if (e.roof === 'dome') {
+    drawBox(g, 0, t, bha * 0.7, bhb * 0.7, 5, shade(wall, 1.08), { top: shade(accent, 1.1) });
+    pyramidRoof(g, 0, t - 5, bha * 0.72, bhb * 0.72, Math.max(6, bha * 0.34), shade(accent, 1.05));
+    top = t - 5 - Math.max(6, bha * 0.34);
+  } else if (e.roof === 'green') {
+    roofGarden(g, 0, t, bha, bhb, seed);
+    roofParts(g, t, bha, bhb, seed, true);
+  } else {
+    roofParts(g, t, bha, bhb, seed, e.floors >= 6);
+  }
+  if (e.eco) solarRoof(g, ha * 0.42, hb * 0.3, ha * 0.16, hb * 0.09, seed);
+  // torre e antenna sugli stili alti
+  if (e.floors >= 8) {
+    const tw = Math.max(6, bha * 0.3);
+    const tt = drawBox(g, -bha * 0.1, t, tw, tw * 0.5, Math.min(26, 8 + e.floors), mixc(wall, accent, 0.4), { top: shade(accent, 1.1), material: mat });
+    antenna(g, -bha * 0.1, tt, Math.max(8, 6 + e.floors));
+    top = Math.min(top, tt - 8);
+  }
+  return top;
+}
+
+/** Edificio d'epoca generico (servizi civici). */
+function eraCivic(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, rise: number) {
+  const entry = anchorY(ha, hb);
+  void entry;
+  const h = Math.max(14, Math.min(rise - 8, 12 + e.floors * 6));
+  const t = eraBlock(g, ha, hb, h, wall, accent, e, e.id + 11);
+  void t;
+  // bandiera sugli stili storici, giardino pensile o pannelli sugli altri
+  if (e.id <= 4) flagpole(g, ha * 0.5, hb * 0.1, 22, accent);
+  else if (e.eco) roofGarden(g, ha * 0.42, hb * 0.3, ha * 0.14, hb * 0.08, e.id);
+}
+
+function anchorY(ha: number, hb: number): number {
+  return Math.max(ha, hb);
+}
+
+/** Parco o piazza d'epoca: prato, vialetto, padiglione e alberi. */
+function eraPark(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, rise: number) {
+  fillDiamond(g, 0, 0, ha * 0.92, hb * 0.92, e.eco ? 'rgb(104,158,92)' : 'rgb(110,164,98)');
+  g.fillStyle = e.material === 'stone' || e.material === 'brick' ? 'rgba(214,202,178,0.95)' : 'rgba(176,180,184,0.95)';
+  quad(g, [[-ha * 0.1, hb * 0.9], [ha * 0.16, hb * 0.9], [ha * 0.3, -hb * 0.3], [ha * 0.06, -hb * 0.3]]);
+  g.fill();
+  const bha = ha * 0.34, bhb = hb * 0.34;
+  const h = Math.max(8, Math.min(22, rise * 0.42));
+  const t = drawBox(g, -ha * 0.28, -hb * 0.1, bha, bhb, h, wall, { top: shade(wall, 1.06), material: e.material });
+  if (e.roof === 'gable') gableRoof(g, -ha * 0.28, t, bha * 1.08, bhb * 1.08, 7, shade(wall, 0.7), true);
+  else if (e.roof === 'hip' || e.roof === 'dome') pyramidRoof(g, -ha * 0.28, t, bha * 1.1, bhb * 1.1, 8, shade(accent, 1));
+  else if (e.roof === 'green') roofGarden(g, -ha * 0.28, t, bha, bhb, e.id);
+  else roofParts(g, t, bha, bhb, 3, false);
+  tree(g, ha * 0.5, hb * 0.2, 6.5, e.id);
+  tree(g, -ha * 0.6, hb * 0.36, 5.6, e.id + 1);
+  tree(g, ha * 0.24, -hb * 0.36, 5.2, e.id + 2);
+  flowerBed(g, ha * 0.36, hb * 0.44, ha * 0.14, hb * 0.08, e.id);
+  if (e.eco) solarRoof(g, -ha * 0.28, t, bha * 0.7, bhb * 0.7, e.id);
+}
+
+/** Impianto d'epoca: capannone, camini (uno, due o tre secondo lo stile) e pannelli. */
+function eraPlant(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string, rise: number) {
+  const bha = ha * 0.52, bhb = hb * 0.52;
+  const h = Math.max(12, Math.min(rise - 20, 12 + e.floors * 3));
+  const t = drawBox(g, -ha * 0.16, -hb * 0.1, bha, bhb, h, wall, { top: shade(wall, 1.05), material: e.material });
+  windowGrid(g, -ha * 0.16, -hb * 0.1, bha, bhb, h, Math.max(2, Math.round(bha / 10)), Math.max(1, Math.round(h / 12)), {
+    dark: [80, 100, 120], lit: e.night === 2 ? [210, 232, 255] : [255, 232, 160], litChance: 0.4, seed: e.id + 7, padT: 0.12, padV: 0.14,
+  });
+  if (e.roof === 'gable') gableRoof(g, -ha * 0.16, t, bha * 1.08, bhb * 1.08, 8, shade(wall, 0.7), true);
+  else if (e.roof === 'green') { roofGarden(g, -ha * 0.16, t, bha, bhb, e.id); roofParts(g, t, bha, bhb, e.id, true); }
+  else if (e.roof === 'dome') pyramidRoof(g, -ha * 0.16, t, bha * 0.8, bhb * 0.8, 10, shade(accent, 1.05));
+  else roofParts(g, t, bha, bhb, e.id, true);
+  const stacks = base === 'fusion' || base === 'fusion_plant' ? 1 : e.id <= 2 ? 1 : e.id <= 6 ? 2 : 3;
+  for (let k = 0; k < stacks; k++) {
+    const sx = ha * (0.34 + k * 0.16) - (k > 0 ? ha * 0.04 : 0);
+    const sy = hb * (0.1 + k * 0.1);
+    const sh = Math.max(16, Math.min(rise - 8, 18 + e.floors * 3 + k * 4));
+    eraStack(g, sx, sy, Math.max(3, ha * 0.07), sh, wall, e.material === 'brick');
+  }
+  if (e.eco) solarRoof(g, ha * 0.34, hb * 0.36, ha * 0.18, hb * 0.1, e.id);
+}
+
+/** Mulini, pannelli, antenne e torri d'epoca. */
+function eraEnergy(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string, rise: number) {
+  if (base === 'wind') {
+    for (let k = 0; k < 3; k++) {
+      const tx = ha * (-0.4 + k * 0.4), ty = hb * (0.3 - (k % 2) * 0.4);
+      const th = Math.max(16, Math.min(rise - 10, 20 + e.floors * 3));
+      cylinder(g, tx, ty, 2.2, th, e.eco ? [236, 240, 236] : [226, 228, 230], { cap: [200, 204, 208] });
+      g.strokeStyle = 'rgba(240, 244, 248, 0.95)'; g.lineWidth = Math.max(1, 1.6);
+      for (const a of [0.4, 2.5, 4.6]) {
+        linef(g, [tx, ty - th], [tx + Math.cos(a + e.id) * 9, ty - th + Math.sin(a + e.id) * 9]);
+      }
+      g.fillStyle = css(accent);
+      g.beginPath(); g.arc(tx, ty - th, 2, 0, Math.PI * 2); g.fill();
+    }
+    drawBox(g, 0, -hb * 0.1, ha * 0.22, hb * 0.22, 10, wall, { top: shade(wall, 1.05), material: e.material });
+    return;
+  }
+  if (base === 'solar') {
+    for (let k = 0; k < 3; k++) solarRoof(g, ha * (-0.36 + k * 0.36), hb * (0.36 - (k % 2) * 0.5), ha * 0.3, hb * 0.2, e.id + k);
+    const h = Math.max(10, Math.min(18, rise * 0.3));
+    drawBox(g, 0, 0, ha * 0.26, hb * 0.26, h, wall, { top: shade(wall, 1.05), material: e.material });
+    return;
+  }
+  if (base === 'tower') {
+    const th = Math.max(30, Math.min(rise - 6, 36 + e.floors * 4));
+    g.strokeStyle = css(mixc(wall, [120, 126, 132], 0.6)); g.lineWidth = Math.max(1.4, 1.8);
+    for (const s of [-1, 1]) linef(g, [s * ha * 0.1, 0], [s * ha * 0.04, -th]);
+    for (let k = 1; k < 5; k++) {
+      const v = k / 5;
+      linef(g, [-ha * 0.1 + ha * 0.06 * v, -th * v], [ha * 0.1 - ha * 0.06 * v, -th * v]);
+      linef(g, [-ha * 0.1 + ha * 0.06 * v, -th * v], [ha * 0.1 - ha * 0.06 * v, -th * v - 4]);
+    }
+    for (const v of [0.4, 0.7]) {
+      g.strokeStyle = css(accent);
+      linef(g, [-ha * 0.3, -th * v], [ha * 0.3, -th * v - 6]);
+    }
+    return;
+  }
+  if (base === 'microwave') {
+    const h = Math.max(14, Math.min(rise - 24, 14 + e.floors * 2));
+    const t = drawBox(g, 0, 0, ha * 0.5, hb * 0.5, h, wall, { top: shade(wall, 1.05), material: e.material });
+    g.strokeStyle = css(mixc(wall, [140, 146, 152], 0.5)); g.lineWidth = 2;
+    linef(g, [0, t], [0, t - 14]);
+    g.fillStyle = css(mixc(accent, [220, 228, 236], 0.4));
+    g.beginPath(); g.ellipse(0, t - 16, ha * 0.36, hb * 0.2, -0.35, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = css(accent); g.lineWidth = 1;
+    g.beginPath(); g.ellipse(0, t - 16, ha * 0.36, hb * 0.2, -0.35, 0, Math.PI * 2); g.stroke();
+    return;
+  }
+  // torre dell'acqua, pompe, dissalatori, trattamento: cisterne e vasche
+  if (base === 'water') {
+    const th = Math.max(14, Math.min(rise - 16, 16 + e.floors * 3));
+    for (const s of [-0.5, 0.5]) linef(g, [s * ha * 0.4, hb * 0.1], [s * ha * 0.34, -th]);
+    cylinder(g, 0, -th + 8, ha * 0.42, 16 + e.id, mixc(wall, [170, 178, 186], 0.5), { cap: shade(accent, 1.1), bands: e.id <= 4 });
+    return;
+  }
+  if (base === 'landfill') {
+    for (let k = 0; k < 3; k++) {
+      g.fillStyle = css(mixc([70, 62, 54], [120, 104, 84], k / 3));
+      g.beginPath(); g.ellipse(ha * (-0.4 + k * 0.4), hb * (0.1 - (k % 2) * 0.3), ha * 0.3, hb * 0.24, 0, 0, Math.PI * 2); g.fill();
+    }
+    drawBox(g, ha * 0.3, hb * 0.2, ha * 0.2, hb * 0.2, 8 + e.id, wall, { top: shade(wall, 1.05), material: e.material });
+    return;
+  }
+  // vasche (pompe, dissalatori, trattamento): due vasche azzurre e un corpo piccolo
+  const h = Math.max(10, Math.min(rise - 16, 10 + e.floors * 2));
+  const t = drawBox(g, -ha * 0.2, -hb * 0.1, ha * 0.36, hb * 0.36, h, wall, { top: shade(wall, 1.05), material: e.material });
+  for (let k = 0; k < 2; k++) {
+    const px = ha * (0.3 + k * 0.02), py = hb * (0.34 - k * 0.42);
+    g.fillStyle = 'rgba(96, 174, 214, 0.9)';
+    g.beginPath(); g.ellipse(px, py, ha * 0.2, hb * 0.16, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(198, 200, 196, 0.95)'; g.lineWidth = 1.2;
+    g.beginPath(); g.ellipse(px, py, ha * 0.2, hb * 0.16, 0, 0, Math.PI * 2); g.stroke();
+  }
+  if (e.eco) roofGarden(g, -ha * 0.2, t, ha * 0.3, hb * 0.3, e.id);
+  else roofParts(g, t, ha * 0.32, hb * 0.32, e.id, false);
+}
+
+/** Rifiuti e termovalorizzatori d'epoca: forno, nastro e camino. */
+function eraBurn(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, rise: number) {
+  eraPlant(g, ha, hb, wall, accent, e, 'burn', rise);
+}
+
+/** Monumenti e attrazioni d'epoca: ruota, guglia, cupola, arco, stadio, mastio. */
+function eraLandmark(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string, rise: number) {
+  if (base === 'ferris') {
+    const r = Math.min(ha * 0.62, (rise - 10) / 2.2);
+    const cy = -r * 1.4 - 6;
+    g.strokeStyle = css(mixc(wall, [140, 146, 152], 0.5)); g.lineWidth = Math.max(1.4, 1.8);
+    for (const s of [-1, 1]) linef(g, [s * ha * 0.3, 0], [0, cy]);
+    g.beginPath(); g.arc(0, cy, r, 0, Math.PI * 2); g.stroke();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + e.id * 0.2;
+      const px = Math.cos(a) * r, py = cy + Math.sin(a) * r;
+      linef(g, [0, cy], [px, py]);
+      g.fillStyle = css(k % 2 === 0 ? accent : mixc(accent, [230, 230, 230], 0.6));
+      g.beginPath(); g.ellipse(px, py, Math.max(2, r * 0.12), Math.max(1.4, r * 0.09), 0, 0, Math.PI * 2); g.fill();
+    }
+    return;
+  }
+  if (base === 'tv_tower') {
+    const bha = ha * 0.46, bhb = hb * 0.46;
+    const h = Math.max(24, Math.min(rise - 30, 30 + e.floors * 4));
+    const t = drawBox(g, 0, 0, bha, bhb, h, wall, { top: shade(wall, 1.05), material: e.material });
+    windowGrid(g, 0, 0, bha, bhb, h, 3, Math.max(3, Math.round(h / 12)), { dark: [80, 100, 120], lit: [255, 232, 160], litChance: 0.45, seed: e.id + 3, padT: 0.14, padV: 0.12 });
+    roofParts(g, t, bha, bhb, e.id, true);
+    g.strokeStyle = css(mixc(wall, [140, 146, 152], 0.5)); g.lineWidth = Math.max(1.2, 1.6);
+    linef(g, [0, t], [0, t - Math.min(rise - 8, 26 + e.id * 2)]);
+    g.fillStyle = css(accent);
+    g.beginPath(); g.arc(0, t - Math.min(rise - 8, 26 + e.id * 2), 2.4, 0, Math.PI * 2); g.fill();
+    return;
+  }
+  if (base === 'pyramid') {
+    const s = 0.46 + (e.id % 3) * 0.06;
+    pyramidRoof(g, 0, -4 - e.id * 2, ha * s, hb * s, Math.max(16, Math.min(rise - 8, 20 + e.id * 4)), mixc(wall, accent, 0.3));
+    drawBox(g, 0, 0, ha * 0.58, hb * 0.58, 6 + e.id, mixc(wall, [170, 160, 140], 0.4), { top: shade(wall, 1.05), material: e.material });
+    return;
+  }
+  if (base === 'arco') {
+    const h = Math.max(20, Math.min(rise - 14, 26 + e.id * 3));
+    drawBox(g, -ha * 0.3, hb * 0.1, ha * 0.14, hb * 0.18, h, wall, { top: shade(wall, 1.05), material: e.material });
+    drawBox(g, ha * 0.3, hb * 0.1, ha * 0.14, hb * 0.18, h, wall, { top: shade(wall, 1.05), material: e.material });
+    drawBox(g, 0, 0, ha * 0.5, hb * 0.16, h * 0.24, mixc(wall, accent, 0.4), { top: shade(accent, 1.1), material: e.material });
+    roofParts(g, -h * 0.76, ha * 0.46, hb * 0.16, e.id, true);
+    return;
+  }
+  if (base === 'cathedral') {
+    const h = Math.max(20, Math.min(rise - 30, 24 + e.id * 3));
+    const bha = ha * 0.34, bhb = hb * 0.5;
+    const t = drawBox(g, 0, 0, bha, bhb, h, wall, { top: shade(wall, 1.05), material: e.material });
+    gableRoof(g, 0, t, bha * 1.1, bhb * 1.1, 10, shade(wall, 0.7), true);
+    windowGrid(g, 0, 0, bha, bhb, h, 2, Math.max(2, Math.round(h / 12)), { dark: [90, 110, 140], lit: [255, 226, 150], litChance: 0.5, seed: e.id + 5, padT: 0.18, padV: 0.14 });
+    const th = Math.max(24, Math.min(rise - 8, 30 + e.id * 4));
+    drawBox(g, -ha * 0.3, -hb * 0.2, ha * 0.16, hb * 0.2, th, mixc(wall, [200, 196, 186], 0.4), { top: shade(wall, 1.05), material: e.material });
+    pyramidRoof(g, -ha * 0.3, -hb * 0.2 - th, ha * 0.18, hb * 0.22, Math.max(10, th * 0.4), shade(accent, 1.05));
+    return;
+  }
+  if (base === 'stadium') {
+    const r = Math.min(ha * 0.72, hb * 1.2);
+    g.fillStyle = css(mixc(wall, [200, 204, 208], 0.5));
+    g.beginPath(); g.ellipse(0, 0, r, r * 0.5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(96, 158, 88, 0.95)';
+    g.beginPath(); g.ellipse(0, 0, r * 0.74, r * 0.36, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = css(accent); g.lineWidth = Math.max(2, r * 0.08);
+    g.beginPath(); g.ellipse(0, 0, r * 0.92, r * 0.46, 0, 0, Math.PI * 2); g.stroke();
+    for (let k = 0; k < 4; k++) {
+      const a = 0.6 + k * 1.5;
+      cylinder(g, Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.46, 1.6, 12 + e.id * 2, [220, 224, 228], { cap: [190, 194, 198] });
+    }
+    return;
+  }
+  // museo, teatro, biblioteca: corpo d'epoca con timpano e colonne
+  const h = Math.max(16, Math.min(rise - 12, 18 + e.id * 3));
+  const t = eraBlock(g, ha, hb, h, wall, accent, e, e.id + 23);
+  const bha = ha * 0.5;
+  g.fillStyle = css(mixc(wall, [230, 228, 220], 0.5));
+  for (const s of [-0.36, -0.12, 0.12, 0.36]) {
+    g.fillRect(s * bha, -h + 4, Math.max(2, bha * 0.1), Math.max(6, h - 8));
+  }
+  void t;
+}
+
+/** Trasporti d'epoca: banchina, pensilina e binari. */
+function eraTransport(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string) {
+  // piano di banchina
+  g.fillStyle = e.material === 'brick' || e.material === 'stone' ? 'rgba(196, 184, 162, 0.95)' : 'rgba(160, 166, 172, 0.95)';
+  quad(g, [[-ha * 0.8, hb * 0.36], [ha * 0.1, hb * 0.78], [ha * 0.8, hb * 0.1], [-ha * 0.1, -hb * 0.34]]);
+  g.fill();
+  g.strokeStyle = 'rgba(60, 64, 70, 0.85)'; g.lineWidth = 1.4;
+  for (const o of [-0.12, 0.12]) {
+    linef(g, [-ha * 0.7 + o * ha, hb * 0.34 + o * hb], [ha * 0.1 + o * ha, hb * 0.7 + o * hb]);
+  }
+  const bha = ha * 0.36, bhb = hb * 0.36;
+  const h = Math.max(10, 14 + e.id * 2);
+  const t = drawBox(g, -ha * 0.26, -hb * 0.24, bha, bhb, h, wall, { top: shade(wall, 1.05), material: e.material });
+  if (e.roof === 'gable') gableRoof(g, -ha * 0.26, t, bha * 1.1, bhb * 1.1, 7, shade(wall, 0.7), true);
+  else if (e.roof === 'dome' || e.roof === 'hip') pyramidRoof(g, -ha * 0.26, t, bha * 1.1, bhb * 1.1, 8, shade(accent, 1.05));
+  else if (e.roof === 'green') { roofGarden(g, -ha * 0.26, t, bha, bhb, e.id); roofParts(g, t, bha, bhb, e.id, false); }
+  else roofParts(g, t, bha, bhb, e.id, false);
+  signBoard(g, ha * 0.2, hb * 0.06, ha * 0.34, 5, accent);
+  void base;
+  void e;
+}
+
+/** Porto o aeroporto d'epoca: banchina o pista, hangar e gru. */
+function eraPort(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string, rise: number) {
+  fillDiamond(g, 0, 0, ha * 0.96, hb * 0.96, base === 'seaport' ? 'rgba(120, 132, 142, 0.95)' : 'rgba(88, 92, 98, 0.95)');
+  if (base === 'airport') {
+    g.strokeStyle = 'rgba(236, 240, 244, 0.9)'; g.lineWidth = Math.max(1.6, ha * 0.05);
+    g.setLineDash([6, 5]);
+    linef(g, [-ha * 0.86, 0], [ha * 0.86, 0]);
+    g.setLineDash([]);
+  }
+  const bha = ha * 0.34, bhb = hb * 0.34;
+  const h = Math.max(12, Math.min(rise - 10, 14 + e.floors * 2));
+  const t = drawBox(g, -ha * 0.34, -hb * 0.2, bha, bhb, h, wall, { top: shade(wall, 1.05), material: e.material });
+  if (e.roof === 'gable') gableRoof(g, -ha * 0.34, t, bha * 1.1, bhb * 1.1, 8, shade(wall, 0.7), true);
+  else if (e.roof === 'green') roofGarden(g, -ha * 0.34, t, bha, bhb, e.id);
+  else roofParts(g, t, bha, bhb, e.id, false);
+  // gru d'epoca sulla banchina
+  g.strokeStyle = css(accent); g.lineWidth = Math.max(1.6, 2);
+  const gx = ha * 0.36, gy = hb * 0.2, gh = Math.max(16, Math.min(rise - 14, 18 + e.id * 2));
+  linef(g, [gx, gy], [gx, gy - gh]);
+  linef(g, [gx, gy - gh], [gx + ha * 0.3, gy - gh + hb * 0.1]);
+  linef(g, [gx, gy - gh], [gx - ha * 0.2, gy - gh - hb * 0.06]);
+  // hangar o magazzino piccolo
+  drawBox(g, ha * 0.3, hb * 0.32, ha * 0.2, hb * 0.2, Math.max(8, 8 + e.id), mixc(wall, [190, 190, 186], 0.4), { top: shade(wall, 1.05), material: e.material });
+}
+
+/** Fermata d'epoca: pensilina e palo. */
+function eraStop(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle) {
+  const h = 10 + e.id;
+  drawBox(g, 0, 0, ha * 0.3, hb * 0.3, h, wall, { top: shade(accent, 1.1), material: e.material });
+  g.fillStyle = 'rgba(200, 226, 242, 0.8)';
+  g.fillRect(-ha * 0.26, -h + 2, Math.max(4, ha * 0.5), Math.max(6, h - 4));
+  g.strokeStyle = css(accent); g.lineWidth = 1.4;
+  linef(g, [ha * 0.46, hb * 0.1], [ha * 0.46, hb * 0.1 - 18]);
+  signBoard(g, ha * 0.46, hb * 0.1 - 20, 10, 5, accent);
+}
+
+/**
+ * Pittore d'epoca: sceglie il kit della famiglia (parco, impianto, energia,
+ * ruota, monumento, trasporti, porto, fermata, servizi) e disegna lo stile.
+ */
+function eraPaint(g: G, ha: number, hb: number, base: string, style: StyleIndex, rise: number) {
+  const e = eraOf(style);
+  const bt = BUILDINGS[base as keyof typeof BUILDINGS];
+  const wall = hex(bt?.color ?? '#b0a898');
+  const accent = hex(bt?.accent ?? '#5a6a7a');
+  fillDiamond(g, 0, 0, ha * 0.95, hb * 0.95, ERA_PAD[e.material] ?? '#a8a49a');
+  shadowDiamond(g, 12, 6, ha * 0.84, hb * 0.84);
+  const kit = ERA_KIT[base] ?? 'civic';
+  if (kit === 'park') eraPark(g, ha, hb, wall, accent, e, rise);
+  else if (kit === 'stack' || kit === 'burn') eraBurn(g, ha, hb, wall, accent, e, rise);
+  else if (kit === 'turbine' || kit === 'solar' || kit === 'dish' || kit === 'pylon' || kit === 'tank' || kit === 'basin' || kit === 'mound') {
+    if (base === 'landfill') eraEnergy(g, ha, hb, wall, accent, e, base, rise);
+    else eraEnergy(g, ha, hb, wall, accent, e, base, rise);
+  } else if (kit === 'landmark' || kit === 'wheel') eraLandmark(g, ha, hb, wall, accent, e, base, rise);
+  else if (kit === 'transport') eraTransport(g, ha, hb, wall, accent, e, base);
+  else if (kit === 'port') eraPort(g, ha, hb, wall, accent, e, base, rise);
+  else if (kit === 'busstop') eraStop(g, ha, hb, wall, accent, e);
+  else eraCivic(g, ha, hb, wall, accent, e, rise);
+}
+
 function buildingSpec(key: string, _n: number): { rise: number; paint: Painter } {
   void _n;
+  // stili d'epoca: il pittore generico della famiglia con lo stile (piano catalogo edifici)
+  const sk = splitStyleKey(key);
+  if (sk && sk.style > 0) {
+    const st = sk.style as StyleIndex;
+    const base = baseBuildingSpec(sk.base);
+    const e = eraOf(st);
+    const rise = Math.max(20, Math.min(170, Math.round(base.rise * e.heightMul)));
+    return { rise, paint: (g, ha, hb) => eraPaint(g, ha, hb, sk.base, st, rise) };
+  }
+  return baseBuildingSpec(key);
+}
+
+function baseBuildingSpec(key: string): { rise: number; paint: Painter } {
   switch (key) {
     case 'coal': return { rise: 80, paint: drawCoal };
     case 'gas': return { rise: 66, paint: drawGas };
