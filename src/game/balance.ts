@@ -578,7 +578,7 @@ export const BALANCE = {
     /** rifiuti: ingresso per abitante e posti di lavoro, uscita per impianto */
     garbage: {
       inPop: 0.016, inJobsC: 0.004, inJobsI: 0.009,
-      outLandfill: 16, outIncinerator: 320, outRecycling: 100, outWte: 400,
+      outLandfill: 16, outIncinerator: 500, outRecycling: 150, outWte: 600,
       /** capacità di ogni tile di discarica (unità di rifiuti) e decomposizione giornaliera */
       landfillPerTile: 1500, landfillDecay: 0.002, landfillBulldoze: 0.5,
       knobBase: 0.55, knobScale: 0.9, days: 60,

@@ -3713,6 +3713,44 @@ async function main() {
         [ic.inc ? ic.L.garbageCover[ic.inc.o] : -1, ic.reached, ic.garbage, ifa.reached, ifa.garbage]);
     }
 
+    // rifiuti: la raccolta passa anche dalla superstrada (i camion guidano su
+    // tutte le strade percorribili); senza collegamento tra i distretti no
+    {
+      const htown = (link: 'highway' | 'none') => {
+        const c = new City('hw1', 0, 0);
+        c.funds = 1000000;
+        for (let r = 20; r < 160; r++) for (let cc = 20; cc < 160; cc++) {
+          c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+          c.terrain.height[r * MAP_W + cc] = 0.2;
+        }
+        const ops: Op[] = [];
+        for (let cc = 20; cc <= 44; cc++) ops.push({ type: 'road', row: 60, col: cc });
+        for (let cc = 21; cc <= 43; cc++) ops.push({ type: 'zone', zone: 'r', density: 0, row: 61, col: cc });
+        ops.push({ type: 'coal', row: 50, col: 24 }, { type: 'water', row: 50, col: 30 });
+        if (link === 'highway') {
+          ops.push({ type: 'highway', row: 60, col: 45 }, { type: 'highway', row: 60, col: 46 }, { type: 'highway', row: 60, col: 47 });
+        }
+        for (let cc = 48; cc <= 70; cc++) ops.push({ type: 'road', row: 60, col: cc });
+        ops.push({ type: 'incinerator', row: 57, col: 52 });
+        c.apply(ops);
+        for (let d = 0; d < 60; d++) {
+          c.simulate([], []);
+          c.settleDay();
+          for (const dlg of [...c.dialogs]) c.resolveDialog(dlg, false);
+        }
+        const L = c.siteLayers();
+        return {
+          zones: c.zoneTiles.length, reached: c.zoneTiles.filter((i) => L.garbageCover[i] === 1).length,
+          garbage: c.stats.garbage, pop: c.stats.population, roads: L.garbageRoads.reduce((a, v) => a + v, 0),
+        };
+      };
+      const hw = htown('highway'), gno = htown('none');
+      check('rifiuti: la raccolta passa anche dalla superstrada (distretti collegati solo da lì)',
+        hw.zones === 23 && hw.reached === hw.zones && hw.garbage === 0 && hw.pop === 966 &&
+        gno.zones === 23 && gno.reached === 0 && gno.garbage === 13 && gno.pop === 966,
+        [hw.reached, hw.zones, hw.garbage, hw.roads, gno.reached, gno.garbage, gno.roads]);
+    }
+
     // aeroporto a zona: minimo 5×3, anno 1915, corrente e acqua per turismo e posti di lavoro
     const az = new City('regione-test', 24, 3);
     az.funds = 500000;

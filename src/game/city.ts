@@ -3258,9 +3258,11 @@ export class City {
       if (a.kind !== 'landfill') continue;
       for (const t of a.tiles) stampCover(garbageStruct, t, rules.roadAccessRadius);
     }
+    // i camion dei rifiuti guidano su tutte le strade percorribili (anche la
+    // superstrada), non solo su quelle che danno accesso alle zone
     const garbageSeeds: number[] = [];
-    for (let i = 0; i < TILE; i++) if (garbageStruct[i] === 1 && isAccessRoad(this.types[i])) garbageSeeds.push(i);
-    const garbageRoads = garbageSeeds.length ? this.flood(garbageSeeds, (i) => isAccessRoad(this.types[i])) : new Uint8Array(TILE);
+    for (let i = 0; i < TILE; i++) if (garbageStruct[i] === 1 && isDriveCode(this.types[i])) garbageSeeds.push(i);
+    const garbageRoads = garbageSeeds.length ? this.flood(garbageSeeds, (i) => isDriveCode(this.types[i])) : new Uint8Array(TILE);
     const garbageCover = new Uint8Array(TILE);
     for (let i = 0; i < TILE; i++) if (garbageRoads[i] === 1) stampCover(garbageCover, i, rules.roadAccessRadius);
     return {

@@ -15,11 +15,12 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   differenziata (knob 18) aumenta lo smaltimento.
 - **Raccolta sulla strada**: i camion delle strutture di smaltimento
   (discarica, discarica a zona, inceneritore, riciclaggio, termovalorizzatore)
-  viaggiano sulla rete stradale: una struttura **collegata alla strada**
-  raccoglie i rifiuti di tutto quello che è **attaccato a quelle strade**
-  (zone ed edifici entro 3 tile da una strada collegata alla struttura); una
-  struttura senza strada, o su strade non collegate alle zone, non raccoglie
-  nulla; i rifiuti non raggiunti restano in città.
+  viaggiano su tutte le strade percorribili (strada, via, viale e anche la
+  superstrada): una struttura **collegata alla strada** raccoglie i rifiuti di
+  tutto quello che è **attaccato a quelle strade** (zone ed edifici entro 3
+  tile da una strada collegata alla struttura); una struttura senza strada, o
+  su strade non collegate alle zone, non raccoglie nulla; i rifiuti non
+  raggiunti restano in città.
 - **Acqua**: scarichi industriali, inceneritori, discariche e
   termovalorizzatori sporcano l'acqua e riducono l'efficienza di pompe e
   dissalatori; il **trattamento acque** (1935) e i parchi la puliscono; la
@@ -33,8 +34,8 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
 | Voce | Valore |
 | --- | --- |
 | Rifiuti in ingresso | `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` |
-| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade dalla struttura, `roadAccessRadius` 3); la raccolta non supera i rifiuti raggiungibili |
-| Rifiuti smaltiti | `(inceneritori × 320 + riciclaggi × 100 + termovalorizzatori × 400) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio e dai rifiuti raggiungibili + decomposizione; contano solo le strutture collegate alla strada (almeno un tile dell'impronta con `garbageCover` 1) e si preleva prima nelle discariche, poi si brucia il resto (inceneritori, riciclaggio, termovalorizzatori) |
+| Rifiuti raggiungibili | `garbageReachIn`: `abitanti × 0,016 + posti C × 0,004 + posti I × 0,009 + contratti × 4` delle sole zone ed edifici entro 3 tile da una strada collegata a una struttura (`siteLayers().garbageCover`, `garbageRoads`: allagamento lungo le strade percorribili `isDriveCode`, superstrada compresa, dalla struttura, `roadAccessRadius` 3); la raccolta non supera i rifiuti raggiungibili |
+| Rifiuti smaltiti | `(inceneritori × 500 + riciclaggi × 150 + termovalorizzatori × 600) × (0,55 + knob Rifiuti/100 × 0,9)` + discariche: prelievo `16 × fattore` limitato dallo spazio e dai rifiuti raggiungibili + decomposizione; contano solo le strutture collegate alla strada (almeno un tile dell'impronta con `garbageCover` 1) e si preleva prima nelle discariche, poi si brucia il resto (inceneritori, riciclaggio, termovalorizzatori) |
 | Discarica | capacità `lato² × 1.500` (2×2 = 6.000 unità), prelievo 16/giorno (× fattore knob), decomposizione 0,2%/giorno, riempimento mostrato in `stats.garbageStored` (0..100%) |
 | Compravendita vicini | vendita 10 di smaltimento e +85 §/giorno; acquisto +12 di smaltimento e −95 §/giorno |
 | Accumulo | `(entrata − uscita) / 60` al giorno, tra 0 e 100; uscita = bruciati + prelevati + decomposti |
@@ -70,11 +71,15 @@ pp. 214-235; Ordinances pp. 359-362; Clean industry pp. 432-441.
   inceneritore con l'origine scoperta e il resto dell'impronta raggiunto tiene i
   rifiuti a 0% in una città di 20 zone; lo stesso inceneritore lontano da ogni
   strada lascia i rifiuti all'11%).
-- Un inceneritore collegato (320 × 0,55 = 176 al giorno) tiene a zero i rifiuti di
+- Un inceneritore collegato (500 × 0,55 = 275 al giorno) tiene a zero i rifiuti di
   una città di 5.596 abitanti e 10.844 posti (0% al giorno 30, 60, 120 e 180);
   senza impianti gli stessi rifiuti arrivano al 100% (72% al giorno 60, 15% al
   30). Una città di 1.176 abitanti e 1.666 posti senza impianti sale all'89% al
   giorno 180 e al 100% al 240; con un inceneritore resta a 0%.
+- Distretti collegati solo dalla superstrada: i camion dei rifiuti passano lo
+  stesso (sonda: inceneritore in un distretto, 23 zone nell'altro → 23/23 zone
+  raggiunte e rifiuti 0% in 60 giorni; senza il tratto di superstrada 0/23 e
+  13%).
 - Rifiuti a 0 o 100: sempre limitati tra 0 e 100.
 - Contratto di acquisto rifiuti: aumenta lo smaltimento (+12) e il costo (−40 §/giorno).
 - Ordinanza Rifiuti a 100: smaltimento ×1,45; a 0: ×0,55.
@@ -115,10 +120,12 @@ struttura raccoglie sulla strada tutto quello attaccato (senza strada o
 scollegata resta a secco)» (60 giorni: stessa strada delle zone 57/57 raggiunte,
 rifiuti 12% e discarica a 443 unità; discarica isolata 0 raggiunte, 20% e
 discarica vuota; discarica su strade scollegate 20% e discarica vuota; strade
-collegate 54/54 raggiunte, 11%), e «rifiuti: l'inceneritore collegato per un
+collegate 54/54 raggiunte, 11%), «rifiuti: l'inceneritore collegato per un
 angolo conta tutta l'impronta e tiene i rifiuti giù» (60 giorni: 20/20 zone
 raggiunte, rifiuti 0% con l'origine scoperta ma il resto dell'impronta no;
-inceneritore lontano dalle strade: 11%).
+inceneritore lontano dalle strade: 11%) e «rifiuti: la raccolta passa anche
+dalla superstrada (distretti collegati solo da lì)» (23/23 zone raggiunte e
+rifiuti 0% con il tratto di superstrada; senza tratto 0/23 e 13%).
 
 
 Il banco del gameplay in quarta tornata (`tests/engine.test.ts`): «gameplay: una
