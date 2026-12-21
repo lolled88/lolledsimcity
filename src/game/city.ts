@@ -3281,8 +3281,11 @@ export class City {
       return false;
     };
     for (const b of buildings) {
-      const pOk = b.bt.power > 0 || servedAt(b.o, b.bt.size, layers.powerRaw);
-      const wOk = b.bt.water > 0 || b.key === 'water' || servedAt(b.o, b.bt.size, layers.wetCover);
+      // va in abbandono solo chi consuma quel servizio (valore negativo):
+      // centrali, torri dell'acqua, parchi e servizi senza consumo (valore ≥ 0)
+      // non dipendono dall'altra rete e restano in piedi
+      const pOk = b.bt.power >= 0 || servedAt(b.o, b.bt.size, layers.powerRaw);
+      const wOk = b.bt.water >= 0 || servedAt(b.o, b.bt.size, layers.wetCover);
       if (pOk && wOk) {
         this.unserved.delete(b.o);
         this.abandoned.delete(b.o);

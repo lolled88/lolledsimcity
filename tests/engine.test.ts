@@ -17,6 +17,7 @@ import {
 } from '../src/game/assetOverride';
 import type { BuildingKey, ZoneType } from '../src/game/types';
 import { SPRITE_CACHE_BUDGET, ZONE_VARIANTS, variantRich, variantStyle, variantTheme, zoneVariant } from '../src/components/sprites';
+import { zoneFarm, zoneLook, zoneRichChance } from '../src/components/zoneLook';
 import { pixelCache } from '../src/components/spriteStore';
 import { groundSpriteKey, groundSpritesFor, treeSpriteVariant } from '../src/components/terrainSprites';
 import {
@@ -4886,6 +4887,37 @@ async function main() {
         ab.types[abB.o] === 0 && !ab.abandoned.has(abB.o),
         [recovered, ab.buildings.has(abB.o), ab.rebuildQueue.slice(-2), ab2]);
     }
+    // abbandono: senza l'altra rete restano centrali, torri dell'acqua e parchi
+    // (va in abbandono solo chi consuma il servizio, valore negativo)
+    {
+      const nb = new City('ord5', 0, 0);
+      nb.funds = 1000000;
+      for (let r = 20; r < 200; r++) for (let c2 = 20; c2 < 200; c2++) {
+        nb.terrain.tiles[r * MAP_W + c2] = T.GRASS;
+        nb.terrain.height[r * MAP_W + c2] = 0.2;
+      }
+      const nres = nb.apply([
+        { type: 'coal', row: 40, col: 40 },
+        { type: 'water', row: 100, col: 140 },
+        { type: 'park', row: 150, col: 180 },
+      ]);
+      for (let d = 0; d < 140; d++) nb.simulate([], []);
+      const nat = nb.abandoned.size + nb.unserved.size;
+      // chi consuma (l'ospedale, energia −45 e acqua −35) senza servizi va ancora in abbandono
+      const hb = new City('regione-test', 27, 5);
+      hb.funds = 1000000;
+      const HB2 = findBuildable(hb, 12, 12);
+      const hres = hb.apply([{ type: 'hospital', row: HB2.r, col: HB2.c }]);
+      const hbB = hb.findBuildings('hospital')[0];
+      if (hbB) hb.unserved.set(hbB.o, BALANCE.rules.abandon.days - 1);
+      hb.simulate([], []);
+      const hab = hbB ? hb.abandoned.get(hbB.o) : undefined;
+      check('abbandono: senza l\'altra rete restano centrali, torri dell\'acqua e parchi (solo chi consuma va in abbandono)',
+        nres.changed && nb.countBuildings('coal') === 1 && nb.countBuildings('water') === 1 && nb.countBuildings('park') === 1 &&
+        nb.buildings.size === 3 && nat === 0 &&
+        hres.changed && !!hbB && !!hab && hab.reason === 'No power' && hb.abandoned.has(hbB.o),
+        [nres, [...nb.buildings.values()].map((b) => b.key), nat, hab]);
+    }
     // stato: storico e abbandono restano nel salvataggio
     const sv6 = new City('regione-test', 26, 3);
     sv6.funds = 100000;
@@ -6464,6 +6496,35 @@ async function main() {
       variantStyle(15) === 7 && variantRich(15) === true && variantTheme(15) === 0 &&
       variantTheme(160) === 0 && variantRich(0) === false,
       [ZONE_VARIANTS, zoneVariant(3, true, 4), zoneVariant(2, false, 9)]);
+    // il progetto degli edifici di zona resta fisso: seme del tile e livello, non il valore del giorno
+    {
+      let stable = true, mapped = true, flipUp = 0;
+      for (let r = 0; r < 12; r++) for (let c = 0; c < 12; c++) {
+        for (const z of ['r', 'c', 'i'] as const) {
+          for (const lvl of [1, 2, 3, 4]) {
+            const a = zoneLook(z, lvl, r, c);
+            const b = zoneLook(z, lvl, r, c);
+            if (a.variant !== b.variant || a.farm !== b.farm) stable = false;
+            if (a.style !== variantStyle(a.variant) || a.rich !== variantRich(a.variant) || a.theme !== variantTheme(a.variant)) mapped = false;
+            if (a.variant < 0 || a.variant >= ZONE_VARIANTS) mapped = false;
+            if (a.farm !== zoneFarm(z, lvl, r, c)) mapped = false;
+          }
+        }
+        if (zoneLook('r', 4, r, c).rich && !zoneLook('r', 1, r, c).rich) flipUp++;
+      }
+      let richLow = 0, richHigh = 0, farmOk = true;
+      for (let k = 0; k < 600; k++) {
+        if (zoneLook('r', 1, k, k).rich) richLow++;
+        if (zoneLook('r', 4, k, k).rich) richHigh++;
+        if (zoneFarm('r', 1, k, k) || zoneFarm('i', 3, k, k)) farmOk = false;
+      }
+      check('rendering: il progetto della zona resta fisso (seme e livello, non il valore del giorno)',
+        stable && mapped && farmOk && flipUp > 0 &&
+        Math.abs(zoneRichChance(1) - 0.35) < 1e-9 && Math.abs(zoneRichChance(4) - 0.8) < 1e-9 &&
+        zoneRichChance(1) < zoneRichChance(2) && zoneRichChance(2) < zoneRichChance(3) && zoneRichChance(3) < zoneRichChance(4) &&
+        richHigh > richLow && zoneLook('i', 1, 3, 3).farm === zoneFarm('i', 1, 3, 3),
+        [stable, mapped, farmOk, flipUp, richLow, richHigh, zoneRichChance(1), zoneRichChance(4)]);
+    }
     check('prestazioni: tetto di memoria delle cache degli sprite (pixel)',
       SPRITE_CACHE_BUDGET.zone > 4 * 1024 * 1024 && SPRITE_CACHE_BUDGET.zone <= 32 * 1024 * 1024 &&
       SPRITE_CACHE_BUDGET.lot > SPRITE_CACHE_BUDGET.zone && SPRITE_CACHE_BUDGET.lot <= 40 * 1024 * 1024 &&

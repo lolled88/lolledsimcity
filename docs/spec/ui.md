@@ -211,12 +211,17 @@ pp. 63-65; View Data pp. 65-67.
   WP-06: criminalità (rosso), densità (blu), corrente (azzurro), infiammabilità
   (arancio), inquinamento dell'acqua (blu), zone (verde R, azzurro C, giallo
   I, grigio aeroporto, turchese porto, marrone discarica).
-- **Stato edifici** (WP-06): `City.historical` e `City.abandoned`; un edificio
-  senza corrente o acqua per 45 giorni va in abbandono (`No power`/`No water`),
-  non dà più posti di lavoro, si riprende se torna servito e crolla dopo 90
-  giorni di abbandono (anche se storico): il crollo lo toglie dalla mappa e
-  non lo rimette in coda di ricostruzione (quella è per incendi e disastri),
-  così non rinasce all'infinito senza servizi.
+- **Stato edifici** (WP-06): `City.historical` e `City.abandoned`; va in
+  abbandono solo l'edificio che consuma il servizio che gli manca (valore
+  negativo: ospedale, scuola, polizia, vigili, pompe, dissalatori, trattamento
+  acque…): senza corrente o acqua per 45 giorni (`No power`/`No water`) non dà
+  più posti di lavoro, si riprende se torna servito e crolla dopo 90 giorni di
+  abbandono (anche se storico): il crollo lo toglie dalla mappa e non lo rimette
+  in coda di ricostruzione (quella è per incendi e disastri), così non rinasce
+  all'infinito senza servizi. Centrali, torri dell'acqua, parchi e servizi senza
+  consumo (valore ≥ 0) non dipendono dall'altra rete e restano in piedi (prima
+  andavano in abbandono e crollavano dopo 135 giorni: la città perdeva corrente
+  e acqua e si spegneva).
 - **Auto budget** (WP-00): a fine anno, con l'opzione attiva, il pannello
   Budget si apre da solo se i fondi sono negativi, con un avviso.
 - **Anno di invenzione** nel pannello dello strumento: riga
@@ -474,6 +479,8 @@ corrente, acqua, strada, crescita) e strada (usura)», «query: edificio con uso
 età e storico (la ruspa non lo demolisce)», «abbandono: dopo 45 giorni senza
 servizi l'edificio è abbandonato con il motivo (anche se storico)», «abbandono:
 l'edificio storico si riprende se torna servito e crolla dopo 90 giorni»,
+«abbandono: senza l'altra rete restano centrali, torri dell'acqua e parchi (solo
+chi consuma va in abbandono)»,
 «salvataggio: edificio storico e motivo di abbandono restano dopo il reload»,
 «ticker: quattro categorie con priorità». In `scenecheck.js`: «mappe dati:
 criminalità, densità, corrente, infiammabilità, acqua e zone disegnate»,

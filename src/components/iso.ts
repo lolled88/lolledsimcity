@@ -14,7 +14,8 @@ import { lotCandidates } from '@/game/lots';
 import type { OverlayKind } from '@/game/minimap';
 import { blockOrigin, pickTile, rotateTile, unrotateTile, viewRows, viewCols } from '@/game/view';
 import type { BuildingKey, GridSnapshot, ZoneType } from '@/game/types';
-import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, ZONE_STYLES, ZONE_THEMES, zoneVariant, type Sprite } from './sprites';
+import { getBuildingSprite, getCustomBuildingSprite, getDesignSprite, getFarmSprite, getLotSprite, getZoneSprite, buildingRise, HA, HB, type Sprite } from './sprites';
+import { zoneFarm, zoneLook } from './zoneLook';
 import { DETAILS, EFFECTS, FEEDBACK, ISO, LANDSCAPE, MIX, NIGHT, PALETTE, RENDER_QUALITY, SHADOW } from '@/game/renderSpec';
 import {
   drawBush, drawGiantTree, drawSpeciesTree, getGroundSprite, getTreeSprite, groundSpritesFor, treeSpriteVariant,
@@ -2115,7 +2116,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
             ctx.fill();
           }
         } else if (showZoned && !claimed.has(i)) {
-          const farm = zone === 'i' && lvl <= 2 && hash2i(c, r, 77) < 0.6 && city.stats.landValue < 45 && city.stats.pollution < 35;
+          // il progetto resta fisso: dipende dal seme del tile e dal livello,
+          // non dal valore o dall'inquinamento che cambiano di giorno in giorno
+          const farm = zoneFarm(zone, lvl, r, c);
           if (farm) {
             claimed.add(i);
             structs.push({ r, c, R, C, ar: r, ac: c, depth: s, kind: 'zone', zone, lvl, farm });
@@ -2181,14 +2184,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, input: DrawInput) {
       drawSpecialZoneTile(ctx, sx, sy, ha, hb, zoom, st.skind, st.r, st.c);
     } else if (st.kind === 'zone' && st.zone) {
       // 160 edifici diversi per zona e livello: 8 stili x 2 fasce di pregio x 10 temi;
-      // il valore del quartiere decide se cresce la versione modesta o quella ricca
-      const value = city.valueAt(st.r, st.c);
-      const style = Math.floor(hash2i(st.c, st.r, 31) * ZONE_STYLES);
-      const richP = value <= 0.34 ? 0 : value >= 0.62 ? 1 : (value - 0.34) / 0.28;
-      const rich = hash2i(st.c, st.r, 33) < richP;
-      const theme = Math.floor(hash2i(st.c, st.r, 35) * ZONE_THEMES);
-      const variant = zoneVariant(style, rich, theme);
+      // stile, fascia e tema vengono dai semi del tile (la fascia sale col livello)
+      // e restano fissi: il progetto cambia solo quando la zona cresce
       const lvl = st.lvl ?? 1;
+      const variant = zoneLook(st.zone, lvl, st.r, st.c).variant;
       // fasi di costruzione: dopo ogni crescita si vede il cantiere per qualche giorno
       const stamp = city.zoneStamps.get(st.r * MAP_W + st.c);
       const span = st.lotW && st.lotH ? st.lotW + st.lotH : 2;

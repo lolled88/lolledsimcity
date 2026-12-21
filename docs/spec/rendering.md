@@ -292,10 +292,18 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   tinta del tema (mattone, ardesia, salvia, ocra, malva, pietra scura, bianco
   moderno, legno, blu notte; `THEME_TINTS`/`THEME_ALPHA`) attraverso `css`, mentre
   i semi delle finestre e dei dettagli cambiano con il tema (variante passata ai
-  pittori, `rich = variantRich(v)`); `iso.ts` sceglie stile, fascia e tema dai
-  semi del tile (`hash2i` 31/33/35); l'ombra a terra ha due strati (bordo morbido
-  e nucleo). Test: «rendering: varianti degli edifici (8 stili x 2 pregi x 10 temi
-  = 160)» in `tests/engine.test.ts` e verifiche «sprite: 160 varianti di zona …» e
+  pittori, `rich = variantRich(v)`); in `src/components/zoneLook.ts` (`zoneLook`,
+  `zoneRichChance`, `zoneFarm`) stile, fascia e tema vengono dai semi del tile
+  (`hash2i` 31/33/35) e dal livello della zona: la fascia di pregio sale col
+  livello (0,35 al 1, 0,5 al 2, 0,65 al 3, 0,8 al 4) e i campi (`farm`) sono solo
+  per l'industria a bassa o media densità (seme 77 sotto 0,45); il progetto non
+  dipende dal valore del quartiere né dall'inquinamento del giorno e resta fisso
+  finché la zona non cresce (prima la fascia cambiava con il valore e i campi con
+  valore e inquinamento: i palazzi cambiavano aspetto da soli); l'ombra a terra
+  ha due strati (bordo morbido e nucleo). Test: «rendering: varianti degli
+  edifici (8 stili x 2 pregi x 10 temi = 160)» e «rendering: il progetto della
+  zona resta fisso (seme e livello, non il valore del giorno)» in
+  `tests/engine.test.ts` e verifiche «sprite: 160 varianti di zona …» e
   «sprite: lotti 2×2 con 10 temi di colore distinti» in `scenecheck.js`;
   verifica visiva dei 10 temi e di un quartiere in città.
 - **Archetipi di edifici (dettagli propri per stile)**: nuovi helper in
@@ -439,7 +447,10 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
 
 ## Test
 `tests/engine.test.ts`: «rendering: griglia 2:1, tile 64×32, metà tile 32×16 e
-zoom 0,5–2,2», «rendering: luce da sinistra (1,10), ombra a destra (0,78), tetto
+zoom 0,5–2,2», «rendering: il progetto della zona resta fisso (seme e livello,
+non il valore del giorno)» (in `src/components/zoneLook.ts`: variante e campo
+stabili, fascia di pregio 0,35 al livello 1 e 0,8 al 4), «rendering: luce da
+sinistra (1,10), ombra a destra (0,78), tetto
 più chiaro (1,24)», «rendering: ombra portata trasparente in basso a destra e
 cornici delle finestre», «rendering: soglie LOD in ordine e preferenze di base
 allineate», «rendering: palette ancora (asfalto neutro, prato e bosco verdi, acqua
