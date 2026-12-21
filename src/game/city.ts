@@ -496,7 +496,8 @@ export class City {
   year = 3000;
   month = 0;
   generated = 0;
-  rci: [number, number, number] = [10, 0, 0];
+  /** domanda RCI: valori tra −0,4 e 1, come le barre (`stats.rci` li segue ogni giorno) */
+  rci: [number, number, number] = [0.1, 0, 0];
   stats: CityStats;
   dialogs: DialogKind[] = [];
   /** regalo della Fondazione (City Arch): idle, accettato o rifiutato */
@@ -1584,7 +1585,7 @@ export class City {
 
   private blankStats(): CityStats {
     return {
-      population: 0, rci: [10, 0, 0], funds: this.funds, date: { year: this.year, month: this.month },
+      population: 0, rci: [0.1, 0, 0], funds: this.funds, date: { year: this.year, month: this.month },
       power: { supplied: 0, demand: 0, cap: POWER_CAPACITY }, water: { supplied: 0, demand: 0, cap: WATER_CAPACITY_KCU },
       employed: 0, jobs: 0, traffic: 0, pollution: 0, landValue: 0, approval: 60,
       powered: 0, watered: 0, buildings: 0, income: 0, expenses: 0, history: [], grid: null, season: 'Primavera', crime: 0, education: 0, garbage: 0, aura: 0, clean: 0,
@@ -3494,6 +3495,8 @@ export class City {
       demandC,
       demandI,
     ];
+    // la domanda mostrata nei dati della città segue quella del giorno
+    s.rci = [this.rci[0], this.rci[1], this.rci[2]];
     const labor = pop * rciT.laborShare;
     s.population = pop;
     s.jobs = jobs;

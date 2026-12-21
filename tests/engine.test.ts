@@ -59,6 +59,7 @@ import {
   skipTutorial, tutorialStep,
 } from '../src/game/tutorial';
 import { DIALOG_TEXT } from '../src/game/dialogText';
+import { advisorBriefing, advisorText, advisorTopics, rciPercent } from '../src/game/advisor';
 import { CONTROLS } from '../src/game/helpControls';
 import { toolDetails } from '../src/components/toolInfo';
 import {
@@ -4196,6 +4197,82 @@ async function main() {
         tick1.text === 'Water supply is short: build pumps and towers' &&
         tick4.kind === 'info' && tick4.text !== tick1.text,
         [t1, tick1, tick4]);
+    }
+
+    // punto 9 gameplay (quarta tornata): RCI nei dati della città e testi dell'advisor
+    {
+      const fresh = new City('regione-test', 0, 0);
+      check('RCI: il valore iniziale è 0,1 / 0 / 0 (scala −0,4..1)',
+        fresh.rci[0] === 0.1 && fresh.rci[1] === 0 && fresh.rci[2] === 0 &&
+        fresh.stats.rci[0] === 0.1 && fresh.stats.rci[1] === 0 && fresh.stats.rci[2] === 0 &&
+        fresh.rci.every((v) => v >= -0.4 && v <= 1) && fresh.stats.rci.every((v) => v >= -0.4 && v <= 1) &&
+        BALANCE.thresholds.rci.min.r === -0.4 && BALANCE.thresholds.rci.max === 1,
+        [fresh.rci, fresh.stats.rci]);
+      const c = new City('rci9', 0, 0);
+      for (let r = 20; r < 140; r++) for (let cc = 20; cc < 140; cc++) {
+        c.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+        c.terrain.height[r * MAP_W + cc] = 0.2;
+      }
+      c.funds = 1000000;
+      const R0 = 40, C0 = 40;
+      const ops: Op[] = [];
+      for (let k = 0; k < 4; k++) {
+        for (let cc = C0; cc <= C0 + 24; cc++) ops.push({ type: 'road', row: R0 + k * 8, col: cc });
+        for (let rr = R0; rr <= R0 + 24; rr++) ops.push({ type: 'road', row: rr, col: C0 + k * 8 });
+      }
+      c.apply(ops);
+      const zb = (z: ZoneType, br: number, bc: number) => {
+        const o: Op[] = [];
+        for (let r = R0 + br * 8 + 1; r < R0 + br * 8 + 8; r++) for (let cc = C0 + bc * 8 + 1; cc < C0 + bc * 8 + 8; cc++) {
+          o.push({ type: 'zone', zone: z, density: 0, row: r, col: cc });
+        }
+        return o;
+      };
+      c.apply([...zb('r', 0, 0), ...zb('c', 0, 1), ...zb('i', 1, 0)]);
+      c.apply([{ type: 'build', key: 'coal', row: R0 - 6, col: C0 }, { type: 'build', key: 'water', row: R0 - 6, col: C0 + 12 }]);
+      let sameAll = true;
+      let day1: number[] = [];
+      for (let d = 0; d < 5; d++) {
+        c.simulate([], []); c.settleDay();
+        if (!c.stats.rci.every((v, i) => v === c.rci[i])) sameAll = false;
+        if (d === 0) day1 = c.rci.slice();
+      }
+      const st = JSON.parse(JSON.stringify(stateOf(c)));
+      const back = new City('rci9', 0, 0);
+      applyState(back, st);
+      const loadedSame = back.stats.rci.every((v, i) => v === back.rci[i]);
+      back.simulate([], []);
+      const nextSame = back.stats.rci.every((v, i) => v === back.rci[i]);
+      check('RCI: stats.rci segue city.rci ogni giorno e dopo il salvataggio',
+        sameAll && day1.length === 3 && rciPercent(day1 as [number, number, number]) === '12 / 9 / 9' &&
+        loadedSame && nextSame && back.rci[0] > 0 && back.rci[1] > 0 && back.rci[0] <= 1 && back.rci[1] <= 1 &&
+        back.stats.rci[0] === back.rci[0] && back.stats.rci[1] === back.rci[1] && back.stats.rci[2] === back.rci[2],
+        [day1, sameAll, loadedSame, nextSame, back.rci, back.stats.rci]);
+      // advisor: domanda RCI in percentuale e soglia 0,6 della domanda residenziale forte
+      const adv = new City('regione-test', 0, 0);
+      adv.stats.landValue = 60;
+      adv.rci = [0.59, 0, 0];
+      adv.stats.rci = [0.59, 0, 0];
+      const low = advisorText('Planning', adv.stats, adv);
+      const lowTopics = advisorTopics('Planning', adv.stats, adv);
+      const lowBrief = advisorBriefing('Planning', adv.stats, adv);
+      adv.rci = [0.6, 0, 0];
+      const edge = advisorText('Planning', adv.stats, adv);
+      adv.rci = [1, 0, 0];
+      adv.stats.rci = [1, 0, 0];
+      const high = advisorText('Planning', adv.stats, adv);
+      const highTopics = advisorTopics('Planning', adv.stats, adv);
+      const highBrief = advisorBriefing('Planning', adv.stats, adv);
+      const des = adv.stats.desirability;
+      check('advisor: i testi dicono la domanda RCI in percentuale e la soglia 0,6',
+        low === 'Land value at 60%: good planning.' && edge === 'Land value at 60%: good planning.' &&
+        high === 'Strong residential demand: zone new areas.' &&
+        lowTopics[0] === 'Land value 60% · RCI demand 59 / 0 / 0' &&
+        highTopics[0] === 'Land value 60% · RCI demand 100 / 0 / 0' &&
+        lowBrief[1] === `Land value 60% · desirability ${des}% · RCI 59 / 0 / 0.` &&
+        highBrief[1] === `Land value 60% · desirability ${des}% · RCI 100 / 0 / 0.` &&
+        rciPercent([0.12, 0.09, 0.09]) === '12 / 9 / 9' && rciPercent([-0.4, 0.5, 1]) === '-40 / 50 / 100',
+        [low, edge, high, lowTopics, highTopics, lowBrief, highBrief]);
     }
 
     // settore industriale: la densità alta arriva al livello 3 (impianto, capacità 210)

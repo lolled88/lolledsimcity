@@ -97,6 +97,9 @@ Neighbors pp. 62, 65; Utilities Dept pp. 114-120 (accise e manutenzione).
   ordinanze spente il tesoro scende di ~73 §/giorno (uscite 132 contro entrate
   59) finché non si costruisce; con le ordinanze al 50–60% scende di ~209
   §/giorno (uscite 274 contro 65).
+- Salvataggio: `stateOf` conserva `rci` e `stats.rci` e `applyState` li rimette
+  uguali dopo il caricamento (sonda: 0,18 / 0,14 / 0,09 dopo il reload, il
+  giorno dopo 0,224 / 0,149 / 0,090; vedi `planning.md`).
 - Contratto in scadenza: `daysLeft` scende ogni giorno, a 0 il contratto esce,
   arriva il dialogo `deal_expired` se non ci sono altri dialoghi aperti.
 - Rinegoziazione: proposta se ci sono accordi attivi, dopo 730 giorni
@@ -179,6 +182,8 @@ abbassa le tasse»; «ordinanza 31: codice della crescita alza la crescita»;
 21 nel Budget combacia con le uscite» (25 §/giorno = costo di catalogo, non
 1.200 §/anno); «ordinanza 21: il budget dell'università alza la copertura
 dell'università» (metà delle zone coperte: educazione 40 → 48, EQ adulti 21 → 28).
+«RCI: `stats.rci` segue `city.rci` ogni giorno e dopo il salvataggio» (il
+salvataggio conserva `rci` e `stats.rci`, uguali anche dopo il reload).
 In WP-09: «vicini: energia con linea elettrica, acqua con tubo, rifiuti con
 strada; senza collegamento niente contratto», «vicini: porto o aeroporto
 attivo, la strada al confine collega tutte le risorse», «termini degli accordi:

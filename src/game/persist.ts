@@ -124,7 +124,7 @@ export function freshCityState(rawOptions?: Partial<CityOptions>): CityState {
     generated: 0,
     knobs: DEFAULT_KNOBS.slice(),
     knobAnchors: [],
-    rci: [10, 0, 0],
+    rci: [0.1, 0, 0],
     lastFlow: emptyFlows(),
     dialogs: [],
     stats: null,

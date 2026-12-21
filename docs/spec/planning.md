@@ -70,7 +70,10 @@ Development pp. 174-195; Land Value pp. 197-213.
 | Valore del terreno | base 0,28 + parchi (max 0,22, 0,025 l'uno; ponderati: parco piccolo 0,5, grande 1,6, fontana/stagno 0,4, parco giochi 0,6, zoo 1,3, parco sportivo 1,1, marina 0,6; ordinanza 17: bonus × (1 + 0,50 × knob 17 / 100)) + reti (0,16) − inquinamento 0,45 − traffico 0,12 + turismo 0,1 + (1 − tasse) 0,05 + centro del lotto (fino a 0,16 entro 160 tile) + cultura − rifiuti 0,4 − business 0,03 + aura 0,12 + clean 0,07 + ordinanza 14 (Land Elasticity: + 0,08 × knob 14 / 100) − NIMBY (carcere 0,02, discarica 0,025, aeroporto 0,02, porto 0,015, termovalorizzatore 0,02, inceneritore 0,015); aura, clean e cultura usano le coperture di parchi (knob 8) e istruzione (knob 7) moltiplicate per `k(knob)` |
 
 La domanda mostrata in barra (`City.rci[0]`) usa `max(60, lavoro × 0,8)` al
-posto di `max(80, lavoro × 0,6)`.
+posto di `max(80, lavoro × 0,6)`. `stats.rci` copia `City.rci` a ogni giorno
+(anche nel salvataggio) e i testi dell'advisor la mostrano in percentuale
+(`rciPercent` in `src/game/advisor.ts`: 0,12 → 12); la domanda residenziale
+forte parte da 0,6.
 
 ## Casi limite
 - Fondi insufficienti: zona o zona speciale rifiutata con «Insufficient
@@ -88,6 +91,9 @@ posto di `max(80, lavoro × 0,6)`.
   l'elenco resta sempre pari ai tile di tipo 0 senza acqua, fiume o roccia
   (anche dopo ricarica e `rebuild`).
 - Domanda negativa: nessuna crescita, la domanda scende fino al minimo.
+- RCI: il valore iniziale è 0,1 / 0 / 0 (scala −0,4..1) e `stats.rci` segue
+  `City.rci` a ogni giorno (giorno 1: 0,12 / 0,09 / 0,09), anche dopo
+  salvataggio e caricamento.
 - Zona di densità alta: il livello arriva a 4 (R/C, torri) o 3 (I, impianto)
   solo con densità 2; bassa e media si fermano un livello prima (R/C 2 e 3;
   I 2 e 2) e la guardia di crescita non supera mai `zoneLevelCap`.
@@ -141,4 +147,6 @@ In quarta tornata: «acqua: la domanda oltre la capacità riduce popolazione e
 copertura annaffiata» (popolazione 3.241 e `watered` 54% con una torre, 6.048 e
 100% con quattro), «acqua: con capacità sufficiente la popolazione non cambia»
 (quattro e cinque torri: 6.048 e 9.171 posti) e «acqua: il ticker segnala la
-fornitura corta».
+fornitura corta»; «RCI: il valore iniziale è 0,1 / 0 / 0 (scala −0,4..1)»,
+«RCI: `stats.rci` segue `city.rci` ogni giorno e dopo il salvataggio» e
+«advisor: i testi dicono la domanda RCI in percentuale e la soglia 0,6».

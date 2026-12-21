@@ -523,29 +523,37 @@ chiude con test motore, scheda aggiornata, commit, push ed e2e live.
 - **Schede**: `utilities.md` (acqua, capacità, casi limite, test),
   `planning.md` (crescita e servizi), `sc3000-analysis.md` (revisione 72).
 
-### 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
+### 9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ✅
 
 - **Errore**: `stats.rci` resta [10, 0, 0] (problema 9), i testi
   dell'advisor mostrano decimali grezzi e la soglia `city.rci[0] > 60` non
   è mai vera.
-- **Correzione**: in `simulate` (`src/game/city.ts`, dopo la riga 3312)
-  `s.rci = [this.rci[0], this.rci[1], this.rci[2]]`; il valore iniziale di
-  `rci` diventa `[0,1, 0, 0]` in `City` (riga 494) e in `blankStats` (riga
-  1580), come i valori −0,4..1 della domanda; in `CityGame.tsx` i testi
-  dell'advisor (`advisorTopics` riga 311 e `advisorBriefing` riga 341)
-  mostrano `city.rci.map((v) => Math.round(v * 100)).join(' / ')` e la
-  soglia della domanda residenziale forte (riga 369) è `city.rci[0] > 0,6`
+- **Correzione**: in `simulate` (`src/game/city.ts`) `s.rci = [this.rci[0],
+  this.rci[1], this.rci[2]]` dopo il calcolo della domanda; il valore
+  iniziale di `rci` diventa `[0,1, 0, 0]` in `City`, in `blankStats` e in
+  `freshCityState` (`persist.ts`), come i valori −0,4..1 della domanda; i
+  testi dell'advisor passano in `src/game/advisor.ts` (dati puri, come
+  `dialogText.ts`): `advisorTopics` e `advisorBriefing` mostrano
+  `rciPercent(city.rci)` = `city.rci.map((v) => Math.round(v * 100)).join(' / ')`
+  e la soglia della domanda residenziale forte è `city.rci[0] > 0,6`
   («Strong residential demand: zone new areas.»).
-- **Verifica**: sonda — dopo 5 giorni `stats.rci` combacia con `city.rci`
-  (0,12 / 0,09 / 0,09) e resta aggiornato a ogni giorno; dopo il
-  salvataggio e il caricamento combacia ancora; con la domanda R a 1,0 il
-  testo dell'advisor dice «Strong residential demand».
-- **Test**: nuovi casi motore «RCI: `stats.rci` segue `city.rci` ogni
-  giorno e dopo il salvataggio» e «RCI: il valore iniziale è 0,1 / 0 / 0
-  (scala −0,4..1)»; `uicheck.js` o un test motore sulle stringhe
-  dell'advisor controlla i numeri in percentuale e la soglia 0,6.
+- **Verifica**: sonde — città nuova: `rci` e `stats.rci` a 0,1 / 0 / 0;
+  città `rci9` (3 isolati R/C/I, carbone e torre dell'acqua): giorno 1
+  0,12 / 0,09 / 0,09, giorno 2 0,39 / 0,09 / 0,09, giorno 3 0,13 / 0,10 /
+  0,09, giorno 4 0,43 / 0,11 / 0,09, giorno 5 0,12 / 0,12 / 0,09, con
+  `stats.rci` uguale a `city.rci` a ogni giorno; dopo il salvataggio e il
+  caricamento 0,18 / 0,14 / 0,09 e il giorno dopo 0,224 / 0,149 / 0,090;
+  con la domanda R a 1,0 l'advisor Planning dice «Strong residential
+  demand: zone new areas.», a 0,6 e 0,59 «Land value at 60%: good
+  planning.»; i testi mostrano la domanda in percentuale («RCI demand
+  18 / 14 / 9»).
+- **Test**: 541 test motore — nuovi «RCI: il valore iniziale è 0,1 / 0 / 0
+  (scala −0,4..1)», «RCI: `stats.rci` segue `city.rci` ogni giorno e dopo
+  il salvataggio» e «advisor: i testi dicono la domanda RCI in percentuale
+  e la soglia 0,6» (`src/game/advisor.ts`).
 - **Schede**: `ui.md` (City data, advisor, RCI), `planning.md` (domanda
-  RCI), `finance.md` (RCI nel salvataggio).
+  RCI), `finance.md` (RCI nel salvataggio), `sc3000-analysis.md`
+  (revisione 73).
 
 ### 10. Piccole incoerenze — ⬜
 
@@ -618,7 +626,7 @@ salvataggio).
 6. Welfare & Pensions e University Budget al posto giusto — ✅
 7. Blackout con conseguenze su crescita e approvazione — ✅
 8. Capacità dell'acqua: la domanda oltre la capacità riduce l'erogazione — ✅
-9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ⬜
+9. RCI: `stats.rci` aggiornato e testi dell'advisor in percentuale — ✅
 10. Piccole incoerenze — ⬜
 11. Banco di verifica del gameplay completo — ⬜
 

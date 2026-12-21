@@ -249,7 +249,9 @@ pp. 63-65; View Data pp. 65-67.
   capacità; righe HEA **Life expectancy**, **EQ young · adult · old**,
   **Workforce** e **Desirability**; in WP-07 le righe **Fires** (tile in
   fiamme) e **Criminals in jail** con l'avviso di sciopero; il ticker dà
-  priorità a blackout e inquinamento dell'acqua.
+  priorità a blackout e inquinamento dell'acqua. Le barre RCI (pannello
+  City data e minimappa) mostrano la domanda in percentuale (`Math.round(v × 100)`,
+  valori fra −40 e 100: 0,1 = 10, non 0,1).
 - **Zones** (WP-05): griglia R/C/I × Low/Medium/High, sezione **Special zones**
   con **Landfill**, **Airport** e **Seaport** (si disegnano trascinando; la
   striscia in basso dice misura, costo o motivo del divieto), pulsanti
@@ -260,6 +262,10 @@ pp. 63-65; View Data pp. 65-67.
 - Testi delle notizie e dei dialoghi in inglese; nessun nome o testo originale.
   I dialoghi stanno in `src/game/dialogText.ts` (dati puri); casinò e prigione
   dicono anche «approval drops by 2», come l'Impact Analysis (approvazione −2).
+  I testi degli advisor stanno in `src/game/advisor.ts` (dati puri): News
+  Topics e Briefings del Meet mostrano la domanda RCI in percentuale
+  (`rciPercent`: `59 / 0 / 0`, `100 / 0 / 0`) e la voce «Strong residential
+  demand: zone new areas.» parte da `city.rci[0] > 0,6`.
 - Impaginazione: la mappa (canvas, palette, pannello dati, minimappa, ticker,
   riquadri di aiuto e finestre) sta in un'area che finisce sopra il **footer**;
   il footer è in flusso a colonna con due righe (`flex-wrap` in ciascuna), non
@@ -314,7 +320,8 @@ pp. 63-65; View Data pp. 65-67.
 - Preferenze (WP-01): `src/game/prefs.ts` in localStorage, non nel DB.
 
 ## Casi limite
-- Città senza zone: RCI ferro, overlay vuoti, minimappa senza attività.
+- Città senza zone: RCI ai valori di partenza (0,1 / 0 / 0, poi 0,12 / 0,09 /
+  0,09), overlay vuoti, minimappa senza attività.
 - Pack di lotti rettangolari: griglia 64×64 schiacciata in larghezza o altezza.
 - Finestra stretta: palette in colonna, pannelli sovrapposti al canvas.
 - Salvataggio: PUT in errore o rete giù → l'uscita resta in città con
@@ -428,7 +435,10 @@ con mappa decodificata e lotto combaciante», «Exchange: città malformate
 rifiutate (lotto, mappa, stato e dimensione)», «Exchange: lo stato importato
 azzera i legami con i vicini della regione di origine», «Exchange: progetto
 dell'architetto ripulito (misura, altezza, colore e costo)», «RCI: la griglia
-distingue residenziale, commerciale e industriale», «RCI: i valori delle tre aree restano dentro il totale», «aura:
+distingue residenziale, commerciale e industriale», «RCI: i valori delle tre aree restano dentro il totale», «RCI: il valore iniziale è 0,1 / 0 / 0 (scala −0,4..1)»,
+«RCI: `stats.rci` segue `city.rci` ogni giorno e dopo il salvataggio»,
+«advisor: i testi dicono la domanda RCI in percentuale e la soglia 0,6»
+(`src/game/advisor.ts`), «aura:
 griglia dati con valori di aura», «popolazione: lo storico giornaliero cresce e
 resta negli ultimi 48 giorni», «prestazioni: tick sotto i 15ms» (overlay e
 pannelli non rallentano il motore).
