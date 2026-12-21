@@ -9,7 +9,8 @@ stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature), ste
 (tetti: copertina, ghiaia, impianti, tegole per pezzo, abbaino, comignolo,
 corona a gradoni e faro), step 6 ✅ (piano del piede: platea, cordolo,
 vialetto, parcheggio, siepe e aiuola); step 7 ✅ (notte: luci di servizio, insegne, piano terra più luminoso,
-fari rossi, alone sul marciapiede); step 8–9 da fare.
+fari rossi, alone sul marciapiede); step 8 avviato (centrali con torri di raffreddamento e vapore; altre
+famiglie da fare); step 9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -340,7 +341,9 @@ prospettiva 2:1 con luce vera.
   notturno.
 - **Esito** (fatto): accensione per piano e per stanza con silhouette e tre temperature per epoca (vetrini chiari per Glass, Technological, Smart e Future; caldi per gli altri) c'erano dallo step 3; qui **finestre del piano terra più luminose** (stanze 0,72 → 0,88; alone 0,30 invece di 0,22), **insegna accesa con alone** sopra la porta (due rettangoli in luce, 0,88 e 0,22), **luce sul marciapiede** sotto le finestre del piano terra (tre aloni 0,16), **luce di servizio** accesa sugli impianti del tetto piano, **faro rosso** con alone sui comignoli delle falde e alone sull'antenna; la velatura notturna (`NIGHT`) non cambia e lo sprite notturno resta `:n` con la stessa misura del giorno. Misure: colori distinti 100,0 per sprite (112.220 in tutto), chiamate 1.567 (1.758.030), pixel invariati, bake 0,21 ms per sprite; `scenecheck.js` 250 verifiche (2 nuove: insegna e marciapiede; luce di servizio, comignolo e antenna), 571 test motore.
 
-## Step 8 — Arte per famiglia (51 famiglie × 10 stili, sagome proprie)
+## Step 8 — Arte per famiglia (51 famiglie × 10 stili, sagome proprie) — in corso
+
+- **Fatto ora**: torri di raffreddamento con bande e vapore (`rgba(236, 240, 244, 0.22)`) nelle centrali (`eraPlant`: una sugli stili 1–5, due dai moderni), oltre ai segni già presenti dallo step 2 (camini 1–3, pale a tre razze, pannelli, antenna a disco, traliccio, cisterne, vasche, cumuli, ruota con cabine, stadio a gradoni con torri faro, guglia, arco, portico a colonne e timpano, gru, banchine, pista).
 
 Con il motore degli step 2–6, ogni famiglia riceve una **ricetta propria**
 invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
@@ -385,7 +388,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 ✅ → 8 → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 ✅ → 8 (in corso) → 9. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.

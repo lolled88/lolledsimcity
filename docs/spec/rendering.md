@@ -1333,3 +1333,19 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
 - **Test**: `scenecheck.js` — «notte: insegna accesa con alone e luce sul
   marciapiede sotto il piano terra», «notte: luce di servizio accesa sul tetto,
   faro rosso sul comignolo e alone dell'antenna» (250 verifiche).
+
+## Arte per famiglia (piano grafica edifici 2, step 8 — in corso)
+
+- **Centrali**: `eraPlant` aggiunge torri di raffreddamento con bande e vapore
+  `rgba(236, 240, 244, 0.22)` in cima: una sugli stili 1–5, due dai moderni in
+  poi (carbone, petrolio, gas, nucleare, inceneritore, termovalorizzatore).
+- **Già presenti** dallo step 2: camini 1–3, pale a tre razze, pannelli, antenna
+  a disco, traliccio, cisterne, vasche, cumuli, ruota con cabine, stadio a
+  gradoni con torri faro, guglia, arco, portico a colonne e timpano, gru,
+  banchine, pista segnata.
+- **Misure**: colori distinti 100,5 per sprite (112.724), chiamate 1.571 per
+  sprite (1.762.350), pixel 212.358 medi (invariati), bake 0,20 ms per sprite.
+- **Test**: `scenecheck.js` — «famiglie: centrali con torri di raffreddamento
+  (una sugli stili storici, due sui moderni) e vapore» (251 verifiche).
+- **Da fare**: ricette proprie per le altre famiglie (energia, acqua e rifiuti,
+  servizi civici, trasporti e porti, parchi e monumenti).

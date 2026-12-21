@@ -5261,6 +5261,21 @@ function eraPlant(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraSt
     const sh = Math.max(16, Math.min(rise - 8, 18 + e.floors * 3 + k * 4));
     eraStack(g, sx, sy, Math.max(3, ha * 0.07), sh, wall, e.material === 'brick');
   }
+  // torri di raffreddamento per le centrali: una sugli stili storici, due dai moderni in poi
+  if (base === 'burn' || base === 'fusion' || base === 'fusion_plant') {
+    const ct = e.id <= 5 ? 1 : 2;
+    for (let k = 0; k < ct; k++) {
+      const tx = -ha * (0.36 + k * 0.24), ty = -hb * 0.1 + k * hb * 0.18;
+      const th = Math.max(14, Math.min(rise - 28, 16 + e.floors * 2));
+      const twr = Math.max(3.4, ha * 0.1);
+      cylinder(g, tx, ty, twr, th, mixc(wall, [172, 176, 180], 0.6), { bands: true, cap: [92, 96, 100] });
+      // vapore in cima: alone chiaro che sale
+      g.fillStyle = 'rgba(236, 240, 244, 0.22)';
+      g.beginPath();
+      g.ellipse(tx, ty - th - 3, twr * 1.5, twr * 0.9, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
   // pannelli solari in copertina se il tetto non li ha già (pendii, cupola)
   if (e.eco && e.roof !== 'flat' && e.roof !== 'green') {
     solarRoof(g, -ha * 0.16, -h - 2, ha * 0.2, hb * 0.1, e.id);

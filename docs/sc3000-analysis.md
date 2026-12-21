@@ -898,3 +898,12 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 3. **Correzione**: `buildingVolumes.ts`: piano terra con stanze accese 0,88 e alone 0,30; luce di servizio sugli impianti del tetto piano con alone; faro rosso con alone sul comignolo; alone sull'antenna; `sprites.ts` `eraBlock`: di notte insegna accesa con alone sopra la porta e tre aloni sul marciapiede sotto il piano terra.
 4. **Verifica**: banchi `catalog_bench.js` e `sprite_quality.js`: colori distinti 100,0 per sprite (112.220 in tutto), chiamate 1.567 per sprite (1.758.030), pixel 212.358 medi (invariati), bake 0,21 ms per sprite; `scenecheck.js`: 250 verifiche (nuove «notte: insegna accesa con alone e luce sul marciapiede sotto il piano terra» e «notte: luce di servizio accesa sul tetto, faro rosso sul comignolo e alone dell'antenna»); sprite notturni della stessa misura dei diurni.
 5. **Test e schede**: 571 test motore, `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/rendering.md` (sezione step 7) e `docs/piano-grafica-edifici-2.md` (step 7 ✅). Rimandati: step 8–9.
+
+
+## 96. Revisione 93 — Arte per famiglia: torri di raffreddamento nelle centrali (step 8, in corso)
+
+1. **Richiesta**: piano `docs/piano-grafica-edifici-2.md`, step 8 — sagome proprie per le 51 famiglie × 10 stili.
+2. **Base**: dallo step 2 ogni stile ha il kit della famiglia (camini 1–3, pale, pannelli, antenne, cisterne, vasche, cumuli, ruota, stadio, gru, portico, guglia); le centrali non avevano torri di raffreddamento.
+3. **Correzione**: `eraPlant` in `sprites.ts` aggiunge torri di raffreddamento con bande e vapore in cima, una sugli stili 1–5 e due dai moderni (kit `burn`, `fusion`, `fusion_plant`).
+4. **Verifica**: banchi `catalog_bench.js` e `sprite_quality.js`: colori distinti 100,5 per sprite (112.724), chiamate 1.571 per sprite (1.762.350), pixel 212.358 medi (invariati), bake 0,20 ms per sprite; `scenecheck.js`: 251 verifiche (nuova «famiglie: centrali con torri di raffreddamento (una sugli stili storici, due sui moderni) e vapore»); nessuno sprite ritagliato.
+5. **Test e schede**: 571 test motore, `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/rendering.md` e `docs/piano-grafica-edifici-2.md` (step 8 in corso). Restano le altre famiglie e lo step 9.
