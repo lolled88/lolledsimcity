@@ -6568,14 +6568,20 @@ async function main() {
       [faceShade(base, 0), faceShade(base, 1), roofShade(base)]);
     const [sx, sy] = shadowOffset(10, 2);
     check('rendering: ombra portata trasparente in basso a destra e cornici delle finestre',
-      sx === 28 && Math.abs(sy - 4.4) < 1e-9 && SHADOW.scale === 1.08 &&
-      alphaOf(SHADOW.color) === 0.34 && alphaOf(LIGHT.windowFrameLight) === 0.55 && alphaOf(LIGHT.windowFrameShade) === 0.55 &&
+      sx === 28 && Math.abs(sy - 4.4) < 1e-9 && SHADOW.scale === 1.04 &&
+      alphaOf(SHADOW.color) === 0.26 && alphaOf(LIGHT.windowFrameLight) === 0.55 && alphaOf(LIGHT.windowFrameShade) === 0.55 &&
       alphaOf(LIGHT.windowSill) === 0.35 && alphaOf('rgb(1,2,3)') === 1 &&
       LIGHT.windowFrameInset > 0 && LIGHT.windowFrameInset < 0.3 &&
       LIGHT.windowLitChance > 0.1 && LIGHT.windowLitChance < 0.6 &&
       LIGHT.glassLitChance > 0 && LIGHT.glassLitChance < LIGHT.windowLitChance &&
       LIGHT.glassLeftMul > LIGHT.glassRightMul && LIGHT.roofBands === 4,
       [sx, sy, alphaOf(SHADOW.color), alphaOf(LIGHT.windowFrameLight)]);
+    check('rendering: ombra della sagoma (px per px di altezza, tetto, soglia, passate morbide)',
+      SHADOW.castColor === 'rgb(8, 18, 32)' && SHADOW.castX > 0 && SHADOW.castY > 0 && SHADOW.castY < SHADOW.castX &&
+      SHADOW.castMax > 0 && SHADOW.castMax <= 96 && SHADOW.castMin >= 8 && SHADOW.castMin <= 24 &&
+      SHADOW.castAlpha > alphaOf(SHADOW.color) && SHADOW.castAlpha <= 0.4 &&
+      SHADOW.castPasses === 3 && SHADOW.castSoft > 0 && SHADOW.castSoft <= 2,
+      SHADOW);
     check('rendering: soglie LOD in ordine e preferenze di base allineate',
       LOD.constructionZoom === 0.6 && LOD.boatsZoom === 0.7 && LOD.trafficLightsZoom === 0.75 && LOD.extraPedZoom === 0.8 &&
       LOD.carsDefault === DEFAULT_PREFS.trafficZoom && LOD.pedsDefault === DEFAULT_PREFS.pedZoom &&
@@ -6746,7 +6752,7 @@ async function main() {
       SPRITE_CACHE_BUDGET.building > 0 && SPRITE_CACHE_BUDGET.building <= 16 * 1024 * 1024 &&
       SPRITE_CACHE_BUDGET.farm > 0 && SPRITE_CACHE_BUDGET.farm <= 4 * 1024 * 1024 &&
       SPRITE_CACHE_BUDGET.design > 0 && SPRITE_CACHE_BUDGET.design <= 12 * 1024 * 1024 &&
-      Object.values(SPRITE_CACHE_BUDGET).reduce((a, b) => a + b, 0) <= 64 * 1024 * 1024,
+      Object.values(SPRITE_CACHE_BUDGET).reduce((a, b) => a + b, 0) <= 80 * 1024 * 1024,
       SPRITE_CACHE_BUDGET);
     check('rendering: budget di grafica (soglia sprite, tetti di pixel)',
       RENDER_BUDGET.spriteMaxZoom > 1 && RENDER_BUDGET.spriteMaxZoom <= 2 &&
@@ -6902,7 +6908,7 @@ async function main() {
         alphaOf(BAKE.carShadow) === 0.26 && alphaOf(BAKE.carTyre) === 0.8 && alphaOf(BAKE.contactShadow) === 0.22 &&
         BAKE.hvacChance > 0 && BAKE.hvacChance < 1 && BAKE.plantChance > 0 && BAKE.plantChance < 1 &&
         BAKE.flowerBedChance > 0 && BAKE.flowerBedChance < 1 && BAKE.parkedCarChance > 0 && BAKE.parkedCarChance < 1 &&
-        SPRITE_CACHE_BUDGET.lot === 20 * 1024 * 1024,
+        SPRITE_CACHE_BUDGET.lot === 24 * 1024 * 1024,
         BAKE);
       // acqua animata: frame, chiave stabile, LOD, battigia e tetto di pixel
       const wk = waterSpriteKey('water', 5, 2, 1);

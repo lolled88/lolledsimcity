@@ -870,6 +870,50 @@ function trackBounds(g: G, b: Bounds): G {
 let measureCanvas: HTMLCanvasElement | null = null;
 let measureCtx: G | null = null;
 
+/** Spostamento dell'ombra della sagoma (px logici): 0 sotto la soglia di altezza. */
+function castShift(rise: number): [number, number] {
+  if (!(rise >= SHADOW.castMin)) return [0, 0];
+  return [Math.min(SHADOW.castMax, rise * SHADOW.castX), Math.min(SHADOW.castMax, rise * SHADOW.castY)];
+}
+
+/**
+ * Ombra portata della sagoma: il costruito si dipinge in un canvas di lavoro,
+ * si colora di SHADOW.castColor (source-in) e si disegna sul canvas finale in
+ * basso a destra, in SHADOW.castPasses passate morbide; poi il corpo va sopra.
+ */
+function paintWithCast(
+  g: G, canvas: HTMLCanvasElement, left: number, top: number, dx: number, dy: number, yScale: number,
+  draw: (g: G, ha: number, hb: number) => void, ha: number, hb: number,
+) {
+  const tmp = document.createElement('canvas');
+  tmp.width = canvas.width;
+  tmp.height = canvas.height;
+  const tg = tmp.getContext('2d');
+  if (!tg) { draw(g, ha, hb); return; }
+  tg.scale(SCALE, SCALE);
+  tg.translate(left, top);
+  if (yScale !== 1) tg.scale(1, yScale);
+  tg.lineJoin = 'round';
+  tg.lineCap = 'round';
+  draw(tg, ha, hb);
+  tg.globalCompositeOperation = 'source-in';
+  tg.fillStyle = SHADOW.castColor;
+  tg.fillRect(0, 0, tmp.width, tmp.height);
+  tg.globalCompositeOperation = 'source-over';
+  const n = Math.max(1, Math.round(SHADOW.castPasses));
+  const soft = SHADOW.castSoft * SCALE;
+  const mid = (n - 1) / 2;
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  for (let k = 0; k < n; k++) {
+    const o = n === 1 ? 0 : (k - mid) * soft;
+    g.globalAlpha = SHADOW.castAlpha * (n === 1 ? 1 : k === mid ? 0.55 : 0.225);
+    g.drawImage(tmp, dx * SCALE + o, dy * SCALE + o);
+  }
+  g.restore();
+  draw(g, ha, hb);
+}
+
 /**
  * Sprite ritagliato sull'ingombro effettivo del disegno: prima passata su un
  * canvas 1×1 per misurare, poi il canvas vero della sola area disegnata.
@@ -879,6 +923,7 @@ export function makeTightSprite(
   ha: number, hb: number,
   draw: (g: G, ha: number, hb: number) => void,
   yScale = 1,
+  rise = 0,
 ): Sprite {
   if (!measureCanvas) {
     measureCanvas = document.createElement('canvas');
@@ -896,6 +941,10 @@ export function makeTightSprite(
   if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX) || !Number.isFinite(b.minY) || !Number.isFinite(b.maxY)) {
     b.minX = -ha; b.maxX = ha; b.minY = -hb; b.maxY = hb;
   }
+  // l'ombra della sagoma esce dal costruito in basso a destra: l'ingombro si allarga a mano
+  // (trackBounds non vede drawImage)
+  const [csx, csy] = castShift(rise);
+  if (csx > 0 || csy > 0) { b.maxX += csx; b.maxY += csy; }
   const pad = 3;
   const left = pad - b.minX;
   const top = pad - b.minY;
@@ -911,7 +960,8 @@ export function makeTightSprite(
     if (yScale !== 1) g.scale(1, yScale);
     g.lineJoin = 'round';
     g.lineCap = 'round';
-    draw(g, ha, hb);
+    if (csx > 0 || csy > 0) paintWithCast(g, canvas, left, top, csx, csy, yScale, draw, ha, hb);
+    else draw(g, ha, hb);
   }
   return { canvas, ox: left, oy: top, scale: SCALE };
 }
@@ -921,11 +971,12 @@ function makeSprite(
   draw: (g: G, ha: number, hb: number) => void,
   padTop = 24, padBottom = 18, padLeft = 18, padRight = 30, yScale = 1, tight = false,
 ): Sprite {
-  if (tight) return makeTightSprite(ha, hb, draw, yScale);
+  if (tight) return makeTightSprite(ha, hb, draw, yScale, rise);
+  const [csx, csy] = castShift(rise);
   const left = ha + padLeft;
-  const right = ha + padRight;
+  const right = ha + padRight + csx;
   const top = rise * yScale + hb + padTop;
-  const bottom = hb + padBottom;
+  const bottom = hb + padBottom + csy;
   const w = left + right;
   const h = top + bottom;
   const canvas = document.createElement('canvas');
@@ -938,7 +989,8 @@ function makeSprite(
   if (yScale !== 1) g.scale(1, yScale);
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  draw(g, ha, hb);
+  if (csx > 0 || csy > 0) paintWithCast(g, canvas, left, top, csx, csy, yScale, draw, ha, hb);
+  else draw(g, ha, hb);
   return { canvas, ox: left, oy: top, scale: SCALE };
 }
 
@@ -950,11 +1002,11 @@ function makeSprite(
 // ---------------------------------------------------------------------------
 export const SPRITE_CACHE_BUDGET = {
   /** pixel totali (4 byte ciascuno: circa 64 MB di canvas tenuti in memoria per famiglia) */
-  zone: 16 * 1024 * 1024,
-  building: 8 * 1024 * 1024,
-  lot: 20 * 1024 * 1024,
-  farm: 1.5 * 1024 * 1024,
-  design: 6 * 1024 * 1024,
+  zone: 20 * 1024 * 1024,
+  building: 12 * 1024 * 1024,
+  lot: 24 * 1024 * 1024,
+  farm: 2 * 1024 * 1024,
+  design: 8 * 1024 * 1024,
 } as const;
 
 const cache = pixelCache<Sprite>(SPRITE_CACHE_BUDGET.zone);

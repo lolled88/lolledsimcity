@@ -67,10 +67,21 @@ export const LIGHT = {
 
 /** Ombra portata: sempre in basso a destra, azzurro scuro trasparente. */
 export const SHADOW = {
-  color: 'rgba(8, 18, 32, 0.34)',
+  /** rombo di contatto sotto il piede (morbido, stretto) */
+  color: 'rgba(8, 18, 32, 0.26)',
   offsetX: 2.8,
   offsetY: 2.2,
-  scale: 1.08,
+  scale: 1.04,
+  /** ombra della sagoma (tutti gli edifici): colore pieno, px per px di altezza, tetto, soglia,
+   *  opacità, passate morbide e larghezza dell'alone */
+  castColor: 'rgb(8, 18, 32)',
+  castX: 0.46,
+  castY: 0.3,
+  castMax: 60,
+  castMin: 20,
+  castAlpha: 0.32,
+  castPasses: 3,
+  castSoft: 0.9,
 } as const;
 
 /** Dettagli delle case (Fase 2): gronda, colmo, zoccolo, persiane, antenna e abbaino. */
