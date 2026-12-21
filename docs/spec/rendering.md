@@ -321,8 +321,9 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
 
 ## Prestazioni e dettagli fini (punti 1–4 del piano di performance)
 - **Cache con tetto di pixel** (`src/components/sprites.ts`):
-  `SPRITE_CACHE_BUDGET` = zona 16M, lotti 20M, edifici 8M, fattorie 1,5M,
-  progetti 6M (pixel; ~64 MB di canvas per famiglia, tetto rigido ~197 MB).
+  `SPRITE_CACHE_BUDGET` = zona 20M, lotti 24M, edifici 12M, fattorie 2M,
+  progetti 8M (pixel; ~64 MB di canvas per famiglia, tetto rigido ~264 MB;
+  alzati dal piano grafica edifici per l'ombra della sagoma).
   `pixelCache(maxPixels)` è un elenco LRU (Map: `get` rinnova, `set` scarta
   i più vecchi, `clear`, `size`, `pixels`); quando si scarta uno sprite si
   libera subito il canvas (`width = height = 0`). Tutte le cache degli sprite
@@ -342,7 +343,7 @@ riferimento e `tests/engine.test.ts` / `scenecheck.js` li verificano.
   `h * 0.3` a `h * 0.18` e da 14–34 px a 12–13 px): nessun contenuto oltre il
   bordo del canvas su 384 sprite di zona e un campione di lotti.
 - **Test**: caso «prestazioni: tetto di memoria delle cache degli sprite
-  (pixel)» in `tests/engine.test.ts` (tetti entro i limiti e somma ≤ 64M
+  (pixel)» in `tests/engine.test.ts` (tetti entro i limiti e somma ≤ 80M
   pixel); in `scenecheck.js` quattro verifiche «prestazioni: …» (sprite
   ritagliati sull'ingombro del disegno, cache LRU di zona sotto il tetto,
   sprite recente valido dopo il taglio, cache LRU dei lotti sotto il tetto).
@@ -1011,3 +1012,60 @@ Riepilogo dei punti (tutti ✅, dettagli nelle sezioni sopra e in
 
 Il gioco non cambia: i punti 1–6 toccano solo il disegno; posizioni,
 colori, sorteggi e API restano quelli.
+
+## Grafica degli edifici (piano grafica edifici, punti 0–6)
+
+Tutti i numeri nuovi stanno in `src/game/renderSpec.ts` e valgono per ogni
+edificio (zone, lotti, servizi, impianti, monumenti, trasporti, progetti,
+architetto, fattorie) perché passano dagli helper condivisi (`drawBox`,
+`windowGrid`, `glassWall`, `roofTiles`, `gableRoof`, `pyramidRoof`,
+`makeSprite`/`makeTightSprite`).
+
+- **Tetti delle cache** (`SPRITE_CACHE_BUDGET`): zona 16M → 20M, lotti 20M →
+  24M, edifici 8M → 12M, fattorie 1,5M → 2M, progetti 6M → 8M (51,5M → 66M;
+  test dei budget: somma ≤ 80M).
+- **Ombra della sagoma** (`SHADOW`, `paintWithCast`/`castShift`): il costruito
+  si dipinge in un canvas di lavoro, si colora di `castColor` (`source-in`) e si
+  disegna in basso a destra in `castPasses` 3 passate morbide (`castSoft` 0,9;
+  alpha 0,55 al centro e 0,225 ai lati per `castAlpha` 0,32), con spostamento
+  `rise × castX` 0,46 e `rise × castY` 0,3, tetto `castMax` 60, soglia
+  `castMin` 20; il rombo di contatto resta (`color` 0,26, `scale` 1,04). Gli
+  sprite stretti allargano l'ingombro a mano (trackBounds non vede drawImage).
+- **Biselli e occlusioni** (`LIGHT`): `edgeLight` 0,34 (bordo esterno della
+  faccia sinistra), `edgeShade` 0,3 (destra), `aoTop` 0,18 (sotto il tetto),
+  `skyRim` 0,12 (bordo alto), `groundBounce` 0,07 (rimbalzo del prato alla
+  base); tetti con luce sulla costa illuminata e ombra su quella in ombra
+  (`roofEdge`, `pyramidRoof`).
+- **Facciate, vetri e tempo** (`BAKE`): `paneSky`/`paneRoom` (velo in gradiente
+  sul vetro: cielo in alto, stanza in basso), `blind`/`blindSlat`/`blindChance`
+  0,3 (tapparelle a metà), `streak` 0,12 / `streakChance` 0,55 (sporco sotto i
+  davanzali), `damp` 0,18 (muffa alla base, velo in gradiente), `moss` 0,14
+  (muschio sui tetti), `rust` 0,18 (ruggine sui pannelli metallici); mattoni
+  con un corso su tre più marcato, pietra con conci di tono diverso, cemento con
+  strisce verticali di sporco, riflesso del sole su una finestra ogni nove,
+  montanti più marcati.
+- **Notte** (`NIGHT`): `windowLit` calda, `windowLitDim` 204/166/104 e
+  `windowLitCool` 148/190/232 (tre varianti dal sorteggio), `windowSpill`
+  `rgba(255, 214, 128, 0.16)` (alone caldo sul muro sotto la finestra accesa).
+- **Verde attorno agli edifici** (`DRESSED`, `dressSite`): uno o due alberi
+  sugli angoli del piede per servizi civici, impianti, monumenti e attrazioni
+  (polizia, vigili, ospedale, scuola, università, biblioteca, museo, teatro,
+  cattedrale, stadio, piazza, torre TV, ruota, piramide, arco, carcere, college,
+  parchi, centrali, termovalorizzatore, inceneritore, riciclaggio, microonde,
+  torre).
+- **Misure** (banco `sprite_bench.js`, canvas finto, prima → dopo): edifici 102
+  sprite, 161.062 → 198.935 px medi (+23%), 14 → 24 ms di bake; zone 60 sprite
+  campione, 39.642 → 65.592 px (+65%), 30 → 46 ms; lotti 96 sprite, 86.620 →
+  146.257 px (+69%), 70 → 103 ms; fattorie 56.448 → 76.570 px; progetti
+  165.168 → 240.820 px; architetto 256.667 → 347.529 px; cache: edifici 60
+  sprite / 12,43M px su 12M, zona 60 / 3,94M su 20M, lotti 96 / 14,04M su 24M.
+  Chiamate di scena e animazioni invariate (nessuna chiamata in più per frame:
+  il costo è tutto nel bake, una volta sola).
+- **Test e verifiche**: casi motore «rendering: ombra della sagoma …»,
+  «rendering: biselli e occlusioni …» e il caso «rendering: dettagli del bake»
+  esteso ai campi nuovi (559 test); `scenecheck.js` (224 verifiche) con «bake:
+  l'ombra portata usa la sagoma …», «bake: gli sprite bassi …», «edifici:
+  bordo esterno chiaro …», «edifici: occlusione sotto il tetto …», «bake:
+  finestre con gradiente del vetro …», «bake: muschio sui tetti e ruggine …»,
+  «edifici di servizio: alberi ai margini del piede …» e «notte: finestre
+  accese con tre varianti …»; verifica visiva a zoom 1× e 2,2×.

@@ -244,3 +244,24 @@ Rassegna dei pittori propri (righe 3094–4895), per famiglia:
   `version`), il LRU resta in `pixelCache`.
 - Aggiornare i numeri dei test esistenti che contano pixel, cache e misure
   (come nelle revisioni precedenti), non solo aggiungerne di nuovi.
+
+## Esito (revisione 83)
+
+Fatti i punti 0–5 e 6: tetti delle cache alzati (zona 20M, lotti 24M, edifici
+12M, fattorie 2M, progetti 8M; test dei budget: somma ≤ 80M); ombra della
+sagoma per tutti gli edifici (`paintWithCast`, tre passate morbide, `source-in`);
+biselli, occlusioni, luce del cielo e rimbalzo del prato in `drawBox` e sulle
+coste dei tetti; finestre con velo in gradiente, riflesso del sole, tapparelle,
+sporco sotto i davanzali; materiali più ricchi (mattoni, pietra, cemento,
+metallo con ruggine); muffa alla base e muschio sui tetti; tre varianti di luce
+notturna e alone sul muro; alberi ai margini per servizi civici, impianti e
+monumenti (`dressSite`).
+
+Misure (banco `sprite_bench.js`, prima → dopo): edifici 161.062 → 198.935 px
+medi (+23%), bake 14 → 24 ms; zone 39.642 → 65.592 px (+65%), 30 → 46 ms; lotti
+86.620 → 146.257 px (+69%), 70 → 103 ms; cache edifici 60 sprite / 12,43M px su
+12M, zona 3,94M su 20M, lotti 14,04M su 24M; chiamate di scena e animazioni
+invariate. 559 test motore, 224 verifiche `scenecheck.js`, `run_app` ed e2e live
+12/12. Rimandate: le due varianti visive per i servizi (memoria: la cache
+edifici tiene 60 sprite su 102 del catalogo) e lo sprite a scala 3 dai 1,4× di
+zoom.

@@ -5343,6 +5343,32 @@ export function getDesignSprite(
   return sp;
 }
 
+/** Edifici con verde e arredo ai margini del piede (piano grafica edifici). */
+const DRESSED: Record<string, true> = {
+  police: true, fire: true, hospital: true, school: true, university: true, library: true, museum: true, theater: true,
+  cathedral: true, stadium: true, plaza: true, tv_tower: true, ferris: true, pyramid: true, arco: true, jail: true,
+  college: true, small_park: true, large_park: true, fountain: true, park_pond: true, playground: true, zoo: true,
+  sports_park: true, park: true, coal: true, oil: true, gas: true, nuclear: true, fusion: true, fusion_plant: true,
+  wte: true, incinerator: true, recycling: true, microwave: true, tower: true,
+};
+
+/**
+ * Verde attorno agli edifici: uno o due alberi sugli angoli del piede (fuori dal
+ * marciapiede), scelti dal seme della chiave e della misura; mai sull'acqua.
+ */
+function dressSite(g: G, ha: number, hb: number, key: string, n: number) {
+  if (!DRESSED[key]) return;
+  const seed = Math.round(hash2i(key.length * 7 + key.charCodeAt(0), key.charCodeAt(key.length - 1) + n, 641) * 997);
+  const spots: [number, number][] = [
+    [-ha * 0.94, hb * 0.42], [ha * 0.94, -hb * 0.42], [-ha * 0.56, hb * 0.9], [ha * 0.56, -hb * 0.9],
+  ];
+  const count = 1 + (seed % 2);
+  for (let k = 0; k < count; k++) {
+    const sp = spots[(seed + k * 2) % spots.length];
+    tree(g, sp[0], sp[1], 4.4 + ((seed >> 3) % 3) * 0.6, seed + k * 5);
+  }
+}
+
 export function getBuildingSprite(key: string, size: number, night = false): Sprite {
   const n = Math.max(1, Math.min(4, size));
   const ck = `b:${key}:${n}${night ? ':n' : ''}`;
@@ -5353,7 +5379,10 @@ export function getBuildingSprite(key: string, size: number, night = false): Spr
       sp = makeOverrideSprite(ov, n * HB);
     } else {
       const spec = buildingSpec(key, n);
-      sp = makeSprite(n * HA, n * HB, spec.rise, (g, ha, hb) => withNight(night, () => spec.paint(g, ha, hb)), 26, 20, 20, 34);
+      sp = makeSprite(n * HA, n * HB, spec.rise, (g, ha, hb) => withNight(night, () => {
+        spec.paint(g, ha, hb);
+        dressSite(g, ha, hb, key, n);
+      }), 26, 20, 20, 34);
     }
     buildingCache.set(ck, sp);
   }
