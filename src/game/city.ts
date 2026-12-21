@@ -3476,10 +3476,15 @@ export class City {
           // densità: bassa si ferma alle villette, media ai palazzi, alta ai grattacieli
           const dens = this.densityOf(i);
           // il valore del quartiere decide se crescono le densità media e alta (WP-05)
-          const lvHere = this.valueAt(Math.floor(i / MAP_W), i % MAP_W);
-          if (dens === 1 && lvHere < rciT.density.medium) continue;
-          if (dens === 2 && lvHere < rciT.density.high) continue;
-          if (this.levelOf(i) >= zoneLevelCap(zt, dens)) continue;
+          // oltre il primo edificio: il livello 0 cresce a 1 con la domanda, così i
+          // lotti piccoli si coprono anche dove il valore non basta ancora
+          const lvl = this.levelOf(i);
+          if (lvl >= rciT.density.fromLevel) {
+            const lvHere = this.valueAt(Math.floor(i / MAP_W), i % MAP_W);
+            if (dens === 1 && lvHere < rciT.density.medium) continue;
+            if (dens === 2 && lvHere < rciT.density.high) continue;
+          }
+          if (lvl >= zoneLevelCap(zt, dens)) continue;
           this.promote(i, zCode);
           break;
         }
@@ -4434,10 +4439,13 @@ export class City {
     if (isZoneCode(c)) {
       const kind = this.zoneOf(i)!;
       const lvl = this.levelOf(i);
+      const dens = this.densityOf(i);
+      const dn = BALANCE.thresholds.rci.density;
       q.zone = {
-        kind, density: this.densityOf(i), level: lvl, capacity: capacityFor(kind, lvl),
+        kind, density: dens, level: lvl, capacity: capacityFor(kind, lvl),
         powered: layers.powered[i] === 1, watered: layers.watered[i] === 1,
         road: layers.roads[i] === 1 || this.hasRoadAccess(i),
+        value: this.valueAt(row, col), need: dens === 1 ? dn.medium : dens === 2 ? dn.high : 0,
       };
     } else if (isSpecialCode(c)) {
       const sk = specialOfCode(c);
@@ -4532,7 +4540,11 @@ export interface TileQuery {
   terrain: number;
   /** quota del terreno in decimi (0..10) */
   elevation: number;
-  zone?: { kind: ZoneType; density: 0 | 1 | 2; level: number; capacity: number; powered: boolean; watered: boolean; road: boolean };
+  zone?: {
+    kind: ZoneType; density: 0 | 1 | 2; level: number; capacity: number; powered: boolean; watered: boolean; road: boolean;
+    /** valore del quartiere del blocco 8×8 e soglia della densità per i livelli oltre il primo (0 = nessuna) */
+    value: number; need: number;
+  };
   special?: { kind: SpecialKind; tiles: number; active: boolean; stored?: number; capacity?: number };
   road?: { variant: RoadVariant | 'road'; tunnel: boolean; bridge: 'causeway' | 'suspended' | null; wear: number; hole: boolean };
   building?: {

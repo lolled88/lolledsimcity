@@ -116,7 +116,10 @@ pp. 63-65; View Data pp. 65-67.
   priorità: emergenza 4 > stato 3 > advisor 2 > informazione 1.
 - **Query window** (WP-06): finestra `🔍 Query · Tile (r, c)` con i dati di
   `City.queryDetails(row, col)` — terreno e quota, zona (densità, livello,
-  capacità, corrente/acqua/strada), zona speciale (tile, attiva, rifiuti
+  capacità, corrente/acqua/strada, valore del blocco e soglia della densità),
+  **Growth** (motivo della crescita: servizi mancanti, tetto della densità,
+  primo edificio con la domanda, valore del quartiere richiesto per il livello
+  successivo o «ok»), zona speciale (tile, attiva, rifiuti
   stoccati), strada (variante, ponte, galleria, usura, buca), edificio
   (nome, misura, capacità, posti, energia/acqua, inquinamento, anno di
   invenzione, anno di costruzione, età, **storico**, **abbandonato** con
@@ -475,7 +478,8 @@ giorni di gioco) e proiezione di fine anno.
 In WP-06 si aggiungono 8 test nel motore: «mappe dati: 15 mappe 64×64 (anche
 criminalità, densità, corrente, infiammabilità, acqua e zone) senza NaN»,
 «mappa acqua: il trattamento acque abbassa i valori», «query: zona (capacità,
-corrente, acqua, strada, crescita) e strada (usura)», «query: edificio con uso,
+corrente, acqua, strada, crescita) e strada (usura)», «query: zona media e alta
+dicono il valore del blocco e la soglia (0,40 e 0,50)», «query: edificio con uso,
 età e storico (la ruspa non lo demolisce)», «abbandono: dopo 45 giorni senza
 servizi l'edificio è abbandonato con il motivo (anche se storico)», «abbandono:
 l'edificio storico si riprende se torna servito e crolla dopo 90 giorni»,

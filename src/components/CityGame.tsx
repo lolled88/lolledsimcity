@@ -5,7 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  City, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode,
+  City, KNOB_NAMES, ROAD_INFO, SUBWAY_INFO, borderDir, isRoadCode, zoneLevelCap,
   type CityFlows, type ConnectionDir, type ConnectionKind, type DialogKind, type NeighborFlow, type Op,
 } from '@/game/city';
 import { BUILDINGS, buildingType, type BuildingType } from '@/game/buildingTypes';
@@ -348,6 +348,22 @@ function describeTile(city: City, row: number, col: number): { title: string; li
     const dens = q.zone.density === 0 ? 'low' : q.zone.density === 1 ? 'medium' : 'high';
     lines.push(`Zone: ${zn} (${dens} density), level ${q.zone.level}, capacity ${q.zone.capacity.toLocaleString('en-US')}`);
     lines.push(`Use: ${q.zone.powered ? 'powered' : 'no power'} · ${q.zone.watered ? 'watered' : 'no water'} · ${q.zone.road ? 'road access' : 'no road'}`);
+    // motivo della crescita: servizi, tetto della densità, primo edificio o valore del quartiere
+    const zCap = zoneLevelCap(q.zone.kind, q.zone.density);
+    const block = q.zone.value.toFixed(2);
+    if (!q.zone.powered || !q.zone.watered || !q.zone.road) {
+      lines.push(`Growth: needs ${!q.zone.powered ? 'power' : !q.zone.watered ? 'water' : 'road access'}`);
+    } else if (q.zone.level >= zCap) {
+      lines.push(`Growth: at the density cap (level ${zCap})`);
+    } else if (q.zone.level === 0) {
+      lines.push(q.zone.need > 0
+        ? `Growth: first building with demand; level 2 needs land value ${q.zone.need.toFixed(2)} (block ${block})`
+        : `Growth: ok (block ${block})`);
+    } else if (q.zone.need > 0 && q.zone.value < q.zone.need) {
+      lines.push(`Growth: level ${q.zone.level + 1} needs land value ${q.zone.need.toFixed(2)} (block ${block})`);
+    } else {
+      lines.push(`Growth: ok (block ${block})`);
+    }
   } else if (q.special) {
     const nm = q.special.kind === 'landfill' ? 'Landfill' : q.special.kind === 'airport' ? 'Airport' : 'Seaport';
     lines.push(`Special zone: ${nm} (${q.special.tiles} tiles, ${q.special.active ? 'active' : 'inactive'})`);

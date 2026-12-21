@@ -425,8 +425,8 @@ export const BALANCE = {
       growthPerDay: { min: 1, max: 28, scale: 16 },
       /** sotto questa domanda la zona non cresce */
       growAbove: 0.05,
-      /** valore del quartiere minimo per la densità media e alta (WP-05) */
-      density: { medium: 0.4, high: 0.5 },
+      /** valore del quartiere minimo per la densità media e alta (WP-05), da `fromLevel` in su: il primo edificio cresce con la domanda */
+      density: { medium: 0.4, high: 0.5, fromLevel: 1 },
     },
     /**
      * Ordinanze (knob 13..31, WP-11): effetto al 100% di ogni regolamento;

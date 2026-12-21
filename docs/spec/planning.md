@@ -14,10 +14,14 @@ Development pp. 174-195; Land Value pp. 197-213.
   moltiplica per `waterFactor = min(1, capacità / domanda)` e popolazione e
   posti perdono la stessa quota (vedi `utilities.md`).
 - Una zona senza servizi si **declassa** periodicamente (un livello ogni tanto).
-- **Densità massima legata al valore del terreno**: la densità media cresce
-  solo dove il valore del quartiere è almeno 0,40 e l'alta solo da 0,50 in su
-  (parchi, piazze e servizi alzano il valore; le zone ad alta densità vogliono
-  anche i tubi, WP-04).
+- **Primo edificio e valore del terreno**: il primo edificio (livello 0 → 1, il
+  lotto piccolo) cresce con la domanda in ogni tile servito, di qualunque
+  densità; oltre il primo livello (`thresholds.rci.density.fromLevel` 1) la
+  densità media cresce solo dove il valore del quartiere è almeno 0,40 e l'alta
+  solo da 0,50 in su (parchi, piazze e servizi alzano il valore; le zone a
+  densità media e alta vogliono anche i tubi, WP-04). I livelli già costruiti
+  alzano il valore del blocco (0,022 per tile), così il blocco cresce da solo
+  dopo i primi edifici.
 - **Land value** sale con parchi, servizi, centro città, monumenti, aliquote
   basse e spazio pulito; scende con inquinamento, traffico, rifiuti, business
   (casinò, prigione) e lontananza dal centro.
@@ -54,7 +58,7 @@ Development pp. 174-195; Land Value pp. 197-213.
 | --- | --- |
 | Costo zona | 10 § per tile |
 | Zone speciali | discarica 25 §/tile (min 2×2), aeroporto 200 §/tile (min 5×3, 1915), porto 140 §/tile (min 6×2, costa e bordo mappa); manutenzione 2 / 12 / 10 §/tile al mese |
-| Densità | media solo con valore del quartiere ≥ 0,40, alta solo ≥ 0,50 |
+| Densità | primo edificio (livello 0 → 1) sempre con la domanda > 0,05; oltre il livello 1 (`density.fromLevel` 1) media solo con valore del quartiere ≥ 0,40, alta solo ≥ 0,50 |
 | Valore del quartiere (`valueAt`, blocchi 8×8) | base 0,30 + parchi 0,24 (grandi 0,24; piccoli 0,16) + piazze 0,24 + giochi/zoo/marina/college 0,18 + monumenti 0,32 + servizi civici 0,07 − carcere 0,42 − centrali e reti 0,05 − **edifici inquinanti 0,16 × inquinamento (raggio max 6 blocchi: la centrale a carbone toglie 0,12)** + livelli delle zone (0,022 per livello, industria −0,014) − NIMBY; miscela `v × 0,72 + valore del terreno × 0,38` |
 | Capacità R per livello | 0, 18, 42, 110, 240 |
 | Capacità C per livello | 0, 12, 34, 95, 210 |
@@ -102,7 +106,14 @@ forte parte da 0,6.
   quartiere è 0,16 × inquinamento e si ferma a 6 blocchi (48 tile); toglie al
   massimo 0,12 (0,074 dopo la miscela) e il valore del quartiere vicino resta
   sopra 0,40 (densità media), mentre la densità alta resta sopra 0,50 solo con
-  parchi o servizi (senza parchi `valueAt` 0,408 e crescita 0).
+  parchi o servizi (senza parchi un fazzoletto di 6 zone alte dà `valueAt`
+  0,492 e resta al livello 1; con un parco nel blocco arriva al livello 4).
+- Primo edificio: un tile servito (corrente, acqua, strada entro 3 tile) di
+  qualunque densità passa da livello 0 a 1 con la domanda > 0,05; senza
+  corrente, acqua, tubi (per media e alta) o con la domanda spenta (tasse R al
+  100%) resta a 0 (sonda: 6 zone alte accanto alla centrale senza parco →
+  1/1 in 90 giorni, popolazione 108; con il parco → livello 4, popolazione
+  1.440; senza tubi o senza corrente → 0).
 - Lotti già disegnati dalla regione: la misura del lotto non si sceglie.
   Un lotto senza tile edificabili (tutta acqua, roccia o neve) riceve l'isola
   tonda del passo Terrain (`hasBuildableTile` falso → `generateCityTerrain`):
@@ -129,12 +140,18 @@ In WP-05 si aggiungono: «discarica a zona: 3×3 (minimo 2×2), capacità 1.500 
 tile, blocco ruspa e de-zone con rifiuti», «aeroporto a zona: minimo 5×3, strada
 accanto, inventato nel 1915; da acceso dà 500 posti e più domanda C», «porto a
 zona: minimo 6×2, strada e linea di costa; da acceso dà più domanda
-industriale», «densità: le zone ad alta densità crescono solo dove il valore del
-quartiere è alto (parco)» (con il controllo che nessuna zona superi
-`zoneLevelCap`), «densità: con la centrale a carbone le zone a densità media
-crescono (valore ≥ 0,40)» e «densità: la centrale a carbone non toglie più di
-6 blocchi di valore (penalità locale 0,12)» (valore vicino 0,40 e lontano 0,48,
-differenza 0,074 ≤ 0,12), «zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)» e
+industriale», «densità: il primo edificio cresce con la domanda anche senza
+parco; il blocco sale fino alle torri» (primo giorno livello 1 e valore 0,438 <
+0,50; 30 giorni: livello 4; con il controllo che nessuna zona superi
+`zoneLevelCap`), «densità: il primo edificio cresce con la domanda anche senza
+valore; le torri solo col parco» (6 zone alte accanto alla centrale: 1/1 in 90
+giorni, valore 0,492, popolazione 108; tasse R al 100%, senza tubi o senza
+corrente: 0; con il parco: livello 4, popolazione 1.440) e «densità: con un
+parco nel blocco le torri arrivano fino al tetto della densità alta», «densità:
+con la centrale a carbone le zone a densità media crescono (valore ≥ 0,40)»
+(valore vicino 0,432) e «densità: la centrale a carbone non toglie più di 6
+blocchi di valore (penalità locale 0,12)» (senza zone: valore vicino 0,279 e
+lontano 0,353, differenza 0,074 ≤ 0,12), «zone: livello massimo per densità (R/C 2, 3, 4; I 2, 2, 3)» e
 «settore industriale: la densità alta arriva al livello 3 (impianto, capacità
 210)», «NIMBY e regali: il carcere abbassa il valore del
 terreno…», «de-zone: toglie la zona senza toccare strada e tubo», «salvataggio:

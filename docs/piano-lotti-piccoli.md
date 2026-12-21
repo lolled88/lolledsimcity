@@ -160,3 +160,17 @@ e torri ripartono come oggi.
 4. Schede (`planning.md`, `ui.md`, `sc3000-analysis.md`, banco).
 5. `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, commit, push,
    e2e live.
+
+## Esito (revisione 82)
+
+Fatto: `density.fromLevel` 1 in `balance.ts`, controllo del valore in
+`simulate` solo da livello 1, `value`/`need` in `queryDetails`, riga
+**Growth** in `describeTile`, testo delle zone in `toolInfo.ts`. Sonde:
+anello di 60 zone R ad alta densità senza parco → 60/60 fino al livello 4
+(popolazione 11.949, prima 0); fazzoletto di 6 zone alte accanto alla
+centrale senza parco → livello 1, valore 0,492, popolazione 108; con il
+parco → livello 4, popolazione 1.440; senza tubi, senza corrente o con le
+tasse R al 100% → 0; banco e partita di 400 giorni invariati. 557 test
+motore, `docs/spec/planning.md`, `docs/spec/ui.md`,
+`docs/spec/utilities.md` e `docs/sc3000-analysis.md` (revisione 82)
+aggiornati.

@@ -3872,7 +3872,7 @@ async function main() {
     }
     check('porto a zona: trovata una costa con acqua fino al bordo mappa', seaPortOk);
 
-    // valore del terreno e densità: media e alta crescono solo col valore del quartiere
+    // valore del terreno e densità: il primo edificio cresce con la domanda, il blocco poi sale da solo
     const dz = new City('regione-test', 24, 4);
     dz.funds = 500000;
     const DA = findBuildable(dz, 26, 26);
@@ -3886,6 +3886,10 @@ async function main() {
     // le zone ad alta densità vogliono i tubi (altrimenti non sono annaffiate)
     for (let dx = 0; dx <= 6; dx++) dzOps.push({ type: 'pipe', row: DR, col: DC + dx });
     const dzRes = dz.apply(dzOps);
+    // primo giorno: cresce solo il primo edificio (livello 1), il valore non basta ancora
+    dz.simulate([], []);
+    const firstLv = Math.max(...dz.zoneTiles.map((i) => dz.levelOf(i)), 0);
+    const firstVal = dz.valueAt(DR, DC);
     for (let d = 0; d < 30; d++) dz.simulate([], []);
     const lvlBefore = dz.zoneTiles.reduce((a, i) => a + dz.levelOf(i), 0);
     const zonesServed = dz.stats.powered > 80 && dz.stats.watered > 80;
@@ -3908,11 +3912,11 @@ async function main() {
     const lowLvl = lz2.zoneTiles.reduce((a, i) => a + lz2.levelOf(i), 0);
     const dzMax = Math.max(...dz.zoneTiles.map((i) => dz.levelOf(i)), 0);
     const lzMax = Math.max(...lz2.zoneTiles.map((i) => lz2.levelOf(i)), 0);
-    check('densità: le zone ad alta densità crescono solo dove il valore del quartiere è alto (parco)',
-      dzRes.changed && zonesServed && lvlBefore === 0 && parkRes.changed && lvlAfter > 0 && lowLvl > 0 &&
-      dzMax <= zoneLevelCap('r', 2) && lzMax <= zoneLevelCap('r', 0) && lzMax >= 1 &&
+    check('densità: il primo edificio cresce con la domanda anche senza parco; il blocco sale fino alle torri',
+      dzRes.changed && zonesServed && firstLv === 1 && firstVal < 0.5 && lvlBefore > 0 && parkRes.changed && lvlAfter > 0 && lowLvl > 0 &&
+      dzMax <= zoneLevelCap('r', 2) && dzMax === zoneLevelCap('r', 2) && lzMax <= zoneLevelCap('r', 0) && lzMax >= 1 &&
       dz.zoneTiles.every((i) => dz.levelOf(i) <= zoneLevelCap('r', dz.densityOf(i))),
-      [lvlBefore, lvlAfter, lowLvl, dzMax, lzMax, dz.stats.powered, dz.stats.watered, parkRes]);
+      [firstLv, firstVal, lvlBefore, lvlAfter, lowLvl, dzMax, lzMax, dz.stats.powered, dz.stats.watered, parkRes]);
 
     // punto 3 gameplay (quarta tornata): la centrale a carbone non spegne la densità media
     {
@@ -3920,16 +3924,21 @@ async function main() {
       mz.funds = 800000;
       const MA = findBuildable(mz, 26, 26);
       const BR = Math.ceil(MA.r / 8) * 8, BC = Math.ceil(MA.c / 8) * 8;
-      const mops: Op[] = [{ type: 'build', key: 'coal', row: BR, col: BC }];
-      for (let x = BC; x <= BC + 5; x++) mops.push({ type: 'road', row: BR + 10, col: x });
+      // prima gli impianti, senza zone: la penalità locale della centrale si misura senza crescita
+      const mBase: Op[] = [{ type: 'build', key: 'coal', row: BR, col: BC }];
+      for (let x = BC; x <= BC + 5; x++) mBase.push({ type: 'road', row: BR + 10, col: x });
+      mBase.push({ type: 'build', key: 'water', row: BR + 8, col: BC + 7 });
+      for (let x = BC; x <= BC + 6; x++) mBase.push({ type: 'pipe', row: BR + 8, col: x });
+      mz.apply(mBase);
+      mz.simulate([], []);
+      const near0 = mz.valueAt(BR + 8, BC);
+      const far7 = mz.valueAt(BR + 56, BC);
+      const far8 = mz.valueAt(BR + 64, BC);
+      const mops: Op[] = [];
       for (let r = BR + 8; r <= BR + 9; r++) for (let x = BC; x <= BC + 5; x++) mops.push({ type: 'zone', zone: 'r', density: 1, row: r, col: x });
-      mops.push({ type: 'build', key: 'water', row: BR + 8, col: BC + 7 });
-      for (let x = BC; x <= BC + 6; x++) mops.push({ type: 'pipe', row: BR + 8, col: x });
       const mres = mz.apply(mops);
       mz.simulate([], []);
       const near = mz.valueAt(BR + 8, BC);
-      const far7 = mz.valueAt(BR + 56, BC);
-      const far8 = mz.valueAt(BR + 64, BC);
       for (let d = 0; d < 60; d++) mz.simulate([], []);
       const mLv = Math.max(...mz.zoneTiles.map((i) => mz.levelOf(i)), 0);
       check('densità: con la centrale a carbone le zone a densità media crescono (valore ≥ 0,40)',
@@ -3939,8 +3948,48 @@ async function main() {
         mz.zoneTiles.every((i) => mz.levelOf(i) <= zoneLevelCap('r', 1)),
         [mres, near, mLv, mz.stats.population, mz.stats.powered, mz.stats.watered]);
       check('densità: la centrale a carbone non toglie più di 6 blocchi di valore (penalità locale 0,12)',
-        far7 - near > 0.05 && far7 - near <= 0.12 && far7 === far8,
-        [near, far7, far8, far7 - near]);
+        far7 - near0 > 0.05 && far7 - near0 <= 0.12 && far7 === far8,
+        [near0, far7, far8, far7 - near0]);
+    }
+
+    // primo edificio: cresce con la domanda anche senza valore; le torri restano al palo
+    // dove il valore del quartiere non basta, finché non arriva un parco
+    {
+      const tzTown = (o: { tax?: number; pipes?: boolean; power?: boolean; park?: boolean }) => {
+        const c = new City('regione-test', 24, 20);
+        c.funds = 800000;
+        const TA = findBuildable(c, 26, 26);
+        const BR = Math.ceil(TA.r / 8) * 8, BC = Math.ceil(TA.c / 8) * 8;
+        const ops: Op[] = [];
+        if (o.power !== false) ops.push({ type: 'build', key: 'coal', row: BR, col: BC });
+        for (let x = BC; x <= BC + 5; x++) ops.push({ type: 'road', row: BR + 10, col: x });
+        for (let r = BR + 8; r <= BR + 9; r++) for (let x = BC; x <= BC + 2; x++) ops.push({ type: 'zone', zone: 'r', density: 2, row: r, col: x });
+        ops.push({ type: 'build', key: 'water', row: BR + 8, col: BC + 5 });
+        if (o.pipes !== false) for (let x = BC; x <= BC + 4; x++) ops.push({ type: 'pipe', row: BR + 8, col: x });
+        c.apply(ops);
+        if (o.park) c.apply([{ type: 'park', row: BR + 8, col: BC + 14 }]);
+        c.knobs[0] = o.tax ?? 50;
+        for (let d = 0; d < 90; d++) { c.simulate([], []); c.settleDay(); for (const dlg of [...c.dialogs]) c.resolveDialog(dlg, false); }
+        return { c, BR, BC };
+      };
+      const tLvls = (t: { c: City }) => [...t.c.zoneTiles].map((i) => t.c.levelOf(i));
+      const tMax = (t: { c: City }) => Math.max(...tLvls(t), 0);
+      const tOk = tzTown({}), tTax = tzTown({ tax: 100 }), tNoPipes = tzTown({ pipes: false }), tNoPower = tzTown({ power: false });
+      const okLvls = tLvls(tOk);
+      const valOk = tOk.c.valueAt(tOk.BR + 8, tOk.BC);
+      check('densità: il primo edificio cresce con la domanda anche senza valore; le torri solo col parco',
+        tOk.c.zoneTiles.length === 6 && okLvls.every((l) => l === 1) && tMax(tOk) === 1 && valOk < 0.5 &&
+        tOk.c.stats.population > 0 && tOk.c.stats.powered === 100 && tOk.c.stats.watered === 100 &&
+        tTax.c.zoneTiles.every((i) => tTax.c.levelOf(i) === 0) &&
+        tNoPipes.c.zoneTiles.every((i) => tNoPipes.c.levelOf(i) === 0) && tNoPipes.c.stats.watered === 0 &&
+        tNoPower.c.zoneTiles.every((i) => tNoPower.c.levelOf(i) === 0) && tNoPower.c.stats.powered === 0,
+        [okLvls, valOk, tOk.c.stats.population, tLvls(tTax), tLvls(tNoPipes), tLvls(tNoPower)]);
+      const tPark = tzTown({ park: true });
+      const parkLvls = tLvls(tPark);
+      check('densità: con un parco nel blocco le torri arrivano fino al tetto della densità alta',
+        tMax(tPark) === zoneLevelCap('r', 2) && parkLvls.every((l) => l > 1 && l <= zoneLevelCap('r', 2)) &&
+        tPark.c.valueAt(tPark.BR + 8, tPark.BC) >= 0.5 && tPark.c.stats.population > tOk.c.stats.population,
+        [parkLvls, tPark.c.valueAt(tPark.BR + 8, tPark.BC), tPark.c.stats.population, tOk.c.stats.population]);
     }
 
     // punto 5 gameplay (quarta tornata): le dodici ordinanze mute cambiano una statistica
@@ -4640,8 +4689,8 @@ async function main() {
         bA.stats.population === 1176 && !bA.stats.blackout && bB.stats.blackout &&
         bB.stats.population === 564 && bB.stats.population < bA.stats.population &&
         bB.stats.approval === 40 && bB.stats.approval < bA.stats.approval &&
-        w1.stats.water.supplied < w1.stats.water.demand && w1.stats.watered === 80 &&
-        w2.stats.watered === 100 && w1.stats.population === 5373 && w2.stats.population === 6720 &&
+        w1.stats.water.supplied < w1.stats.water.demand && w1.stats.watered === 79 &&
+        w2.stats.watered === 100 && w1.stats.population === 5298 && w2.stats.population === 6720 &&
         w1.stats.population < w2.stats.population && !!waterLot && islandOk && islandPop > 0,
         [bA.stats.population, bB.stats.population, bB.stats.approval, bA.stats.approval, w1.stats.watered,
           w2.stats.watered, w1.stats.population, w2.stats.population, !!waterLot, islandOk, islandPop]);
@@ -4988,10 +5037,26 @@ async function main() {
     const histDemol = hospB ? qc.apply([{ type: 'bulldoze', row: Math.floor(hospB.o / MAP_W), col: hospB.o % MAP_W }]) : null;
     check('query: zona (capacità, corrente, acqua, strada, crescita) e strada (usura)',
       !!qz.zone && qz.zone.kind === 'r' && qz.zone.level === 1 && qz.zone.capacity === capacityFor('r', 1) &&
-      qz.zone.powered && qz.zone.watered && qz.zone.road &&
+      qz.zone.powered && qz.zone.watered && qz.zone.road && qz.zone.need === 0 &&
+      qz.zone.value === qc.valueAt(Math.floor(zq / MAP_W), zq % MAP_W) &&
       qz.history.growthDays === 0 &&
       !!qSt.road && qSt.road.variant === 'road' && qSt.road.wear === 1 && !qSt.road.hole,
       [qz, qSt]);
+    // la Query dice anche il valore del blocco e la soglia della densità per i livelli oltre il primo
+    const qNeed = (dens: 1 | 2) => {
+      const c = new City('regione-test', 26, 3);
+      c.funds = 100000;
+      const QN = findBuildable(c, 20, 20);
+      c.apply([{ type: 'zone', zone: 'r', density: dens, row: QN.r, col: QN.c }]);
+      const qd = c.queryDetails(QN.r, QN.c);
+      return qd.zone ? { need: qd.zone.need, value: qd.zone.value, block: c.valueAt(QN.r, QN.c) } : null;
+    };
+    const qMed = qNeed(1), qHigh = qNeed(2);
+    check('query: zona media e alta dicono il valore del blocco e la soglia (0,40 e 0,50)',
+      !!qMed && !!qHigh &&
+      qMed.need === BALANCE.thresholds.rci.density.medium && qHigh.need === BALANCE.thresholds.rci.density.high &&
+      qMed.value === qMed.block && qHigh.value === qHigh.block,
+      [qMed, qHigh]);
     check('query: edificio con uso, età e storico (la ruspa non lo demolisce)',
       hospRes.changed && !!qb && !!qb.building && qb.building.label === 'Hospital' && qb.building.size === 3 &&
       qb.building.capacity === 900 && qb.building.power === -45 && qb.building.water === -35 &&

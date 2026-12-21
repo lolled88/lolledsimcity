@@ -152,7 +152,10 @@ sovraccarico esplode una centrale», «invenzioni: trattamento 1935, dissalazion
 1960, termovalorizzatore 2000, microonde 2020», «salvataggio: prestiti,
 discarica e sovraccarico restano dopo il reload» e «densità: con la centrale a
 carbone le zone a densità media crescono (valore ≥ 0,40)» (penalità locale
-0,16 × inquinamento entro 6 blocchi), «blackout: la fornitura ridotta abbassa
+0,16 × inquinamento entro 6 blocchi), «densità: il primo edificio cresce con la
+domanda anche senza valore; le torri solo col parco» (senza tubi o senza
+corrente: 0) e «densità: con un parco nel blocco le torri arrivano fino al
+tetto della densità alta», «blackout: la fornitura ridotta abbassa
 popolazione e posti» (popolazione 726 → 328, posti 466 → 205, livelli +7 → +3),
 «blackout: l'approvazione perde punti con la fornitura ridotta» (34 → 29) e
 «blackout: con capacità sufficiente popolazione e approvazione non cambiano»

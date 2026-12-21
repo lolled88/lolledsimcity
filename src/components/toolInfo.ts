@@ -79,7 +79,14 @@ export function toolDetails(tool: Tool): { title: string; desc: string; lines: s
     const zt = ZONE_TOOLS[tool as ZoneTool];
     const z = ZONE_TYPES[zt.zone];
     const dens = zt.density === 0 ? 'low density: houses and small shops' : zt.density === 1 ? 'medium density: apartments and offices' : 'high density: towers and big business';
-    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines: [`Cost: ${BALANCE.zones.cost} § per tile`] };
+    const dn = BALANCE.thresholds.rci.density;
+    const lines = [`Cost: ${BALANCE.zones.cost} § per tile`];
+    lines.push(zt.density === 1
+      ? `First building grows with demand; apartments need land value ${dn.medium.toFixed(2)} and water pipes`
+      : zt.density === 2
+        ? `First building grows with demand; towers need land value ${dn.high.toFixed(2)} and water pipes`
+        : 'Houses grow with demand: power, water and road access');
+    return { title: zt.label, desc: `${z.desc} Zone: ${dens}.`, lines };
   }
   const bt = buildingType(tool as Exclude<BuildingKey, ZoneType>);
   const lines = [`Size: ${bt.size}×${bt.size} tiles · Cost: ${bt.cost.toLocaleString('en-US')} §`];
