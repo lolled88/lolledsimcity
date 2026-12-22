@@ -229,7 +229,12 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   della palette perché di categoria `gift`. Test motore «monumenti nuovi: faro,
   castello, torre dell'orologio, giostra e monumento danno aura e valore con
   peso». Restano: ricette grafiche proprie (faro con lanterna e fascio, mura e
-  torri, quadrante, cabine della giostra) e regola del faro solo sulla costa.
+  torri, quadrante, cabine della giostra).
+- **Posa** (fatta): `canPlaceBuilding` — l'idroelettrico vuole acqua dolce
+  (fiume o lago: «A hydro plant needs fresh water (river or lake)»), il faro
+  vuole la costa («A lighthouse must be on the coast»); test motore «posa:
+  idroelettrico vuole il fiume o il lago, faro vuole la costa; niente acqua
+  dolce sui campi» (576 test verdi).
 
 - `lighthouse` (solo costa, come `seaport`), `castle`, `clock_tower`,
   `carousel`, `monument`, `fortress`: costo 3.000..18.000, uscita 40..180,

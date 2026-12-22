@@ -1162,7 +1162,7 @@ export class City {
       if (nLand >= BALANCE.rules.maxLandmarks) return fail(`Maximum ${BALANCE.rules.maxLandmarks} landmarks per city`);
     }
     if (!free && this.funds < bt.cost) return fail('Insufficient funds (' + bt.cost.toLocaleString('en-US') + ')');
-    if (bk === 'seaport' || bk === 'pump' || bk === 'desalination' || bk === 'marina') {
+    if (bk === 'seaport' || bk === 'pump' || bk === 'desalination' || bk === 'marina' || bk === 'lighthouse' || bk === 'hydro') {
       let nearWater = false, nearSea = false, nearFresh = false;
       for (let dy = -2; dy < n + 2; dy++) for (let dx = -2; dx < n + 2; dx++) {
         const rr = rows + dy, cc = cols + dx;
@@ -1173,6 +1173,11 @@ export class City {
       }
       if (bk === 'desalination') {
         if (!nearSea) return fail('A desalination plant must be near the sea');
+      } else if (bk === 'hydro') {
+        // idroelettrico: vuole il fiume o il lago, non il mare
+        if (!nearFresh) return fail(nearWater ? 'A hydro plant needs fresh water (river or lake)' : 'A hydro plant must be on a river or the lake');
+      } else if (bk === 'lighthouse') {
+        if (!nearSea) return fail('A lighthouse must be on the coast');
       } else if (bk === 'pump') {
         // la stazione di pompaggio vuole acqua dolce: sul mare serve un dissalatore
         if (!nearFresh) {

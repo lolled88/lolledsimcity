@@ -1454,6 +1454,20 @@ async function main() {
     // piano nuove strutture: 83 famiglie (51 + 32 nuove) × (1 + 10 stili) = 913 tipi, codici 110..939
     const pz = ['piazza_small', 'piazza_obelisk', 'piazza_fountain', 'piazza_market', 'plaza_belvedere', 'plaza_amphitheater', 'plaza_garden', 'plaza_orchard', 'plaza_skate'];
     const cf = Object.entries(COVER_EXTRA);
+    {
+      const wc = new City('regione-test', 11, 12);
+      wc.funds = 500000;
+      for (let r = 120; r < 127; r++) for (let cc = 120; cc < 127; cc++) {
+        wc.terrain.tiles[r * MAP_W + cc] = T.GRASS;
+        wc.terrain.height[r * MAP_W + cc] = 0.2;
+      }
+      const hRes2 = wc.apply([{ type: 'build', key: 'hydro', row: 121, col: 121 }]);
+      const lRes2 = wc.apply([{ type: 'build', key: 'lighthouse', row: 121, col: 122 }]);
+      check('posa: idroelettrico vuole il fiume o il lago, faro vuole la costa; niente acqua dolce sui campi',
+        !hRes2.changed && /fresh water|river|lake/i.test(hRes2.message ?? '') &&
+        !lRes2.changed && /coast/i.test(lRes2.message ?? '') && BUILDINGS.hydro.size === 3 && BUILDINGS.lighthouse.size === 1,
+        [hRes2.changed, hRes2.message, lRes2.changed, lRes2.message]);
+    }
     check('monumenti nuovi: faro, castello, torre dell\'orologio, giostra e monumento danno aura e valore con peso',
       monumentUnits('castle') === 1 && monumentUnits('lighthouse') === 0.5 && monumentUnits('monument_7') === 0.5 &&
       monumentUnits('coal') === 0 && Object.values(MONUMENT_UNITS).every((w) => w > 0 && w <= 1),
