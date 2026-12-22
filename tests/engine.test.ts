@@ -1468,6 +1468,10 @@ async function main() {
         !lRes2.changed && /coast/i.test(lRes2.message ?? '') && BUILDINGS.hydro.size === 3 && BUILDINGS.lighthouse.size === 1,
         [hRes2.changed, hRes2.message, lRes2.changed, lRes2.message]);
     }
+    check('rifiuti: il biogas è una centrale che brucia i rifiuti (potenza positiva, vita 45)',
+      BUILDINGS.biogas.power > 0 && BUILDINGS.biogas.category === 'power' &&
+      BUILDINGS.biogas_7.power > BUILDINGS.biogas.power,
+      [BUILDINGS.biogas.power, BUILDINGS.biogas_7.power]);
     check('monumenti nuovi: faro, castello, torre dell\'orologio, giostra e monumento danno aura e valore con peso',
       monumentUnits('castle') === 1 && monumentUnits('lighthouse') === 0.5 && monumentUnits('monument_7') === 0.5 &&
       monumentUnits('coal') === 0 && Object.values(MONUMENT_UNITS).every((w) => w > 0 && w <= 1),

@@ -3338,7 +3338,7 @@ export class City {
     //     raggiungono tutto quello attaccato a quelle strade (entro 3 tile)
     const garbageStruct = new Uint8Array(TILE);
     for (const b of buildings) {
-      if (baseKeyOf(b.key) !== 'landfill' && baseKeyOf(b.key) !== 'incinerator' && baseKeyOf(b.key) !== 'recycling' && baseKeyOf(b.key) !== 'wte') continue;
+      if (baseKeyOf(b.key) !== 'landfill' && baseKeyOf(b.key) !== 'incinerator' && baseKeyOf(b.key) !== 'recycling' && baseKeyOf(b.key) !== 'wte' && baseKeyOf(b.key) !== 'biogas') continue;
       for (let dy = 0; dy < b.bt.size; dy++) for (let dx = 0; dx < b.bt.size; dx++) {
         stampCover(garbageStruct, b.o + dy * MAP_W + dx, rules.roadAccessRadius);
       }
@@ -3767,7 +3767,9 @@ export class City {
     // dei rifiuti raggiungibili (dopo il prelievo delle discariche)
     for (const b of buildings) {
       if (!garbageAttached(b.o, b.bt.size)) continue;
+      // il biogas brucia i rifiuti a monte, un po' meno dell'inceneritore
       const rate = baseKeyOf(b.key) === 'incinerator' ? gb.outIncinerator * gKnob : baseKeyOf(b.key) === 'recycling' ? gb.outRecycling * gKnob :
+        baseKeyOf(b.key) === 'biogas' ? Math.round(gb.outIncinerator * gKnob * 0.6) :
         baseKeyOf(b.key) === 'wte' ? gb.outWte * gKnob : 0;
       if (rate <= 0) continue;
       const take = Math.min(rate, reachLeft);

@@ -345,6 +345,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 ## Stato e chiusura del giro (quello che c'è e quello che resta)
 
 - **Fatto**: step 0 (censimento), step 1 (32 famiglie nuove, 83 famiglie,
+  biogas che brucia i rifiuti a monte (0,6 dell'inceneritore, con test),
   913 tipi, codici 58..62 e 73..99, stili 110..939 con le 51 famiglie di oggi
   intatte), piazze con peso di aura e valore e traffico ridotto (step 2),
   disegni propri delle nove piazze con kit `plaza` (step 2 grafica), servizi
@@ -364,8 +365,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 - **Resta aperto**: ricette grafiche proprie per cultura, salute, trasporti,
   energia e monumenti nuovi (oggi usano i pittori delle famiglie vicine: museo,
   teatro, scuola, biblioteca, università, ospedale, arco, torre TV, ruota);
-  parcheggio multipiano che toglie auto alle strade; biogas che brucia i
-  rifiuti; palette con sezioni pieghevoli, ricerca e "usati di recente" (step
+  parcheggio multipiano che toglie auto alle strade; palette con sezioni pieghevoli, ricerca e "usati di recente" (step
   7); testi e advisor (step 8); revisione finale con misure complete (step 9).
   Il tetto resta 89 famiglie con gli stili a 110 + indice × 10: altre sei
   famiglie richiedono una migrazione del blob (versione 9) o `STYLE_CODE_BASE`
