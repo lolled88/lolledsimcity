@@ -167,7 +167,20 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 - Test e verifica: motore (aura, posti, taglia, posa), `scenecheck.js`
   (sagome: obelisco, statua, vasche, banchi, gradoni), screenshot a 1× e 2,2×.
 
-## Step 3 — Cultura e servizi civici, salute e istruzione (12 famiglie)
+## Step 3 — Cultura e servizi civici, salute e istruzione (9 famiglie nel giro attuale) — in corso
+
+- **Fatto ora**: le famiglie nuove contano nei servizi: `COVER_EXTRA` in
+  `city.ts` — `clinic` → ospedale (0,6), `academy` → scuola (0,4) e università
+  (0,5), `research_center` → università (0,5), `community_center` → biblioteca
+  (0,4), parco (0,2) e stadio (0,2), `post_office` → biblioteca (0,2),
+  `auditorium` → museo (0,5) e teatro (0,5), `cinema` → teatro (0,5);
+  `coverageOf` somma questi pesi alla copertura di oggi, quindi istruzione,
+  salute, cultura, aura e valore li sentono. Test motore «servizi nuovi:
+  clinica, accademia, ricerca, cinema, auditorium e centro civico aggiungono
+  copertura con peso» (573 test motore). Mancano: ricette grafiche proprie per
+  cinema, auditorium, municipio, tribunale, posta, centro civico, clinica,
+  ricerca, accademia (oggi usano i pittori di museo, teatro, scuola, biblioteca,
+  università, ospedale) e test di copertura in città.
 
 - `city_hall`, `courthouse`, `post_office`, `community_center`, `cinema`,
   `auditorium`, `observatory`, `botanical_garden`, `clinic`,
@@ -270,7 +283,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
+- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 (in corso) → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
   motore, `scenecheck.js`, banchi, `npx tsc --noEmit`, `npx eslint src tests`,
   `run_app`, verifica visiva, commit, push, e2e live.
 - Si accetta solo se: codici unici e vecchi codici intatti; palette usabile

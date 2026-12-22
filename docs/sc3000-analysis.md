@@ -934,3 +934,12 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 3. **Correzione**: `PLAZA_UNITS` e `plazaUnits(key)` in `city.ts` (piazza di oggi 1, stili compresi; `piazza_small` 0,5, `piazza_obelisk` 0,9, `piazza_fountain` 1,3, `piazza_market` 0,9, `plaza_belvedere` 0,7, `plaza_amphitheater` 1, `plaza_garden` 1,1, `plaza_orchard` 0,6, `plaza_skate` 0,5), `City.plazaCount()` usato dalle formule di aura e valore; `traffic.ts` trata le chiavi `piazza_*` e `plaza_*` come il parco (10).
 4. **Verifica**: nuovo test motore «piazze: peso di aura e valore per famiglia (piazza 1, nuove 0,5..1,3, stili compresi)»; 572 test motore, `npx tsc --noEmit`, `npx eslint src tests`.
 5. **Test e schede**: `run_app`, e2e live 12/12; aggiornato `docs/piano-nuove-strutture.md` (step 2 in corso). Restano: ricette grafiche proprie delle piazze e test di posa e aura in città.
+
+
+## 100. Revisione 97 — Servizi nuovi: clinica, accademia, ricerca, cinema, auditorium e centro civico contano nella copertura
+
+1. **Richiesta**: piano `docs/piano-nuove-strutture.md`, step 3 — le famiglie nuove di cultura, salute e servizi devono avere effetto.
+2. **Base**: `coverageOf` leggeva solo la famiglia di oggi (`zoneCoverageOf(key)`), quindi clinica, accademia, ricerca, cinema, auditorium, centro civico e posta non davano copertura.
+3. **Correzione**: `COVER_EXTRA` in `city.ts` con i pesi (clinica → ospedale 0,6; accademia → scuola 0,4 e università 0,5; ricerca → università 0,5; centro civico → biblioteca 0,4, parco 0,2, stadio 0,2; posta → biblioteca 0,2; auditorium → museo 0,5 e teatro 0,5; cinema → teatro 0,5), sommati in `coverageOf` con tetto a 1.
+4. **Verifica**: nuovo test motore «servizi nuovi: clinica, accademia, ricerca, cinema, auditorium e centro civico aggiungono copertura con peso», 573 test motore verdi, `npx tsc --noEmit`, `npx eslint src tests`.
+5. **Test e schede**: `run_app`, e2e live 12/12; aggiornato `docs/piano-nuove-strutture.md` (step 3 in corso). Restano le ricette grafiche proprie e i test di copertura in città.

@@ -149,6 +149,17 @@ const PLAZA_UNITS: Record<string, number> = {
   piazza_small: 0.5, piazza_obelisk: 0.9, piazza_fountain: 1.3, piazza_market: 0.9, plaza_belvedere: 0.7,
   plaza_amphitheater: 1, plaza_garden: 1.1, plaza_orchard: 0.6, plaza_skate: 0.5,
 };
+/** Servizi nuovi (piano nuove strutture, step 3): famiglie che aggiungono copertura a un servizio di oggi, con peso. */
+export const COVER_EXTRA: Record<string, [string, number][]> = {
+  hospital: [['clinic', 0.6]],
+  school: [['academy', 0.4]],
+  university: [['academy', 0.5], ['research_center', 0.5]],
+  library: [['community_center', 0.4], ['post_office', 0.2]],
+  museum: [['auditorium', 0.5]],
+  theater: [['cinema', 0.5], ['auditorium', 0.5]],
+  stadium: [['community_center', 0.2]],
+  park: [['community_center', 0.2]],
+};
 export function plazaUnits(key: string): number {
   const bk = baseKeyOf(key);
   return bk === 'plaza' ? 1 : (PLAZA_UNITS[bk] ?? 0);
@@ -3803,7 +3814,10 @@ export class City {
       const knob = budgetKnobOf[key];
       const cov0 = knob === undefined ? base : Math.min(1, base * budgetMul(knob));
       // ordinanza 21 (University Budget): copertura dell'università +50% al 100%
-      return baseKeyOf(key) === 'university' ? Math.min(1, cov0 * (1 + kn(21) * ordT.university)) : cov0;
+      let v = baseKeyOf(key) === 'university' ? Math.min(1, cov0 * (1 + kn(21) * ordT.university)) : cov0;
+      // famiglie nuove che aggiungono copertura (clinica, accademia, ricerca, cinema, auditorium, centro civico)
+      for (const [k, w] of COVER_EXTRA[baseKeyOf(key)] ?? []) v = Math.min(1, v + this.zoneCoverageOf(k as Exclude<BuildingKey, ZoneType>) * w);
+      return v;
     };
     const cov = th.coverage;
     // polizia (WP-07): distretti con raggio ed efficacia dal budget (knob 4) e
