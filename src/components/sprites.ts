@@ -5082,7 +5082,7 @@ type Painter = (g: G, ha: number, hb: number) => void;
 // ============================================================================
 
 type EraKit = 'stack' | 'turbine' | 'solar' | 'dish' | 'pylon' | 'tank' | 'basin' | 'mound' | 'burn' | 'park'
-  | 'landmark' | 'wheel' | 'civic' | 'transport' | 'port' | 'busstop';
+  | 'landmark' | 'wheel' | 'civic' | 'transport' | 'port' | 'busstop' | 'plaza';
 
 const ERA_KIT: Record<string, EraKit> = {
   coal: 'stack', oil: 'stack', gas: 'stack', nuclear: 'stack', fusion: 'stack', fusion_plant: 'stack',
@@ -5094,15 +5094,15 @@ const ERA_KIT: Record<string, EraKit> = {
   park: 'park', small_park: 'park', large_park: 'park', plaza: 'park', fountain: 'park', park_pond: 'park',
   playground: 'park', zoo: 'park', marina: 'park', sports_park: 'park',
   police: 'civic', fire: 'civic', hospital: 'civic', school: 'civic', university: 'civic', jail: 'civic', college: 'civic',
-  piazza_small: 'park',
-  piazza_obelisk: 'park',
-  piazza_fountain: 'park',
-  piazza_market: 'park',
-  plaza_belvedere: 'park',
-  plaza_amphitheater: 'park',
-  plaza_garden: 'park',
-  plaza_orchard: 'park',
-  plaza_skate: 'park',
+  piazza_small: 'plaza',
+  piazza_obelisk: 'plaza',
+  piazza_fountain: 'plaza',
+  piazza_market: 'plaza',
+  plaza_belvedere: 'plaza',
+  plaza_amphitheater: 'plaza',
+  plaza_garden: 'plaza',
+  plaza_orchard: 'plaza',
+  plaza_skate: 'plaza',
   city_hall: 'civic',
   courthouse: 'civic',
   post_office: 'civic',
@@ -5619,6 +5619,70 @@ function eraStop(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraSty
   signBoard(g, ha * 0.46, hb * 0.1 - 20, 10, 5, accent);
 }
 
+
+/**
+ * Piazze e spazi aperti d'epoca (piano nuove strutture, step 2): platea con
+ * cordolo e il segno della famiglia — obelisco, statua, vasche, banchi,
+ * belvedere, gradoni, giardino, orto o pista. Dieci stili con `eraPad`.
+ */
+function eraPlaza(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraStyle, base: string, rise: number) {
+  eraPad(g, ha, hb, base, e, 2);
+  const stone: RGB = [214, 206, 188], water: RGB = [96, 174, 214], bronze: RGB = [122, 104, 76];
+  if (base === 'piazza_small') {
+    flowerBed(g, 0, hb * 0.3, ha * 0.2, hb * 0.14, e.id);
+    hedge(g, [[-ha * 0.5, -hb * 0.2], [0, -hb * 0.5]], [58, 116, 64], 3);
+    return;
+  }
+  // segno della piazza: rombo in pietra e accento
+  g.fillStyle = css(mixc(stone, accent, 0.5));
+  quad(g, [[-ha * 0.26, hb * 0.12], [0, hb * 0.36], [ha * 0.26, hb * 0.12], [0, -hb * 0.12]]);
+  g.fill();
+  if (base === 'piazza_obelisk' || base === 'monument') {
+    const top = drawBox(g, 0, -4, ha * 0.16, hb * 0.16, 10, stone, { top: shade(stone, 1.05) });
+    if (base === 'piazza_obelisk') pyramidRoof(g, 0, top, ha * 0.12, hb * 0.12, Math.max(12, Math.min(rise - 10, 18 + e.id * 2)), shade(accent, 1.05));
+    else cylinder(g, 0, top, ha * 0.07, Math.max(8, 9 + e.id), bronze, { cap: shade(bronze, 1.2) });
+    return;
+  }
+  if (base === 'piazza_fountain') {
+    pool(g, 0, hb * 0.14, ha * 0.32, hb * 0.2);
+    cylinder(g, 0, -4, Math.max(1.4, ha * 0.05), Math.max(8, 8 + e.id), water, { cap: [232, 242, 250] });
+    return;
+  }
+  if (base === 'piazza_market') {
+    for (let k = 0; k < 3; k++) stripedAwning(g, (k - 1) * ha * 0.36, hb * 0.22, ha * 0.12, hb * 0.1, 9, accent, [238, 232, 216]);
+    return;
+  }
+  if (base === 'plaza_belvedere') {
+    g.strokeStyle = css(shade(stone, 1.2), 0.9); g.lineWidth = 1;
+    for (let k = -2; k <= 2; k++) linef(g, [k * ha * 0.12, -hb * 0.1], [k * ha * 0.12, -hb * 0.22]);
+    linef(g, [-ha * 0.26, -hb * 0.22], [ha * 0.26, -hb * 0.22]);
+    return;
+  }
+  if (base === 'plaza_amphitheater') {
+    for (let k = 0; k < 3; k++) {
+      g.fillStyle = css(shade(stone, 0.94 - k * 0.08));
+      g.beginPath();
+      g.ellipse(0, hb * 0.12, ha * (0.3 - k * 0.07), hb * (0.2 - k * 0.045), 0, Math.PI, 0);
+      g.fill();
+    }
+    return;
+  }
+  if (base === 'plaza_garden') {
+    hedge(g, [[-ha * 0.4, hb * 0.2], [ha * 0.4, hb * 0.2]], [58, 116, 64], 3);
+    flowerBed(g, 0, hb * 0.28, ha * 0.18, hb * 0.12, e.id + 3);
+    return;
+  }
+  if (base === 'plaza_orchard') {
+    for (let k = 0; k < 6; k++) tree(g, (k % 3 - 1) * ha * 0.22, hb * (0.26 + Math.floor(k / 3) * 0.14), 4.6, e.id + k);
+    return;
+  }
+  // pista dello skate: vasca in cemento con sponda in luce
+  g.fillStyle = css(shade(stone, 0.78));
+  g.beginPath(); g.ellipse(0, hb * 0.16, ha * 0.26, hb * 0.16, 0, 0, Math.PI); g.fill();
+  g.strokeStyle = css(stone, 0.9); g.lineWidth = 1;
+  g.beginPath(); g.ellipse(0, hb * 0.16, ha * 0.26, hb * 0.16, 0, 0, Math.PI); g.stroke();
+}
+
 /** Famiglie con parcheggio nel piano del piede (servizi civici, scuole, trasporti). */
 const ERA_PARKING: Record<string, boolean> = {
   police: true, fire: true, hospital: true, school: true, university: true, college: true, jail: true, library: true,
@@ -5703,7 +5767,8 @@ function eraPaint(g: G, ha: number, hb: number, base: string, style: StyleIndex,
   eraPad(g, ha, hb, base, e, style);
   void ERA_PAD;
   const kit = ERA_KIT[base] ?? 'civic';
-  if (kit === 'park') eraPark(g, ha, hb, wall, accent, e, rise);
+  if (kit === 'plaza') eraPlaza(g, ha, hb, wall, accent, e, base, rise);
+  else if (kit === 'park') eraPark(g, ha, hb, wall, accent, e, rise);
   else if (kit === 'stack' || kit === 'burn') eraBurn(g, ha, hb, wall, accent, e, rise);
   else if (kit === 'turbine' || kit === 'solar' || kit === 'dish' || kit === 'pylon' || kit === 'tank' || kit === 'basin' || kit === 'mound') {
     if (base === 'landfill') eraEnergy(g, ha, hb, wall, accent, e, base, rise);
@@ -5783,15 +5848,15 @@ function baseBuildingSpec(key: string): { rise: number; paint: Painter } {
     case 'ferris': return { rise: 92, paint: drawFerris };
     case 'pyramid': return { rise: 82, paint: drawPyramid };
     case 'recycling': return { rise: 50, paint: drawRecycling };
-    case 'piazza_small': return { rise: 38, paint: drawPlaza };
-    case 'piazza_obelisk': return { rise: 38, paint: drawPlaza };
-    case 'piazza_fountain': return { rise: 38, paint: drawPlaza };
-    case 'piazza_market': return { rise: 38, paint: drawPlaza };
-    case 'plaza_belvedere': return { rise: 38, paint: drawPlaza };
-    case 'plaza_amphitheater': return { rise: 38, paint: drawPlaza };
-    case 'plaza_garden': return { rise: 38, paint: drawPlaza };
-    case 'plaza_orchard': return { rise: 38, paint: drawPlaza };
-    case 'plaza_skate': return { rise: 38, paint: drawPlaza };
+    case 'piazza_small': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['piazza_small'].accent), eraOf(4), 'piazza_small', 38) };
+    case 'piazza_obelisk': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['piazza_obelisk'].accent), eraOf(4), 'piazza_obelisk', 38) };
+    case 'piazza_fountain': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['piazza_fountain'].accent), eraOf(4), 'piazza_fountain', 38) };
+    case 'piazza_market': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['piazza_market'].accent), eraOf(4), 'piazza_market', 38) };
+    case 'plaza_belvedere': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['plaza_belvedere'].accent), eraOf(4), 'plaza_belvedere', 38) };
+    case 'plaza_amphitheater': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['plaza_amphitheater'].accent), eraOf(4), 'plaza_amphitheater', 38) };
+    case 'plaza_garden': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['plaza_garden'].accent), eraOf(4), 'plaza_garden', 38) };
+    case 'plaza_orchard': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['plaza_orchard'].accent), eraOf(4), 'plaza_orchard', 38) };
+    case 'plaza_skate': return { rise: 38, paint: (g, a, b) => eraPlaza(g, a, b, [214, 206, 188], hex(BUILDINGS['plaza_skate'].accent), eraOf(4), 'plaza_skate', 38) };
     case 'city_hall': return { rise: 66, paint: drawMuseum };
     case 'courthouse': return { rise: 66, paint: drawMuseum };
     case 'post_office': return { rise: 46, paint: drawLibrary };

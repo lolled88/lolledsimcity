@@ -139,6 +139,14 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   valore per famiglia (piazza 1, nuove 0,5..1,3, stili compresi)». Restano le
   ricette grafiche proprie (obelisco, statua, vasche, banchi, gradoni, orti) e
   i test di posa e aura in città.
+- **Grafica** (fatto): `eraPlaza` in `sprites.ts` (kit `plaza` in `ERA_KIT`, nove
+  disegni distinti): piazzetta con panchina, aiuola e siepe; segno in pietra e
+  accento con obelisco o statua su piedistallo, vasche e zampillo, banchi con
+  tende a righe, belvedere con ringhiera, gradoni ad arco, giardino con siepe e
+  aiuola, orto con sei alberi, vasca dello skate in cemento; dieci stili con
+  `eraPad`. Verifica `scenecheck.js` «famiglie: piazze con obelisco, statua,
+  vasche, banchi, gradoni, giardini, orti e pista (disegni distinti)» (257
+  verifiche).
 
 - Nove famiglie (`piazza_small`, `piazza_obelisk`, `piazza_fountain`,
   `piazza_market`, `plaza_belvedere`, `plaza_amphitheater`, `plaza_garden`,
