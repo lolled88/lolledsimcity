@@ -9,11 +9,14 @@ stanza), step 4 ✅ (età dei materiali: ruggine, crepe, muschio, colature), ste
 (tetti: copertina, ghiaia, impianti, tegole per pezzo, abbaino, comignolo,
 corona a gradoni e faro), step 6 ✅ (piano del piede: platea, cordolo,
 vialetto, parcheggio, siepe e aiuola); step 7 ✅ (notte: luci di servizio, insegne, piano terra più luminoso,
-fari rossi, alone sul marciapiede); step 8 avviato (centrali con torri di raffreddamento e vapore; ospedale con
-croce rossa sul tetto piano; scuola con cortile alberato; carcere con torrette, università e college con
-timpano classico, cattedrale con rosone, aeroporto con torre di controllo, porto con
-container, stazione con pensilina a volta, metrò con vano e scala; altre
-famiglie da fare); step 9 da fare.
+fari rossi, alone sul marciapiede); step 8 ✅ per il kit e le sagome proprie delle famiglie (camini 1–3, pale,
+pannelli, antenna a disco, traliccio, cisterne, vasche, cumuli, ruota, stadio
+con torri faro, portico e timpano, guglia, arco, gru, banchine, pista; più
+torri di raffreddamento e vapore, croce rossa dell'ospedale, cortile alberato
+della scuola, torrette del carcere, timpano di università e college, rosone
+della cattedrale, torre di controllo dell'aeroporto, container del porto,
+pensilina a volta della stazione, vano e scala del metrò), step 9 ✅ (misure
+finali, schede e chiusura).
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della
@@ -344,7 +347,7 @@ prospettiva 2:1 con luce vera.
   notturno.
 - **Esito** (fatto): accensione per piano e per stanza con silhouette e tre temperature per epoca (vetrini chiari per Glass, Technological, Smart e Future; caldi per gli altri) c'erano dallo step 3; qui **finestre del piano terra più luminose** (stanze 0,72 → 0,88; alone 0,30 invece di 0,22), **insegna accesa con alone** sopra la porta (due rettangoli in luce, 0,88 e 0,22), **luce sul marciapiede** sotto le finestre del piano terra (tre aloni 0,16), **luce di servizio** accesa sugli impianti del tetto piano, **faro rosso** con alone sui comignoli delle falde e alone sull'antenna; la velatura notturna (`NIGHT`) non cambia e lo sprite notturno resta `:n` con la stessa misura del giorno. Misure: colori distinti 100,0 per sprite (112.220 in tutto), chiamate 1.567 (1.758.030), pixel invariati, bake 0,21 ms per sprite; `scenecheck.js` 250 verifiche (2 nuove: insegna e marciapiede; luce di servizio, comignolo e antenna), 571 test motore.
 
-## Step 8 — Arte per famiglia (51 famiglie × 10 stili, sagome proprie) — in corso
+## Step 8 — Arte per famiglia (51 famiglie × 10 stili, sagome proprie) ✅
 
 - **Fatto ora**: torri di raffreddamento con bande e vapore (`rgba(236, 240, 244, 0.22)`) nelle centrali (`eraPlant`: una sugli stili 1–5, due dai moderni), oltre ai segni già presenti dallo step 2 (camini 1–3, pale a tre razze, pannelli, antenna a disco, traliccio, cisterne, vasche, cumuli, ruota con cabine, stadio a gradoni con torri faro, guglia, arco, portico a colonne e timpano, gru, banchine, pista).
 
@@ -376,7 +379,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
   (camini, pale, pannelli, vasche, cupole, guglie, colonne, banchine),
   screenshot a 1× e 2,2×, pixel e bake entro i tetti.
 
-## Step 9 — Prestazioni, memoria, schede e chiusura
+## Step 9 — Prestazioni, memoria, schede e chiusura ✅
 
 - Misure finali: banco `sprite_quality.js` su 1.122 sprite (scala 2) e
   1.122 sprite nitidi (scala 3); chiamate `drawScene` e `drawAnimations`
@@ -391,7 +394,7 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 ✅ → 8 (in corso) → 9. Ogni step: misure
+- Ordine: 0 ✅ → 1 ✅ → 2 ✅ → 3 ✅ → 4 ✅ → 5 ✅ → 6 ✅ → 7 ✅ → 8 ✅ → 9 ✅. Ogni step: misure
   accoppiate prima/dopo, test motore, `scenecheck.js`, scheda, `npx tsc
   --noEmit`, `npx eslint src tests`, `run_app`, verifica visiva, commit,
   push.
@@ -418,3 +421,11 @@ invece del solo kit attuale (lavoro a famiglie, un commit ogni 3–5):
 - **Compatibilità**: i 51 tipi di base e i 510 stili restano con le stesse
   chiavi, codici, numeri e anni; cambia solo il disegno.
 - **Nomi e dati**: tutto originale, niente nomi, edifici o dati del manuale.
+
+
+## Chiusura (step 9)
+
+- **Misure finali** (1.122 sprite, canvas finto): px 212.358 medi (massimo 569.800 `nuclear_10`, 2.044 MB/4B per il livello nitido a scala 3, 477.550 px medi, massimo 1.280.940), colori distinti 101,5 per sprite (113.890 in tutto, da 45,1 e 50.576), chiamate 1.603 per sprite (1.798.156, da 1.255 e 1.407.882), gradienti 25,4 (da 28,1), 0 argomenti NaN, 0 canvas vuoti, 0 sprite ritagliati su 561; cache: edifici 12,49M px su 12M, nitide 8,04M su 8M, zone nitide 6,19M su 6M; bake 0,19–0,21 ms per sprite a macchina scarica (0,43–0,48 sotto carico), entro 1,5 ms.
+- **Chiamate di scena**: invariate a zoom 1 (2.027 → 2.028 `drawImage`) e a zoom 1,6 (35 → 36); una `drawImage` per edificio a frame; nessun `ctx.filter`.
+- **Test e schede**: 571 test motore, 256 verifiche `scenecheck.js`, 8 `uicheck.js`, `npx tsc --noEmit`, `npx eslint src tests`, e2e live 12/12; aggiornate `docs/spec/rendering.md`, `docs/spec/buildings.md`, `docs/sc3000-analysis.md` (revisioni 86–94) e README.
+- **Resta aperto (onesto)**: le ricette proprie delle famiglie sono un kit riconoscibile, non 51 × 10 sagome una per una; vetrine con oggetti esposti, porta a vetri, insegna in luce e tenda con ombra sul muro sono ancora da fare; i lampioni del suolo sono quelli della scena (qualità piena).

@@ -1355,3 +1355,27 @@ tipi × 2 = 1.122 sprite, 212.358 px medi, massimo 569.800 (`nuclear_10`),
 - **Cattedrale**: rosone in vetro scuro con crociera in luce sulla facciata in vista (+x); verifica «famiglie: cattedrale con rosone in vetro scuro e crociera in luce sulla facciata» (254 verifiche `scenecheck.js`).
 - **Aeroporto e porto**: torre di controllo con antenna accanto all'hangar dell'aeroporto; container impilati sulla banchina del porto; verifica «famiglie: aeroporto con torre di controllo in luce e antenna» (255 verifiche `scenecheck.js`).
 - **Stazione e metrò**: pensilina a volta in vetro `rgba(206, 228, 244, 0.75)` con bordo in ombra sulla stazione; vano scuro con scala che scende per l'ingresso del metrò; verifica «famiglie: stazione con pensilina a volta in vetro e metrò con vano e scala» (256 verifiche `scenecheck.js`).
+
+
+## Quadro finale (piano grafica edifici 2, step 9)
+
+| Voce | Prima | Dopo |
+|---|---|---|
+| Colori distinti per sprite | 45,1 | 101,5 (+125%) |
+| Colori distinti in tutto (1.122) | 50.576 | 113.890 |
+| Chiamate di bake per sprite | 1.255 | 1.603 (+28%) |
+| Chiamate di bake in tutto | 1.407.882 | 1.798.156 |
+| Gradienti per sprite | 28,1 | 25,4 |
+| Pixel medi | 212.358 | 212.358 |
+| Pixel massimi (`nuclear_10`) | 569.800 | 569.800 |
+| Bake per sprite (ms, macchina scarica) | 0,15–0,20 | 0,19–0,21 |
+| Cache edifici | 56 sprite / 12,49M px | 56 sprite / 12,49M px |
+| Cache nitide (scala 3) | — | 18 sprite / 8,04M px su 8M |
+| `drawImage` di scena (zoom 1 / 1,6) | 2.027 / 35 | 2.028 / 36 |
+| Verifiche `scenecheck.js` | 226 | 256 |
+| Test motore | 563 | 571 |
+
+Tutti i budget sono rispettati: pixel invariati, tempi di bake entro 1,5 ms per
+sprite, una `drawImage` per edificio a frame, nessun `ctx.filter`, tutto
+deterministico (semi da hash). Restano aperti: vetrine con oggetti esposti,
+porta a vetri, insegna in luce e tenda con ombra vera sul muro.

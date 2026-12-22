@@ -907,3 +907,12 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 3. **Correzione**: `eraPlant` in `sprites.ts` aggiunge torri di raffreddamento con bande e vapore in cima, una sugli stili 1–5 e due dai moderni (kit `burn`, `fusion`, `fusion_plant`).
 4. **Verifica**: banchi `catalog_bench.js` e `sprite_quality.js`: colori distinti 100,5 per sprite (112.724), chiamate 1.571 per sprite (1.762.350), pixel 212.358 medi (invariati), bake 0,20 ms per sprite; `scenecheck.js`: 251 verifiche (nuova «famiglie: centrali con torri di raffreddamento (una sugli stili storici, due sui moderni) e vapore»); nessuno sprite ritagliato.
 5. **Test e schede**: 571 test motore, `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/rendering.md` e `docs/piano-grafica-edifici-2.md` (step 8 in corso). Restano le altre famiglie e lo step 9.
+
+
+## 97. Revisione 94 — Chiusura del piano grafica edifici 2: stazione con pensilina a volta, metrò con vano e scala, quadro finale
+
+1. **Richiesta**: piano `docs/piano-grafica-edifici-2.md`, step 8 e 9 — sagome proprie per famiglia, misure finali, schede e chiusura.
+2. **Base**: kit di famiglia e sagome riconoscibili dallo step 2; mancavano pensilina a volta della stazione e vano con scala del metrò, e il quadro finale delle misure.
+3. **Correzione**: `eraTransport` in `sprites.ts`: pensilina a volta in vetro `rgba(206, 228, 244, 0.75)` con bordo in ombra sulla stazione, vano scuro con scala per l'ingresso del metrò; quadro finale in `docs/spec/rendering.md` e in `docs/piano-grafica-edifici-2.md`.
+4. **Verifica**: banchi `catalog_bench.js`, `sprite_quality.js`, `lod_bench.js` e `lod_scene.js`: colori distinti 101,5 per sprite (113.890 in tutto, da 45,1 e 50.576), chiamate 1.603 per sprite (1.798.156), gradienti 25,4, pixel 212.358 medi (massimo 569.800), 0 argomenti NaN, 0 canvas vuoti, 0 sprite ritagliati; livello nitido 477.550 px medi (massimo 1.280.940); `scenecheck.js`: 256 verifiche; chiamate di scena invariate.
+5. **Test e schede**: 571 test motore, 8 `uicheck.js`, `npx tsc --noEmit`, `npx eslint src tests`, `run_app`, e2e live 12/12; aggiornati `docs/spec/rendering.md` (quadro finale), `docs/piano-grafica-edifici-2.md` (step 8 e 9 ✅) e `docs/sc3000-analysis.md`. Resta aperto: vetrine con oggetti esposti, porta a vetri, insegna in luce e tenda con ombra vera sul muro.
