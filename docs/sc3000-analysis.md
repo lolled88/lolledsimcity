@@ -943,3 +943,12 @@ Fonte: *SimCity 3000 Unlimited — Prima's Official Strategy Guide* (Greg Kramer
 3. **Correzione**: `COVER_EXTRA` in `city.ts` con i pesi (clinica → ospedale 0,6; accademia → scuola 0,4 e università 0,5; ricerca → università 0,5; centro civico → biblioteca 0,4, parco 0,2, stadio 0,2; posta → biblioteca 0,2; auditorium → museo 0,5 e teatro 0,5; cinema → teatro 0,5), sommati in `coverageOf` con tetto a 1.
 4. **Verifica**: nuovo test motore «servizi nuovi: clinica, accademia, ricerca, cinema, auditorium e centro civico aggiungono copertura con peso», 573 test motore verdi, `npx tsc --noEmit`, `npx eslint src tests`.
 5. **Test e schede**: `run_app`, e2e live 12/12; aggiornato `docs/piano-nuove-strutture.md` (step 3 in corso). Restano le ricette grafiche proprie e i test di copertura in città.
+
+
+## 101. Revisione 98 — Nuove strutture: stato del piano (83 famiglie, 913 tipi) e cosa resta
+
+1. **Richiesta**: piano `docs/piano-nuove-strutture.md` — più strutture da scegliere nel gioco.
+2. **Fatto**: 32 famiglie nuove (piazze 9, cultura 6, salute 3, trasporti 5, energia 4, monumenti 5) → 83 famiglie, 913 tipi, codici 58..62 e 73..99, stili 110..939 con le 51 famiglie di oggi intatte; piazze con aura, valore e traffico (`plazaUnits`, `plazaCount`) e disegni propri (`eraPlaza`, kit `plaza`); servizi nuovi nella copertura (`COVER_EXTRA`); transito pubblico per terminal e stazione di transito (`TRANSIT_UNITS`, `transitBus`, `transitRail`); sorgenti nuove (`power > 0`); monumenti con aura e valore (`MONUMENT_UNITS`, `monumentCount`); posa dell'idroelettrico su acqua dolce e del faro sulla costa; voci nelle sezioni della palette (nuova `Civic`).
+3. **Correzioni lungo il cammino**: i codici 40..45 e 50..53 sono `ZONE_CODES` e `ROAD_CODES` (i posti liberi erano 32, non 42); la lanterna della cupola larga 3 tile (step 5 del piano grafica) per un `Math.max(3, …)`; il test degli scenari e i conteggi del catalogo (561 → 913).
+4. **Verifica**: 576 test motore verdi; 257 verifiche `scenecheck.js` (una nuova sulle piazze), 8 `uicheck.js`; banco `catalog_bench.js`: 1.826 sprite, 199.249 px medi, massimo 569.800, bake 0,20–0,22 ms per sprite; 0 sprite ritagliati su 913; e2e live 12/12 a ogni giro.
+5. **Resta**: ricette grafiche proprie di cultura, salute, trasporti, energia e monumenti nuovi; parcheggio multipiano che toglie auto alle strade; biogas che brucia i rifiuti; palette con sezioni pieghevoli, ricerca e usati di recente; testi e advisor; misure finali. Tetto: 89 famiglie senza toccare `STYLE_CODE_BASE`.

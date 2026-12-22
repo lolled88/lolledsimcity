@@ -340,3 +340,33 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   città di prova a 400 giorni prima e dopo.
 - **Nomi e dati**: tutto originale, niente nomi, edifici o dati del manuale;
   testi del gioco in inglese, schede e piano in italiano.
+
+
+## Stato e chiusura del giro (quello che c'è e quello che resta)
+
+- **Fatto**: step 0 (censimento), step 1 (32 famiglie nuove, 83 famiglie,
+  913 tipi, codici 58..62 e 73..99, stili 110..939 con le 51 famiglie di oggi
+  intatte), piazze con peso di aura e valore e traffico ridotto (step 2),
+  disegni propri delle nove piazze con kit `plaza` (step 2 grafica), servizi
+  nuovi nella copertura (`COVER_EXTRA`: clinica, accademia, ricerca, cinema,
+  auditorium, centro civico, posta; step 3), transito pubblico per terminal
+  dei bus e stazione di transito e sorgenti nuove con `power > 0` (step 4),
+  monumenti nuovi con aura e valore (`MONUMENT_UNITS`; step 5), posa
+  dell'idroelettrico sul fiume o lago e del faro sulla costa; voci nelle
+  sezioni della palette (`Parks & Culture`, `Health`, nuova `Civic`, `Rail`,
+  `Bus & Ramp`, `Air & Sea`, `Power` e `Landmarks` per categoria).
+- **Numeri**: 913 tipi (83 × 11), 1.826 sprite (giorno e notte),
+  0 sprite ritagliati su 913; **576 test motore** verdi; `scenecheck.js` 257
+  verifiche (una in più sulle piazze); `uicheck.js` 8; e2e live 12/12 a ogni
+  giro; banco: 199.249 px medi, massimo 569.800 (`nuclear_10`), bake 0,22 ms
+  per sprite (0,20–0,22 a seconda del carico; il bersaglio di 220 ms per tutti
+  oscilla con il rumore di misura).
+- **Resta aperto**: ricette grafiche proprie per cultura, salute, trasporti,
+  energia e monumenti nuovi (oggi usano i pittori delle famiglie vicine: museo,
+  teatro, scuola, biblioteca, università, ospedale, arco, torre TV, ruota);
+  parcheggio multipiano che toglie auto alle strade; biogas che brucia i
+  rifiuti; palette con sezioni pieghevoli, ricerca e "usati di recente" (step
+  7); testi e advisor (step 8); revisione finale con misure complete (step 9).
+  Il tetto resta 89 famiglie con gli stili a 110 + indice × 10: altre sei
+  famiglie richiedono una migrazione del blob (versione 9) o `STYLE_CODE_BASE`
+  diverso.
