@@ -11,7 +11,8 @@ corona a gradoni e faro), step 6 ✅ (piano del piede: platea, cordolo,
 vialetto, parcheggio, siepe e aiuola); step 7 ✅ (notte: luci di servizio, insegne, piano terra più luminoso,
 fari rossi, alone sul marciapiede); step 8 avviato (centrali con torri di raffreddamento e vapore; ospedale con
 croce rossa sul tetto piano; scuola con cortile alberato; carcere con torrette, università e college con
-timpano classico, cattedrale con rosone; altre famiglie da fare); step 9 da fare.
+timpano classico, cattedrale con rosone, aeroporto con torre di controllo, porto con
+container; altre famiglie da fare); step 9 da fare.
 
 Richiesta: migliorare in modo significativo la grafica di tutti gli edifici
 con step profondi. Prosegue `docs/piano-grafica-edifici.md` (ombre della

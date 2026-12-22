@@ -5540,6 +5540,16 @@ function eraPort(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: EraSty
     x: n * 0.3, y: n * 0.32, roof: 'flat', glass: false, solar: false, gear: false, night: false, plain: true,
   });
   paintVolumes(g, [hangar, shed], { night: nightBake, shadow: false });
+  if (base === 'airport') {
+    // torre di controllo accanto all'hangar, con antenna
+    const tw = Math.max(4, ha * 0.12);
+    const th = Math.max(18, Math.min(rise - 16, 22 + e.id * 2));
+    const tt = drawBox(g, ha * 0.5, -hb * 0.3, tw, tw * 0.5, th, mixc(wall, [214, 218, 222], 0.5), { top: shade(accent, 1.1) });
+    antenna(g, ha * 0.5, tt, Math.max(6, 5 + e.id));
+  } else if (base === 'seaport') {
+    // container impilati sulla banchina
+    containers(g, -ha * 0.52, hb * 0.3, ha * 0.1, hb * 0.12, e.id, 2, 3);
+  }
   // gru d'epoca sulla banchina
   g.strokeStyle = css(accent); g.lineWidth = Math.max(1.6, 2);
   const gx = ha * 0.36, gy = hb * 0.2, gh = Math.max(16, Math.min(rise - 14, 18 + e.id * 2));
