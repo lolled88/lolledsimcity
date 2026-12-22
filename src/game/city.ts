@@ -144,6 +144,16 @@ export const CODE_BUILDING = new Map<number, Exclude<BuildingKey, ZoneType>>(
   Object.entries(BUILDING_CODE).map(([k, v]) => [v, k as Exclude<BuildingKey, ZoneType>]),
 );
 
+/** Piazze e spazi aperti (piano nuove strutture): peso di aura e valore per famiglia; la piazza di oggi vale 1. */
+const PLAZA_UNITS: Record<string, number> = {
+  piazza_small: 0.5, piazza_obelisk: 0.9, piazza_fountain: 1.3, piazza_market: 0.9, plaza_belvedere: 0.7,
+  plaza_amphitheater: 1, plaza_garden: 1.1, plaza_orchard: 0.6, plaza_skate: 0.5,
+};
+export function plazaUnits(key: string): number {
+  const bk = baseKeyOf(key);
+  return bk === 'plaza' ? 1 : (PLAZA_UNITS[bk] ?? 0);
+}
+
 // Parole chiave riservate dei tool (non sono mai nomi di edificio)
 export const NON_OP_KEYWORDS: Record<string, true> = {
   zone: true, road: true, wire: true, pipe: true, bulldoze: true,
@@ -1697,6 +1707,13 @@ export class City {
       }
     }
     return this.counts.get(baseKeyOf(key)) ?? 0;
+  }
+
+  /** Piazze e spazi aperti della città: la piazza di oggi più le famiglie nuove, pesate. */
+  plazaCount(): number {
+    let n = 0;
+    for (const b of this.buildings.values()) n += plazaUnits(b.key);
+    return n;
   }
   findBuildings(key: Exclude<BuildingKey, ZoneType>) {
     const base = baseKeyOf(key);
@@ -3732,7 +3749,7 @@ export class City {
     // --- aura del quartiere (cap. 16): attrattiva di parchi, cultura e servizi
     const auT = th.aura;
     const auraPre = clamp(
-      auT.base + parks * auT.park + this.countBuildings('plaza') * auT.plaza + this.countBuildings('cathedral') * auT.cathedral +
+      auT.base + parks * auT.park + this.plazaCount() * auT.plaza + this.countBuildings('cathedral') * auT.cathedral +
       this.countBuildings('museum') * auT.museum + this.countBuildings('library') * auT.library + this.countBuildings('theater') * auT.theater +
       this.countBuildings('tv_tower') * auT.tvTower + this.countBuildings('ferris') * auT.ferris + this.countBuildings('pyramid') * auT.pyramid +
       customLandmarks * auT.customLandmark + this.countBuildings('small_park') * auT.smallPark + this.countBuildings('large_park') * auT.largePark +
@@ -3757,7 +3774,7 @@ export class City {
     const landValue = clamp(
       lvT.base + parkBonus + (poweredRatio + wateredRatio) * lvT.utilities - pollution * lvT.pollution - traffic * lvT.traffic +
       this.knobs[19] / 100 * lvT.tourismAds + (1 - taxR) * lvT.tax +
-      this.countBuildings('plaza') * lvT.plaza + this.countBuildings('cathedral') * lvT.cathedral + this.countBuildings('museum') * lvT.museum +
+      this.plazaCount() * lvT.plaza + this.countBuildings('cathedral') * lvT.cathedral + this.countBuildings('museum') * lvT.museum +
       this.countBuildings('tv_tower') * lvT.tvTower +
       this.countBuildings('ferris') * lvT.ferris + this.countBuildings('pyramid') * lvT.pyramid + centerBonus -
       garbagePenalty * lvT.garbage - this.business * lvT.business + auraPre * lvT.aura + cleanPre * lvT.clean +

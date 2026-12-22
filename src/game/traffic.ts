@@ -23,7 +23,7 @@ export function tileActivity(city: City, i: number): number {
   if (!key) return 0;
   const bt = buildingType(key);
   if (bt.jobs) return bt.jobs * 0.3;
-  if (key === 'park' || key === 'plaza') return 10;
+  if (key === 'park' || key === 'plaza' || key.startsWith('piazza_') || key.startsWith('plaza_')) return 10;
   return 6;
 }
 

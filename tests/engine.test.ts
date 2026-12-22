@@ -1,8 +1,7 @@
 import {
   City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SPECIAL_CODES, SUBWAY_INFO, borderDir,
   capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadCodeOf, roadKindOf, specialOfCode, zoneCode,
-  zoneLevelCap, type CustomBuilding, type Op,
-} from '../src/game/city';
+  zoneLevelCap, plazaUnits, type CustomBuilding, type Op } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import { BASE_BUILDING_KEYS, STYLE_CODE_BASE, STYLE_IDS, baseKeyOf, splitStyleKey, styleOf } from '../src/game/buildingStyles';
 import {
@@ -1453,6 +1452,11 @@ async function main() {
     const styleKeys = keys.filter((k) => /_(10|[1-9])$/.test(k));
     const stCodes = styleKeys.map((k) => BUILDING_CODE[k]);
     // piano nuove strutture: 83 famiglie (51 + 32 nuove) × (1 + 10 stili) = 913 tipi, codici 110..939
+    const pz = ['piazza_small', 'piazza_obelisk', 'piazza_fountain', 'piazza_market', 'plaza_belvedere', 'plaza_amphitheater', 'plaza_garden', 'plaza_orchard', 'plaza_skate'];
+    check('piazze: peso di aura e valore per famiglia (piazza 1, nuove 0,5..1,3, stili compresi)',
+      plazaUnits('plaza') === 1 && plazaUnits('plaza_7') === 1 && plazaUnits('coal') === 0 &&
+      pz.every((k) => plazaUnits(k) > 0 && plazaUnits(k + '_5') === plazaUnits(k) && plazaUnits(k) <= 1.3),
+      pz.map((k) => plazaUnits(k)));
     check('catalogo ×10: 913 tipi (83 famiglie e 10 stili l\'una), codici 110..939 e architetto dal 1000',
       keys.length === 913 && famKeys.length === 83 && styleKeys.length === 830 && STYLE_IDS.length === 10 &&
       new Set(stCodes).size === 830 && stCodes.every((c) => c >= STYLE_CODE_BASE && c < STYLE_CODE_BASE + 830) &&

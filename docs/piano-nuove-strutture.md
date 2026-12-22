@@ -128,7 +128,17 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   restano 110..619; `inventionYear` delle famiglie nuove è un anno fra 1850 e
   2035; il costo di una famiglia nuova cresce con lo stile.
 
-## Step 2 — Piazze e spazi aperti (la richiesta esplicita)
+## Step 2 — Piazze e spazi aperti (la richiesta esplicita) — in corso
+
+- **Fatto ora**: effetti veri per le nove piazze: `plazaUnits(key)` in `city.ts`
+  dà il peso di aura e valore (piazza di oggi 1, nuove 0,5..1,3, stili
+  compresi) e `City.plazaCount()` somma i pesi degli edifici; le formule di
+  approvazione (aura) e valore del terreno usano `plazaCount()` al posto del
+  solo `countBuildings('plaza')`; in `traffic.ts` piazze e spazi aperti
+  riducono il traffico come il parco. Test motore «piazze: peso di aura e
+  valore per famiglia (piazza 1, nuove 0,5..1,3, stili compresi)». Restano le
+  ricette grafiche proprie (obelisco, statua, vasche, banchi, gradoni, orti) e
+  i test di posa e aura in città.
 
 - Nove famiglie (`piazza_small`, `piazza_obelisk`, `piazza_fountain`,
   `piazza_market`, `plaza_belvedere`, `plaza_amphitheater`, `plaza_garden`,
@@ -252,7 +262,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
+- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
   motore, `scenecheck.js`, banchi, `npx tsc --noEmit`, `npx eslint src tests`,
   `run_app`, verifica visiva, commit, push, e2e live.
 - Si accetta solo se: codici unici e vecchi codici intatti; palette usabile
