@@ -5518,6 +5518,20 @@ function eraTransport(g: G, ha: number, hb: number, wall: RGB, accent: RGB, e: E
   });
   paintVolumes(g, [station], { night: nightBake, shadow: false });
   signBoard(g, 0, -(h + volRoofRise(station) + 1), ha * 0.34, 5, accent);
+  if (base === 'rail') {
+    // pensilina a volta sulla banchina: mezzo cilindro in vetro con bordo in ombra
+    const cw = ha * 0.36, chh = Math.max(6, hb * 0.4);
+    g.fillStyle = 'rgba(206, 228, 244, 0.75)';
+    g.beginPath(); g.ellipse(0, -h, cw, chh, 0, Math.PI, 0); g.fill();
+    g.strokeStyle = css(accent, 0.8); g.lineWidth = 1.2;
+    g.beginPath(); g.ellipse(0, -h, cw, chh, 0, Math.PI, 0); g.stroke();
+  } else if (base === 'subway') {
+    // ingresso del metrò: vano scuro con scala che scende
+    g.fillStyle = 'rgba(24, 28, 34, 0.8)';
+    g.fillRect(-ha * 0.14, -4, Math.max(5, ha * 0.28), 6);
+    g.strokeStyle = 'rgba(214, 218, 222, 0.8)'; g.lineWidth = 1;
+    for (let k = 0; k < 3; k++) linef(g, [-ha * 0.12 + k * ha * 0.04, -3 + k * 1.6], [ha * 0.12 - k * ha * 0.04, -3 + k * 1.6]);
+  }
   void base;
 }
 
