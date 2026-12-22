@@ -54,7 +54,21 @@ diversi); le taglie stanno fra 1×1 e 3×3 (come le famiglie di oggi); nulla
 che richieda un layer nuovo (binari, funivia, monorotaia) nel primo giro:
 eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
-## Step 0 — Censimento, spazio dei codici e misure di partenza
+## Step 0 — Censimento, spazio dei codici e misure di partenza ✅
+
+- **Esito** (censimento, sonda sul motore compilato): 561 tipi, 51 famiglie,
+  categorie `power` 9, `water` 4, `civic` 23, `utility` 4, `transport` 7,
+  `gift` 4; codici base usati 51, **liberi 42** (40..45, 50..53, 58..62,
+  73..99); stili d'epoca 110..619, tetto 89 famiglie (110..999). Palette:
+  30 voci esplicite (`keysOf`) più `keysIn` per le altre; 10 pastiglie d'anno
+  per famiglia (spente se l'anno dell'epoca è dopo quello della città).
+- **Misure di partenza**: 1.122 sprite (giorno e notte), 212.358 px medi,
+  massimo 569.800 (`nuclear_10`), 101,5 colori distinti per sprite (113.890
+  in tutto), 1.603 chiamate di bake per sprite (1.798.156), 25,4 gradienti,
+  0,19–0,21 ms di bake per sprite a macchina scarica, livello nitido 477.550
+  px medi (massimo 1.280.940), cache edifici 56 sprite / 12,49M px su 12M,
+  cache nitide 8,04M su 8M, 0 sprite ritagliati su 561; 256 verifiche
+  `scenecheck.js`, 571 test motore, 8 controlli `uicheck.js`, 12 e2e.
 
 - Leggere e mettere in tabella: famiglie per categoria (`civic` 23, `power` 9,
   `transport` 7, `gift` 4, `utility` 4, `water` 4, `zone` 4), codici liberi
@@ -214,7 +228,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Ordine e criteri
 
-- Ordine: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
+- Ordine: 0 ✅ → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
   motore, `scenecheck.js`, banchi, `npx tsc --noEmit`, `npx eslint src tests`,
   `run_app`, verifica visiva, commit, push, e2e live.
 - Si accetta solo se: codici unici e vecchi codici intatti; palette usabile
