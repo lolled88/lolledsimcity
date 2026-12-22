@@ -220,7 +220,16 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   `subway`), con test per ognuna: sorgente effettiva, inquinamento,
   copertura, costo in bilancio.
 
-## Step 5 — Monumenti e attrazioni (6 famiglie, categoria `gift`)
+## Step 5 — Monumenti e attrazioni (5 famiglie nel giro attuale, categoria `gift`) — in corso
+
+- **Fatto ora**: `MONUMENT_UNITS` e `monumentUnits` in `city.ts` (castello 1,
+  torre dell'orologio 0,6, faro 0,5, monumento 0,5, giostra 0,4, stili
+  compresi), `City.monumentCount()` aggiunto alle formule di aura (approvazione)
+  e valore del terreno con il peso della piazza; sono nella sezione `Landmarks`
+  della palette perché di categoria `gift`. Test motore «monumenti nuovi: faro,
+  castello, torre dell'orologio, giostra e monumento danno aura e valore con
+  peso». Restano: ricette grafiche proprie (faro con lanterna e fascio, mura e
+  torri, quadrante, cabine della giostra) e regola del faro solo sulla costa.
 
 - `lighthouse` (solo costa, come `seaport`), `castle`, `clock_tower`,
   `carousel`, `monument`, `fortress`: costo 3.000..18.000, uscita 40..180,
@@ -295,7 +304,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 (in corso) → 4 (in corso) → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
+- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 (in corso) → 4 (in corso) → 5 (in corso) → 6 → 7 → 8 → 9. Ogni giro: codice, test
   motore, `scenecheck.js`, banchi, `npx tsc --noEmit`, `npx eslint src tests`,
   `run_app`, verifica visiva, commit, push, e2e live.
 - Si accetta solo se: codici unici e vecchi codici intatti; palette usabile

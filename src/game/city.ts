@@ -165,6 +165,11 @@ export const TRANSIT_UNITS: Record<string, number> = { busstop: 1, bus_terminal:
 export function transitUnits(key: string): number {
   return TRANSIT_UNITS[baseKeyOf(key)] ?? 0;
 }
+/** Monumenti e attrazioni nuovi (piano nuove strutture, step 5): peso di aura e valore. */
+export const MONUMENT_UNITS: Record<string, number> = { lighthouse: 0.5, castle: 1, clock_tower: 0.6, carousel: 0.4, monument: 0.5 };
+export function monumentUnits(key: string): number {
+  return MONUMENT_UNITS[baseKeyOf(key)] ?? 0;
+}
 export function plazaUnits(key: string): number {
   const bk = baseKeyOf(key);
   return bk === 'plaza' ? 1 : (PLAZA_UNITS[bk] ?? 0);
@@ -1736,6 +1741,12 @@ export class City {
   transitRail(): number {
     let n = 0;
     for (const b of this.buildings.values()) { const k = baseKeyOf(b.key); n += k === 'subway' || k === 'monorail_station' ? 1 : 0; }
+    return n;
+  }
+  /** Monumenti e attrazioni nuovi della città, pesati. */
+  monumentCount(): number {
+    let n = 0;
+    for (const b of this.buildings.values()) n += monumentUnits(b.key);
     return n;
   }
   plazaCount(): number {
@@ -3777,7 +3788,7 @@ export class City {
     // --- aura del quartiere (cap. 16): attrattiva di parchi, cultura e servizi
     const auT = th.aura;
     const auraPre = clamp(
-      auT.base + parks * auT.park + this.plazaCount() * auT.plaza + this.countBuildings('cathedral') * auT.cathedral +
+      auT.base + parks * auT.park + (this.plazaCount() + this.monumentCount()) * auT.plaza + this.countBuildings('cathedral') * auT.cathedral +
       this.countBuildings('museum') * auT.museum + this.countBuildings('library') * auT.library + this.countBuildings('theater') * auT.theater +
       this.countBuildings('tv_tower') * auT.tvTower + this.countBuildings('ferris') * auT.ferris + this.countBuildings('pyramid') * auT.pyramid +
       customLandmarks * auT.customLandmark + this.countBuildings('small_park') * auT.smallPark + this.countBuildings('large_park') * auT.largePark +
@@ -3802,7 +3813,7 @@ export class City {
     const landValue = clamp(
       lvT.base + parkBonus + (poweredRatio + wateredRatio) * lvT.utilities - pollution * lvT.pollution - traffic * lvT.traffic +
       this.knobs[19] / 100 * lvT.tourismAds + (1 - taxR) * lvT.tax +
-      this.plazaCount() * lvT.plaza + this.countBuildings('cathedral') * lvT.cathedral + this.countBuildings('museum') * lvT.museum +
+      (this.plazaCount() + this.monumentCount()) * lvT.plaza + this.countBuildings('cathedral') * lvT.cathedral + this.countBuildings('museum') * lvT.museum +
       this.countBuildings('tv_tower') * lvT.tvTower +
       this.countBuildings('ferris') * lvT.ferris + this.countBuildings('pyramid') * lvT.pyramid + centerBonus -
       garbagePenalty * lvT.garbage - this.business * lvT.business + auraPre * lvT.aura + cleanPre * lvT.clean +
