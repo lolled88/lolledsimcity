@@ -1,7 +1,7 @@
 import {
   City, CODE, BUILDING_CODE, CUSTOM_CODE_BASE, DEAL_DAYS, ROAD_CODES, ROAD_INFO, SPECIAL_CODES, SUBWAY_INFO, borderDir,
   capacityFor, dirDelta, isDriveCode, isRoadCode, isSpecialCode, isZoneCode, roadCodeOf, roadKindOf, specialOfCode, zoneCode,
-  zoneLevelCap, plazaUnits, type CustomBuilding, type Op, COVER_EXTRA } from '../src/game/city';
+  zoneLevelCap, plazaUnits, type CustomBuilding, type Op, COVER_EXTRA, transitUnits } from '../src/game/city';
 import { BUILDINGS, buildingType } from '../src/game/buildingTypes';
 import { BASE_BUILDING_KEYS, STYLE_CODE_BASE, STYLE_IDS, baseKeyOf, splitStyleKey, styleOf } from '../src/game/buildingStyles';
 import {
@@ -1454,6 +1454,10 @@ async function main() {
     // piano nuove strutture: 83 famiglie (51 + 32 nuove) × (1 + 10 stili) = 913 tipi, codici 110..939
     const pz = ['piazza_small', 'piazza_obelisk', 'piazza_fountain', 'piazza_market', 'plaza_belvedere', 'plaza_amphitheater', 'plaza_garden', 'plaza_orchard', 'plaza_skate'];
     const cf = Object.entries(COVER_EXTRA);
+    check('trasporti nuovi: terminal dei bus e stazione di transito contano nel transito pubblico',
+      transitUnits('busstop') === 1 && transitUnits('bus_terminal') === 1.5 && transitUnits('bus_terminal_4') === 1.5 &&
+      transitUnits('monorail_station') === 1 && transitUnits('subway') === 1 && transitUnits('coal') === 0 && transitUnits('rail_freight') === 0,
+      [transitUnits('bus_terminal'), transitUnits('monorail_station')]);
     check('servizi nuovi: clinica, accademia, ricerca, cinema, auditorium e centro civico aggiungono copertura con peso',
       cf.length === 8 && cf.every(([, list]) => list.every(([k, w]) => k in BUILDINGS && w > 0 && w <= 1)) &&
       COVER_EXTRA.hospital.some(([k]) => k === 'clinic') && COVER_EXTRA.university.some(([k]) => k === 'research_center') &&

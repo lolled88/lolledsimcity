@@ -193,7 +193,19 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   dell'osservatorio, serra del giardino botanico), riusando `eraBody` e il
   portico a colonne; dieci stili; niente sfori nel bake.
 
-## Step 4 — Trasporti, energia e acqua (11 famiglie)
+## Step 4 — Trasporti, energia e acqua (9 famiglie nel giro attuale) — in corso
+
+- **Fatto ora**: transito pubblico — `TRANSIT_UNITS` e `transitUnits` in
+  `city.ts` (`busstop` 1, `bus_terminal` 1,5, `subway` 1, `monorail_station`
+  1), `City.transitBus()` e `City.transitRail()` usati per la capacità del
+  transito (bus, metrò) e per la copertura dei trasporti (`bus_terminal` 0,8,
+  `monorail_station` 0,6); le nuove sorgenti di corrente (`geothermal` 900,
+  `hydro` 1400, `biogas` 420, `solar_tower` 700) sono già sorgenti perché
+  hanno `power > 0` (la centrale elettrica parte da lì). Test motore «trasporti
+  nuovi: terminal dei bus e stazione di transito contano nel transito
+  pubblico». Restano: parcheggio multipiano (togliere auto alle strade),
+  regole di posa (idroelettrico su fiume o lago, biogas che brucia i rifiuti)
+  e ricette grafiche proprie.
 
 - Trasporti: `parking_garage` (toglie traffico come un parcheggio, 8 posti),
   `rail_freight` (posti e traffico merci), `bus_terminal` (raccoglie le fermate
@@ -283,7 +295,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 (in corso) → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
+- Ordine: 0 ✅ → 1 ✅ → 2 (in corso) → 3 (in corso) → 4 (in corso) → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
   motore, `scenecheck.js`, banchi, `npx tsc --noEmit`, `npx eslint src tests`,
   `run_app`, verifica visiva, commit, push, e2e live.
 - Si accetta solo se: codici unici e vecchi codici intatti; palette usabile

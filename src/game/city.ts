@@ -160,6 +160,11 @@ export const COVER_EXTRA: Record<string, [string, number][]> = {
   stadium: [['community_center', 0.2]],
   park: [['community_center', 0.2]],
 };
+/** Transito pubblico (piano nuove strutture, step 4): peso di bus e metrò, stazioni nuove comprese. */
+export const TRANSIT_UNITS: Record<string, number> = { busstop: 1, bus_terminal: 1.5, subway: 1, monorail_station: 1 };
+export function transitUnits(key: string): number {
+  return TRANSIT_UNITS[baseKeyOf(key)] ?? 0;
+}
 export function plazaUnits(key: string): number {
   const bk = baseKeyOf(key);
   return bk === 'plaza' ? 1 : (PLAZA_UNITS[bk] ?? 0);
@@ -1721,6 +1726,18 @@ export class City {
   }
 
   /** Piazze e spazi aperti della città: la piazza di oggi più le famiglie nuove, pesate. */
+  /** Fermate e terminal dei bus (busstop 1, terminal 1,5). */
+  transitBus(): number {
+    let n = 0;
+    for (const b of this.buildings.values()) { const k = baseKeyOf(b.key); n += k === 'busstop' ? 1 : k === 'bus_terminal' ? 1.5 : 0; }
+    return n;
+  }
+  /** Stazioni del metrò e di transito (metrò 1, stazione di transito 1). */
+  transitRail(): number {
+    let n = 0;
+    for (const b of this.buildings.values()) { const k = baseKeyOf(b.key); n += k === 'subway' || k === 'monorail_station' ? 1 : 0; }
+    return n;
+  }
   plazaCount(): number {
     let n = 0;
     for (const b of this.buildings.values()) n += plazaUnits(b.key);
@@ -1894,8 +1911,8 @@ export class City {
     const tr = BALANCE.transit;
     const strike = this.knobs[3] < tr.strikeBudget;
     if (strike) return { bus: 0, subway: 0, rail: 0, share: 0, strike: true };
-    const bus = this.zoneCoverageOf('busstop');
-    const sub = this.zoneCoverageOf('subway');
+    const bus = Math.min(1, this.zoneCoverageOf('busstop') + this.zoneCoverageOf('bus_terminal') * 0.8);
+    const sub = Math.min(1, this.zoneCoverageOf('subway') + this.zoneCoverageOf('monorail_station') * 0.6);
     const rail = this.zoneCoverageOf('rail');
     const share = clamp(bus * tr.busShare + sub * tr.subwayShare + rail * tr.railShare, 0, tr.maxShare);
     return { bus, subway: sub, rail, share, strike: false };
@@ -3656,7 +3673,7 @@ export class City {
     }
 
     // --- traffico e inquinamento (strade usurate, mezzi pubblici, scioperi)
-    const subwayStations = this.countBuildings('subway');
+    const subwayStations = this.transitRail();
     const tr = BALANCE.transit;
     const wearFactor = this.roadWear();
     let roadCapacity = 0;
@@ -3668,7 +3685,7 @@ export class City {
       roadUpkeep += BALANCE.roads[k].upkeep;
     }
     roadCapacity *= wearFactor;
-    const transitCap = transit.strike ? 0 : this.countBuildings('busstop') * tr.busCapacity +
+    const transitCap = transit.strike ? 0 : this.transitBus() * tr.busCapacity +
       subwayStations * tr.subwayCapacity + this.countBuildings('rail') * tr.railCapacity;
     const capacity = 200 + roadCapacity + transitCap;
     const fullCars = Math.min(labor, jobs + extJobs) * 0.6 + pop * 0.15 + jobsI * 0.1;
