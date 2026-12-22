@@ -51,7 +51,8 @@ export type BaseBuildingKey =
   | 'playground'
   | 'marina'
   | 'zoo'
-  | 'sports_park';
+  | 'sports_park'
+  | 'piazza_small' | 'piazza_obelisk' | 'piazza_fountain' | 'piazza_market' | 'plaza_belvedere' | 'plaza_amphitheater' | 'plaza_garden' | 'plaza_orchard' | 'plaza_skate' | 'city_hall' | 'courthouse' | 'post_office' | 'community_center' | 'cinema' | 'auditorium' | 'clinic' | 'research_center' | 'academy' | 'lighthouse' | 'castle' | 'clock_tower' | 'carousel' | 'monument' | 'parking_garage' | 'rail_freight' | 'bus_terminal' | 'heliport' | 'monorail_station' | 'geothermal' | 'hydro' | 'biogas' | 'solar_tower';
 /** Dieci stili d'epoca per famiglia (piano catalogo edifici): chiave `<famiglia>_<stile>`. */
 export type StyleIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type StyleBuildingKey = `${BaseBuildingKey}_${StyleIndex}`;

@@ -129,6 +129,7 @@ const BASE_BUILDING_CODE: Record<string, number> = {
   busstop: 47, subway_rail: 48, onramp: 49, microwave: 54, desalination: 55, treatment: 56, wte: 57,
   jail: 63, college: 64, small_park: 65, large_park: 66, fountain: 67, park_pond: 68,
   playground: 69, marina: 70, zoo: 71, sports_park: 72,
+  piazza_small: 82, piazza_obelisk: 83, piazza_fountain: 84, piazza_market: 85, plaza_belvedere: 86, plaza_amphitheater: 87, plaza_garden: 88, plaza_orchard: 89, plaza_skate: 90, city_hall: 91, courthouse: 92, post_office: 93, community_center: 94, cinema: 95, auditorium: 96, clinic: 97, research_center: 98, academy: 99, lighthouse: 77, castle: 78, clock_tower: 79, carousel: 80, monument: 81, parking_garage: 58, rail_freight: 59, bus_terminal: 60, heliport: 61, monorail_station: 62, geothermal: 73, hydro: 74, biogas: 75, solar_tower: 76,
 };
 /** Codici in types[]: le 51 famiglie (7..72, invariati) e i dieci stili d'epoca di ognuna (110..619). */
 export const BUILDING_CODE = (() => {

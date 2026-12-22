@@ -5094,6 +5094,38 @@ const ERA_KIT: Record<string, EraKit> = {
   park: 'park', small_park: 'park', large_park: 'park', plaza: 'park', fountain: 'park', park_pond: 'park',
   playground: 'park', zoo: 'park', marina: 'park', sports_park: 'park',
   police: 'civic', fire: 'civic', hospital: 'civic', school: 'civic', university: 'civic', jail: 'civic', college: 'civic',
+  piazza_small: 'park',
+  piazza_obelisk: 'park',
+  piazza_fountain: 'park',
+  piazza_market: 'park',
+  plaza_belvedere: 'park',
+  plaza_amphitheater: 'park',
+  plaza_garden: 'park',
+  plaza_orchard: 'park',
+  plaza_skate: 'park',
+  city_hall: 'civic',
+  courthouse: 'civic',
+  post_office: 'civic',
+  community_center: 'civic',
+  cinema: 'civic',
+  auditorium: 'civic',
+  clinic: 'civic',
+  research_center: 'civic',
+  academy: 'civic',
+  lighthouse: 'landmark',
+  castle: 'landmark',
+  clock_tower: 'landmark',
+  carousel: 'wheel',
+  monument: 'landmark',
+  parking_garage: 'transport',
+  rail_freight: 'transport',
+  bus_terminal: 'transport',
+  heliport: 'port',
+  monorail_station: 'transport',
+  geothermal: 'stack',
+  hydro: 'basin',
+  biogas: 'burn',
+  solar_tower: 'solar',
 };
 
 const ERA_PAD: Record<string, string> = {
@@ -5751,6 +5783,38 @@ function baseBuildingSpec(key: string): { rise: number; paint: Painter } {
     case 'ferris': return { rise: 92, paint: drawFerris };
     case 'pyramid': return { rise: 82, paint: drawPyramid };
     case 'recycling': return { rise: 50, paint: drawRecycling };
+    case 'piazza_small': return { rise: 38, paint: drawPlaza };
+    case 'piazza_obelisk': return { rise: 38, paint: drawPlaza };
+    case 'piazza_fountain': return { rise: 38, paint: drawPlaza };
+    case 'piazza_market': return { rise: 38, paint: drawPlaza };
+    case 'plaza_belvedere': return { rise: 38, paint: drawPlaza };
+    case 'plaza_amphitheater': return { rise: 38, paint: drawPlaza };
+    case 'plaza_garden': return { rise: 38, paint: drawPlaza };
+    case 'plaza_orchard': return { rise: 38, paint: drawPlaza };
+    case 'plaza_skate': return { rise: 38, paint: drawPlaza };
+    case 'city_hall': return { rise: 66, paint: drawMuseum };
+    case 'courthouse': return { rise: 66, paint: drawMuseum };
+    case 'post_office': return { rise: 46, paint: drawLibrary };
+    case 'community_center': return { rise: 46, paint: drawSchool };
+    case 'cinema': return { rise: 62, paint: drawTheater };
+    case 'auditorium': return { rise: 62, paint: drawTheater };
+    case 'clinic': return { rise: 52, paint: drawHospital };
+    case 'research_center': return { rise: 74, paint: drawUniversity };
+    case 'academy': return { rise: 46, paint: drawSchool };
+    case 'lighthouse': return { rise: 72, paint: drawArco };
+    case 'castle': return { rise: 66, paint: drawMuseum };
+    case 'clock_tower': return { rise: 128, paint: drawTvTower };
+    case 'carousel': return { rise: 92, paint: drawFerris };
+    case 'monument': return { rise: 72, paint: drawArco };
+    case 'parking_garage': return { rise: 42, paint: drawRail };
+    case 'rail_freight': return { rise: 42, paint: drawRail };
+    case 'bus_terminal': return { rise: 30, paint: drawBusStop };
+    case 'heliport': return { rise: 58, paint: drawAirport };
+    case 'monorail_station': return { rise: 34, paint: drawSubwayLink };
+    case 'geothermal': return { rise: 80, paint: drawCoal };
+    case 'hydro': return { rise: 34, paint: drawPump };
+    case 'biogas': return { rise: 50, paint: drawRecycling };
+    case 'solar_tower': return { rise: 34, paint: drawSolar };
     default: return { rise: 40, paint: drawCoal };
   }
 }

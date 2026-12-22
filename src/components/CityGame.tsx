@@ -205,10 +205,10 @@ const PALETTE: PaletteGroup[] = [
         { tool: 'avenue', label: 'Avenue' },
         { tool: 'highway', label: 'Highway' },
       ]),
-      ...withSection('Rail', [{ tool: 'railtrack', label: 'Rail Track' }, ...keysOf('rail')]),
+      ...withSection('Rail', [{ tool: 'railtrack', label: 'Rail Track' }, ...keysOf('rail', 'rail_freight', 'monorail_station', 'parking_garage')]),
       ...withSection('Subway', [{ tool: 'subwayrail', label: 'Lay Subway Rail' }, ...keysOf('subway', 'subway_rail')]),
-      ...withSection('Bus & Ramp', keysOf('busstop', 'onramp')),
-      ...withSection('Air & Sea', keysOf('airport', 'seaport')),
+      ...withSection('Bus & Ramp', keysOf('busstop', 'onramp', 'bus_terminal')),
+      ...withSection('Air & Sea', keysOf('airport', 'seaport', 'heliport')),
     ],
   },
   {
@@ -223,9 +223,10 @@ const PALETTE: PaletteGroup[] = [
     id: 'civic', label: 'Civic', icon: '🏛️', kind: 'tools', columns: 2,
     items: [
       ...withSection('Safety', keysOf('police', 'fire', 'jail')),
-      ...withSection('Health', keysOf('hospital')),
+      ...withSection('Health', keysOf('hospital', 'clinic')),
+      ...withSection('Civic', keysOf('city_hall', 'courthouse', 'post_office', 'community_center', 'research_center', 'academy')),
       ...withSection('Education', keysOf('school', 'college', 'university', 'library')),
-      ...withSection('Parks & Culture', keysOf('park', 'small_park', 'large_park', 'fountain', 'park_pond', 'playground', 'plaza', 'museum', 'theater', 'cathedral', 'stadium', 'tv_tower', 'marina', 'zoo', 'sports_park')),
+      ...withSection('Parks & Culture', keysOf('park', 'small_park', 'large_park', 'fountain', 'park_pond', 'playground', 'plaza', 'museum', 'theater', 'cathedral', 'stadium', 'tv_tower', 'marina', 'zoo', 'sports_park', 'piazza_small', 'piazza_obelisk', 'piazza_fountain', 'piazza_market', 'plaza_belvedere', 'plaza_amphitheater', 'plaza_garden', 'plaza_orchard', 'plaza_skate', 'cinema', 'auditorium')),
     ],
   },
   {

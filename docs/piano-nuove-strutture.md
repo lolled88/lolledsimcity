@@ -12,7 +12,9 @@ si disegnano): qui si aggiungono **strutture nuove**, non solo stili.
 ## Perché serve e fin dove si può arrivare
 
 - **Spazio dei codici**: in `types[]` (`Uint16Array`) le famiglie stanno sotto
-  il 100 (oggi 7..72): sono liberi 40..45, 50..53, 58..62, 73..99 (42 posti).
+  il 100 (oggi 7..72): 40..45 sono `ZONE_CODES` (densità) e 50..53 `ROAD_CODES`
+  (strade e binari), quindi i posti liberi sono 58..62 e 73..99 (**32 posti**,
+  non 42: 51 + 32 = **83 famiglie**, 913 tipi).
   Gli stili d'epoca usano `STYLE_CODE_BASE = 110` + indice famiglia × 10 +
   (stile − 1) (`styleCode` in `src/game/buildingStyles.ts`): con 51 famiglie
   arrivano a 619. Fino a **89 famiglie** gli stili restano sotto 1000
@@ -83,7 +85,29 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
   con le regole della sua categoria, si disegna in dieci stili (giorno e notte)
   e resta dentro i budget di pixel, chiamate e tempi.
 
-## Step 1 — Fondazioni: famiglie generate, codici e bilancio
+## Step 1 — Fondazioni: famiglie generate, codici e bilancio ✅
+
+- **Esito** (fatto, con la correzione dei codici): 32 famiglie nuove (9 piazze,
+  6 cultura, 3 salute, 5 trasporti, 4 energia, 5 monumenti), **83 famiglie** e
+  **913 tipi**; codici base 58..62 e 73..99 (usati 58..62 trasporti, 73..76
+  energia, 77..81 monumenti, 82..90 piazze, 91..96 cultura, 97..99 salute),
+  stili 110..939 (le 51 famiglie di oggi restano 110..619); `BASE_BUILDING_KEYS`
+  con le chiavi nuove in fondo, `EXTRA_BALANCE` in `balance.ts`,
+  `EXTRA_TYPES` in `buildingTypes.ts`, codici in `BASE_BUILDING_CODE`,
+  unione `BaseBuildingKey` in `types.ts`, `ERA_KIT` e `baseBuildingSpec` in
+  `sprites.ts` (piazze → 'park'/`drawPlaza`, cultura e salute → 'civic',
+  trasporti → 'transport'/'port', energia → 'stack'/'basin'/'solar',
+  monumenti → 'landmark'/'wheel'). Test aggiornato «catalogo ×10: 913 tipi
+  (83 famiglie e 10 stili l'una), codici 110..939 e architetto dal 1000»;
+  571 test motore, 256 verifiche `scenecheck.js`, 8 `uicheck.js`; banco:
+  1.826 sprite, 199.249 px medi, massimo 569.800, bake 0,22 ms per sprite;
+  0 sprite ritagliati su 913. **Palette**: le famiglie nuove entrano nelle
+  sezioni di oggi (`Parks & Culture`: piazze, cinema, auditorium; `Health`:
+  clinica; nuova `Civic`: municipio, tribunale, posta, centro civico, ricerca,
+  accademia; `Rail`: merci, stazione di transito, parcheggio; `Bus & Ramp`:
+  terminal; `Air & Sea`: eliporto; `Power` e `Landmarks` per categoria),
+  quindi sono già scegliibili; sezioni pieghevoli e ricerca restano allo
+  step 7.
 
 - `src/game/buildingStyles.ts`: le famiglie nuove in fondo a
   `BASE_BUILDING_KEYS` (dopo `sports_park`); nessun cambio a `STYLE_CODE_BASE`
@@ -228,7 +252,7 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Ordine e criteri
 
-- Ordine: 0 ✅ → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
+- Ordine: 0 ✅ → 1 ✅ → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Ogni giro: codice, test
   motore, `scenecheck.js`, banchi, `npx tsc --noEmit`, `npx eslint src tests`,
   `run_app`, verifica visiva, commit, push, e2e live.
 - Si accetta solo se: codici unici e vecchi codici intatti; palette usabile
@@ -242,8 +266,8 @@ eventuali scambi si appoggiano alle reti che ci sono (strade, corrente, acqua).
 
 ## Rischi e trappole
 
-- **Spazio dei codici**: 38 famiglie nuove è il massimo con gli stili a 110 +
-  indice × 10; una trentanovesima famiglie porta il primo stile a 1000, dove
+- **Spazio dei codici**: i codici liberi sono 32 (58..62, 73..99): 83 famiglie,
+  stili fino a 939. Una famiglia in più porta il primo stile a 1000, dove
   stanno gli edifici dell'architetto: se serve, si cambia `STYLE_CODE_BASE` con
   una migrazione del blob (versione 9), non prima.
 - **Salvataggi**: le famiglie nuove vanno in fondo alle chiavi (indici vecchi

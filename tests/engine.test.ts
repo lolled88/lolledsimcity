@@ -1452,9 +1452,10 @@ async function main() {
     const famKeys = BASE_BUILDING_KEYS.filter((k) => !!BUILDINGS[k]);
     const styleKeys = keys.filter((k) => /_(10|[1-9])$/.test(k));
     const stCodes = styleKeys.map((k) => BUILDING_CODE[k]);
-    check('catalogo ×10: 561 tipi (51 famiglie e 10 stili l\'una), codici 110..619 e architetto dal 1000',
-      keys.length === 561 && famKeys.length === 51 && styleKeys.length === 510 && STYLE_IDS.length === 10 &&
-      new Set(stCodes).size === 510 && stCodes.every((c) => c >= STYLE_CODE_BASE && c < STYLE_CODE_BASE + 510) &&
+    // piano nuove strutture: 83 famiglie (51 + 32 nuove) × (1 + 10 stili) = 913 tipi, codici 110..939
+    check('catalogo ×10: 913 tipi (83 famiglie e 10 stili l\'una), codici 110..939 e architetto dal 1000',
+      keys.length === 913 && famKeys.length === 83 && styleKeys.length === 830 && STYLE_IDS.length === 10 &&
+      new Set(stCodes).size === 830 && stCodes.every((c) => c >= STYLE_CODE_BASE && c < STYLE_CODE_BASE + 830) &&
       BUILDING_CODE.coal === 7 && BUILDING_CODE.police === 13 && BUILDING_CODE.sports_park === 72 &&
       BUILDING_CODE.police_1 === STYLE_CODE_BASE + BASE_BUILDING_KEYS.indexOf('police') * 10 &&
       CUSTOM_CODE_BASE === 1000 && keys.every((k) => famKeys.includes(baseKeyOf(k) as never)),

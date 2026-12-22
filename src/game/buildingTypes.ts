@@ -48,6 +48,41 @@ const mk = (t: Partial<BuildingType> & Pick<BuildingType, 'key' | 'label' | 'cat
   };
 };
 
+const EXTRA_TYPES: Record<string, BuildingType> = {
+  piazza_small: mk({ key: 'piazza_small', label: 'Small Square', category: 'civic', size: 1, color: '#c8b89c', accent: '#8a7a5e', desc: 'Paved square for the neighbourhood.' }),
+  piazza_obelisk: mk({ key: 'piazza_obelisk', label: 'Obelisk Square', category: 'civic', size: 2, color: '#c8b89c', accent: '#8a7a5e', desc: 'Square with an obelisk in the middle, a proud landmark.' }),
+  piazza_fountain: mk({ key: 'piazza_fountain', label: 'Fountain Square', category: 'civic', size: 3, color: '#cfc2a8', accent: '#8a7a5e', desc: 'Large square with a fountain: water and cool air for the block.' }),
+  piazza_market: mk({ key: 'piazza_market', label: 'Market Square', category: 'civic', size: 2, color: '#d2b890', accent: '#8a6a3e', desc: 'Open air market: shops, stalls and jobs.' }),
+  plaza_belvedere: mk({ key: 'plaza_belvedere', label: 'Belvedere', category: 'civic', size: 2, color: '#c0c4b0', accent: '#5a6a4a', desc: 'Lookout terrace on the edge of the city.' }),
+  plaza_amphitheater: mk({ key: 'plaza_amphitheater', label: 'Open Amphitheatre', category: 'civic', size: 2, color: '#c4b8a0', accent: '#6a5a4a', desc: 'Open theatre in the park: shows and jobs on summer nights.' }),
+  plaza_garden: mk({ key: 'plaza_garden', label: 'Formal Garden', category: 'civic', size: 3, color: '#a8c49a', accent: '#3e7a4a', desc: 'Formal garden with paths, hedges and flower beds.' }),
+  plaza_orchard: mk({ key: 'plaza_orchard', label: 'City Orchard', category: 'civic', size: 2, color: '#a8c88a', accent: '#4e7a3a', desc: 'Community orchard: trees, vegetables and a little work.' }),
+  plaza_skate: mk({ key: 'plaza_skate', label: 'Skate Park', category: 'civic', size: 2, color: '#b8b8b8', accent: '#4a4a5a', desc: 'Concrete bowl and rails for skaters.' }),
+  city_hall: mk({ key: 'city_hall', label: 'City Hall', category: 'civic', size: 3, color: '#c8c0b0', accent: '#5a6a7a', desc: 'Seat of the city government: approval and many jobs.' }),
+  courthouse: mk({ key: 'courthouse', label: 'Courthouse', category: 'civic', size: 3, color: '#c0b8a8', accent: '#5a5a6a', desc: 'Court of law: order and jobs for the district.' }),
+  post_office: mk({ key: 'post_office', label: 'Post Office', category: 'civic', size: 2, color: '#c8c4ba', accent: '#4a6a8a', desc: 'Mail and parcels: small service and jobs.' }),
+  community_center: mk({ key: 'community_center', label: 'Community Center', category: 'civic', size: 2, color: '#c4c0b0', accent: '#5a7a6a', desc: 'Meeting rooms and classes for the neighbourhood.' }),
+  cinema: mk({ key: 'cinema', label: 'Cinema', category: 'civic', size: 2, color: '#b8b0a4', accent: '#8a4a5a', desc: 'Film theatre with a lit marquee: approval and jobs.' }),
+  auditorium: mk({ key: 'auditorium', label: 'Auditorium', category: 'civic', size: 3, color: '#c0b8b0', accent: '#6a5a8a', desc: 'Concert hall: culture, approval and jobs.' }),
+  clinic: mk({ key: 'clinic', label: 'Clinic', category: 'civic', size: 2, color: '#d8e2e4', accent: '#4a8a7a', desc: 'Small health centre for the nearby blocks.' }),
+  research_center: mk({ key: 'research_center', label: 'Research Center', category: 'civic', size: 3, color: '#c8d2dc', accent: '#3a6a9a', desc: 'Laboratories and studies: education, jobs and value.' }),
+  academy: mk({ key: 'academy', label: 'Academy', category: 'civic', size: 2, color: '#c8c0b4', accent: '#5a6a8a', desc: 'Higher school of arts and sciences: education and jobs.' }),
+  lighthouse: mk({ key: 'lighthouse', label: 'Lighthouse', category: 'gift', size: 1, color: '#d8d2c4', accent: '#8a5a3a', desc: 'Beacon on the coast: only on the shore, a proud landmark.' }),
+  castle: mk({ key: 'castle', label: 'Castle', category: 'gift', size: 3, color: '#c4bca8', accent: '#6a6a7a', desc: 'Old walls and towers: landmark with big aura.' }),
+  clock_tower: mk({ key: 'clock_tower', label: 'Clock Tower', category: 'gift', size: 1, color: '#c8c0b0', accent: '#5a5a6a', desc: 'Tall tower with a clock face: landmark for the square.' }),
+  carousel: mk({ key: 'carousel', label: 'Carousel', category: 'gift', size: 1, color: '#d8c8b0', accent: '#b2483c', desc: 'Merry-go-round with painted horses: fun for the block.' }),
+  monument: mk({ key: 'monument', label: 'Monument', category: 'gift', size: 1, color: '#ccc4b4', accent: '#7a6a4e', desc: 'Statue on a pedestal: landmark with aura and approval.' }),
+  parking_garage: mk({ key: 'parking_garage', label: 'Parking Garage', category: 'transport', size: 2, color: '#b0b4bc', accent: '#4a5666', desc: 'Multi-storey parking: takes cars off the nearby streets.' }),
+  rail_freight: mk({ key: 'rail_freight', label: 'Freight Depot', category: 'transport', size: 3, color: '#a8a8a0', accent: '#5a4a3a', desc: 'Freight yard by the rail: jobs and traffic.' }),
+  bus_terminal: mk({ key: 'bus_terminal', label: 'Bus Terminal', category: 'transport', size: 2, color: '#b0bcc8', accent: '#3a6a9a', desc: 'Terminal for buses and regional lines: jobs and less traffic.' }),
+  heliport: mk({ key: 'heliport', label: 'Heliport', category: 'transport', size: 2, color: '#b8c0c8', accent: '#4a5a7a', desc: 'Landing pad and small hangar: jobs for the district.' }),
+  monorail_station: mk({ key: 'monorail_station', label: 'Transit Station', category: 'transport', size: 2, color: '#b8c0cc', accent: '#4a6a8a', desc: 'Modern transit hall on the avenue: jobs and less traffic.' }),
+  geothermal: mk({ key: 'geothermal', label: 'Geothermal Plant', category: 'power', size: 3, color: '#c8b8a4', accent: '#8a5a3a', desc: 'Steam from the ground: steady power with low pollution.' }),
+  hydro: mk({ key: 'hydro', label: 'Hydro Plant', category: 'power', size: 3, color: '#b8c4cc', accent: '#3a6a9a', desc: 'Dam and turbines on the river: clean power.' }),
+  biogas: mk({ key: 'biogas', label: 'Biogas Plant', category: 'power', size: 3, color: '#b8c0a4', accent: '#6a7a3a', desc: 'Runs on garbage and makes power for the grid.' }),
+  solar_tower: mk({ key: 'solar_tower', label: 'Solar Tower', category: 'power', size: 3, color: '#d0ccc0', accent: '#c08a3a', desc: 'Mirrors and a tower: strong power by day, a little at night.' }),
+};
+
 const BASE_BUILDINGS: Record<string, BuildingType> = {
   coal: mk({ key: 'coal', label: 'Coal Power Plant', category: 'power', size: 3, color: '#6b5b4b', accent: '#2b2b2b', desc: 'Cheap and reliable, but polluting. Needed to grow the city.' }),
   gas: mk({ key: 'gas', label: 'Gas Power Plant', category: 'power', size: 2, color: '#7c8a96', accent: '#3d4a55', desc: 'Cleaner than coal, medium cost.' }),
@@ -100,6 +135,7 @@ const BASE_BUILDINGS: Record<string, BuildingType> = {
   marina: mk({ key: 'marina', label: 'Marina', category: 'civic', size: 2, needsWater: false, color: '#8fc8d8', accent: '#2f6f8f', desc: 'Small boat harbor on the shore: jobs, tourism and neighborhood aura.' }),
   zoo: mk({ key: 'zoo', label: 'Zoo', category: 'civic', size: 4, color: '#9cc48a', accent: '#5a7a3a', desc: 'Animals and gardens for families: big culture and aura boost.' }),
   sports_park: mk({ key: 'sports_park', label: 'Sports Park', category: 'civic', size: 3, color: '#7fbf8a', accent: '#3a8a4a', desc: 'Fields and courts for the whole city: jobs, culture and aura.' }),
+  ...EXTRA_TYPES,
 };
 
 

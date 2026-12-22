@@ -14,6 +14,7 @@ export const BASE_BUILDING_KEYS: readonly BaseBuildingKey[] = [
   'wind', 'solar', 'microwave', 'incinerator', 'stadium', 'cathedral', 'museum', 'theater', 'library', 'plaza',
   'tv_tower', 'nuclear', 'oil', 'recycling', 'wte', 'ferris', 'pyramid', 'busstop', 'subway_rail', 'onramp',
   'jail', 'college', 'small_park', 'large_park', 'fountain', 'park_pond', 'playground', 'marina', 'zoo', 'sports_park',
+  'piazza_small', 'piazza_obelisk', 'piazza_fountain', 'piazza_market', 'plaza_belvedere', 'plaza_amphitheater', 'plaza_garden', 'plaza_orchard', 'plaza_skate', 'city_hall', 'courthouse', 'post_office', 'community_center', 'cinema', 'auditorium', 'clinic', 'research_center', 'academy', 'lighthouse', 'castle', 'clock_tower', 'carousel', 'monument', 'parking_garage', 'rail_freight', 'bus_terminal', 'heliport', 'monorail_station', 'geothermal', 'hydro', 'biogas', 'solar_tower',
 ];
 
 export const STYLE_COUNT = 10;

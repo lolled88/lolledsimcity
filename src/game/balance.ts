@@ -333,8 +333,43 @@ const ROADS = {
   railtrack: { cost: 15, bridge: 22, tunnel: 45, capacity: 12, upkeep: 0.8, wearYears: 20 },
 } satisfies Record<string, RoadBalance>;
 
+const EXTRA_BALANCE = {
+  piazza_small: { cost: 120, upkeep: 4, power: 0, water: 0, pollution: 0, radius: 4, year: 1850 },
+  piazza_obelisk: { cost: 480, upkeep: 14, power: 0, water: 0, pollution: 0, radius: 6, year: 1850 },
+  piazza_fountain: { cost: 1400, upkeep: 34, power: -4, water: -6, pollution: 0, radius: 8, year: 1850 },
+  piazza_market: { cost: 620, upkeep: 22, power: -2, water: -4, pollution: 0, radius: 6, jobs: 14, year: 1850 },
+  plaza_belvedere: { cost: 560, upkeep: 16, power: 0, water: 0, pollution: 0, radius: 6, year: 1850 },
+  plaza_amphitheater: { cost: 1900, upkeep: 46, power: -4, water: -4, pollution: 0, radius: 8, jobs: 12, year: 1850 },
+  plaza_garden: { cost: 1200, upkeep: 32, power: 0, water: -6, pollution: 0, radius: 8, year: 1850 },
+  plaza_orchard: { cost: 420, upkeep: 14, power: 0, water: -4, pollution: 0, radius: 5, jobs: 6, year: 1850 },
+  plaza_skate: { cost: 380, upkeep: 12, power: 0, water: 0, pollution: 0, radius: 5, year: 1850 },
+  city_hall: { cost: 3200, upkeep: 110, power: -10, water: -8, pollution: 0, radius: 16, jobs: 60, year: 1850 },
+  courthouse: { cost: 2800, upkeep: 95, power: -8, water: -6, pollution: 0, radius: 14, jobs: 40, year: 1850 },
+  post_office: { cost: 1200, upkeep: 50, power: -6, water: -4, pollution: 0, radius: 12, jobs: 30, year: 1850 },
+  community_center: { cost: 1600, upkeep: 60, power: -6, water: -6, pollution: 0, radius: 12, jobs: 25, year: 1850 },
+  cinema: { cost: 2200, upkeep: 80, power: -10, water: -6, pollution: 0.05, radius: 12, jobs: 30, year: 1850 },
+  auditorium: { cost: 3600, upkeep: 120, power: -12, water: -8, pollution: 0, radius: 14, jobs: 45, year: 1850 },
+  clinic: { cost: 1800, upkeep: 70, power: -8, water: -8, pollution: 0, radius: 10, jobs: 35, year: 1850 },
+  research_center: { cost: 5200, upkeep: 170, power: -14, water: -10, pollution: 0.05, radius: 12, jobs: 90, year: 1850 },
+  academy: { cost: 3400, upkeep: 110, power: -8, water: -6, pollution: 0, radius: 12, jobs: 50, year: 1850 },
+  lighthouse: { cost: 2400, upkeep: 60, power: -2, water: 0, pollution: 0, radius: 8, jobs: 4, year: 1850 },
+  castle: { cost: 9000, upkeep: 240, power: -8, water: 0, pollution: 0, radius: 12, jobs: 20, year: 1850 },
+  clock_tower: { cost: 4200, upkeep: 130, power: -6, water: 0, pollution: 0, radius: 10, jobs: 10, year: 1850 },
+  carousel: { cost: 1800, upkeep: 70, power: -4, water: 0, pollution: 0, radius: 6, jobs: 8, year: 1850 },
+  monument: { cost: 3000, upkeep: 90, power: 0, water: 0, pollution: 0, radius: 8, year: 1850 },
+  parking_garage: { cost: 1400, upkeep: 50, power: -4, water: 0, pollution: 0, radius: 10, jobs: 8, year: 1850 },
+  rail_freight: { cost: 2600, upkeep: 80, power: -8, water: 0, pollution: 0.15, radius: 6, jobs: 130, year: 1850 },
+  bus_terminal: { cost: 1500, upkeep: 55, power: -6, water: -4, pollution: 0, radius: 12, jobs: 40, year: 1850 },
+  heliport: { cost: 4200, upkeep: 130, power: -8, water: 0, pollution: 0.1, radius: 8, jobs: 25, year: 1850 },
+  monorail_station: { cost: 3400, upkeep: 100, power: -10, water: 0, pollution: 0, radius: 14, jobs: 60, year: 1850 },
+  geothermal: { cost: 7000, upkeep: 180, power: 900, water: -20, pollution: 0.3, radius: 60, jobs: 30, year: 1970 },
+  hydro: { cost: 9000, upkeep: 220, power: 1400, water: 0, pollution: 0.05, radius: 70, jobs: 20, year: 1970 },
+  biogas: { cost: 6200, upkeep: 200, power: 420, water: 0, pollution: 0.2, radius: 55, jobs: 40, life: 45, year: 1970 },
+  solar_tower: { cost: 8200, upkeep: 200, power: 700, water: -15, pollution: 0, radius: 60, jobs: 15, year: 1970 },
+} satisfies Record<string, StructureBalance>;
+
 const BASE_BALANCE: Record<string, StructureBalance> = {
-  ...PLANTS, ...SERVICES, ...UTILITIES, ...TRANSPORT_BUILDINGS,
+  ...PLANTS, ...SERVICES, ...UTILITIES, ...TRANSPORT_BUILDINGS, ...EXTRA_BALANCE,
 };
 
 /**
